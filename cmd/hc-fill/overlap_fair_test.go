@@ -18,8 +18,8 @@ func ofSetup(t *testing.T) func(n, s string) string {
 	t.Helper()
 	bf := ecSetup(t)
 	setData(t)
-	or, oq, os_, on, orid, ost, oh, oe := ROWS, OVQ, SEATS, NOW, RID, stuck, OVWARN, OVEARLY
-	t.Cleanup(func() { ROWS, OVQ, SEATS, NOW, RID, stuck, OVWARN, OVEARLY = or, oq, os_, on, orid, ost, oh, oe })
+	or, oq, os_, on, orid, ost, oh, oe := ROWS, OVQ, SEATS, NOW, RID, stuck, OVWARN, OVONPRED
+	t.Cleanup(func() { ROWS, OVQ, SEATS, NOW, RID, stuck, OVWARN, OVONPRED = or, oq, os_, on, orid, ost, oh, oe })
 	confLines = append(confLines, "machine here 2 -", "machine w2 2 -")
 	SEATS, NOW = nil, nil
 	OREC = []Row{{"X", "app", "here", "t1", "s", "b", ",-,", "-"}}
@@ -48,9 +48,9 @@ func ofRound(early bool) string {
 	var o []string
 	for _, r := range ROWS {
 		n := r.F(qName)
-		RID, stuck, OVKEYS, OVEARLY = r.F(qRID), "-", nil, early
+		RID, stuck, OVKEYS, OVONPRED = r.F(qRID), "-", nil, early
 		ok := ovlCheck(n, "app", r.F(qBrief), r.F(qAfter), "-", dash(r.F(qOverlap)), r.F(qOnly))
-		OVEARLY = false
+		OVONPRED = false
 		if ok {
 			OREC = append(OREC, Row{n, "app", "here", "t-" + n, "s", "b", ",-,", "-"})
 			ovlPlaced(n, "app", r.F(qBrief), r.F(qAfter), "-")

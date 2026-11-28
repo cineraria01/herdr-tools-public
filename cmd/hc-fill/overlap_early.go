@@ -10,10 +10,11 @@ import (
 	"strings"
 )
 
-// OVEARLY: 지금 ovlCheck가 먼저 띄움 판정 중(earlyRows만 켠다). OVCHAIN: 그 판정에서 세지 않은 선행 사슬 겹침 「앞레인 실제|예약 키」
+// OVONPRED: 지금 ovlCheck가 판정하는 띄움이 선행 결과 위에서 시작한다 — 먼저 띄움(earlyRows)·쌓아 띄움(waitRow, stackPick 통과)이
+// 켜는 한 판정(docs/hc-fill/stack.md 「자기 선행은 막지 않는다」). OVCHAIN: 그 판정에서 세지 않은 선행 사슬 겹침 「앞레인 실제|예약 키」
 var (
-	OVEARLY bool
-	OVCHAIN []Row
+	OVONPRED bool
+	OVCHAIN  []Row
 )
 
 // qGraph: 기다림 사슬 — 레인 → 「,선행,」을 이어 붙인 글(대기열 줄 QEDGES·쓰기 소유 실행 기록 OREC), 이어 붙인 이름 → 받은 줄(THENMAP)
@@ -57,17 +58,22 @@ func reach(A, T map[string]string, from string) map[string]bool {
 	return seen
 }
 
-// chainCut <후보> <겹침(ovcmp)>: 먼저 띄움 판정이면 후보 선행 사슬의 실제·예약 겹침을 빼서 OVCHAIN에 두고 나머지를 돌려준다(언급은 그대로 경고)
+// chainCut <후보> <겹침(ovcmp)>: 선행 결과 위에서 시작하는 띄움(OVONPRED)이면 후보 선행 사슬의 실제·예약 겹침을 빼서 OVCHAIN에 두고
+// 나머지를 돌려준다(언급은 그대로 경고)
 func chainCut(c string, ov []Row) []Row {
-	if !OVEARLY {
+	if !OVONPRED {
 		return ov
+	}
+	how := "먼저 띄움"
+	if STACK != "" {
+		how = "쌓아 띄움"
 	}
 	A, T := qGraph()
 	up := reach(A, T, c)
 	var rest []Row
 	for _, r := range ov {
 		if up[r.F(ovLane)] && r.F(ovLane) != c && (r.F(ovGrade) == "예약" || r.F(ovGrade) == "실제") {
-			say("먼저 띄움 선행 겹침 %s: %s (%s) — 선행 사슬이라 막지 않음, 선행 착지 뒤 rebase", c, r.F(ovLane), r.F(ovKeys))
+			say("%s 선행 겹침 %s: %s (%s) — 선행 사슬이라 막지 않음, 선행 착지 뒤 rebase", how, c, r.F(ovLane), r.F(ovKeys))
 			OVCHAIN = append(OVCHAIN, r)
 			continue
 		}

@@ -341,7 +341,10 @@ func waitRow(r Row) {
 		say("실패 %s: 지시문을 읽지 못함(%s): %s", name, why, brief)
 		return
 	}
-	if !snap(name, brief) || !ovlCheck(name, prj, SB, after, dash(ak), dash(ovk), only) {
+	OVONPRED = STACK != "" // 쌓아 띄움도 선행 제출 커밋 위에서 시작한다 — 자기 선행 사슬 겹침은 먼저 띄움과 같이 막지 않는다
+	ok := snap(name, brief) && ovlCheck(name, prj, SB, after, dash(ak), dash(ovk), only)
+	OVONPRED = false
+	if !ok {
 		return
 	}
 	if curRid(name) != rid {
@@ -508,9 +511,9 @@ func earlyRows() {
 			say("실패 %s: 지시문을 읽지 못함(%s): %s", name, why, brief)
 			continue
 		}
-		OVEARLY, OVCHAIN = true, nil
+		OVONPRED, OVCHAIN = true, nil
 		ok := snap(name, brief) && ovlCheck(name, prj, SB, after, dash(ak), dash(ovk), only)
-		OVEARLY = false
+		OVONPRED = false
 		if !ok {
 			continue
 		}

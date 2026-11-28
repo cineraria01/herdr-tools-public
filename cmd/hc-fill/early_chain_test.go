@@ -12,13 +12,13 @@ import (
 func ecSetup(t *testing.T) func(n, s string) string {
 	t.Helper()
 	actSave(t)
-	oe, oc := OVEARLY, OVCHAIN
-	t.Cleanup(func() { OVEARLY, OVCHAIN = oe, oc })
+	oe, oc := OVONPRED, OVCHAIN
+	t.Cleanup(func() { OVONPRED, OVCHAIN = oe, oc })
 	d := t.TempDir()
 	confLines = lines("local here\nrepo app here " + d + "/app\n")
 	writeT(t, d+"/app/cmd/x.go", "package x\n")
 	LOCAL, OVM, TERMS, ACT, ACTPARK = "here", "block", nil, nil, nil
-	QEDGES, THENMAP, OVEARLY = nil, nil, false
+	QEDGES, THENMAP, OVONPRED = nil, nil, false
 	return func(n, s string) string {
 		writeT(t, d+"/"+n+".md", s)
 		return d + "/" + n + ".md"
@@ -26,8 +26,8 @@ func ecSetup(t *testing.T) func(n, s string) string {
 }
 
 func ecCheck(n, brief, after string, early bool) bool {
-	OVWAIT, OVCHAIN, OVEARLY = nil, nil, early
-	defer func() { OVEARLY = false }()
+	OVWAIT, OVCHAIN, OVONPRED = nil, nil, early
+	defer func() { OVONPRED = false }()
 	return ovlCheck(n, "app", brief, after, "-", "-", "-")
 }
 

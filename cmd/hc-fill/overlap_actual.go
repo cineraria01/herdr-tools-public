@@ -25,7 +25,8 @@ const actNS = "refs/hc-fill/act/"
 // actScript: 인자 「프로젝트 레인 작업트리 기준」 넷씩. 읽은 레인마다 「p<TAB>n<TAB>+」, 파일마다 「p<TAB>n<TAB>=파일」,
 // 맨 앞에 그 기계 부하 한 줄 「load <1분> <코어>」(loadSnip — actParse는 칸 수가 달라 안 읽는다).
 // 못 읽은 레인은 「p<TAB>n<TAB>!까닭」(early-own-chain — 760번 난 「못 읽음」의 원인을 몰랐다).
-// 바꾼 파일 = 기준과의 merge-base부터 작업 트리까지(커밋·스테이지·안 올린 것) + 추적 안 하는 새 파일.
+// 바꾼 파일 = 기준과의 merge-base부터 작업 트리까지(커밋·스테이지·안 올린 것) + 추적 안 하는 새 파일. 쌓인 레인은 기준 자리가
+// 「P:기준」이고 P가 HEAD의 조상이면(지금도 쌓인 레인 — hc-lane stackNow와 같은 물음) merge-base 대신 P부터.
 // shx.Script로 감싼다 — 끝 표식이 성공을 정하므로 마지막 빈 줄 건너뛰기의 1이 조각 전체를 실패로 만들지 않고(fill/R-216:
 // 추적 파일만 고친 작업 트리가 「못 읽음」이 돼 겹침을 놓쳤다), 잘린 출력은 표식이 없어 못 읽음이 된다
 func actScript(m string) string { return shx.Script(loadSnip(m) + actBody) }
@@ -33,8 +34,10 @@ func actScript(m string) string { return shx.Script(loadSnip(m) + actBody) }
 const actBody = `
 while [ $# -ge 4 ]; do p=$1 n=$2 w=$3 b=$4; shift 4
 case $w in "~/"*) w=$HOME/${w#"~/"} ;; esac
+s=; case $b in *:*) s=${b%%:*} b=${b#*:} ;; esac
 [ -d "$w" ] || { printf '%s\t%s\t!작업 트리 없음 %s\n' "$p" "$n" "$w"; continue; }
 mb=$(git -C "$w" merge-base HEAD "$b" 2>/dev/null) || { printf '%s\t%s\t!merge-base HEAD %s 종료 %s\n' "$p" "$n" "$b" "$?"; continue; }
+[ -n "$s" ] && git -C "$w" merge-base --is-ancestor "$s" HEAD 2>/dev/null && mb=$s
 o=$(git -C "$w" -c core.quotepath=off diff --no-renames --name-only "$mb" 2>/dev/null) || { printf '%s\t%s\t!diff 종료 %s\n' "$p" "$n" "$?"; continue; }
 u=$(git -C "$w" -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null) || { printf '%s\t%s\t!ls-files 종료 %s\n' "$p" "$n" "$?"; continue; }
 printf '%s\t%s\t+\n' "$p" "$n"
@@ -65,9 +68,16 @@ func actParse(out string) map[string][]string {
 	return o
 }
 
-// actDiff <저장소> <기준> <참조>: 기준과의 merge-base부터 그 참조까지 바뀐 파일. 종료 0 아니면 못 읽음(그 종료 코드)
-func actDiff(repo, base, ref string) ([]string, int) {
-	out, rc := run("git", "-C", repo, "-c", "core.quotepath=off", "diff", "--no-renames", "--name-only", base+"..."+ref)
+// actDiff <저장소> <기준> <참조> <P|"">: 기준과의 merge-base부터 그 참조까지 바뀐 파일 — 쌓인 레인이고 P가 그 참조의 조상이면 P부터.
+// 종료 0 아니면 못 읽음(그 종료 코드)
+func actDiff(repo, base, ref, p string) ([]string, int) {
+	rg := base + "..." + ref
+	if p != "" {
+		if _, rc := run("git", "-C", repo, "merge-base", "--is-ancestor", p, ref); rc == 0 {
+			rg = p + ".." + ref
+		}
+	}
+	out, rc := run("git", "-C", repo, "-c", "core.quotepath=off", "diff", "--no-renames", "--name-only", rg)
 	if rc != 0 {
 		return nil, rc
 	}
@@ -78,7 +88,7 @@ func actDiff(repo, base, ref string) ([]string, int) {
 // lane/<레인>(없으면 주차 가지), 주차한 대기 줄은 원격 주차 가지 refs/park/<레인>(없으면 옛 판 lane/<레인>). 쓰기 소유가 있는 프로젝트만
 func actTick(rows []Row) {
 	ACT = map[string][]string{}
-	type ent struct{ p, n, m string } // m = 작업 트리를 읽을 기계(없으면 원격 가지만)
+	type ent struct{ p, n, m, s string } // m = 작업 트리를 읽을 기계(없으면 원격 가지만), s = 쌓인 레인의 선행 제출 커밋 P(stackRef, 아니면 "")
 	var own []ent
 	seen := map[string]bool{}
 	ps := map[string]bool{}
@@ -92,14 +102,14 @@ func actTick(rows []Row) {
 		if !lalive(a, n) || m != LOCAL && !connHas(m) {
 			m = ""
 		}
-		own = append(own, ent{p, n, m})
+		own = append(own, ent{p, n, m, stackRef(n, "")})
 	}
 	// 주차 줄은 쓰기 소유가 없는 프로젝트도 읽는다 — 같은 바퀴에 먼저 재개한 주차 줄의 키 A가 뒤 주차 줄을 막는다(감사 atow8kz-rpid2c)
 	var parked []ent
 	ACTPARK = map[string]bool{}
 	for _, r := range rows {
 		if r.F(qState) == "wait" && rowMode(r) == mParked && !strings.HasPrefix(r.F(qAudit), "audit=") && !seen[r.F(qProj)+"\t"+r.F(qName)] {
-			parked = append(parked, ent{r.F(qProj), r.F(qName), ""})
+			parked = append(parked, ent{r.F(qProj), r.F(qName), "", ""}) // 주차 줄(14칸 parked)은 쌓인 줄이 아니다
 			ACTPARK[r.F(qProj)+"\t"+r.F(qName)] = true
 			ps[r.F(qProj)] = true
 		}
@@ -159,7 +169,11 @@ func actTick(rows []Row) {
 			why[e.p+"\t"+e.n] = "@" + e.m + " " + cordonWhy
 			continue
 		}
-		byM[e.m] = append(byM[e.m], e.p, e.n, r+".wt/"+e.n, base[e.p])
+		b := base[e.p]
+		if e.s != "" {
+			b = e.s + ":" + b // 조상인지는 그 작업 트리에서 같은 호출로 본다(actBody)
+		}
+		byM[e.m] = append(byM[e.m], e.p, e.n, r+".wt/"+e.n, b)
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -212,7 +226,7 @@ func actTick(rows []Row) {
 			if !refs[e.p][ref] {
 				continue
 			}
-			if fs, rc := actDiff(repo[e.p], base[e.p], ref); rc == 0 {
+			if fs, rc := actDiff(repo[e.p], base[e.p], ref, e.s); rc == 0 {
 				ACT[k] = fs
 			} else {
 				addWhy(k, fmt.Sprintf("diff %s 종료 %d", kd, rc))
