@@ -33,7 +33,7 @@ type Bundle struct {
 	Result string   `json:"result,omitempty"` // pass · fail · unknown
 	Rows   []string `json:"rows,omitempty"`   // 마지막 점검 표(항목<탭>맞음|틀림|못 봄|참고<탭>자세히)
 	Told   []string `json:"told,omitempty"`
-	// Skip: 점검이 이 묶음을 맡았는데 설치본은 다른 판이었다(옛 판으로 도는 옛 세션) — 점검으로 잴 수 없어 다시 띄우지 않는다
+	// Skip: 점검을 띄울 때 살아 있었는데 설치본은 다른 판이었다(옛 판으로 도는 옛 세션) — 점검으로 잴 수 없어 띄우지 않는다(Measured)
 	Skip bool `json:"unmeasurable,omitempty"`
 }
 
@@ -44,6 +44,27 @@ type Rec struct {
 	Bundles map[string]*Bundle `json:"bundles"`
 	// Live: 마지막 바퀴에 살아 있는 세션의 묶음(감사 atp89b9 중간 1 — 보류·점검 대상은 이것만: 세션이 끝난 판은 닫을 것이 없다)
 	Live []string `json:"live,omitempty"`
+	// Inst: 실물 점검이 마지막으로 잰 설치본 판 묶음(보기의 「잴 수 없음(설치본 …과 다름)」)
+	Inst string `json:"installed,omitempty"`
+}
+
+// Measured: 실물 점검이 설치본 판 묶음 id를 쟀다(점검은 그 기계 설치본으로 새 세션을 띄우니 설치본 판만 잰다). 점검을 띄울 때 살아 있던
+// 묶음(before) 가운데 그 판이 아니고 점검 차례였던 것(보류·아직 안 잰 기준)은 잴 수 없음으로 적는다 — 설치본과 다른 판으로 도는 옛 세션이라
+// 띄워 봐야 못 잰다(보류는 그 세션이 사는 동안만, 기준은 믿음 그대로). 점검 도중 처음 보인 묶음은 before에 없어 빠진다(그 사이 설치본이
+// 올라갔을 수 있다 — 다음 점검이 잰다). 새로 적은 이름들(이름순)
+func (r *Rec) Measured(id string, before []string) []string {
+	r.Inst = id
+	var o []string
+	for _, x := range before {
+		b := r.Bundles[x]
+		if x == id || b == nil || b.Skip || b.State != Pending && !(b.Base && b.Probed == "") {
+			continue
+		}
+		b.Skip = true
+		o = append(o, x)
+	}
+	sort.Strings(o)
+	return o
 }
 
 // Path: 기록 파일 — <XDG_STATE_HOME 또는 ~/.local/state>/hc-sweep/upstream.json. HERDR_UPSTREAM_FILE이면 그 파일(손 점검·시험용 사본 —

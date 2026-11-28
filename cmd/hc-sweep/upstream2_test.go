@@ -18,10 +18,11 @@ func TestUpstreamBundleLifetime(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "upstream.json")
 	tick(p, "0.1.22", "2.0.0")
 	tick(p, "0.1.22", "2.0.0", "2.0.1")
-	probeApply("w1", p, "claude-2.0.1_hc-0.1.22", "claude-2.0.1_hc-0.1.22", "fail", []pRow{{"x", pBad, ""}}, s.rep(true))
+	probeApply("w1", p, loadUp(t, p).Live, "claude-2.0.1_hc-0.1.22", "fail", []pRow{{"x", pBad, ""}}, s.rep(true))
 	tick(p, "0.1.22", "2.0.0", "2.0.2") // 틀린 판 세션은 끝남, 고친 새 판
-	probeApply("w1", p, "claude-2.0.2_hc-0.1.22", "claude-2.0.2_hc-0.1.22", "pass", nil, s.rep(true))
-	if id, held := loadUp(t, p).Owed(); id != "claude-2.0.0_hc-0.1.22" || held { // 남은 것은 아직 점검 안 한 기준의 차례뿐
+	probeApply("w1", p, []string{"claude-2.0.2_hc-0.1.22"}, "claude-2.0.2_hc-0.1.22", "pass", nil, s.rep(true))
+	// 기준 2.0.0은 첫 점검(설치본 2.0.1을 잼) 때 살아 있던 옛 판이라 잴 수 없음 — 믿음 그대로, 점검 차례 없음(ht-smalls-1129b 2)
+	if id, held := loadUp(t, p).Owed(); id != "" || held {
 		t.Fatalf("ㄱ 틀린 판 세션이 끝나면 보류 끝: %q %v", id, held)
 	}
 	tick(p, "0.1.22", "2.0.1") // 틀린 판 세션이 다시 보이면 그 세션 동안은 보류(점검은 다시 안 함)
@@ -37,7 +38,7 @@ func TestUpstreamBundleLifetime(t *testing.T) {
 	if id != "claude-2.0.1_hc-0.1.23" {
 		t.Fatalf("ㄴ 앞 점검 대상: %q", id)
 	}
-	probeApply("w1", p, id, "claude-2.0.2_hc-0.1.23", "pass", nil, s.rep(true)) // 점검은 설치본 판만 잰다
+	probeApply("w1", p, r.Live, "claude-2.0.2_hc-0.1.23", "pass", nil, s.rep(true)) // 점검은 설치본 판만 잰다
 	if id2, held := loadUp(t, p).Owed(); id2 != "" || !held {
 		t.Fatalf("ㄴ 옛 판 세션이 사는 동안 보류는 이어지되 점검 대상은 없음: %q %v", id2, held)
 	}
@@ -53,7 +54,7 @@ func TestUpstreamBundleLifetime(t *testing.T) {
 	if id != "claude-2.0.0_hc-0.1.22" || held {
 		t.Fatalf("ㄷ 기준 점검 차례: %q %v", id, held)
 	}
-	probeApply("w1", p, id, "claude-2.0.1_hc-0.1.22", "pass", nil, s.rep(true))
+	probeApply("w1", p, r.Live, "claude-2.0.1_hc-0.1.22", "pass", nil, s.rep(true))
 	if id, held := loadUp(t, p).Owed(); id != "" || held {
 		t.Fatalf("ㄷ 설치본 아닌 기준은 빠지고 설치본은 통과: %q %v", id, held)
 	}

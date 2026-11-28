@@ -339,10 +339,10 @@ func probeVerdict(rows []pRow) string {
 	return out
 }
 
-// probeApply: 결과를 잰 묶음(id — 점검 세션의 판) 기록에, 사건은 통과 :up 한 번·틀림 막힘 한 번(같은 묶음에 되풀이 안 함). 점검이
-// 맡은 묶음(asked — 시작 때 Owed)이 잰 것과 다르면 그 묶음은 잴 수 없음(설치본과 다른 판으로 도는 옛 세션 — 감사 atp89b9 중간 1).
-// 찍을 줄
-func probeApply(machine, path, asked, id, verdict string, rows []pRow, report func(st, msg, key string) bool) []string {
+// probeApply: 결과를 잰 묶음(id — 점검 세션의 판) 기록에, 사건은 통과 :up 한 번·틀림 막힘 한 번(같은 묶음에 되풀이 안 함). 판을 잰
+// 점검이면(before = 점검을 띄울 때 살아 있던 묶음, 판을 못 읽었으면 nil) 그 가운데 설치본이 아닌 판은 잴 수 없음(upstream.Measured —
+// 감사 atp89b9 중간 1, ht-smalls-1129b 2). 찍을 줄
+func probeApply(machine, path string, before []string, id, verdict string, rows []pRow, report func(st, msg, key string) bool) []string {
 	var lines []string
 	var tbl []string
 	var bad []string
@@ -361,9 +361,8 @@ func probeApply(machine, path, asked, id, verdict string, rows []pRow, report fu
 			b = &upstream.Bundle{State: upstream.Pending, Seen: time.Now().Format(time.RFC3339)}
 			rec.Bundles[id] = b
 		}
-		if a := rec.Bundles[asked]; a != nil && asked != id && verdict != "unknown" {
-			a.Skip = true
-			lines = append(lines, fmt.Sprintf("맡은 묶음 %s는 설치본(%s)과 판이 달라 점검으로 잴 수 없음 — 다시 띄우지 않는다(그 세션이 끝나면 보류도 끝)", asked, id))
+		if sk := rec.Measured(id, before); len(sk) > 0 {
+			lines = append(lines, fmt.Sprintf("잴 수 없음(설치본 %s과 다름 — 그 세션이 끝나면 사라짐): %s — 띄우지 않는다", id, strings.Join(sk, " ")))
 		}
 		b.Probed, b.Result, b.Rows = time.Now().Format(time.RFC3339), verdict, tbl
 		key := "hc-upstream:" + machine + ":" + id
@@ -418,8 +417,27 @@ func probeLeftover(r runner, dir string) string {
 	return ""
 }
 
+// probeEndMsg: 점검이 제 세션을 닫기 전에 그 터미널 이름으로 적는 끝 보고 글
+const probeEndMsg = "실물 점검용 세션 — 점검이 닫음"
+
+// probeClose: 이 점검이 띄운 점검용 세션(addr)만 닫는다. 닫기 전에 그 터미널의 끝 보고(완료)를 한 번 적는다 — 그 세션은 스스로 보고하지
+// 않아 한 문(cmd/hc-lane gate)이 「끝 보고도 막힘도 없이 사라진 레인」으로 판단 필요를 냈다(부모 --rm 터미널이 먼저 사라지면). 한 문의 표에
+// 이름 줄을 더하지 않고 내는 쪽이 사실을 적는다. 끝 보고를 못 적어도 닫는다(세션을 남기지 않는 쪽 — 그때는 알림이 갈 수 있다). 찍을 줄
+func probeClose(r runner, addr string) []string {
+	var o []string
+	if !laneReportOn(r, filepath.Join(binDir, "hc-lane"), addr, "완료", probeName, probeEndMsg, "") {
+		o = append(o, "점검용 세션 끝 보고를 못 적음: "+addr+" — 닫으면 「뜻밖의 종료」 알림이 갈 수 있다")
+	}
+	if k := r(30*time.Second, nil, "hc", "kill", addr); k.err != nil || k.rc != 0 {
+		return append(o, "점검용 세션을 못 닫음: "+addr)
+	}
+	return o
+}
+
 // probeMain: hc-sweep --upstream-probe -- <에이전트 실행 명령…>({probe} 자리에 점검 지시). 종료 0 통과 · 1 틀림 · 3 결과 없음(못 봄·못 띄움) · 2 잘못 부름
-func probeMain(args []string) int {
+func probeMain(args []string) int { return probeRun(run, args) }
+
+func probeRun(run runner, args []string) int {
 	if len(args) < 2 || args[0] != "--" {
 		fmt.Fprintln(os.Stderr, "사용법: hc-sweep --upstream-probe -- <에이전트 실행 명령…>  ({probe} 자리에 점검 지시가 든다)")
 		return 2
@@ -431,7 +449,11 @@ func probeMain(args []string) int {
 	lim = sweepKnobs(time.Now())
 	machine := sweepMachine()
 	rec0, _ := upstream.Load(upstream.Path())
-	asked, _ := rec0.Owed() // 이 점검이 맡은 묶음(잰 판과 다르면 잴 수 없음 — probeApply)
+	asked, _ := rec0.Owed() // 이 점검이 맡은 묶음(세션 판을 못 읽으면 결과를 여기에)
+	var before []string     // 점검을 띄울 때 살아 있던 묶음(설치본이 아닌 판은 잴 수 없음 — probeApply)
+	if rec0 != nil {
+		before = rec0.Live
+	}
 	dir, err := os.MkdirTemp("", "upstream-probe.")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hc-sweep: 임시 폴더:", err)
@@ -457,9 +479,11 @@ func probeMain(args []string) int {
 		fmt.Printf("점검용 세션을 못 띄움(hc-lane 종료 %d): %s\n", res.rc, cutRunes(strings.TrimSpace(res.out+" "+res.errs), 300))
 		// 떴는데 출력을 못 받았을 수 있다(시작 확인 시간 넘김 등 — 감사 atp89b9 낮음 1): 이번에 만든 임시 폴더에서 도는 그 이름만 닫는다
 		if a := probeLeftover(run, dir); a != "" {
-			if k := run(30*time.Second, nil, "hc", "kill", a); k.err == nil && k.rc == 0 {
-				fmt.Println("남은 점검용 세션을 닫음: " + a)
+			l := probeClose(run, a)
+			if len(l) == 0 || !strings.HasPrefix(l[len(l)-1], "점검용 세션을 못 닫음") {
+				l = append(l, "남은 점검용 세션을 닫음: "+a)
 			}
+			fmt.Println(strings.Join(l, "\n"))
 		}
 		return 3
 	}
@@ -473,14 +497,14 @@ func probeMain(args []string) int {
 		}
 		p.add("hc get 칸", pOK, "pid·state·status_ms·created_ms, 본 상태 "+strings.Join(ws, ","))
 	}
-	if k := run(30*time.Second, nil, "hc", "kill", p.addr); k.err != nil || k.rc != 0 { // 이 점검이 띄운 점검용 세션만
-		fmt.Println("점검용 세션을 못 닫음: " + p.addr)
+	for _, l := range probeClose(run, p.addr) { // 통과·틀림·시간 넘김(남은 항목 못 봄) 모두 여기 한 곳
+		fmt.Println(l)
 	}
 	hcv := hcVersion(run)
 	cli, _ := p.sess["version"].(string)
 	id := upstream.ID(cli, hcv)
-	if id == "" { // 세션 판을 못 읽음 — 이 기계가 점검을 기다리던 묶음에
-		id = asked
+	if id == "" { // 세션 판을 못 읽음 — 이 기계가 점검을 기다리던 묶음에(설치본 판은 모른다)
+		id, before = asked, nil
 	}
 	verdict := probeVerdict(p.rows)
 	fmt.Printf("실물 점검 %s · 판 묶음 %s · 기계 %s\n", verdict, dashS(id), machine)
@@ -491,7 +515,7 @@ func probeMain(args []string) int {
 	if id != "" {
 		lane := filepath.Join(binDir, "hc-lane")
 		rep := func(st, msg, key string) bool { return laneReportAs(run, lane, st, "hc-upstream", msg, key) }
-		for _, l := range probeApply(machine, upstream.Path(), asked, id, verdict, p.rows, rep) {
+		for _, l := range probeApply(machine, upstream.Path(), before, id, verdict, p.rows, rep) {
 			fmt.Println(l)
 		}
 	}

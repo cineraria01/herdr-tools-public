@@ -153,7 +153,11 @@ func upstreamPrint(path string) int {
 		if b.Base {
 			base = " (처음 기준)"
 		}
-		fmt.Printf("%s: %s%s · 점검 %s %s\n", id, b.State, base, dashS(b.Result), dashS(b.Probed))
+		if b.Skip { // 안 잰 것(점검 - -)과 구별 — 점검은 설치본 판만 잰다
+			fmt.Printf("%s: %s%s · 잴 수 없음(설치본 %s과 다름 — 그 세션이 끝나면 사라짐)\n", id, b.State, base, dashS(rec.Inst))
+		} else {
+			fmt.Printf("%s: %s%s · 점검 %s %s\n", id, b.State, base, dashS(b.Result), dashS(b.Probed))
+		}
 		for _, row := range b.Rows {
 			fmt.Println("  " + strings.ReplaceAll(row, "\t", " | "))
 		}

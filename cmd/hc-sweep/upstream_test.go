@@ -118,12 +118,12 @@ func TestProbeApply(t *testing.T) {
 		return &upstream.Rec{HC: "0.1.22", Bundles: map[string]*upstream.Bundle{id: {State: upstream.Pending}}}
 	})
 	var s sent
-	probeApply("w1", p, id, id, "unknown", unk, s.rep(true))
+	probeApply("w1", p, []string{id}, id, "unknown", unk, s.rep(true))
 	if r := loadUp(t, p); len(s) != 0 || r.Bundles[id].State != upstream.Pending || r.Bundles[id].Result != "unknown" {
 		t.Fatalf("모름: %v %+v", s, r.Bundles[id])
 	}
-	probeApply("w1", p, id, id, "fail", bad, s.rep(true))
-	probeApply("w1", p, id, id, "fail", bad, s.rep(true))
+	probeApply("w1", p, []string{id}, id, "fail", bad, s.rep(true))
+	probeApply("w1", p, []string{id}, id, "fail", bad, s.rep(true))
 	r := loadUp(t, p)
 	if len(s) != 1 || !strings.HasPrefix(s[0], "막힘|hc-upstream:w1:"+id+"|") || !strings.Contains(s[0], "② 끝난 배경 셸") || !strings.Contains(s[0], "닫기 보류 중") {
 		t.Fatalf("실패 막힘 한 번: %v", s)
@@ -131,8 +131,8 @@ func TestProbeApply(t *testing.T) {
 	if r.Hold("2.0.2") == "" || len(r.Bundles[id].Rows) != 2 {
 		t.Fatalf("보류 이어짐·표 남음: %+v", r.Bundles[id])
 	}
-	probeApply("w1", p, id, id, "pass", ok, s.rep(true))
-	probeApply("w1", p, id, id, "pass", ok, s.rep(true))
+	probeApply("w1", p, []string{id}, id, "pass", ok, s.rep(true))
+	probeApply("w1", p, []string{id}, id, "pass", ok, s.rep(true))
 	if r := loadUp(t, p); len(s) != 2 || s[1] != "중간|hc-upstream:w1:"+id+":up|실물 점검 통과(w1): "+id+" — 이 판의 터미널 닫기는 평소대로" || r.Hold("2.0.2") != "" {
 		t.Fatalf("통과 :up 한 번: %v", s)
 	}

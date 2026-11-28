@@ -19,9 +19,10 @@ func restDirs(t *testing.T) (sess, proj string) {
 	sess, proj = filepath.Join(d, "sessions"), filepath.Join(d, "projects")
 	os.MkdirAll(sess, 0o755)
 	os.MkdirAll(proj, 0o755)
-	oldS, oldP, oldT := rest.SessDir, rest.ProjDir, rest.TaskRoot
-	rest.SessDir, rest.ProjDir, rest.TaskRoot = sess, proj, filepath.Join(d, "ctmp", "claude-1")
-	t.Cleanup(func() { rest.SessDir, rest.ProjDir, rest.TaskRoot = oldS, oldP, oldT })
+	// 판 기록(rest.UpFile)도 — 꾸러미 초기화 때 실제 HOME으로 정해져 이 기계의 진짜 기록을 읽으면 쉼 판정이 「판 모름」이 된다(ht-smalls-1129b)
+	oldS, oldP, oldT, oldU := rest.SessDir, rest.ProjDir, rest.TaskRoot, rest.UpFile
+	rest.SessDir, rest.ProjDir, rest.TaskRoot, rest.UpFile = sess, proj, filepath.Join(d, "ctmp", "claude-1"), filepath.Join(d, "upstream.json")
+	t.Cleanup(func() { rest.SessDir, rest.ProjDir, rest.TaskRoot, rest.UpFile = oldS, oldP, oldT, oldU })
 	return sess, proj
 }
 

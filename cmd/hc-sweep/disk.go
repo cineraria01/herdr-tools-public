@@ -344,12 +344,20 @@ func laneReport(r runner, lane, name, msg, key string) bool {
 
 // laneReportAs: laneReport와 같되 상태(중간·막힘)를 고른다
 func laneReportAs(r runner, lane, st, name, msg, key string) bool {
+	return laneReportOn(r, lane, "", st, name, msg, key)
+}
+
+// laneReportOn: term이 있으면 그 터미널의 사건으로(HC_TERMINAL_ID=term — 실행 칸도 그 터미널, 물려받은 HC_LANE_JOB은 뗀다)
+func laneReportOn(r runner, lane, term, st, name, msg, key string) bool {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=") // = 없는 항목도 패닉 없이(L5)
-		if k != "HC_TERMINAL_ID" && k != "HC_LANE" && k != "HC_LANE_OWNER" {
+		if k != "HC_TERMINAL_ID" && k != "HC_LANE" && k != "HC_LANE_OWNER" && (term == "" || k != "HC_LANE_JOB") {
 			env = append(env, kv)
 		}
+	}
+	if term != "" {
+		env = append(env, "HC_TERMINAL_ID="+term)
 	}
 	if !executable(lane) {
 		lane = "hc-lane"
