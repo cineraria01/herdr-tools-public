@@ -91,6 +91,7 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 			if only == "-" || inlist(mc.Name, only) {
 				w.LightOnly = append(w.LightOnly, mc.Name)
 			}
+		case !strings.HasPrefix(r.F(qAudit), "audit=") && pinOut(mc.Name, p, only, nd, light): // 지목만 받는 기계 — 지목하지 않은 줄은 안 뜬다(placeCands와 같게, pinonly.go)
 		case only == "-" || inlist(mc.Name, only):
 			w.Can = append(w.Can, mc.Name)
 		default:

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// machine [<기계> (--seats <n>|- | --pause | --resume) [--for <분>] [--why <글>] [--force]] — 인자 없으면 기계 줄
+// machine [<기계> (--seats <n>|- | --pause | --resume | --pinned-only | --all-lanes) [--for <분>] [--why <글>] [--force]] — 인자 없으면 기계 줄
 func machineCmd(args []string) {
 	if len(args) == 1 && args[0] == "--json" {
 		machineJSON()
@@ -39,7 +39,7 @@ func machineCmd(args []string) {
 		case a == "--seats" && i+1 < len(args) && act == "":
 			act, val = "seats", args[i+1]
 			i++
-		case (a == "--pause" || a == "--resume") && act == "":
+		case (a == "--pause" || a == "--resume" || a == "--pinned-only" || a == "--all-lanes") && act == "":
 			act = a[2:]
 		case (a == "--why" || a == "--for") && i+1 < len(args):
 			if a == "--why" {
@@ -59,7 +59,7 @@ func machineCmd(args []string) {
 	}
 	now := time.Now()
 	var err error
-	k := map[string]string{"seats": "seats@" + m, "pause": "pause@" + m, "resume": "pause@" + m}[act]
+	k := map[string]string{"seats": "seats@" + m, "pause": "pause@" + m, "resume": "pause@" + m, "pinned-only": "pinned_only@" + m, "all-lanes": "pinned_only@" + m}[act]
 	if act == "resume" || val == "-" {
 		var a []string
 		if a = []string{k}; force {
@@ -70,9 +70,10 @@ func machineCmd(args []string) {
 		}
 		err = knobUnset(a, now)
 	} else {
-		v := val
-		if act == "pause" {
-			v = "1"
+		// --all-lanes는 0으로 둔다(지우면 설정 파일에 정해 둔 1이 다시 산다)
+		v := map[string]string{"pause": "1", "pinned-only": "1", "all-lanes": "0"}[act]
+		if v == "" {
+			v = val
 		}
 		a := []string{k, v, "--why", why}
 		if forM != "" {

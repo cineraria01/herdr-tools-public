@@ -97,6 +97,7 @@ var Defs = []Def{
 	{Name: "seats@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 99, Unit: "자리", Desc: "그 기계 자리 상한(설정 machine 줄 상한을 덮음 — hc-fill machine <기계> --seats)"},
 	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"1"}, Desc: "그 기계에 새 레인을 안 띄움(떠 있는 레인·그 레인의 감사는 그대로 — hc-fill machine <기계> --pause)"},
 	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},
+	{Name: "pinned_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 그 기계를 지목한 레인(--only로 적음·능력이 그 기계에만)만 새로 띄움 — 감사·떠 있는 레인은 그대로(지휘 기계 — hc-fill machine <기계> --pinned-only, docs/hc-fill/machine-caps.md, 없거나 0이면 끔)"},
 	// ht-config-knobs(2026-11-26): 상수로 박혀 있던 운영 정책 — 기본은 그때 값 그대로(동작 안 바뀜)
 	{Name: "light_guess", Tool: "hc-fill", Default: "1", Enum: []string{"0", "1"}, Desc: "무게를 지정하지 않은 레인을 지시문 「파일:」 줄이 문서뿐이면 가벼움으로 추정(0이면 지정한 줄만 가벼움)"},
 	{Name: "hang_shell_grace", Tool: "hc-fill", Default: "180", Min: 0, Max: 3600, Unit: "초", Desc: "「N shell still running」을 기다리는 레인의 도구 셸이 이만큼 넘게 없으면 멈춘 레인으로 알림"},

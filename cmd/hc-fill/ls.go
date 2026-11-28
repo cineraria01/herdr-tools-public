@@ -295,6 +295,9 @@ func lsCmd(args []string) {
 			if x := lsFirst(DATA+"/need.tsv", name); x != nil {
 				note += " 필요 " + x.F(ndNeed) + " — 가진 기계 없음"
 			}
+			if x := pinWaitNote(f); x != "" {
+				note += " " + x
+			}
 		}
 		if h := prHumanNote(name); h != "" { // 사람 리뷰(prhuman.go) — 꺼져 있으면 줄이 전과 같다
 			note += " " + h

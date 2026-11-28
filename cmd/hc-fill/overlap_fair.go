@@ -44,7 +44,7 @@ func ovqRoom(n, p, brief, only string) bool {
 	}
 	for _, mc := range machines() {
 		m := mc.Name
-		if only != "-" && !inlist(m, only) || !mhas(m, need) || repoOf(p, m) == "" || !light && machLight(m) || strings.Contains(","+stuck, ","+m+"=") {
+		if !staticCand(m, p, only, need, light) || pinOut(m, p, only, need, light) || strings.Contains(","+stuck, ","+m+"=") {
 			continue
 		}
 		if k, _ := machRoom(mc, false); k > 0 {

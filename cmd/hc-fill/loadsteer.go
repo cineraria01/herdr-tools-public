@@ -296,7 +296,7 @@ func machAdj(m string) string {
 	es, cf := knobEntries(), knobFile()
 	now := time.Now()
 	var o []string
-	for _, k := range []string{"seats@", "pause@", "light_only@"} {
+	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@"} {
 		e, ok := es[k+m]
 		if !ok || !e.Live(now) { // 손잡이가 없으면 설정 파일에 정해 둔 값
 			c, ok := cf[k+m]
@@ -305,7 +305,7 @@ func machAdj(m string) string {
 			}
 			e = knob.Entry{Value: c.Value, By: "설정 파일", Why: c.Why}
 		}
-		if k == "light_only@" && e.Value != "1" {
+		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" {
 			continue
 		}
 		u := "계속"
@@ -318,6 +318,8 @@ func machAdj(m string) string {
 			t = "멈춤"
 		case "light_only@":
 			t = "가벼운 일만"
+		case "pinned_only@":
+			t = "지목만"
 		}
 		o = append(o, fmt.Sprintf("%s(%s · %s · %s)", t, e.By, u, e.Why))
 	}
@@ -353,6 +355,10 @@ func placeCands(lane, p, only string, isa bool) (cands []Machine, repos map[stri
 		if !isa && !LIGHT && machLight(m) { // 가벼운 일만 받는 기계(weight.go) — 보통 레인의 정적 후보가 아니다(능력이 없는 기계처럼)
 			mwhy(m, "가벼운 일만")
 			lightOut = append(lightOut, m)
+			continue
+		}
+		if !isa && pinOut(m, p, only, NEED, LIGHT) { // 지목만 받는 기계(pinonly.go) — 지목하지 않은 줄의 정적 후보가 아니다. 부하·굶음·먼저·쌓아 띄움 모두 여기를 지난다
+			mwhy(m, "지목만")
 			continue
 		}
 		nstatic++ // 여기까지는 설정·지시문만 본 정적 후보(--only·능력·repo) — 아래는 그 순간의 상태
@@ -462,7 +468,7 @@ func loadEnd(now time.Time) {
 	var idle []string
 	ms := machines()
 	for _, mc := range ms {
-		if l := LOADS[mc.Name]; l.OK && busy > 0 && l.Per() <= busy {
+		if l := LOADS[mc.Name]; l.OK && busy > 0 && l.Per() <= busy && !machPinned(mc.Name) { // 지목만 받는 기계로는 대기 줄을 못 옮긴다
 			if n, _ := machRoom(mc, false); n > 0 {
 				idle = append(idle, mc.Name)
 			}

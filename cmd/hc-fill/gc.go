@@ -165,7 +165,8 @@ func idleTick() {
 			continue
 		}
 		fr, _ := machRoom(mc, false) // 띄우기와 같은 셈 — 연결 안 됨·멈춤(hc-fill machine --pause)·레인상한 참이면 0이라 알리지 않는다
-		if fr <= 0 {
+		// 지목만 받는 기계(pinonly.go)는 비어 있는 게 뜻대로 — 알리지 않는다
+		if fr <= 0 || machPinned(m) {
 			continue
 		}
 		var x Row
