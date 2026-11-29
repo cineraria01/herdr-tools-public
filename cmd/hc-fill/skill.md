@@ -28,7 +28,7 @@
 - `hc-fill state --json` — 한 장에 기계·대기열·레인·병합·배포·손잡이·사건. 지문(fingerprint)이 같으면 다시 볼 필요 없다. 기본은 움직이는 것만(숨긴 수 hidden), 전체는 `--all`. 칸: docs/ops/state.md
 - `hc-fill ls --json` — 대기열 줄마다(칸: docs/ops/agents.md). 사람용 표는 `hc-fill ls`.
 - `hc-fill status` — 레인마다 단계·기계·예상, 끝에 기계 줄과 병합기.
-- `hc-fill machine --json` — 기계마다 부하·자리·조정·안 띄운 까닭.
+- `hc-fill machine --json` — 기계마다 부하·자리·조정·안 띄운 까닭. `outside`(줄 「대기열 밖 m」)·`resting`은 자리에 안 드는 에이전트 수이지 부하의 까닭이 아니다(대개 쉬는 지휘·점검 세션) — 부하는 그 기계에서 도는 레인·검증부터 본다.
 - `hc-fill journal --json --since 2h` — 누가 무엇을 왜 바꿨는지(되돌리는 명령 포함).
 - `hc-fill knob ls --json` — 손잡이 지금 값·출처.
 - 한 바퀴 미리 보기: `hc-fill run --dry-run`(아무것도 안 띄움).

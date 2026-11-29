@@ -32,7 +32,7 @@ func launchRows() {
 	tickMark("upstream")
 	upstreamTick() // 판이 바뀐 기계에 실물 점검 한 대씩(upstream.go — 조각의 probe upstream 줄)
 	NDOLD, NDNOW = readLines(DATA+"/need.tsv"), nil
-	ELIST, UPNOW, ECAPHIT, ECAPM, PINNOW = "", "", false, "", nil
+	ELIST, UPNOW, ECAPHIT, ECAPM, PINNOW, TURNNOW = "", "", false, "", nil, nil
 	SEENOFF = nil
 	for _, r := range readRows(DATA + "/seen.tsv") {
 		if r.F(snMach) != "" && r.F(snMach) != LOCAL && !connHas(r.F(snMach)) {
@@ -70,6 +70,7 @@ func launchRows() {
 			}
 		}
 		pinSave(time.Now())
+		turnSave()
 	}
 	loadEnd(time.Now())
 	tickMark("ownfinish")
@@ -329,7 +330,10 @@ func waitRow(r Row) {
 	}
 	STACK, STREF = "", ""
 	if after != "-" {
-		if ar := afterOK(name, prj, after); ar != 0 && (ar != 1 || !stackPick(r)) { // 쌓아 띄움이면 이어 띄운다(stack.go)
+		ar := afterOK(name, prj, after)
+		if ar == 0 || ar == 1 && stackPick(r) { // 쌓아 띄움이면 이어 띄운다(stack.go)
+			TURNNOW = append(TURNNOW, Row{name, rid}) // 띄울 차례 — advise·치우침이 이 판정만 본다(turn.go)
+		} else {
 			if ar == 1 && em.Src == srcNew && dash(em.Early) == "-" {
 				ELIST += "," + name + "=" + bBranch
 			}
@@ -507,6 +511,7 @@ func earlyRows() {
 			ECAPHIT, ECAPM = true, ECAPM+","+only
 			continue
 		}
+		TURNNOW = append(TURNNOW, Row{name, rid}) // 먼저 띄울 차례 — 선행이 아직이어도 이 바퀴가 띄운다(turn.go)
 		if why, b := briefBad(brief); b {
 			say("실패 %s: 지시문을 읽지 못함(%s): %s", name, why, brief)
 			continue

@@ -78,6 +78,9 @@ func skLaunch(t *testing.T, on bool, ef string) {
 		s.q = append(s.q, s.q[0].Set(qName, "B").Set(qAfter, "A").Set(qState, "wait").Set(qMach, "-").Set(qAddr, "-").Set(qBrief, brief).Set(qRID, "r1-1-9").Set(qEarly, ef))
 		os.WriteFile(Q, []byte(rowsText(s.q)), 0o644)
 		out := skRound(t)
+		if got := inTurn("B", "r1-1-9"); got != on { // 띄울 차례 기록도 띄우는 쪽 판정 그대로 — 쌓아 띄움이면 차례, 끄면 아님(ht-skew-in-turn)
+			t.Errorf("손잡이 %v: turn.tsv의 B %v", on, got)
+		}
 		b := qrow("B")
 		stk, _ := os.ReadFile(logd + "/stack.log")
 		if !on {

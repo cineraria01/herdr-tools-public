@@ -105,7 +105,7 @@
 | `machines[].load_per_core` | 코어당 부하 |
 | `machines[].live` | 자리를 쓰는 에이전트 수 — 대기열이 띄워 지금 일하는 것([자리 세기](../hc-fill/slots.md)) |
 | `machines[].resting` | 자리에 안 드는 쉬는(done·idle) 대기열 터미널 수(감사·착지·다시 넣기 기다림) — 옛 기록이면 `null` |
-| `machines[].outside` | 자리에 안 드는 대기열 밖 에이전트 수(사람·지휘 세션·손으로 띄운 레인·루프 — 상태를 보내는 터미널) — 옛 기록이면 `null` |
+| `machines[].outside` | 자리에 안 드는 대기열 밖 에이전트 수(사람·지휘 세션·손으로 띄운 레인·루프 — 상태를 보내는 터미널) — 옛 기록이면 `null`. 에이전트 수이지 부하의 까닭이 아니다(대개 쉬는 세션) — 부하는 그 기계에서 도는 레인·검증부터 본다 |
 | `machines[].seats` | 자리 상한 |
 | `machines[].lanes` | hc-fill이 띄운 레인 수 |
 | `machines[].verifies` | 도는 저장소 검증 수(레인·추측·착지 검증 합친 검증 나무 수, `hc-lane merger --spec-idle`과 같은 셈, 부하와 같은 때 읽음) |

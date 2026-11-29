@@ -50,14 +50,16 @@ func TestSkewWaitToCool(t *testing.T) {
 	}
 }
 
-// 띄울 차례가 아닌 줄(거절·겹침·단독·대기 줄 선행)은 옮길 일로 세지 않는다
+// 띄울 차례가 아닌 줄(거절·겹침·단독·선행 판정이 세운 줄 PredHold)은 옮길 일로 세지 않는다. 선행이 있어도 띄우기 바퀴가 띄울 차례로 본
+// 줄(PredHold 거짓 — 선행이 다 들어감·쌓아 띄움)은 센다: 선행이 대기열 어디에 있는지는 여기서 다시 보지 않는다(ht-skew-in-turn)
 func TestSkewMovableNotReady(t *testing.T) {
 	free, hot := map[string]int{"h": 1}, map[string]bool{"h": true}
 	ws := []Wait{
 		{Lane: "rj", Reject: "x"}, {Lane: "fr", Front: "y"}, {Lane: "so", Solo: true},
-		{Lane: "head"}, {Lane: "kid", After: []string{"head@p"}},
+		{Lane: "head"}, {Lane: "kid", After: []string{"head@p"}, PredHold: true},
+		{Lane: "run", After: []string{"up@p"}, PredHold: true}, {Lane: "done", After: []string{"x@p"}},
 	}
-	if got := strings.Join(SkewMovable(ws, free, hot), ","); got != "head" {
+	if got := strings.Join(SkewMovable(ws, free, hot), ","); got != "head,done" {
 		t.Fatalf("옮길 줄: %q", got)
 	}
 }

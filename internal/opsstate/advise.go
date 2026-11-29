@@ -100,6 +100,7 @@ type Wait struct {
 	Lane, Project string
 	AgeS          *int     // 넣은 뒤 초(모르면 nil — 문턱을 적용하지 않는다)
 	After         []string // 선행(「이름」 또는 「이름@프로젝트」)
+	PredHold      bool     // 선행 때문에 띄울 차례가 아님 — 띄우기 바퀴의 선행 판정이 띄울 차례로 보지 않았다(아직·판정 못 함·기록 없음)
 	Front         string   // 겹침 앞 레인
 	Behind        bool     // Front는 떠 있는 레인이 아니라 줄 차례가 앞선 겹침 대기 줄(overlap.tsv 6칸 「줄」)
 	Keys          []string // 겹치는 파일·폴더(overlap.tsv — 두 개까지만 적힌다)
@@ -482,25 +483,16 @@ func VerNote(v, g *int) string {
 	return fmt.Sprintf(" · 검증 %d", *v)
 }
 
-// SkewMovable: 치우침을 옮길 수 있는 대기 줄 — 띄울 차례인 줄(거절·겹침·단독·대기 줄 선행이 아님) 가운데 자리가 남는 후보
+// SkewMovable: 치우침을 옮길 수 있는 대기 줄 — 띄울 차례인 줄(거절·겹침·단독·PredHold 아님) 가운데 자리가 남는 후보
 // (Can ∩ free, Can nil이면 모든 기계)가 있고 그 후보가 모두 hot인 줄. 한가하거나 부하 모르는 후보가 하나라도 있으면 배정이
 // 코어당 부하 낮은 차례로 그쪽에 보내니 옮길 것이 없다. 자리 남는 후보가 없는 줄은 어디로 갈지 아직 모른다(항목 없음).
 // ponytail: 부하 모르는 후보를 한가함 쪽으로 본다 — 배정(loadOrder)은 모르는 기계를 설정 차례 자리에 두니 그 차례가 hot 앞이 아니면 hot에 갈 수 있다
 func SkewMovable(waits []Wait, free map[string]int, hot map[string]bool) []string {
-	inWait := map[string]bool{}
-	for _, w := range waits {
-		inWait[w.Lane] = true
-	}
 	var o []string
 next:
 	for _, w := range waits {
-		if w.Reject != "" || w.Front != "" || w.Solo {
+		if w.Reject != "" || w.Front != "" || w.Solo || w.PredHold {
 			continue
-		}
-		for _, a := range w.After {
-			if inWait[afterName(a)] {
-				continue next
-			}
 		}
 		n := 0
 		for m, k := range free {
