@@ -34,7 +34,13 @@ const (
 	OpsFillPR    = "hc-fill-pr"
 	OpsAgent     = "hc-fill-agent"
 	OpsDayHealth = "hc-fill-health"
-	mergerKeyPre = "hf:merger:" // merger-<프로젝트> 사건의 키 머리 — 진짜 레인 merger-alive 같은 이름과 가르는 것은 이름이 아니라 이것
+	// NAS 공용 자료 정리(hc-sweep nas.go — docs/hc-sweep/nas-lifecycle.md)
+	OpsNasFail    = "hc-nas-fail"
+	OpsNasVerify  = "hc-nas-verify"
+	OpsNasUnknown = "hc-nas-unknown"
+	OpsNasExpire  = "hc-nas-expire"
+	OpsNasQuota   = "hc-nas-quota"
+	mergerKeyPre  = "hf:merger:" // merger-<프로젝트> 사건의 키 머리 — 진짜 레인 merger-alive 같은 이름과 가르는 것은 이름이 아니라 이것
 	// AdviseAgentKey: 조치 방식 운영 에이전트가 맡을 손댈 것만 든 hc-fill-advise 사건의 키 머리(뒤에 초) — watch가 지휘에 묶음으로(coord-digest)
 	AdviseAgentKey = "hf:advise:agent:"
 	// AdviseRefKey: 레인 주인 지휘에게만 보낸 손댈 것을 다른 지휘에게 참고로 알리는 hc-fill-advise 사건의 키 머리(뒤에 초) — 묶음으로(ht-advise-claim)
@@ -66,6 +72,11 @@ var Ops = []Op{
 	{OpsFillPR, "hc-fill knob ls"},
 	{OpsAgent, "hc-fill agent status"},
 	{OpsDayHealth, "hc-lane stats --all --since 1d"},
+	{OpsNasFail, "hc-sweep --dry-run"},
+	{OpsNasVerify, "hc-sweep --dry-run"},
+	{OpsNasUnknown, "hc-sweep --dry-run"},
+	{OpsNasExpire, "hc-sweep --dry-run"},
+	{OpsNasQuota, "hc-sweep --dry-run"},
 }
 
 // OpOf: 레인 칸·키 칸으로 본 운영 사건(종류 칸 없는 옛 줄도). 아니면 false.

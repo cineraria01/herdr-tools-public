@@ -330,6 +330,9 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--upstream" { // 판 기록 보기(upstream.go — 읽기만)
 		os.Exit(upstreamPrint(upstream.Path()))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--nas" { // NAS 단계 A·C(nas.go — 쓸기 잠금과 따로, nas.lock)
+		os.Exit(nasMain(run))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--upstream-probe" { // 실물 점검(upstreamprobe.go — 쓸기 잠금과 따로)
 		os.Exit(probeMain(os.Args[2:]))
 	}
@@ -407,6 +410,7 @@ func sweepMain(args []string) int {
 	kv := knobVals(time.Now()) // 손잡이는 쓸기마다 한 번(닫는 문턱·상주 판 점검 유예)
 	healthRun(*dry, run, graceFrom(kv), knobMinutes(kv, "sweep_test_orphan"))
 	egoRun(*dry, run, knobMinutes(kv, "sweep_ego_idle")) // 주인 없이 남은 ego 작업 공간(ego.go)
+	defer nasSweep(*dry, run, kv)                        // NAS 단계(nas.go): 바퀴 끝에 B만 그 자리에서, A·C는 hc-sweep --nas로 띄우고 안 기다림
 	ls, err := hc("ls")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hc-sweep: hc ls 실패:", err)

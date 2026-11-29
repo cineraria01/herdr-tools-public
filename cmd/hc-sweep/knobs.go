@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"herdr-tools/internal/gitx"
@@ -30,13 +31,30 @@ func graceFrom(vals map[string]string) time.Duration {
 
 // knobMinutes: 분 손잡이 name의 값(없거나 범위 밖이면 기본)
 func knobMinutes(vals map[string]string, name string) time.Duration {
+	return time.Duration(knobInt(vals, name)) * time.Minute
+}
+
+// knobVal: 손잡이 name의 값(없거나 범위 밖이면 기본)
+func knobVal(vals map[string]string, name string) string {
 	d, _ := knob.Find(name)
 	v, ok := vals[d.Name]
 	if !ok || d.Check(v) != nil {
 		v = d.Default
 	}
-	n, _ := strconv.Atoi(v)
-	return time.Duration(n) * time.Minute
+	return v
+}
+
+func knobInt(vals map[string]string, name string) int {
+	n, _ := strconv.Atoi(knobVal(vals, name))
+	return n
+}
+
+// knobList: 목록 손잡이의 이름들(「-」 = 없음)
+func knobList(vals map[string]string, name string) []string {
+	if v := knobVal(vals, name); v != "-" && v != "" {
+		return strings.Split(v, ",")
+	}
+	return nil
 }
 
 // knobVals: 이번 쓸기에 살아 있는 손잡이 값(이름 → 값) — 한 번 읽어 닫는 문턱과 상주 판 점검이 함께 쓴다

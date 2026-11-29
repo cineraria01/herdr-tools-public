@@ -92,6 +92,8 @@ func TestOpsNamesInCode(t *testing.T) {
 		regexp.MustCompile(`hcLaneReport\([^,]+, [^,]+, "([a-z][a-z-]*)"(\+\w+)?,`),
 		regexp.MustCompile(`aesc\("([a-z][a-z-]*)"(\+\w+)?,`),
 		regexp.MustCompile(`laneReport\(r, lane, "([a-z][a-z-]*)"`),
+		regexp.MustCompile(`streakAlert\([^\n]*, "([a-z][a-z-]*)", "`), // hc-sweep 연속 실패 알림(이름 다음 칸은 화면 줄 머리)
+		regexp.MustCompile(`c\.alert\("[^"]+", "([a-z][a-z-]*)"`),      // hc-sweep NAS 단계(nas.go)
 	}
 	fs, err := filepath.Glob("../../cmd/*/*.go")
 	if err != nil {

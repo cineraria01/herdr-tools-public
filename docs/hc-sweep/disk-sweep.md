@@ -17,4 +17,5 @@
   go는 쓰는 항목의 mtime을 1시간마다 새로 하니 go가 돌아도 지운다 — Go 자체 정리(5일 안 쓴 항목)와 같은 꼴이고, 캐시 통째 비우기(`go clean -cache`)는 하지 않는다(도는 빌드가 깨진다).
   한 일은 closed.log 「Go 캐시 줄임(N시간 넘게 안 씀)」에 자리·개수·크기·남은 여유, 지웠는데도 문턱 아래면 위 알림.
   (2026-11-26 mini-m4 `~/.cache/go-build` 48GB·여유 8.2GB — 저장소 검증·추측·워커 착지로 하루 40GB 넘게 늘었다. 그전 용량 상한 방식 `sweep.gocache_gb`는 go가 돌면 건너뛰어 일하는 워커에서는 돌지 않았고, `GOCACHE`가 없으면 `~/Library/Caches/go-build`를 「옛 자리」로 통째 비웠다 — 둘 다 걷었다.)
+  NAS로 옮겨 기계의 중복 자료(`.qa` 날짜 폴더·받은 사본)를 줄이는 쓸기는 [NAS 공용 자료 정리](nas-lifecycle.md).
   시험 `tests/util/hcsweepdisk_test.go`(열린 경로는 가짜 lsof — 진짜 lsof 속도에 기대지 않는다)·`cmd/hc-sweep/lsofbound_test.go`.

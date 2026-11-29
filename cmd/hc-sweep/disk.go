@@ -165,6 +165,13 @@ func sweepTmp(base string, hours float64, limit time.Duration, dry bool, r runne
 // 지휘가 알게. 표식 <상태>/hc-sweep/tmp-skip「<횟수><탭><처음 시각><탭><보냄 0|1>」, lsof가 되면 지워 다음 연속을 새로 센다.
 // 키는 처음 시각 — 보낸 뒤 표식을 못 고쳐 다시 보내도 hc-lane이 같은 키를 거른다. dry-run·n<=0이면 아무것도 안 함
 func tmpSkipAlert(state string, failed bool, n int, dry bool, lane string, r runner) {
+	streakAlert(state, failed, n, dry, lane, "hc-sweep-tmp-skip", "임시 찌꺼기 건너뜀", func(count int, first string) string {
+		return fmt.Sprintf("임시 찌꺼기 쓸기가 %d바퀴 잇달아 건너뜀(lsof 실패·상한 넘김, %s부터) — 이 기계의 임시 폴더 정리가 꺼진 셈", count, first)
+	}, r)
+}
+
+// streakAlert: 같은 실패가 n바퀴 잇달면 사건 name 한 번(tmpSkipAlert 꼴 — NAS 단계 실패 hc-nas-fail도 쓴다). what은 화면 줄 머리
+func streakAlert(state string, failed bool, n int, dry bool, lane, name, what string, text func(count int, first string) string, r runner) {
 	if dry || n <= 0 {
 		return
 	}
@@ -185,11 +192,11 @@ func tmpSkipAlert(state string, failed bool, n int, dry bool, lane string, r run
 	}
 	count++
 	if count >= n && !sent {
-		msg := fmt.Sprintf("임시 찌꺼기 쓸기가 %d바퀴 잇달아 건너뜀(lsof 실패·상한 넘김, %s부터) — 이 기계의 임시 폴더 정리가 꺼진 셈", count, first)
-		if sent = laneReport(r, lane, "hc-sweep-tmp-skip", msg, "hc-sweep-tmp-skip:"+first); sent {
-			fmt.Println("임시 찌꺼기 건너뜀 알림:", msg)
+		msg := text(count, first)
+		if sent = laneReport(r, lane, name, msg, name+":"+first); sent {
+			fmt.Println(what+" 알림:", msg)
 		} else {
-			fmt.Println("임시 찌꺼기 건너뜀 알림 실패(hc-lane report) — 다음 바퀴에 같은 키로 다시")
+			fmt.Println(what + " 알림 실패(hc-lane report) — 다음 바퀴에 같은 키로 다시")
 		}
 	}
 	mark := "0"

@@ -176,3 +176,43 @@
 - 받으면: 어제와 견주고, 숫자가 튀면 `hc-lane stats --all --since 1d --by project`·`--daily 7`로 어디서 튀었는지 본다. 끄려면 `hc-fill knob set health_at - --why <까닭>`.
 - 사람에게: 아침 보고로 그대로 옮긴다(판단할 것은 없다).
 - 다음: `hc-lane stats --all --since 1d`
+
+## hc-nas-fail
+
+- 뜻: 그 기계 hc-sweep의 NAS 단계(쓸기 잠금 밖 `hc-sweep --nas` — 기계 쪽 보관·NAS 보관 기한)가 `sweep.nas_fail_alert`번(기본 3) 잇달아 실패했다 — NAS가 안 닿거나 rclone이 실패해 그동안 기계 쪽·NAS 쪽 모두 아무것도 안 지웠다([NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md)). 글에 원격·기계·처음 시각이 있다.
+- 흔한 까닭: Tailscale·NAS가 꺼짐, rclone.conf의 `[nas]` 암호가 바뀜, 공유 폴더 이름이 바뀜.
+- 받으면: 그 기계에서 `hc-sweep --dry-run`과 rclone으로 공유 폴더 목록을 본다. 연결이 돌아오면 다음 바퀴가 이어 하고 표식이 지워진다.
+- 사람에게: NAS 계정·공유 폴더·암호를 바꿔야 할 때.
+- 다음: `hc-sweep --dry-run`
+
+## hc-nas-verify
+
+- 뜻: 기계 쪽 보관에서 올린 tar를 NAS에서 다시 읽은 sha256이 로컬과 다르거나, NAS에 같은 이름이 다른 체크섬으로 이미 있다(`막힘`, 키는 기계·저장소·날짜) — 로컬 `.qa/<날짜>/`는 그대로 뒀다([NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md)).
+- 흔한 까닭: 전송 중 깨짐, 다른 기계·사람이 같은 이름을 다른 내용으로 올림.
+- 받으면: NAS 쪽 tar를 받아 그 `.tar.sha256`·`.files.sha256`과 대조하고, 어느 쪽이 맞는지 본 뒤 NAS 쪽을 손으로 지우거나 고친다. 그러면 다음 날 바퀴가 다시 올린다.
+- 사람에게: 어느 쪽이 맞는지 모를 때(지우지 않는다).
+- 다음: `hc-sweep --dry-run`
+
+## hc-nas-unknown
+
+- 뜻: NAS 보관 기한이 지킬 것·지울 것을 몰라 지우지 않았다(`막힘`) — `KEEP.txt`가 없거나 못 읽거나 꼴이 틀림(키 `hc-nas-unknown:keep:<날>` — 아무것도 안 지움), 등록부(`.catalog/*.tsv`·`deleted.tsv`)에 칸이 틀린 줄(키 `hc-nas-unknown:catalog:<날>` — 아무것도 안 지움), 폴더 묶음의 체크섬목록이 없거나 못 읽거나 비었거나 꼴이 틀림(키 `hc-nas-unknown:sum:<경로 해시>` — 그 묶음만 통째 지킴), 또는 한 저장소의 문서 참조를 모름(개인 설정 `sweep.nas_ref_repo`에 클론이 없음·`git fetch`·`git grep` 실패, 키 `hc-nas-unknown:ref:<저장소>:<날>` — 그 저장소 묶음만 안 지움)([NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md)).
+- 흔한 까닭: KEEP.txt를 아직 안 둠, 다른 레인·사람이 등록부에 칸을 틀리게 적음, 보관 기계에 그 저장소 클론이 없음·자격이 막힘.
+- 받으면: KEEP.txt를 두거나 고치고, 보관 기계의 개인 설정에 `sweep.nas_ref_repo <저장소> <클론 경로> …`를 넣거나 그 클론의 fetch를 고친다.
+- 사람에게: 무엇을 지킬지 정해야 할 때.
+- 다음: `hc-sweep --dry-run`
+
+## hc-nas-expire
+
+- 뜻: NAS 보관 기한 예고(`중간`, 하루 한 번) — 등록부에 있는 묶음 가운데 옮긴날로 기한이 넘은 것을 `.retention/pending-<날짜>.txt`에 적었고 다음 날 이후 실행이 지운다. 글에 개수·크기·문서가 가리켜 지킨 묶음 수·앞 다섯 경로가 있다([NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md)).
+- 흔한 까닭: 날마다 기한이 넘는 자료.
+- 받으면: 남길 것이 있으면 NAS `KEEP.txt`에 경로·glob 한 줄을 더한다(다음 바퀴가 지우지 않는다). 지워진 것은 NAS 휴지통에서 30일 안에 되살린다.
+- 사람에게: 지울 목록에 사용자 자료가 있을 때.
+- 다음: `hc-sweep --dry-run`
+
+## hc-nas-quota
+
+- 뜻: NAS 사용량이 할당량의 `nas_quota_pct`%를 넘어 기한 전이라도 지키지 않는 등록된 qa/ 묶음을 옮긴날 오래된 것부터 80% 아래까지 지웠다(`중간`, 지운 목록), 또는 지울 수 있는 등록된 qa/가 없어 그래도 넘는다(`막힘`, 키 `hc-nas-quota:over:<날>`)([NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md)).
+- 흔한 까닭: media·archive·tools가 커짐, 큰 qa 자료가 몰림.
+- 받으면: `막힘`이면 media·archive에서 지울 것을 사람이 고르거나 할당량을 늘린다(자동으로 안 지운다).
+- 사람에게: `막힘` 전부.
+- 다음: `hc-sweep --dry-run`
