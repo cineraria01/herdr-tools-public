@@ -66,13 +66,17 @@ type Machine struct {
 	Outside *int   `json:"outside"`
 	Health  Health `json:"health"`
 	Steer   string `json:"steer"`
-	SkipWhy string `json:"skip_why"`
+	// SteerTags: Steer의 조정마다 짧은 낱말(자리 n·멈춤·가벼운 일만·지목만 — 웹 상황판 칩, 원문은 Steer). 지문에는 Steer로 이미 든다
+	SteerTags []string `json:"steer_tags"`
+	SkipWhy   string   `json:"skip_why"`
 
 	// MergeVerifies: Verifies 가운데 병합기 검증(추측 일꾼·착지 실행) 수 — 자리·레인상한에는 안 든다(ht-fill-gate-seat). 모름 nil
 	MergeVerifies *int `json:"merge_verifies"`
 	// Cordon: 저장소 읽기 막힘 격리 중이면 그 까닭(cordon.go), 아니면 nil
 	Cordon *Cordon `json:"cordon"`
-	Sys            // 기계 수치·지금 하는 일(sys.go — 웹 상황판)
+	// NoQueue: 설정 machine 줄이 없는 hc 기계(웹 상황판이 보이려고만 — 자리·레인 칸은 nil). advise·지문은 이 기계를 안 본다(ht-web-board-all)
+	NoQueue bool `json:"no_queue"`
+	Sys          // 기계 수치·지금 하는 일(sys.go — 웹 상황판)
 }
 
 // Health: 빈 글 = 모름(json null)
@@ -298,6 +302,9 @@ func Fingerprint(s State) string {
 	h := sha256.New()
 	w := func(a ...any) { fmt.Fprintln(h, a...) }
 	for _, m := range s.Machines {
+		if m.NoQueue { // 대기열 밖 기계(웹 상황판용)의 끊김·조정은 판단 칸이 아니다
+			continue
+		}
 		w("m", m.Name, m.Reach, m.Why, ival(m.Live), ival(m.Seats), ival(m.Lanes), ival(m.LaneCap), ival(m.Free),
 			m.Health.Sleep, m.Health.Keychain, m.Health.Tailscale, m.Steer, noDigits(m.SkipWhy))
 	}
@@ -423,6 +430,11 @@ func Human(w io.Writer, s State) error {
 		if !trim || hl.known() {
 			ht = fmt.Sprintf("  건강 잠자기 %s·키체인 %s·디스크 %s·tailscale %s",
 				or(hl.Sleep, "모름"), or(hl.Keychain, "모름"), fval(hl.DiskFreeGB, "%.0fGB"), or(hl.Tailscale, "모름"))
+		}
+		if m.NoQueue {
+			p("  %s  %s  레인 없음(대기열 기계 아님)%s", m.Name, ld, steer(m))
+			p("  %s %s", strings.Repeat(" ", len(m.Name)), SysNote(m, s.At))
+			continue
 		}
 		p("  %s  %s  에이전트 %s/%s  레인 %s/%s%s  빈 자리 %s%s%s",
 			m.Name, ld, ival(m.Live), ival(m.Seats), ival(m.Lanes), ival(m.LaneCap), VerNote(m.Verifies, m.MergeVerifies), ival(m.Free), ht, steer(m))

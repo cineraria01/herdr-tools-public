@@ -17,6 +17,69 @@ import (
 	"herdr-tools/internal/opsstate"
 )
 
+// stateMachine: 기계 한 줄(stateCollectF) — 연결·조정은 지금, 부하·쓴 자리·까닭은 바퀴 기록. nq(대기열 밖 기계)는 자리·레인 칸 없이 부하만
+// (바퀴와 따로 sysTick이 2분마다 재니 바퀴 끝이 아니라 지금 기준 5분 안의 값). end는 마지막 바퀴 끝(초), lanes는 이번 hc ls로 센 레인 수(모름 nil)
+func stateMachine(mc Machine, nq bool, recs map[string]loadRec, conn []string, connKnown bool, lanes *int, end int64, now time.Time) opsstate.Machine {
+	m := mc.Name
+	tags, steer := machAdjTags(m)
+	if mergeVerifier(m) { // 레인은 멈추고 병합 검증만 받는 기계 — 「멈춤」은 고장으로 읽혔다(2026-11-30 사용자 「병합 검증 전용 유지, 표시만 고침」)
+		for i, t := range tags {
+			if t == "멈춤" {
+				tags[i] = "병합 검증 전용"
+			}
+		}
+	}
+	switch {
+	case m != LOCAL && !connKnown:
+		x := opsstate.MachineUnknown(m, "연결 모름(hc machine ls 못 읽음)")
+		x.Steer, x.SteerTags, x.NoQueue = steer, tags, nq
+		return x
+	case m != LOCAL && !has(conn, m):
+		x := opsstate.MachineUnknown(m, "연결 안 됨")
+		x.Steer, x.SteerTags, x.NoQueue = steer, tags, nq
+		return x
+	}
+	x := opsstate.Machine{Name: m, Reach: "ok", Steer: steer, SteerTags: tags, NoQueue: nq}
+	rec, ok := recs[m]
+	if nq {
+		if ok && rec.l.OK && rec.l.At+stateLoadFresh >= now.Unix() {
+			x.Load1, x.Cores, x.LoadPerCore = ptrF(rec.l.L1), ptrI(rec.l.Cores), ptrF(rec.l.Per())
+		}
+		return x
+	}
+	if c, err := strconv.Atoi(mc.Cap); err == nil {
+		x.Seats = ptrI(c)
+	}
+	if c, err := strconv.Atoi(mc.LCap); err == nil {
+		x.LaneCap = ptrI(c)
+	}
+	x.Lanes = lanes
+	if ok {
+		x.Live, x.SkipWhy = ptrI(rec.used), rec.why
+		x.Resting, x.Outside = ptrN(rec.rest), ptrN(rec.out) // 자리에 안 드는 것(쉬는 대기열 터미널·대기열 밖 에이전트)
+		if rec.freeOK {
+			x.Free = ptrI(rec.free) // advise의 빈 자리 — 그 바퀴 띄우기 판정(machRoom) 그대로
+		}
+		// 마지막 바퀴에 그 기계 부하를 못 읽었으면(loadEnd가 지난 값을 읽은 때와 함께 남긴다) 모름 — 지난 값을 지금 값으로 적지 않는다(감사 atozipa 낮음 2)
+		// ponytail: 「그 바퀴」는 바퀴 끝 5분 안에 읽은 것 — 바퀴가 5분 넘게 걸리면 그 바퀴 값도 모름이 된다
+		if rec.l.OK && rec.l.At+stateLoadFresh >= end {
+			x.Load1, x.Cores, x.LoadPerCore, x.Verifies = ptrF(rec.l.L1), ptrI(rec.l.Cores), ptrF(rec.l.Per()), rec.l.verPtr()
+			x.MergeVerifies = rec.l.gatesPtr()
+		}
+	}
+	return x
+}
+
+// mergeVerifier: 설정 「merger_verifiers <프로젝트> <기계,…>」(병합기 추측 검증 기계 — specverifiers.go)에 든 기계인가
+func mergeVerifier(m string) bool {
+	for _, f := range confRows("merger_verifiers") {
+		if len(f) >= 3 && has(strings.Split(f[2], ","), m) {
+			return true
+		}
+	}
+	return false
+}
+
 // stateSys: 닿은 기계마다 수치(마지막으로 잰 값과 잰 때 — 묵은 정도는 measured_at으로 보인다)와 지금 하는 일
 func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Terminal, termsOK bool, hc *opsstate.Source) {
 	idx := map[string]int{}
@@ -32,6 +95,9 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 		r, ok := recs[m.Name]
 		if !ok || !r.l.Sys.Got {
 			x.SysWhy = "아직 안 잼(바퀴 기록 load.tsv에 수치 없음)"
+			if m.NoQueue && r.why != "" { // 대기열 밖 기계 줄의 까닭 칸은 마지막 재기 시도의 못 잰 까닭(sysm.go loadNoQueueRows)
+				x.SysWhy = r.why
+			}
 			continue
 		}
 		v := r.l.Sys

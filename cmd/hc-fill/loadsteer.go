@@ -297,9 +297,15 @@ func machPaused(m string) bool {
 
 // machAdj: 그 기계의 살아 있는 조정(자리·멈춤) 글. 없으면 빈 글
 func machAdj(m string) string {
+	_, s := machAdjTags(m)
+	return s
+}
+
+// machAdjTags: 조정마다 짧은 낱말(자리 n·멈춤·가벼운 일만·지목만 — 웹 상황판 칩)과 machAdj 글(낱말 + 누가·언제까지·까닭)
+func machAdjTags(m string) ([]string, string) {
 	es, cf := knobEntries(), knobFile()
 	now := time.Now()
-	var o []string
+	var o, tags []string
 	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@"} {
 		e, ok := es[k+m]
 		if !ok || !e.Live(now) { // 손잡이가 없으면 설정 파일에 정해 둔 값
@@ -326,8 +332,9 @@ func machAdj(m string) string {
 			t = "지목만"
 		}
 		o = append(o, fmt.Sprintf("%s(%s · %s · %s)", t, e.By, u, e.Why))
+		tags = append(tags, t)
 	}
-	return strings.Join(o, " ")
+	return tags, strings.Join(o, " ")
 }
 
 func mwhy(m, w string) {
@@ -520,6 +527,7 @@ func loadEnd(now time.Time) {
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%s\t%d\t%d%s\n", m, l1, c, at, x.used, x.cp, dash(flat1(x.why)), x.hotSince, x.sent, ver, x.free, gates,
 			cnt(SREST, m), cnt(SOUT, m), sysCols(x.l.Sys))
 	}
+	b.WriteString(loadNoQueueRows(old, now))
 	if dry {
 		return
 	}

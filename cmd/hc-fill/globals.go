@@ -26,8 +26,9 @@ var (
 	gcLock string // _gc가 쥔 잠금 경로(명령 줄에 보이게 인자로 받는다)
 )
 
-// X: 원격 sh 머리 — 첫 인자 경로의 ~/ 를 그 기계 HOME으로
-const X = `d=$1; shift; case $d in "~/"*) d=$HOME/${d#"~/"} ;; esac; `
+// X: 원격 sh 머리 — 첫 인자 경로의 ~/ 를 그 기계 HOME으로. 인자가 없으면 shift하지 않는다 — dash(리눅스 /bin/sh)는 인자 없는 shift에서
+// 셸을 끝낸다(종료 2, 감사 atpa73i 중간 1 — 부하·수치 조각은 경로 인자 없이 부른다)
+const X = `d=$1; [ $# -eq 0 ] || shift; case $d in "~/"*) d=$HOME/${d#"~/"} ;; esac; `
 
 // HELDW: 자리를 다 셌다(held.tsv를 비우지 않음) — run 신호 고루틴의 끝내기 훅도 읽는다(R-20)
 var HELDW atomic.Bool

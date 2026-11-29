@@ -155,11 +155,12 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 			hterms, htermsOK = l.Terminals, true
 		}
 	}
-	var conn []string
+	var conn, hcms []string // hcms: 등록된 hc 기계 전부(연결 여부 없이 — 설정 machine 줄 없는 기계도 카드를 낸다)
 	connKnown := false
 	hc.Calls++
 	if raw, rc := run("hc", "machine", "ls", "--json"); rc == 0 {
 		conn, connKnown = jsonList(raw, "machines", "name", isConnected)
+		hcms, _ = jsonList(raw, "machines", "name", func(any) bool { return true })
 	}
 	hc.Secs = time.Since(t0).Seconds()
 	var bad []string
@@ -217,47 +218,22 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	predLanded(&f, now) // 겹침 앞 레인 단계 재료(statepred.go)
 
 	// 기계: 설정 machine 차례, 부하·쓴 자리·까닭은 바퀴 기록, 조정은 지금 손잡이
+	// 설정 machine 줄이 없는 기계(이 기계 + 등록된 hc 기계 — 루프 기계·리눅스 서버·Windows 등)는 그 뒤에 보이기만(no_queue — 자리·레인 칸 없음,
+	// advise·지문 밖, ht-web-board-all). 그 수치·부하는 sysTick이 2분마다 잰 load.tsv 줄(sysm.go)
 	recs := loadRecs()
-	for _, mc := range machines() {
-		m := mc.Name
-		steer := machAdj(m)
-		f.Paused[m] = machPaused(m)
-		switch {
-		case m != LOCAL && !connKnown:
-			x := opsstate.MachineUnknown(m, "연결 모름(hc machine ls 못 읽음)")
-			x.Steer = steer
-			s.Machines = append(s.Machines, x)
-			continue
-		case m != LOCAL && !has(conn, m):
-			x := opsstate.MachineUnknown(m, "연결 안 됨")
-			x.Steer = steer
-			s.Machines = append(s.Machines, x)
-			continue
+	ms, nq := machines(), map[string]bool{}
+	for _, m := range noQueueNames(hcms) {
+		ms, nq[m] = append(ms, Machine{Name: m}), true
+	}
+	for _, mc := range ms {
+		if !nq[mc.Name] {
+			f.Paused[mc.Name] = machPaused(mc.Name)
 		}
-		x := opsstate.Machine{Name: m, Reach: "ok", Steer: steer}
-		if c, err := strconv.Atoi(mc.Cap); err == nil {
-			x.Seats = ptrI(c)
-		}
-		if c, err := strconv.Atoi(mc.LCap); err == nil {
-			x.LaneCap = ptrI(c)
-		}
+		var lanes *int
 		if termsOK {
-			x.Lanes = ptrI(laneOn[m])
+			lanes = ptrI(laneOn[mc.Name])
 		}
-		if rec, ok := recs[m]; ok {
-			x.Live, x.SkipWhy = ptrI(rec.used), rec.why
-			x.Resting, x.Outside = ptrN(rec.rest), ptrN(rec.out) // 자리에 안 드는 것(쉬는 대기열 터미널·대기열 밖 에이전트)
-			if rec.freeOK {
-				x.Free = ptrI(rec.free) // advise의 빈 자리 — 그 바퀴 띄우기 판정(machRoom) 그대로
-			}
-			// 마지막 바퀴에 그 기계 부하를 못 읽었으면(loadEnd가 지난 값을 읽은 때와 함께 남긴다) 모름 — 지난 값을 지금 값으로 적지 않는다(감사 atozipa 낮음 2)
-			// ponytail: 「그 바퀴」는 바퀴 끝 5분 안에 읽은 것 — 바퀴가 5분 넘게 걸리면 그 바퀴 값도 모름이 된다
-			if rec.l.OK && rec.l.At+stateLoadFresh >= end {
-				x.Load1, x.Cores, x.LoadPerCore, x.Verifies = ptrF(rec.l.L1), ptrI(rec.l.Cores), ptrF(rec.l.Per()), rec.l.verPtr()
-				x.MergeVerifies = rec.l.gatesPtr()
-			}
-		}
-		s.Machines = append(s.Machines, x)
+		s.Machines = append(s.Machines, stateMachine(mc, nq[mc.Name], recs, conn, connKnown, lanes, end, now))
 	}
 	cds := cordonOnRows() // 격리(cordon.go — 점검 여럿이면 가장 이른 시작·까닭을 「; 」로) — 닿지 않는 기계도 칸은 싣는다
 	for i, x := range s.Machines {

@@ -4,6 +4,8 @@ package main
 // GET 말고 405)·화면에 바깥 자원 없음·/api/state는 이 실행 파일의 「state --json」 그대로·하는 일 고르기·NAS 한 장 읽기
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -12,8 +14,10 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/opsstate"
@@ -264,5 +268,247 @@ func TestNasParse(t *testing.T) {
 	}
 	if n := nasParse("total\t300\n"); n.At != nil || n.Total != nil || n.Why == "" {
 		t.Fatalf("at 없으면 통째로 모름: %+v", n)
+	}
+}
+
+// 대기열 밖 기계 하나 재기(ht-web-board-all): sh 조각이 되면 부하·수치, hc가 sh 없음이라 답하면(이름이 아니라 hc exec 결과로) PowerShell 조각의
+// 「sys …」 한 줄(CRLF), PowerShell도 실패면 모름 + 까닭, 그 밖 실패는 PowerShell을 안 부름
+func TestSysMeasureNoQueue(t *testing.T) {
+	ol, of := LOCAL, sysExecF
+	t.Cleanup(func() { LOCAL, sysExecF = ol, of })
+	LOCAL = "here"
+	nosh := `{"error":{"hint":"","kind":"spawn_failed","message":"cannot start sh: program not found"}}` + "\n"
+	for _, c := range []struct {
+		why               string
+		sh, she, ps       string
+		shrc, psrc        int
+		wantLoad, wantSys bool
+		wantWhy           string
+		wantPS            bool
+		up, memT, diskF   int64
+		cpu               float64
+	}{
+		{"리눅스·macOS sh", "load 0.50 4\nsys 3600 12.5 8000 3000 50000 20000\n", "", "", 0, 0, true, true, "", false, 3600, 8000, 20000, 12.5},
+		{"Windows 꼴", "", nosh, "sys 86400 7.0 34359738368 17179869184 1000202039296 500101019648\r\n", 3, 0, false, true, "", true, 86400, 34359738368, 500101019648, 7},
+		{"Windows PowerShell 실패", "", nosh, "", 3, 1, false, false, "sh 없음 — PowerShell로도 못 잼(종료 1)", true, 0, 0, 0, 0},
+		{"Windows 꼴 틀림", "", nosh, "sys 1 2\r\n", 3, 0, false, false, "sh 없음 — PowerShell로도 못 잼(종료 0)", true, 0, 0, 0, 0},
+		{"연결 실패(sh 없음 아님)", "", `{"error":{"kind":"connect_failed","message":"x"}}`, "", 3, 0, false, false, "재기 실패(hc exec 종료 3)", false, 0, 0, 0, 0},
+	} {
+		ps := false
+		sysExecF = func(m string, argv ...string) (string, string, int) {
+			if m != "srv" {
+				t.Fatalf("%s: 기계 %q", c.why, m)
+			}
+			if argv[0] == "powershell" {
+				ps = true
+				return c.ps, "", c.psrc
+			}
+			if argv[0] != "sh" {
+				t.Fatalf("%s: %v", c.why, argv)
+			}
+			return c.sh, c.she, c.shrc
+		}
+		l, why := sysMeasure("srv")
+		if l.OK != c.wantLoad || l.Sys.Got != c.wantSys || why != c.wantWhy || ps != c.wantPS {
+			t.Errorf("%s: 부하 %v 수치 %v 까닭 %q PowerShell %v", c.why, l.OK, l.Sys.Got, why, ps)
+			continue
+		}
+		if c.wantSys && (l.Sys.Up != c.up || l.Sys.MemT != c.memT || l.Sys.DiskF != c.diskF || l.Sys.CPU != c.cpu) {
+			t.Errorf("%s: 여섯 값 %+v", c.why, l.Sys)
+		}
+	}
+	// PowerShell 조각은 -EncodedCommand(UTF-16LE base64)로 — 풀면 조각 그대로
+	a := winArgs()
+	b, err := base64.StdEncoding.DecodeString(a[len(a)-1])
+	if err != nil || len(b)%2 != 0 {
+		t.Fatalf("인코딩: %v", err)
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	if string(utf16.Decode(u)) != winSnip || a[len(a)-2] != "-EncodedCommand" {
+		t.Fatalf("풀린 조각이 다름: %v", a[:len(a)-1])
+	}
+}
+
+// 설정 machine 줄에 없는 hc 기계(hc machine ls에 등록된 것) → 카드(no_queue)와 수치(sysTick이 잰 load.tsv 줄), 끊긴 것은 모름, Windows 실패는 모름 + 까닭.
+// 자리·레인 칸은 null, 지문·advise는 그 기계를 안 본다(끊겨도 지문이 그대로)
+func TestStateNoQueueMachines(t *testing.T) {
+	mls := `{"machines":[{"name":"w","state":"connected"},{"name":"x","state":"connected"},{"name":"srv","state":"connected"},{"name":"win","state":"connected"},{"name":"off","state":"disconnected"}]}`
+	stFx(t, mls)
+	oc, ol, ot := CONN, LOADS, SYSTRY
+	t.Cleanup(func() { CONN, LOADS, SYSTRY = oc, ol, ot })
+	now := time.Now()
+	// sysTick이 잰 것처럼: srv는 부하·수치, win은 sh 없음 + PowerShell 실패
+	CONN = []string{"w", "x", "srv", "win"}
+	LOADS = map[string]mLoad{"srv": {L1: 0.5, Cores: 4, OK: true, Sys: sysM{Got: true, Up: 3600, CPU: 12.5, MemT: 8000, MemF: 3000, DiskT: 50000, DiskF: 20000}}}
+	SYSTRY = map[string]string{"srv": "", "win": "sh 없음 — PowerShell로도 못 잼(종료 1)"}
+	old, err := os.ReadFile(DATA + "/load.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(DATA+"/load.tsv", append(old, loadNoQueueRows(loadRecs(), now)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := stateCollect(now)
+	by := map[string]opsstate.Machine{}
+	var names []string
+	for _, m := range s.Machines {
+		by[m.Name], names = m, append(names, m.Name)
+	}
+	if strings.Join(names, ",") != "m,w,x,srv,win,off" {
+		t.Fatalf("기계 차례(설정 줄 → 등록된 hc 기계): %v", names)
+	}
+	if v := by["srv"]; !v.NoQueue || v.Reach != "ok" || v.MeasuredAt == nil || *v.CPUPct != 12.5 || *v.MemFree != 3000 || v.LoadPerCore == nil || *v.LoadPerCore != 0.125 ||
+		v.Seats != nil || v.Lanes != nil || v.Free != nil || v.Work == nil {
+		t.Errorf("설정에 없는 닿은 기계: %+v", v)
+	}
+	if v := by["win"]; !v.NoQueue || v.Reach != "ok" || v.MeasuredAt != nil || v.SysWhy != "sh 없음 — PowerShell로도 못 잼(종료 1)" {
+		t.Errorf("Windows 실패는 모름 + 까닭: %+v %q", v.Sys, v.SysWhy)
+	}
+	if v := by["off"]; !v.NoQueue || v.Reach != "unknown" || v.Why != "연결 안 됨" {
+		t.Errorf("끊긴 등록 기계: %+v", v)
+	}
+	if by["w"].NoQueue || by["m"].NoQueue {
+		t.Error("설정 줄 기계는 no_queue 아님")
+	}
+	// 지문·advise 밖: 대기열 밖 기계가 끊기거나 붙어도 지문이 같고, 끊긴 기계 항목이 없다
+	s2 := s
+	s2.Machines = append([]opsstate.Machine(nil), s.Machines...)
+	s2.Machines[5] = opsstate.Machine{Name: "off", Reach: "ok", NoQueue: true}
+	if opsstate.Fingerprint(s) != opsstate.Fingerprint(s2) {
+		t.Error("대기열 밖 기계가 지문을 바꿈")
+	}
+	for _, it := range opsstate.Advise(s, opsstate.Facts{}, opsstate.Thresholds{}) {
+		if strings.Contains(it.What+it.Evidence, "off") || strings.Contains(it.What+it.Evidence, "srv") {
+			t.Errorf("advise가 대기열 밖 기계를 봄: %+v", it)
+		}
+	}
+	// 다음 바퀴 재기 간격: 이번에 시도한 기계는 시도 때가 남아 2분 안에는 다시 안 잰다(Windows 실패도 바퀴마다 부르지 않게)
+	r := loadRecs()
+	if r["win"].sent < now.Unix() || r["win"].why == "" || r["srv"].l.Sys.At != now.Unix() {
+		t.Errorf("시도 때·까닭·잰 때: %+v %+v", r["win"], r["srv"].l.Sys)
+	}
+}
+
+// 감사 atpa73i 중간 1: 원격 머리 X + 부하·수치 조각을 인자 없이(sysMeasure·sysTick·cordon의 꼴) dash(리눅스 /bin/sh)로 돌려도 load·sys 두 줄.
+// 인자 없는 shift에 dash가 셸을 끝냈다(종료 2). dash가 없는 기계는 그 기계 sh로 같은 꼴을 돌린다
+func TestSysSnipDashNoArgs(t *testing.T) {
+	sh := "sh"
+	if p, err := exec.LookPath("dash"); err == nil {
+		sh = p
+	} else if _, err := os.Stat("/bin/dash"); err == nil {
+		sh = "/bin/dash"
+	}
+	for _, args := range [][]string{{"_"}, {"_", "-"}} {
+		out, err := exec.Command(sh, append([]string{"-c", X + sysOnlySnip}, args...)...).CombinedOutput()
+		if l := loadParse(string(out)); err != nil || !l.OK || !l.Sys.Got {
+			t.Fatalf("%s 인자 %v: %v %q", sh, args[1:], err, out)
+		}
+	}
+	t.Logf("셸 %s", sh)
+}
+
+// 감사 atpa73i 낮음 2·1: sysTick은 대기열 밖 기계를 2분(sysEvery)에 한 번만 잰다(실패해도 시도 때로), 연결 안 된 기계는 안 잰다.
+// 끊긴 지 하루(noQueueKeep) 넘은 줄은 load.tsv에서 빠진다
+func TestSysTickNoQueueInterval(t *testing.T) {
+	setData(t)
+	ol, oc, od, ocf, ox, ot, ols := LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS
+	t.Cleanup(func() { LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS = ol, oc, od, ocf, ox, ot, ols })
+	LOCAL, dry = "here", false
+	confLines = []string{"local here", "machine here 3 - -", "repo p here /x"} // 이 기계는 저장소 줄이 있어 sysTick이 따로 안 잰다
+	CONN = []string{"srv", "win"}                                              // gone은 연결 안 됨
+	calls := map[string]int{}
+	var mu sync.Mutex
+	sysExecF = func(m string, argv ...string) (string, string, int) {
+		mu.Lock()
+		calls[m]++
+		mu.Unlock()
+		if m == "win" {
+			return "", "", 3
+		}
+		return "load 0.50 4\nsys 3600 12.5 8000 3000 50000 20000\n", "", 0
+	}
+	write := func(now time.Time) {
+		if err := os.WriteFile(DATA+"/load.tsv", []byte(loadNoQueueRows(loadRecs(), now)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ { // 두 바퀴 — 두 번째는 2분 안
+		LOADS = map[string]mLoad{}
+		sysTick()
+		write(time.Now())
+	}
+	if calls["srv"] != 1 || calls["win"] != 1 || calls["gone"] != 0 || calls["here"] != 0 {
+		t.Fatalf("2분 안 두 바퀴: 부름 %v (srv·win 한 번씩, gone·here 0)", calls)
+	}
+	// 끊긴 지 하루 넘은 줄은 빠지고, 하루 안이면 남는다
+	CONN = []string{"srv"}
+	LOADS, SYSTRY = map[string]mLoad{}, map[string]string{}
+	write(time.Now().Add(noQueueKeep / 2 * time.Second))
+	if r := loadRecs(); r["win"].m != "win" {
+		t.Fatalf("하루 안 끊긴 줄은 남음: %v", r)
+	}
+	write(time.Now().Add(2 * noQueueKeep * time.Second))
+	if r := loadRecs(); r["win"].m != "" || r["srv"].m != "srv" {
+		t.Fatalf("하루 넘게 끊긴 줄은 빠짐, 연결된 줄은 남음: %v", r)
+	}
+}
+
+// 멈춘 기계가 병합기 추측 검증 기계(설정 merger_verifiers)면 칩 낱말은 「병합 검증 전용」, 아니면 「멈춤」 — 까닭 글을 훑지 않는다
+// (2026-11-30 사용자 「병합 검증 전용 유지, 표시만 고침」 — mini-m6-3의 「멈춤」을 고장으로 봤다)
+func TestStatePausedMergeVerifierTag(t *testing.T) {
+	stFx(t, `{"machines":[{"name":"w","state":"connected"},{"name":"x","state":"connected"}]}`)
+	confLines = append(confLines, "merger_verifiers app x,y")
+	now := time.Now()
+	for _, a := range [][]string{{"pause@x", "1", "--why", "레인 안 받음"}, {"pause@w", "1", "--why", "병합 검증 전용으로 쓰자"}} { // w의 까닭 글에 낱말이 있어도 설정 사실만 본다
+		if err := knobSet(a, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	knobOnce, knobES = sync.Once{}, nil
+	by := map[string]opsstate.Machine{}
+	for _, m := range stateCollect(now).Machines {
+		by[m.Name] = m
+	}
+	if g := by["x"].SteerTags; len(g) != 1 || g[0] != "병합 검증 전용" || !strings.Contains(by["x"].Steer, "멈춤(") {
+		t.Errorf("병합 검증 기계의 멈춤: %q (원문 %q)", g, by["x"].Steer)
+	}
+	if g := by["w"].SteerTags; len(g) != 1 || g[0] != "멈춤" {
+		t.Errorf("병합 검증 기계 아닌 멈춤: %q", g)
+	}
+	if !strings.Contains(webPage, `!tags.includes("병합 검증 전용")`) {
+		t.Error("화면이 「병합 검증 전용」 기계에 「병합 검증」 칩을 겹쳐 냄")
+	}
+}
+
+// 칩 글은 조정마다 짧은 낱말(20자 안), 원문(긴 손잡이 까닭)은 steer — 화면은 칩에 steer_tags, title에 steer
+func TestMachAdjTagsShort(t *testing.T) {
+	stFx(t, `{"machines":[]}`)
+	long := "2026-11-27 사용자 『병합 검증 전용 기계로 쓰자 — 레인은 안 띄우고 병합기 추측 검증만 받는다』 지휘 결정"
+	now := time.Now()
+	for _, a := range [][]string{{"pause@x", "1", "--why", long}, {"seats@x", "1", "--why", long}} {
+		if err := knobSet(a, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	knobOnce, knobES = sync.Once{}, nil
+	tags, full := machAdjTags("x")
+	if len(tags) != 2 || full != machAdj("x") || !strings.Contains(full, long) {
+		t.Fatalf("낱말 %q 원문 %q", tags, full)
+	}
+	for _, g := range tags {
+		if n := len([]rune(g)); n > 20 || strings.Contains(g, "사용자") {
+			t.Errorf("칩 글이 김(%d자): %q", n, g)
+		}
+	}
+	for _, want := range []string{"x.steer_tags", `title="${esc(full)}"`, "text-overflow: ellipsis", "자리 · 레인 없음"} {
+		if !strings.Contains(webPage, want) {
+			t.Errorf("화면에 %q 없음", want)
+		}
+	}
+	if strings.Contains(webPage, "${esc(x.steer)}</span>") {
+		t.Error("칩에 손잡이 원문을 통째로 씀")
 	}
 }

@@ -386,6 +386,9 @@ func machineItems(s State, f Facts, free map[string]int, th Thresholds, live map
 	var hot, cool []string
 	hotSet := map[string]bool{}
 	for _, m := range s.Machines {
+		if m.NoQueue { // 대기열 밖 기계(웹 상황판용) — 끊김·치우침은 손댈 것이 아니다
+			continue
+		}
 		if m.Cordon != nil {
 			o = append(o, cordonItem(m))
 		}

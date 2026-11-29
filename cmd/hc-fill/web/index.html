@@ -67,7 +67,8 @@ h2 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; le
 .mc[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .mc .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mc .nm { font-family: var(--mono); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
-.role { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 3px; padding: 1px 6px; }
+.role { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 3px; padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .adj { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .pill { margin-left: auto; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
 .pill.ok { color: var(--ok); background: var(--ok-bg); }
 .pill.warn { color: var(--warn); background: var(--warn-bg); }
@@ -214,16 +215,30 @@ function meter(label, used, total, lvl, text) {
   if (!has(used) || !has(total) || total <= 0) return `<div class="mt unk"><span class="lb">${label}</span><span class="bar"></span><span class="vl">모름</span></div>`;
   return `<div class="mt ${lvl}"><span class="lb">${label}</span><span class="bar"><i style="width:${Math.min(100, used / total * 100).toFixed(1)}%"></i></span><span class="vl">${text}</span></div>`;
 }
+// 칩: 상태 한 장이 아는 사실의 짧은 낱말만(격리·조정 낱말 steer_tags·병합 검증) — 원문은 title(마우스 올림)과 카드를 눌렀을 때 아래 한 줄.
+// 대기열 밖 기계(no_queue)는 자리 칸에 「레인 없음」
+function chips(x) {
+  const c = [];
+  if (x.cordon) c.push(["격리", x.cordon.why]);
+  const tags = x.steer_tags || [];
+  tags.forEach((t) => c.push([t, x.steer]));
+  if (!tags.includes("병합 검증 전용") && (x.merge_verifies > 0 || (x.work || []).some((w) => w.kind === "merge"))) c.push(["병합 검증", "병합기 검증이 이 기계에서 도는 중"]);
+  return c;
+}
 function card(x) {
   const pillTxt = { ok:"정상", warn:"주의", crit:"위험", unk:"모름" }[x.lvl];
-  const role = x.cordon ? `<span class="role">격리</span>` : x.steer ? `<span class="role">${esc(x.steer)}</span>` : "";
-  const head = `<div class="hd"><span class="nm">${esc(x.name)}</span>${role}<span class="pill ${x.lvl}">${pillTxt}</span></div>`;
+  const cs = chips(x);
+  const role = cs.map(([t, full]) => `<span class="role" title="${esc(full)}">${esc(t)}</span>`).join("");
+  const adj = pick === x.name ? cs.filter(([t, full]) => full && full !== t).map(([, full]) => full).filter((v, i, a) => a.indexOf(v) === i)
+    .map((full) => `<div class="adj">${esc(full)}</div>`).join("") : "";
+  const head = `<div class="hd"><span class="nm">${esc(x.name)}</span>${role}<span class="pill ${x.lvl}">${pillTxt}</span></div>${adj}`;
   if (x.reach !== "ok") return `<button class="mc unreach" data-n="${esc(x.name)}" aria-pressed="${pick === x.name}">${head}<div class="why">${esc(x.why || "닿지 않음")} — CPU·메모리·SSD 모름</div></button>`;
   const spec = [has(x.cores) ? x.cores + "코어" : "", has(x.mem_total) ? gb(x.mem_total) : ""].filter(Boolean).join(" · ");
   const measured = has(x.measured_at) ? `${dur(ago(x.measured_at))} 전에 잼` : "수치 모름";
   const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
   const ssdUsed = has(x.disk_total) && has(x.disk_free) ? x.disk_total - x.disk_free : null;
-  const seats = has(x.seats) ? `<div class="seats">자리 <span class="s" aria-hidden="true">${"●".repeat(Math.min(x.live || 0, x.seats))}${"○".repeat(Math.max(0, x.seats - (x.live || 0)))}</span><span class="mono">${has(x.live) ? x.live : "?"}/${x.seats}</span></div>` : "";
+  const seats = has(x.seats) ? `<div class="seats">자리 <span class="s" aria-hidden="true">${"●".repeat(Math.min(x.live || 0, x.seats))}${"○".repeat(Math.max(0, x.seats - (x.live || 0)))}</span><span class="mono">${has(x.live) ? x.live : "?"}/${x.seats}</span></div>`
+    : x.no_queue ? `<div class="seats" title="설정 machine 줄이 없는 기계 — 대기열이 레인을 띄우지 않는다(보이기만)">자리 · 레인 없음</div>` : "";
   const work = !x.work ? `<li><span class="idle">하는 일 모름(hc ls 못 읽음)</span></li>` : x.work.length
     ? x.work.map((w) => `<li><span class="wn">${esc(w.name)}</span><span class="ws">${esc(w.stage)}</span><span class="el">${has(w.since) ? dur(ago(w.since)) : "모름"}</span></li>`).join("")
     : `<li><span class="idle">쉬는 중</span></li>`;

@@ -2,14 +2,24 @@ package main
 
 // 기계 수치(2026-11-30 ht-web-board, docs/ops/web.md — 사용자 「얼마동안 구동중인지, 그리고 서버의 용량, cpu 사용량, 메모리 남은것, ssd 용량 등을
 // 데시보드에서」 → 모으는 길 「있는 hc 통로로 가서 읽기 (추천)」): 부하를 읽는 그 조각(loadSnip)에 한 줄을 더해 같은 호출로 잰다.
-// 저장소 줄이 없어 그 조각을 안 부르는 기계(병합 검증 전용 등)만 sysTick이 같은 간격(2분)으로 부하·수치 조각을 따로 부른다.
+// 저장소 줄이 없어 그 조각을 안 부르는 기계(병합 검증 전용 등)와 설정 machine 줄이 없는 hc 기계는 sysTick이 같은 간격(2분)으로 부하·수치 조각을 따로 부른다.
 // 잰 값은 load.tsv 끝 칸(loadEnd)에 잰 때와 함께 남고, hc-fill state가 machines[]에 싣는다(모름은 null — 0으로 적지 않는다)
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
+
+	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/proc"
 )
 
 // sysM: 가동 시간(초)·CPU 사용률(%)·메모리 전체·남은 것·홈 볼륨 전체·남은 것(바이트). Got 거짓이면 모두 모름(0값 = 못 잼), 참이어도 칸마다
@@ -108,15 +118,160 @@ func sysRow(r Row) sysM {
 // sysEvery: 수치만 재는 간격(초) — 격리 점검 조각(저장소 읽기)과 같은 2분
 const sysEvery = 120
 
+// winSnip: sh가 없는 기계(Windows — hc exec가 sh를 못 띄움, hcjson.NoSh)에서 같은 「sys …」 한 줄을 내는 PowerShell 조각. 가동은 LastBootUpTime,
+// CPU는 Win32_Processor LoadPercentage 평균, 메모리는 TotalVisibleMemorySize·FreePhysicalMemory(KB), 볼륨은 홈 드라이브 Win32_LogicalDisk.
+// 못 읽은 값은 -1·0(sysParse가 그 칸만 모름으로), 숫자는 InvariantCulture(소수점 쉼표 지역 설정에서도 같은 꼴). 인자 따옴표가 hc·Windows 명령 줄을
+// 거치며 바뀌지 않게 -EncodedCommand(UTF-16LE base64)로 넘긴다(winArgs)
+const winSnip = `$ErrorActionPreference='SilentlyContinue'; $o=Get-CimInstance Win32_OperatingSystem; ` +
+	`$c=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; if($c -eq $null){$c=-1}; ` +
+	`$d=Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $env:HOMEDRIVE } | Select-Object -First 1; ` +
+	`$u=-1; if($o.LastBootUpTime){$u=((Get-Date)-$o.LastBootUpTime).TotalSeconds}; ` +
+	`[string]::Format([cultureinfo]::InvariantCulture, 'sys {0:F0} {1:F1} {2:F0} {3:F0} {4:F0} {5:F0}', [double]$u, [double]$c, ` +
+	`[double]$o.TotalVisibleMemorySize*1024, [double]$o.FreePhysicalMemory*1024, [double]$d.Size, [double]$d.FreeSpace)`
+
+// winArgs: hc exec 뒤에 붙일 PowerShell 명령 줄
+func winArgs() []string {
+	u := utf16.Encode([]rune(winSnip))
+	b := make([]byte, 2*len(u))
+	for i, r := range u {
+		binary.LittleEndian.PutUint16(b[2*i:], r)
+	}
+	return []string{"powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(b)}
+}
+
+// sysExecF: hc exec --on <기계> -- <argv>의 표준 출력·표준 오류·종료 코드(proc 상한). onm은 표준 오류를 흘려보내 sh 없음을 못 가른다.
+// 함수 칸 — 시험이 가짜 hc를 끼운다
+var sysExecF = func(m string, argv ...string) (string, string, int) {
+	a := append([]string{"exec", "--on", m, "--"}, argv...)
+	tickCall("hc", a)
+	x := exec.Command("hc", a...)
+	var o, e bytes.Buffer
+	x.Stdout, x.Stderr = &o, &e
+	rc := proc.Code(proc.RunMax(x, proc.Limit(x.Args)))
+	return o.String(), e.String(), rc
+}
+
+// sysMeasure: 대기열 밖 기계 하나의 부하·수치와 못 잰 까닭(잼 = 빈 값). sh 조각이 먼저, 그 기계에 sh가 없다고 hc가 답하면(이름으로 가리지 않는다)
+// PowerShell 조각 — 부하(load 줄)는 없고 수치만
+func sysMeasure(m string) (mLoad, string) {
+	if m == LOCAL {
+		out, rc := onm(nil, m, sysOnlySnip)
+		if l := loadParse(out); rc == 0 && l.OK {
+			return l, sysWhyOf(l)
+		}
+		return mLoad{}, fmt.Sprintf("재기 실패(종료 %d)", rc)
+	}
+	out, e, rc := sysExecF(m, "sh", "-c", X+sysOnlySnip, "_")
+	if rc == 0 {
+		if l := loadParse(out); l.OK {
+			return l, sysWhyOf(l)
+		}
+		return mLoad{}, "재기 출력의 꼴이 틀림"
+	}
+	if !hcjson.NoSh(strings.TrimSpace(e)) {
+		return mLoad{}, fmt.Sprintf("재기 실패(hc exec 종료 %d)", rc)
+	}
+	out, _, rc = sysExecF(m, winArgs()...)
+	for _, ln := range strings.Split(out, "\n") {
+		if f := strings.Fields(ln); rc == 0 && len(f) > 0 && f[0] == "sys" {
+			if s := sysParse(f); s.Got {
+				return mLoad{Sys: s}, ""
+			}
+		}
+	}
+	return mLoad{}, fmt.Sprintf("sh 없음 — PowerShell로도 못 잼(종료 %d)", rc)
+}
+
+// sysWhyOf: 부하는 읽혔는데 수치 줄이 없으면(옛 셸 등) 그 까닭
+func sysWhyOf(l mLoad) string {
+	if !l.Sys.Got {
+		return "수치 줄 없음(부하만 읽힘)"
+	}
+	return ""
+}
+
+// noQueueNames: 설정 machine 줄이 없는 기계 — 이 기계(LOCAL) 먼저, 그다음 names 차례(겹침 없이)
+func noQueueNames(names []string) []string {
+	var o []string
+	for _, m := range append([]string{LOCAL}, names...) {
+		if m != "" && !machineKnown(m) && !has(o, m) {
+			o = append(o, m)
+		}
+	}
+	return o
+}
+
+// noQueueKeep: 끊긴 대기열 밖 기계 줄을 남기는 동안(초) — 마지막 잰 때·시도 때가 이보다 오래면 load.tsv에서 뺀다
+const noQueueKeep = 86400
+
+// loadNoQueueRows: load.tsv의 대기열 밖 기계 줄(loadEnd 끝) — 연결된 것과 지난 기록에 있던 것(끊긴 기계도 noQueueKeep 동안 지난 수치·잰 때를 남긴다).
+// 자리·바쁨·검증·빈 자리 칸은 모름(「-」·0), 까닭 칸은 마지막 재기 시도의 못 잰 까닭, 치우침 보낸 때 칸은 마지막 재기 시도 때(sysTick 간격)
+func loadNoQueueRows(old map[string]loadRec, now time.Time) string {
+	names := append([]string(nil), CONN...)
+	for m := range old {
+		names = append(names, m)
+	}
+	sort.Strings(names) // 지도 차례에 흔들리지 않게
+	var b strings.Builder
+	for _, m := range noQueueNames(names) {
+		x, seen := old[m]
+		loadMu.Lock()
+		l, got := LOADS[m]
+		why, tried := SYSTRY[m]
+		loadMu.Unlock()
+		if !seen && !tried || !tried && !has(CONN, m) && now.Unix()-max(x.l.At, x.l.Sys.At, x.sent) > noQueueKeep {
+			continue // 끊긴 지 하루 넘은(hc 등록에서 지운 것 포함) 줄은 버린다 — 지난 기록 열쇠만으로 영원히 남지 않게(감사 atpa73i 낮음 1)
+		}
+		if got && l.OK {
+			x.l.L1, x.l.Cores, x.l.OK, x.l.At = l.L1, l.Cores, true, now.Unix()
+		}
+		if got {
+			x.l.Sys = sysNext(x.l.Sys, l.Sys, now)
+		}
+		if tried {
+			x.why, x.sent = why, now.Unix()
+		}
+		l1, c, at := "-", "-", "-"
+		if x.l.OK {
+			l1, c, at = strconv.FormatFloat(x.l.L1, 'f', 2, 64), strconv.Itoa(x.l.Cores), strconv.FormatInt(x.l.At, 10)
+		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t0\t0\t%s\t0\t%d\t-\t-\t-\t-\t-%s\n", m, l1, c, at, dash(flat1(x.why)), x.sent, sysCols(x.l.Sys))
+	}
+	return b.String()
+}
+
+// SYSTRY: 이번 바퀴 sysTick이 잰 대기열 밖 기계 → 못 잰 까닭(잼 = 빈 값). loadEnd가 그 줄의 까닭·잰 시도 때 칸에 적는다(loadMu)
+var SYSTRY map[string]string
+
 // sysTick: 저장소 줄이 없는 기계(격리 점검 조각을 안 부름)는 이번 바퀴에 부하를 못 읽었고 마지막 수치가 sysEvery 넘게 묵었으면 부하·수치만
-// 따로 읽는다(기계마다 한 번 동시에). 연결 안 됨·dry-run은 안 읽는다(모름)
+// 따로 읽는다(기계마다 한 번 동시에). 설정 machine 줄이 없는 연결된 hc 기계(루프 기계·리눅스 서버·Windows — 웹 상황판, ht-web-board-all)도
+// 마지막 시도가 sysEvery 넘게 지났으면 같은 조각으로(sysMeasure). 연결 안 됨·dry-run은 안 읽는다(모름)
 func sysTick() {
 	if dry {
 		return
 	}
 	old := loadRecs()
 	now := nowUnix()
+	loadMu.Lock()
+	SYSTRY = map[string]string{}
+	loadMu.Unlock()
 	var wg sync.WaitGroup
+	for _, m := range noQueueNames(CONN) {
+		if m != LOCAL && !connHas(m) || now-max(old[m].l.At, old[m].l.Sys.At, old[m].sent) < sysEvery {
+			continue
+		}
+		wg.Add(1)
+		go func(m string) {
+			defer wg.Done()
+			l, why := sysMeasure(m)
+			loadMu.Lock()
+			SYSTRY[m] = why
+			loadMu.Unlock()
+			if l.OK || l.Sys.Got {
+				loadPut(m, l)
+			}
+		}(m)
+	}
 	for _, mc := range machines() {
 		m := mc.Name
 		loadMu.Lock()

@@ -96,7 +96,8 @@
 | `sources[].calls` | 이번 호출에서 부른 바깥 명령 수(`hc` 줄은 이 기계 코어에 묻는 hc, `deploy` 줄은 이 기계 git rev-list) |
 | `sources[].secs` | 이번 호출에서 그 재료에 든 초 |
 | `sources[].why` | 못 읽었으면 까닭 |
-| `machines` | 기계마다 한 줄(이름은 설정에서 읽은 것) |
+| `machines` | 기계마다 한 줄 — 설정 `machine` 줄 차례, 그 뒤에 설정에 없는 hc 기계(이 기계 + `hc machine ls`에 등록된 기계, `no_queue`) |
+| `machines[].no_queue` | 설정 `machine` 줄이 없는 기계(루프 기계·리눅스 서버·Windows 등) — 보이기만 한다: 자리·레인·빈 자리 칸은 `null`, `hc-fill advise`·지문은 이 기계를 안 본다. 수치·부하는 2분마다 따로 잰다([웹 상황판](web.md) 「재기」) |
 | `machines[].name` | 기계 이름 |
 | `machines[].reach` | `ok` 닿음 · `unknown` 모름 |
 | `machines[].why` | 모름의 까닭 |
@@ -119,6 +120,7 @@
 | `machines[].health.disk_free_gb` | 디스크 여유(GB) |
 | `machines[].health.tailscale` | Tailscale 연결 |
 | `machines[].steer` | 걸려 있는 조정(손잡이) |
+| `machines[].steer_tags` | 그 조정마다 짧은 낱말(`자리 n`·`멈춤`·`가벼운 일만`·`지목만` — 웹 상황판 칩, 원문은 `steer`), 없으면 `null`. 멈춘 기계가 설정 `merger_verifiers`에 든 병합 검증 기계면 `멈춤` 대신 `병합 검증 전용` |
 | `machines[].skip_why` | 이번 바퀴 안 띄운 까닭 |
 | `machines[].uptime_s` | 가동 시간(초) — 아래 수치는 모두 부하 조각이 마지막으로 잰 값([웹 상황판](web.md) 「재기」), 모르면 `null` |
 | `machines[].cpu_pct` | CPU 사용률(%) — 리눅스는 0.2초 사이 `/proc/stat` 두 번, macOS는 `ps` 프로세스 %cpu 합 ÷ 코어 수 |
