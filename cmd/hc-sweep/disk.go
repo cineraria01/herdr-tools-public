@@ -209,12 +209,16 @@ func streakAlert(state string, failed bool, n int, dry bool, lane, name, what st
 }
 
 // gocacheDirs: 이 기계의 Go 빌드 캐시 자리들 — GOCACHE, 병합기 기본 ~/.cache/go-build, macOS 기본 ~/Library/Caches/go-build.
-// 없는 곳은 빼고, 같은 곳(링크·GOCACHE가 둘 중 하나)은 한 번만
-func gocacheDirs() []string {
+// 없는 곳은 빼고, 같은 곳(링크·GOCACHE가 둘 중 하나)은 한 번만. only(--only-under, 시험용)가 있으면 그 아래 것만 — 시험은
+// GOCACHE를 진짜 캐시로 물려받으니 하루 정리(여유와 상관없이 돎)가 시험마다 진짜 캐시를 통째로 훑지 않게
+func gocacheDirs(only string) []string {
 	seen := map[string]bool{}
 	var dirs []string
 	for _, p := range []string{os.Getenv("GOCACHE"), filepath.Join(home, ".cache", "go-build"), filepath.Join(home, "Library", "Caches", "go-build")} {
 		if st, err := os.Stat(p); p == "" || err != nil || !st.IsDir() || seen[realpath(p)] {
+			continue
+		}
+		if only != "" && !strings.HasPrefix(realpath(p)+"/", strings.TrimRight(realpath(only), "/")+"/") {
 			continue
 		}
 		seen[realpath(p)] = true
@@ -223,12 +227,12 @@ func gocacheDirs() []string {
 	return dirs
 }
 
-// trimGocache: Go 빌드 캐시 자리들의 <두 자리 16진>/ 아래 항목 가운데 hours시간 넘게 안 쓴(mtime) 것만 지운다(부르는 쪽이 여유가 문턱
-// 아래일 때만). go는 쓰는 항목의 mtime을 1시간마다 새로 하니 go가 돌아도 쓰는 항목은 남는다 — Go 자체 정리(5일)와 같은 꼴, 지우기 바로
+// trimGocache: Go 빌드 캐시 자리들의 <두 자리 16진>/ 아래 항목 가운데 hours시간 넘게 안 쓴(mtime) 것만 지운다(부르는 쪽이 여유 문턱
+// 갈래·하루 정리 갈래 가운데 짧은 나이로). go는 쓰는 항목의 mtime을 1시간마다 새로 하니 go가 돌아도 쓰는 항목은 남는다 — Go 자체 정리(5일)와 같은 꼴, 지우기 바로
 // 앞에 본 mtime으로 고른다. 통째 비우기(go clean -cache)는 하지 않는다(도는 빌드가 깨진다). 지운(dry면 지울) 개수·바이트와 훑은 자리
-func trimGocache(hours float64, dry bool) (n int, freed int64, dirs []string) {
+func trimGocache(hours float64, dry bool, only string) (n int, freed int64, dirs []string) {
 	cutoff := time.Now().Add(-time.Duration(hours * float64(time.Hour)))
-	dirs = gocacheDirs()
+	dirs = gocacheDirs(only)
 	for _, dir := range dirs {
 		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !hexDir.MatchString(filepath.Base(filepath.Dir(p))) {
@@ -380,8 +384,18 @@ func laneReportOn(r runner, lane, term, st, name, msg, key string) bool {
 	return res.err == nil && res.rc == 0
 }
 
-// diskRun: 디스크 쓸기 한 바퀴. 설정을 못 읽으면 그 쓸기는 건너뛴다
-func diskRun(dry bool, r runner) error {
+// gocacheDailyDue: 하루 정리 표식(마지막으로 훑은 RFC3339 시각 한 줄)이 없거나·깨졌거나·하루 넘었거나·앞날이면 훑을 차례
+func gocacheDailyDue(mark string, now time.Time) bool {
+	b, err := os.ReadFile(mark)
+	if err != nil {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	return err != nil || t.After(now) || now.Sub(t) >= 24*time.Hour
+}
+
+// diskRun: 디스크 쓸기 한 바퀴. 설정을 못 읽으면 그 쓸기는 건너뛴다. only = --only-under(시험용, Go 캐시 자리를 그 아래로 좁힘)
+func diskRun(dry bool, r runner, only string) error {
 	numConf := func(key, def string) float64 { // 숫자가 아니면 그 키만 끈다
 		v, ok := conf(key, def)
 		if !ok {
@@ -402,7 +416,12 @@ func diskRun(dry bool, r runner) error {
 		}
 	}
 	limit := numConf("sweep.disk_free_gb", "10")
-	if limit <= 0 {
+	// Go 캐시 하루 정리: 여유와 상관없이 idle시간 넘게 안 쓴 항목(2026-11-29 사용자 「Go 캐시 하루 넘은 것 상시 정리 (추천)」 — 10대 Go
+	// 캐시 326GB가 여유가 넉넉한 동안 쌓였다). 캐시를 통째로 훑으니(파일 수백만) 하루 한 번 — 표식 <상태>/hc-sweep/gocache-daily
+	idle := numConf("sweep.gocache_idle_hours", "24")
+	dayMark := filepath.Join(stateHome(), "hc-sweep", "gocache-daily")
+	daily := idle > 0 && gocacheDailyDue(dayMark, time.Now())
+	if limit <= 0 && !daily {
 		return nil
 	}
 	free, used, err := diskUsage(home)
@@ -415,23 +434,37 @@ func diskRun(dry bool, r runner) error {
 	if hours > 0 {
 		gc = fmt.Sprintf("%g시간 넘게 안 쓴 Go 캐시는 hc-sweep이 지움 — 남은 것은 쓰는 중, 통째로 비우지 말 것", hours)
 	}
-	if hours > 0 && free < limit*gb {
-		if n, freed, dirs := trimGocache(hours, dry); n > 0 {
+	low := hours > 0 && limit > 0 && free < limit*gb
+	if low || daily {
+		age, why := hours, fmt.Sprintf("%g시간 넘게 안 씀", hours) // 둘 다 해당하면 짧은 쪽 — 짧은 나이가 긴 나이 몫도 덮는다
+		if !low || (daily && idle < hours) {
+			age, why = idle, fmt.Sprintf("하루 정리, %g시간 넘게 안 씀", idle)
+		}
+		n, freed, dirs := trimGocache(age, dry, only)
+		if daily && !dry && len(dirs) > 0 { // 훑었으면(짧은 나이로 덮었어도) 하루 표식. 못 쓰면 다음 바퀴가 다시 훑을 뿐
+			if os.MkdirAll(filepath.Dir(dayMark), 0o755) != nil || atomic.WriteFile(dayMark, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o644) != nil {
+				fmt.Println("Go 캐시 하루 정리 표식을 못 씀 — 다음 바퀴에 다시 훑음:", dayMark)
+			}
+		}
+		if n > 0 {
 			word := "지움"
 			if dry {
 				word = "지울 것"
 			} else if free, used, err = diskUsage(home); err != nil {
 				return err
 			}
-			msg := fmt.Sprintf("%s 항목 %d개 %.1fGB(%g시간 넘게 안 씀) · 남은 여유 %.1fGB", strings.Join(dirs, " "), n, float64(freed)/gb, hours, free/gb)
+			msg := fmt.Sprintf("%s 항목 %d개 %.1fGB(%s) · 남은 여유 %.1fGB", strings.Join(dirs, " "), n, float64(freed)/gb, why, free/gb)
 			gc += fmt.Sprintf(" · 이번 바퀴 Go 캐시 %d개 %.1fGB %s", n, float64(freed)/gb, word)
 			if dry {
 				fmt.Println("Go 캐시 줄이기 (할 것):", msg)
 			} else {
 				fmt.Println("Go 캐시 줄이기:", msg)
-				record("go-cache:"+home, "-", fmt.Sprintf("Go 캐시 줄임(%g시간 넘게 안 씀)", hours), strings.Join(dirs, " "), "-", msg)
+				record("go-cache:"+home, "-", "Go 캐시 줄임("+why+")", strings.Join(dirs, " "), "-", msg)
 			}
 		}
+	}
+	if limit <= 0 {
+		return nil
 	}
 	state := filepath.Join(stateHome(), "hc-sweep", "disk-low")
 	if msg := diskAlert(free, used, limit, state, base, gc, dry, filepath.Join(binDir, "hc-lane"), r); msg != "" {

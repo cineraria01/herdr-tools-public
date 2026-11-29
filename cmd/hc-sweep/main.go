@@ -403,7 +403,7 @@ func sweepMain(args []string) int {
 	// 색인·디스크 쓸기·Tailscale·건강 점검은 따로: hc ls 실패와 상관없이 돌고, 실패해도 서로·터미널·고아 쓸기를 막지 않는다
 	jobRootDir = jobRoot() // 작업별 임시 폴더(jobtmp.go): 디스크 부족 글의 크기, 닫은 터미널 것은 닫자마자, 주인 없는 것은 hc ls 뒤 바퀴가
 	sweepIndex(*dry, *minAge*60)
-	if err := diskRun(*dry, run); err != nil {
+	if err := diskRun(*dry, run, *only); err != nil {
 		fmt.Println("디스크 쓸기 실패:", err)
 	}
 	tailscaleRun(*dry, run)

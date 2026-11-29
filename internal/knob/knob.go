@@ -178,11 +178,11 @@ var Defs = []Def{
 	{Name: "nas_archive_max_gb", Tool: "hc-sweep", Default: "50", Min: 1, Max: 100000, Unit: "GB", Remote: true, Desc: "기계 쪽 보관 한 바퀴에 올리는 양 상한 — 망을 오래 붙잡지 않게(첫 폴더는 넘어도 올림)"},
 	{Name: "nas_copy_days", Tool: "hc-sweep", Default: "14", Min: 1, Max: 3650, Unit: "일", Remote: true, Desc: "NAS에서 받은 사본(~/.cache/<nas_share>) 가운데 mtime이 이만큼 넘은 파일과 빈 폴더를 지움"},
 	{Name: "nas_retention_host", Tool: "hc-sweep", Default: "-", List: true, Unit: "기계", Remote: true, Desc: "NAS 보관 기한 단계를 돌리는 한 기계(hc 기계 이름, - = 아무 데서도 안 돎). 사용자 「나스도 그럼 너무 오래된거나 이런건 좀 자동 정리 되어야 할듯」"},
-	{Name: "nas_qa_days", Tool: "hc-sweep", Default: "60", Min: 1, Max: 36500, Unit: "일", Remote: true, Desc: "NAS qa/: 이름 날짜가 이만큼 넘은 tar와 그 .sha256 둘을 예고 뒤 지움. 사용자 기한 승인 「qa 60일·archive 180일」"},
-	{Name: "nas_archive_days", Tool: "hc-sweep", Default: "180", Min: 1, Max: 36500, Unit: "일", Remote: true, Desc: "NAS archive/: 단위(.sha256)를 올린 지 이만큼 넘은 것을 예고 뒤 지움. 사용자 기한 승인 「qa 60일·archive 180일」"},
-	{Name: "nas_tools_keep", Tool: "hc-sweep", Default: "3", Min: 1, Max: 100, Unit: "판", Remote: true, Desc: "NAS tools/<이름>/: 판 폴더를 새 순으로 이만큼만 남기고 나머지는 예고 뒤 지움"},
+	{Name: "nas_qa_days", Tool: "hc-sweep", Default: "60", Min: 1, Max: 36500, Unit: "일", Remote: true, Desc: "NAS qa/: 등록부 옮긴날이 이만큼 넘은 등록된 qa 묶음을 예고 뒤 지움. 사용자 기한 승인 「qa 60일·archive 180일」"},
+	{Name: "nas_archive_days", Tool: "hc-sweep", Default: "180", Min: 1, Max: 36500, Unit: "일", Remote: true, Desc: "NAS archive/: 등록부 옮긴날이 이만큼 넘은 등록된 archive 묶음을 예고 뒤 지움. 사용자 기한 승인 「qa 60일·archive 180일」"},
+	{Name: "nas_tools_keep", Tool: "hc-sweep", Default: "3", Min: 1, Max: 100, Unit: "판", Remote: true, Desc: "NAS tools/<이름>/: 등록된 판을 옮긴날 새 순으로 이만큼만 남기고 나머지는 예고 뒤 지움"},
 	{Name: "nas_quota_gb", Tool: "hc-sweep", Default: "2048", Min: 1, Max: 1000000, Unit: "GB", Remote: true, Desc: "NAS 공유 폴더 할당량(DSM 값 — GiB로 셈)"},
-	{Name: "nas_quota_pct", Tool: "hc-sweep", Default: "85", Min: 50, Max: 99, Unit: "%", Remote: true, Desc: "NAS 사용량이 할당량의 이만큼을 넘으면 기한 전이라도 KEEP에 없는 가장 오래된 qa/부터 지워 80% 아래로(사건 hc-nas-quota)"},
+	{Name: "nas_quota_pct", Tool: "hc-sweep", Default: "85", Min: 50, Max: 99, Unit: "%", Remote: true, Desc: "NAS 사용량이 할당량의 이만큼을 넘으면 기한 전이라도 지키지 않는(KEEP·문서 참조) 등록된 qa 묶음을 옮긴날 오래된 것부터 지워 80% 아래로(사건 hc-nas-quota)"},
 	{Name: "sweep_ego_idle", Tool: "hc-sweep", Default: "120", Min: 0, Max: 10080, Unit: "분", Remote: true, Desc: "에이전트가 만들고 쥔 ego 작업 공간이 이만큼 그대로면(목록 지문이 안 바뀜) 닫음(0이면 끔 — 목록도 안 읽음)"},
 }
 

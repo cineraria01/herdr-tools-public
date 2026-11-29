@@ -177,13 +177,14 @@ func testHcSweepDisk(t *testing.T, T string, e Env) {
 		return strings.Join(l, " ")
 	}
 	all := left()
-	cfg("sweep.disk_free_gb 0.000001", "sweep.tmp_hours 0")
+	// 아래 여유 문턱 갈래 시험은 하루 정리 갈래(sweep.gocache_idle_hours)를 끄고 본다 — 하루 정리는 이 절 끝에서
+	cfg("sweep.disk_free_gb 0.000001", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 0")
 	sweep()
 	c.ok("Go 캐시: 문턱 위면 안 건드림", left() == all && !strings.Contains(out, "Go 캐시"))
-	cfg("sweep.disk_free_gb 1000000000", "sweep.gocache_hours 0", "sweep.tmp_hours 0")
+	cfg("sweep.disk_free_gb 1000000000", "sweep.gocache_hours 0", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 0")
 	sweep()
 	c.ok("Go 캐시: 손잡이 0이면 끔(알림에 꺼짐)", left() == all && strings.Contains(out, "Go 캐시 정리는 꺼짐(sweep.gocache_hours 0)"))
-	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0")
+	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 0")
 	sweep("--dry-run")
 	c.ok("Go 캐시: dry-run은 찍기만", left() == all && strings.Contains(out, "Go 캐시 줄이기 (할 것)") && strings.Contains(out, "항목 3개"))
 	os.Remove(T + "/home/.local/state/hc-sweep/disk-low") // 지운 뒤에도 문턱 아래면 알림 — 새 부족으로 보게 표식을 뗀다
@@ -193,7 +194,59 @@ func testHcSweepDisk(t *testing.T, T string, e Env) {
 	c.ok("Go 캐시: closed.log에 지운 크기·남은 여유", grep(read(LOG), `Go 캐시 줄임\(6시간 넘게 안 씀\).*항목 3개 0\.0GB.*남은 여유 [0-9.]+GB`))
 	ev = read(EV)
 	c.ok("Go 캐시: 지워도 문턱 아래면 알림에 지운 크기", grepc(ev, "hc-disk-low") == 4 && grep(ev, `디스크 여유.*이번 바퀴 Go 캐시 3개 0\.0GB 지움`))
-	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0")
+	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 0")
 	sweep() // 남은 항목은 모두 6시간 안
 	c.ok("Go 캐시: 지울 것이 없으면 조용함", !strings.Contains(out, "Go 캐시 줄이기"))
+
+	// 하루 정리(2026-11-29 사용자 「Go 캐시 하루 넘은 것 상시 정리 (추천)」 — 10대 Go 캐시 326GB가 여유가 넉넉한 동안 쌓였다): 여유와
+	// 상관없이 sweep.gocache_idle_hours(기본 24, 0이면 끔)시간 넘게 안 쓴 항목을 지운다. 통째로 훑으니 하루 한 번(표식 gocache-daily)
+	DAY := T + "/home/.local/state/hc-sweep/gocache-daily"
+	unday := func() { os.Remove(DAY) }
+	put(G+"/05/day-old", 30)
+	put(G+"/06/day-new", 20)
+	unday()
+	cfg("sweep.disk_free_gb 0.000001", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 0")
+	sweep()
+	c.ok("하루 정리: 손잡이 0이면 끔", exists(G+"/05/day-old") && !strings.Contains(out, "Go 캐시"))
+	cfg("sweep.disk_free_gb 0.000001", "sweep.tmp_hours 0") // 손잡이 없음 = 기본 24
+	sweep("--dry-run")
+	c.ok("하루 정리: dry-run은 찍기만(표식도 안 씀)", exists(G+"/05/day-old") && !exists(DAY) &&
+		ordered(out, "Go 캐시 줄이기 (할 것)", "항목 1개", "하루 정리, 24시간 넘게 안 씀"))
+	sweep()
+	c.ok("하루 정리: 여유가 넉넉해도 24시간 넘은 항목은 지우고 안 된 항목은 남김",
+		!exists(G+"/05/day-old") && exists(G+"/06/day-new") && exists(G+"/01/new-a") && exists(DAY))
+	c.ok("하루 정리: closed.log에 자리·개수·크기·남은 여유",
+		grep(read(LOG), `Go 캐시 줄임\(하루 정리, 24시간 넘게 안 씀\).*gocache.*항목 1개 0\.0GB.*남은 여유 [0-9.]+GB`))
+	put(G+"/07/day-old2", 30)
+	sweep()
+	c.ok("하루 정리: 같은 날 두 번째 바퀴는 안 훑음", exists(G+"/07/day-old2") && !strings.Contains(out, "Go 캐시"))
+	write(t, DAY, time.Now().Add(-25*time.Hour).Format(time.RFC3339)+"\n")
+	sweep()
+	c.ok("하루 정리: 표식이 하루 넘으면 다시 훑음", !exists(G+"/07/day-old2") && exists(G+"/06/day-new"))
+	put(G+"/07/day-old3", 30)
+	write(t, DAY, "깨진 표식\n")
+	cfg("sweep.disk_free_gb 0", "sweep.tmp_hours 0") // 부족 알림을 꺼도 하루 정리는 돈다(여유와 상관없이)
+	sweep()
+	c.ok("하루 정리: 깨진 표식은 없는 것으로, 부족 알림을 꺼도 돎", !exists(G+"/07/day-old3"))
+	// 여유 문턱 갈래와 겹치면 짧은 쪽: 문턱 갈래 6시간이 짧으면 그 나이로(하루치도 함께 덮으니 표식을 쓴다)
+	unday()
+	put(G+"/08/mid", 10)
+	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0")
+	sweep()
+	c.ok("하루 정리: 문턱 갈래와 겹치면 짧은 쪽(6시간)", !exists(G+"/08/mid") && !exists(G+"/06/day-new") &&
+		exists(G+"/01/new-a") && exists(DAY) && grep(read(LOG), `Go 캐시 줄임\(6시간 넘게 안 씀\).*항목 2개`))
+	// 하루 정리 나이가 짧으면 그 나이로
+	unday()
+	put(G+"/09/four", 4)
+	cfg("sweep.disk_free_gb 1000000000", "sweep.tmp_hours 0", "sweep.gocache_idle_hours 3")
+	sweep()
+	c.ok("하루 정리: 하루 정리 나이가 짧으면 그쪽(3시간)", !exists(G+"/09/four") && !exists(G+"/01/new-a") &&
+		exists(OLD+"/03/new-d") && grep(read(LOG), `Go 캐시 줄임\(하루 정리, 3시간 넘게 안 씀\).*항목 2개`))
+	// --only-under(시험용)면 그 아래 캐시 자리만 — 다른 hc-sweep 시험은 GOCACHE를 진짜 캐시로 물려받는다(하루 정리가 그걸 훑으면 안 된다)
+	unday()
+	put(G+"/0a/outside", 30)
+	put(DOT+"/0b/inside", 30)
+	cfg("sweep.disk_free_gb 0", "sweep.tmp_hours 0")
+	sweep("--only-under", T+"/home")
+	c.ok("하루 정리: --only-under 밖의 캐시 자리(GOCACHE)는 안 훑음", exists(G+"/0a/outside") && !exists(DOT+"/0b/inside"))
 }
