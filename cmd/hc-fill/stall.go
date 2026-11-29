@@ -139,7 +139,7 @@ func uniqOK(a []string) []string {
 
 // stallTick(Go 판에서 더함 — 받은편지 레인이 「완료 — 감사 기다림」으로 9시간 멈춘 일 뒤): up 줄(감사 줄 빼고)의 그 실행 마지막
 // 사건이 「완료 <sha>」(sha 없음·「-」은 뺀다)이고 그 시각 뒤로 감사·착지·제출 없이 설정 done_stall분(기본 60, 0이면 끔) 지났으면 그 레인 주인 지휘에 한 번(키
-// hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 그 sha 차수가 끝 상태가 아니면 알리지 않는다. 끝난 레인·병합기가 맡은 레인(stallDone)도 알리지 않는다. 끝난 차수(수거됨 등)가 있으면
+// hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 그 sha 차수가 끝 상태가 아니거나 takenfix.go가 맡은 수거된 fix 판정이면 알리지 않는다. 끝난 레인·병합기가 맡은 레인(stallDone)도 알리지 않는다. 끝난 차수(수거됨 등)가 있으면
 // 그 차수의 마지막 수거 확인·깨운 시각(13·14칸)부터 센다(감사가 오래 걸려 수거 직후 착지 중인 레인을 멈춤으로 보지 않게).
 // dry-run·사건 못 읽음·끊긴 기계는 건너뜀. run 바퀴가 audit_tick 다음에 부른다
 func stallTick() {
@@ -183,7 +183,11 @@ func stallTick() {
 			if r.NF() < atNF || r.F(atLane) != n || !auSameRound(r, s) {
 				continue
 			}
-			if !aterm(r.F(atState)) || inlist("fixidle", r.F(atFlags)) { // 수거 뒤 멈춤을 이미 알림(takenfix.go) — 한 일에 알림 한 번
+			// takenfix.go가 맡은 수거된 fix 차수(같은 실행·tk= 있음·fixgo 아님 — 손 뗀 줄은 옛 셈으로)는 고치는 중·그 뒤 멈춤을 그 한 문(fixidle)이
+			// 알린다 — 한 일에 알림 한 문(2026-11-30 ht-stall-taken-fix, 감사 atpa2bf)
+			fl := r.F(atFlags)
+			watched := r.F(atState) == "taken" && r.F(atVerdict) == "fix" && flagVal(fl, "tk") != "" && !inlist("fixgo", fl) && r.F(atRun) == evF(l, evRun)
+			if !aterm(r.F(atState)) || watched {
 				open = true
 				break
 			}
