@@ -386,3 +386,41 @@ func TestPRHumanSameShaAndControl(t *testing.T) {
 		t.Fatalf("같은 커밋을 처리로 셈:\n%s", k.logged())
 	}
 }
+
+// ⑫ 리뷰 알림에 기다리던 감사 지적(그 레인의 마지막 차수가 fix로 넘겨짐 — 그 뒤 새 완료로 새 차수가 열리지 않음)을 싣는다.
+// 지적 없음·통과·새 차수가 열림·판정 전(바퀴 순서 반대)·다른 레인·기록을 못 읽음은 지금 글 그대로
+func TestPRHumanPendingAudit(t *testing.T) {
+	phSetup(t)
+	e, line := &prEnt{Num: "7", Lane: "w1"}, "기다리던 감사 지적도 함께 고친다: `hc-lane audit-report a1`"
+	row := func(aid, lane, st, v string) string {
+		return strings.Join([]string{aid, lane, "1", "w1@1", prSHA1, "here", "here/w1", st, "1", v, "0", "0", "-", "-", "0", "-", "-"}, "\t") + "\n"
+	}
+	plain := phMsg(e, nil, "", "w1")
+	for _, c := range []struct {
+		name, rows string
+		want       bool
+	}{
+		{"지적 넘김", row("a1", "w1", "deliver", "fix"), true},
+		{"지적 받음", row("a0", "w1", "taken", "pass") + row("a1", "w1", "taken", "fix"), true},
+		{"기록 없음", "", false},
+		{"통과", row("a1", "w1", "taken", "pass"), false},
+		{"새 완료로 새 차수", row("a1", "w1", "taken", "fix") + row("a2", "w1", "queued", "-"), false},
+		{"판정 전", row("a1", "w1", "queued", "-"), false},
+		{"다른 레인", row("a1", "w2", "taken", "fix"), false},
+	} {
+		wr(t, AT, c.rows)
+		got := phMsg(e, nil, "", "w1")
+		if strings.Contains(got, line) != c.want || (!c.want && got != plain) {
+			t.Fatalf("%s: %q", c.name, got)
+		}
+	}
+	if err := os.Remove(AT); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(AT, 0o755); err != nil { // 못 읽음 → 모름을 지적으로 치지 않는다
+		t.Fatal(err)
+	}
+	if got := phMsg(e, nil, "", "w1"); got != plain {
+		t.Fatalf("못 읽음: %q", got)
+	}
+}

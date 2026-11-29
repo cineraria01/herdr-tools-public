@@ -108,6 +108,9 @@ func secE(k *K) {
 	rf := k.DATA + "/runs/w1-run.md"
 	k.check("자동 감사: 쓰기 레인 run 지시문 끝에 「감사·착지 (hc-fill 자동)」 절(완료 보고 · hc-lane verdict <ID> · land --verdict), 감사 칸 auto",
 		k.where("w1") == "up slow slow/w1" && k.col15("w1") == "auto" && hasF(rf, "## 감사·착지 (hc-fill 자동)") && hasF(rf, "hc-lane report 완료 HEAD") && hasF(rf, "hc-lane verdict <ID>") && hasF(rf, "hc-lane land <기본> --verdict <ID>"), read(rf))
+	k.check("자동 감사 절: 완료 보고 전 자체 점검(이웃·운영 장면·바깥 가정)과 증거 파일(덧붙임), 지적 뒤 고친 자리·호출자 다시 확인",
+		hasF(rf, "자체 점검(1번의 완료 보고 전에)") && !hasF(rf, "\n0. ") && hasF(rf, "~/.local/share/hc-fill/reports/<레인>.precheck.md") && hasF(rf, "덮지 않는다") &&
+			hasF(rf, "(이웃)") && hasF(rf, "(운영 장면)") && hasF(rf, "(바깥 가정)") && hasF(rf, "호출자를 다시"), read(rf))
 	k.check("자동 감사: 완료 사건 전에는 감사 줄 없음", len(k.ePre15()) == 0 && !nonEmpty(k.AT()))
 	k.lj("slow/w1:claude-code:w1:done:" + app("w1"))
 	k.ev("slow/w1", "w1", "완료", "abc1234", "끝")
@@ -123,6 +126,8 @@ func secE(k *K) {
 	k.check("감사 지시문에 재현 프로세스의 시간 제한·종료·회수 규칙을 넣음", hasF(ab, "trap") && hasF(ab, "wait") && hasF(ab, "시간 제한"))
 	k.check("감사 지시문 briefs/audit/<ID>.md: 틀 자리를 다 채움(40자 sha·차수 ID·보고서 reports/audit-<ID>.md·원 지시문)",
 		hasF(ab, "git -C /Users/other/src/app.wt/w1 diff origin/main..."+s40("abc1234")) && hasF(ab, "~/.local/share/hc-fill/runs/w1-run.md") && hasF(ab, "~/.local/share/hc-fill/reports/audit-"+A1+".md") && hasF(ab, "hc-lane report 판정 "+s40("abc1234")+" \"감사 완료 "+A1+" 높음") && !hasE(ab, `\{[a-z_]*\}`), read(ab))
+	k.check("감사 지시문: 레인의 자체 점검 파일을 먼저 읽고 사실·빠진 것을 본다, 없으면 낮음(옛 공통 절을 읽은 레인도 감사는 그대로 돈다)",
+		hasF(ab, "~/.local/share/hc-fill/reports/w1.precheck.md") && hasF(ab, "없으면 그 사실을 낮음으로"), read(ab))
 	arun := k.DATA + "/runs/audit-" + A1 + "-run.md"
 	k.check("감사 줄의 run 지시문에는 감사·착지 절 없음(읽기 레인), 차수마다 따로", exists(arun) && !isDir(arun) && !hasF(arun, "감사·착지 (hc-fill 자동)"))
 	k.check("자리: 감사에 넘겨진 쓰기 레인(done)은 쉬므로 안 셈 — 자리 1인 slow에 감사가 뜸", strings.Contains(k.out, "자리 slow slow/w1 w1: done, 쉼 → 안 셈"))

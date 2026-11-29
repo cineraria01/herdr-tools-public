@@ -375,7 +375,7 @@ func secE2(k *K) {
 	vo, _ := k.exe(RR+".wt", []string{"PATH=" + RPATH, "HC_TERMINAL_ID=rl", "HC_LANE=rl"}, k.HL, "verdict", RL)
 	k.run("run")
 	k.check("진짜 report 판정(배포 틀 꼴) → 소비 → 판정 파일 → 진짜 hc-lane verdict가 지적을 수거(taken) → 차수 taken",
-		k.vkey("rl", "verdict", RL) == "fix" && strings.Contains(vo, "감사 지적") && eCut1(vd("rl", RL, ".ack")) == "taken" && k.acol(RL, 8) == "taken", vo, read(k.AT()))
+		k.vkey("rl", "verdict", RL) == "fix" && strings.Contains(vo, "감사 지적") && strings.Contains(vo, "rl.precheck.md") && strings.Contains(vo, "호출자를 다시") && eCut1(vd("rl", RL, ".ack")) == "taken" && k.acol(RL, 8) == "taken", vo, read(k.AT()))
 
 	// 감사 대상이 아닌 줄: --no-audit · 받은편지 · audit 키 없음
 	k.afresh()
