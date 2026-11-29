@@ -60,7 +60,8 @@ type Rec struct {
 	Queue    []string `json:"queue"`
 	Waits    []Wait   `json:"waits"`
 	Inner    *Inner   `json:"inner,omitempty"`
-	LandOn   string   `json:"land_on"` // 마지막 착지 실행 결정 「<기계>(<까닭>)」(이력)
+	LandOn   string   `json:"land_on"`              // 마지막 착지 실행 결정 「<기계>(<까닭>)」(이력)
+	LandOnAt int64    `json:"land_on_at,omitempty"` // 그 결정을 한 때(옛 기록엔 없다 — 0)
 	// Agents: 병합기가 띄워 지금 맡긴 에이전트(충돌 풀이·풀이 감사 — 주소·이름) — hc-fill 자리 셈이 대기열 쪽 도구가 띄운 것으로 센다
 	// (ht-seat-working-only). 옛 기록에는 없다(빈 목록)
 	Agents []Wait `json:"agents,omitempty"`

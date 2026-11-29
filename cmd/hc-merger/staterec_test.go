@@ -192,7 +192,7 @@ func TestStateRecLandRemoteBeat(t *testing.T) {
 	stop()
 	r := recOf(t, s)
 	if r.Phase != mergerstate.LandOn || len(r.Waits) != 1 || r.Waits[0].Addr != "v1/t7" || r.Waits[0].Role != "착지 실행" || r.LandOn != "v1(검증 자리 남음)" ||
-		r.Inner == nil || r.Inner.Line != "공개 선점 기다림 — 쥔 쪽 ln-x(box-2)" || time.Now().Unix()-r.Progress > 5 {
+		time.Now().Unix()-r.LandOnAt > 5 || r.Inner == nil || r.Inner.Line != "공개 선점 기다림 — 쥔 쪽 ln-x(box-2)" || time.Now().Unix()-r.Progress > 5 {
 		t.Fatalf("워커 착지 맥박: %+v", r)
 	}
 }

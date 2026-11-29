@@ -138,6 +138,22 @@ func dashS(s string) string {
 	return s
 }
 
+// instOf: 보기의 설치본 판(앞 빈칸 붙임) — 기록 칸, 옛 꼴 기록(칸 없음)이면 점검이 가장 최근에 잰 묶음(점검은 설치본만 잰다), 그것도
+// 없으면 빈 글(「설치본과 다름」)
+func instOf(rec *upstream.Rec) string {
+	id, at := rec.Inst, time.Time{}
+	for k, b := range rec.Bundles {
+		t, err := time.Parse(time.RFC3339, b.Probed)
+		if rec.Inst == "" && err == nil && !b.Skip && t.After(at) && (b.Result == "pass" || b.Result == "fail") {
+			id, at = k, t
+		}
+	}
+	if id == "" {
+		return ""
+	}
+	return " " + id
+}
+
 // upstreamPrint: hc-sweep --upstream — 판 기록과 묶음마다 마지막 점검 표(재지 않는다). 0 보류 없음 · 1 보류 있음 · 3 기록 없음·못 읽음
 func upstreamPrint(path string) int {
 	rec, err := upstream.Load(path)
@@ -154,7 +170,7 @@ func upstreamPrint(path string) int {
 			base = " (처음 기준)"
 		}
 		if b.Skip { // 안 잰 것(점검 - -)과 구별 — 점검은 설치본 판만 잰다
-			fmt.Printf("%s: %s%s · 잴 수 없음(설치본 %s과 다름 — 그 세션이 끝나면 사라짐)\n", id, b.State, base, dashS(rec.Inst))
+			fmt.Printf("%s: %s%s · 잴 수 없음(설치본%s과 다름 — 그 세션이 끝나면 사라짐)\n", id, b.State, base, instOf(rec))
 		} else {
 			fmt.Printf("%s: %s%s · 점검 %s %s\n", id, b.State, base, dashS(b.Result), dashS(b.Probed))
 		}

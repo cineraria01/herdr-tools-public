@@ -149,7 +149,7 @@ func mqBatch(x maRow, now time.Time) map[string]string {
 }
 
 // maRecLine: status 병합기 줄 끝 — 기록의 단계·마지막 진행·병합기 차례, 착지 실행(지금 워커 착지면 「<기계> <나이>째(<까닭>)」, 아니면
-// 마지막 결정). 기록을 못 읽었으면 그 까닭
+// 「마지막 착지 실행[ <나이> 전]: <결정>」). 기록을 못 읽었으면 그 까닭
 func maRecLine(x maRow, now int64) string {
 	r, ok := maRecOf(x)
 	if !ok {
@@ -166,8 +166,10 @@ func maRecLine(x maRow, now int64) string {
 	case r.Phase == mergerstate.LandOn && len(r.Waits) > 0:
 		w := r.Waits[0].Machine
 		l += " · 착지 실행: " + w + " " + stDur(now-r.Since) + "째" + strings.TrimPrefix(r.LandOn, w)
-	case r.LandOn != "":
-		l += " · 착지 실행: " + r.LandOn
+	case r.LandOn != "" && r.LandOnAt > 0:
+		l += " · 마지막 착지 실행 " + stDur(now-r.LandOnAt) + " 전: " + r.LandOn
+	case r.LandOn != "": // 옛 판 병합기의 기록 — 결정의 때가 없다
+		l += " · 마지막 착지 실행: " + r.LandOn
 	}
 	return l
 }

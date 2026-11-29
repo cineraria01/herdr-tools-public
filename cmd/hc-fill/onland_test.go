@@ -165,6 +165,67 @@ func TestOnlandOneEventMixedOwners(t *testing.T) {
 	}
 }
 
+// 착지 뒤 명령 실패의 풀림(ht-smalls-1129c — 종류별 풀림의 빠진 줄): 실패 막힘에 열쇠 hf:onland:<프로젝트>:<이름>:<처음 실패 초>,
+// 같은 이름의 뒤 성공 사건(이미 나가는 중간)이 그 열쇠 + :up을 한 번 싣는다. 실패가 이어지면 같은 열쇠(풀림 없음), 보낸 실패가 없으면
+// 성공에 열쇠 없음, 같은 바퀴 두 번이면 풀림 한 번, 다른 이름의 성공은 안 풂, 옛 꼴(열쇠 없는 앞 실패)이 남아도 깨지지 않음
+func TestOnlandFailThenUp(t *testing.T) {
+	d := t.TempDir()
+	rec := onlandEnv(t, d, `test -f "$OK" || exit 3`)
+	confLines = append(confLines, "on-land web app true")
+	ok := t.TempDir() + "/ok"
+	t.Setenv("OK", ok)
+	run := func(name, sha string) string { // 한 번 돌리고 그 실행의 사건 줄
+		t.Helper()
+		before, _ := readFile(rec)
+		if err := onlandPend(name, "a", "-", sha); err != nil {
+			t.Fatal(err)
+		}
+		if rc := onlandRun(name); rc != 0 {
+			t.Fatalf("rc %d", rc)
+		}
+		after, _ := readFile(rec)
+		return strings.TrimSpace(strings.TrimPrefix(after, before))
+	}
+	keyOf := func(l string) string {
+		if _, k, ok := strings.Cut(l, "|--key|"); ok {
+			return strings.TrimSuffix(k, "|")
+		}
+		return ""
+	}
+	// 성공만 → 열쇠 없음(보낸 실패가 없다) — 바퀴 순서 반대(성공이 먼저)도 이 갈래
+	os.WriteFile(ok, nil, 0o644)
+	if l := run("dev", "s0"); !strings.HasPrefix(l, "report|중간|-|착지 뒤 dev 성공") || keyOf(l) != "" {
+		t.Fatalf("성공만: %s", l)
+	}
+	os.Remove(ok)
+	f1 := run("dev", "s1")
+	k := keyOf(f1)
+	if !strings.HasPrefix(f1, "report|막힘|-|착지 뒤 dev 실패(종료 3)") || !strings.HasPrefix(k, "hf:onland:app:dev:") {
+		t.Fatalf("실패에 열쇠: %s", f1)
+	}
+	if f2 := run("dev", "s2"); keyOf(f2) != k {
+		t.Fatalf("실패가 이어지면 같은 열쇠(한 문은 같은 막힘으로 본다): %s / %s", f2, k)
+	}
+	// 다른 이름의 성공은 안 풂
+	if l := run("web", "w1"); keyOf(l) != "" {
+		t.Fatalf("다른 이름 성공: %s", l)
+	}
+	os.WriteFile(ok, nil, 0o644)
+	up := run("dev", "s3")
+	if !strings.HasPrefix(up, "report|중간|-|착지 뒤 dev 다시 성공") || !strings.Contains(up, "앞서 알린 실패가 풀림") || keyOf(up) != k+":up" {
+		t.Fatalf("성공이 풀림 한 번: %s", up)
+	}
+	if again := run("dev", "s4"); keyOf(again) != "" || strings.Contains(again, "다시 성공") {
+		t.Fatalf("두 번째 성공은 풀림 없음: %s", again)
+	}
+	// 재발은 새 열쇠(처음 실패 초) — 풀린 열쇠와 겹치지 않게
+	os.Remove(ok)
+	time.Sleep(1100 * time.Millisecond)
+	if f3 := run("dev", "s5"); keyOf(f3) == k || !strings.HasPrefix(keyOf(f3), "hf:onland:app:dev:") {
+		t.Fatalf("재발은 새 열쇠: %s / %s", f3, k)
+	}
+}
+
 func TestOnlandRunFailureReportsBlocked(t *testing.T) {
 	d := t.TempDir()
 	rec := onlandEnv(t, d, "echo 빌드 깨짐; exit 3")

@@ -43,6 +43,37 @@ func TestGateUpPairs(t *testing.T) {
 	}
 }
 
+// 착지 뒤 명령(ht-smalls-1129c — 표를 고치지 않고 내는 쪽이 열쇠를 싣는다): 실패 막힘 hf:onland:<프로젝트>:<이름>:<초> 뒤 같은 이름의
+// 성공(중간, 열쇠 + :up)이면 풀림 — 성공 사건 자체는 표대로 밀어 넣지 않음. 다른 이름·다른 열쇠의 성공은 안 풂. 옛 꼴(전 판 — 열쇠
+// 없는 실패)은 뒤 성공이 와도 안 풀림 그대로(시간이 지나 묵음)
+func TestGateOnLand(t *testing.T) {
+	now := time.Now()
+	reps := map[string][]string{"": {"ca"}}
+	ln, k := events.OpsOnLand+"dev", "hf:onland:proj:dev:1700"
+	blk := gl(now.Add(-3*time.Hour), "-", ln, "막힘", "착지 뒤 dev 실패(종료 1)", "-", "*", k, "")
+	up := gl(now.Add(-2*time.Hour), "-", ln, "중간", "착지 뒤 dev 다시 성공 — 앞서 알린 실패가 풀림", "-", "*", k+upSuffix, "")
+	w := stubWorld(now, []string{blk, up}, three, reps)
+	if v := w.judge(events.Cols(blk)); v.open || !strings.HasPrefix(v.why, "풀림(중간") {
+		t.Errorf("뒤 성공(열쇠 + :up) → 풀림: %+v", v)
+	}
+	if v := w.judge(events.Cols(up)); v.br != brMute {
+		t.Errorf("성공 사건은 표대로 밀어 넣지 않음: %+v", v)
+	}
+	for name, y := range map[string]string{
+		"다른 이름":      gl(now.Add(-2*time.Hour), "-", events.OpsOnLand+"web", "중간", "착지 뒤 web 다시 성공", "-", "*", k+upSuffix, ""),
+		"다른 프로젝트 열쇠": gl(now.Add(-2*time.Hour), "-", ln, "중간", "착지 뒤 dev 다시 성공", "-", "*", "hf:onland:other:dev:1700"+upSuffix, ""),
+		"열쇠 없는 성공":   gl(now.Add(-2*time.Hour), "-", ln, "중간", "착지 뒤 dev 성공", "-", "*", "-", ""),
+	} {
+		if v := stubWorld(now, []string{blk, y}, three, reps).judge(events.Cols(blk)); !v.open {
+			t.Errorf("%s의 성공은 안 풂: %+v", name, v)
+		}
+	}
+	old := gl(now.Add(-3*time.Hour), "-", ln, "막힘", "착지 뒤 dev 실패(종료 1)", "-", "*", "-", "")
+	if v := stubWorld(now, []string{old, up}, three, reps).judge(events.Cols(old)); !v.open {
+		t.Errorf("옛 꼴(열쇠 없는 실패)은 안 풀림 그대로: %+v", v)
+	}
+}
+
 // ① 풀림이 막힘보다 먼저 읽힘(기계가 달라 같은 초의 줄 차례가 뒤바뀜) → 잘못 풀지 않음 ② 풀림 뒤 재발(새 열쇠) → 새로 한 번
 func TestGateUpOrder(t *testing.T) {
 	now := time.Now()

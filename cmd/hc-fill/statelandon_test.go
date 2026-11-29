@@ -54,7 +54,7 @@ func TestStateLandOn(t *testing.T) {
 }
 
 // status 병합기 줄: 병합기가 워커 착지 실행 중이면 「착지 실행: <기계> <나이>째(<까닭>)」(나이는 같은 줄의 다른 칸처럼 stDur), 끝나면
-// 마지막 결정 그대로
+// 「마지막 착지 실행[ <나이> 전]: <결정>」(나이는 기록의 land_on_at — 옛 기록엔 없다)
 func TestMergerLineLandOnRunning(t *testing.T) {
 	maFx(t, maQ("w1", 20*time.Minute), "")
 	now := time.Now()
@@ -73,7 +73,15 @@ func TestMergerLineLandOnRunning(t *testing.T) {
 	maRecFile(t, r)
 	MQP, MQS, MQBAD, maSnap = "", nil, "", mqSnap{}
 	mergerAliveTick()
-	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 착지 실행: "+why) {
-		t.Fatalf("착지 끝남: %q", l)
+	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 착지 실행: "+why) {
+		t.Fatalf("착지 끝남(때 없는 옛 기록 — 나이 없이 「마지막」): %q", l)
+	}
+	// 결정의 때가 기록에 있으면(land_on_at) 그 나이 — 묵은 결정을 지금 값처럼 보이지 않는다(ht-smalls-1129c)
+	r.LandOnAt = now.Add(-14 * time.Hour).Unix()
+	maRecFile(t, r)
+	MQP, MQS, MQBAD, maSnap = "", nil, "", mqSnap{}
+	mergerAliveTick()
+	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 착지 실행 14h00m 전: "+why) {
+		t.Fatalf("착지 끝남(때 있음): %q", l)
 	}
 }

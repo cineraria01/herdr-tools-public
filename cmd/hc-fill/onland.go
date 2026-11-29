@@ -14,6 +14,7 @@ package main
 //   DATA/onland/<이름>-<시각>.log 명령 출력 · <이름>.out 실행기 자신의 결과 줄·오류
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -403,8 +404,20 @@ func onlandOnce(name string, rs []Row) {
 	if tries > 1 {
 		retry = fmt.Sprintf(" (종료 75 뒤 다시 — %d번째)", tries)
 	}
-	st, msg := "중간", fmt.Sprintf("착지 뒤 %s 성공%s%s — %s 착지(%s) · 로그 %s", name, tail, retry, strings.Join(lanes, ","), head(sha, 8), lg)
+	// 종류별 풀림(docs/hc-lane/watch.md): 실패 막힘에 열쇠 — 실패가 이어지는 동안 같은 열쇠(처음 실패 초, <이름>.fail에 둠), 보낸 실패
+	// 뒤 첫 성공이 그 열쇠 + :up을 이미 나가는 성공 사건에 싣는다. 프로젝트가 바뀐 옛 열쇠는 풀지 않는다
+	fail, pre := onlandDir()+"/"+name+".fail", "hf:onland:"+p+":"+name+":"
+	sent, _ := readFile(fail)
+	if sent = strings.TrimSpace(sent); !strings.HasPrefix(sent, pre) {
+		sent = ""
+	}
+	key, verb, upMsg := "", "성공", ""
+	if rc == 0 && sent != "" {
+		key, verb, upMsg = sent+":up", "다시 성공", " — 앞서 알린 실패가 풀림"
+	}
+	st, msg := "중간", fmt.Sprintf("착지 뒤 %s %s%s%s%s — %s 착지(%s) · 로그 %s", name, verb, tail, retry, upMsg, strings.Join(lanes, ","), head(sha, 8), lg)
 	if rc != 0 {
+		key = cmp.Or(sent, pre+strconv.FormatInt(time.Now().Unix(), 10))
 		if why == "" {
 			why = "종료 " + strconv.Itoa(rc)
 			if tries > 1 {
@@ -416,8 +429,21 @@ func onlandOnce(name string, rs []Row) {
 	fmt.Println(msg)
 	// 한 번의 실행에 사건 한 줄 — 주인 차례는 --to 하나에(받는 쪽은 한 문이 정한다, 주인마다 따로 적지 않는다 — ht-alert-sources)
 	to := strings.Join(slices.DeleteFunc(owners, func(o string) bool { return o == "-" }), ",")
-	if hcLaneReport(st, msg, "on-land-"+name, to, "") != 0 {
+	if hcLaneReport(st, msg, "on-land-"+name, to, key) != 0 {
 		fmt.Fprintf(os.Stderr, "hc-fill: 착지 뒤 %s 사건을 못 남김(hc-lane report, 주인 %s) — 로그 %s\n", name, dash(to), lg)
+		return // 실패를 못 보냈으면 열쇠를 적지 않고, 풀림을 못 보냈으면 다음 성공이 다시
+	}
+	var err error
+	switch {
+	case rc != 0 && sent == "":
+		err = atomic.WriteFile(fail, []byte(key+"\n"), 0o644)
+	case rc == 0 && sent != "":
+		if err = os.Remove(fail); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hc-fill: 착지 뒤 %s 실패 열쇠 기록(%s): %v\n", name, fail, err)
 	}
 }
 

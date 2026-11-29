@@ -123,7 +123,7 @@ func jFails(q [][2]string) map[string]int {
 func (m *M) stLandOn(s string) {
 	m.rs.mu.Lock()
 	m.stLoad()
-	m.rs.prev.LandOn = s
+	m.rs.prev.LandOn, m.rs.prev.LandOnAt = s, time.Now().Unix()
 	m.rs.mu.Unlock()
 }
 
@@ -135,7 +135,7 @@ func (m *M) stPhase(phase, why string, waits []mergerstate.Wait, adv bool, probe
 	m.stLoad()
 	now := time.Now().Unix()
 	p := m.rs.prev
-	r := mergerstate.Rec{Phase: phase, Why: why, Queue: m.rs.queue, Waits: waits, LandOn: p.LandOn, Since: now, Progress: now, Probe: p.Probe, Fails: m.rs.fails}
+	r := mergerstate.Rec{Phase: phase, Why: why, Queue: m.rs.queue, Waits: waits, LandOn: p.LandOn, LandOnAt: p.LandOnAt, Since: now, Progress: now, Probe: p.Probe, Fails: m.rs.fails}
 	if r.Queue == nil {
 		r.Queue, r.Fails = p.Queue, p.Fails
 	}

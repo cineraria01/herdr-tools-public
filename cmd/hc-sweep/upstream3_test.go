@@ -100,6 +100,40 @@ func TestUpstreamOldRecord(t *testing.T) {
 	}
 }
 
+// 보기: 옛 꼴 기록(설치본 판 칸 installed 없음 — 칸이 생기기 전 판이 쓴 것)도 「설치본 -과 다름」을 보이지 않는다(ht-smalls-1129c).
+// 칸 빔 + 점검이 잰 묶음 있음 → 가장 최근에 잰 묶음의 판 · 잰 묶음 없음 → 「설치본과 다름」. 기록 파일은 고쳐 쓰지 않는다(보기만)
+func TestUpstreamPrintNoInst(t *testing.T) {
+	for name, c := range map[string]struct{ json, want string }{
+		"칸 빔 + 잰 묶음": {`{"hc":"0.1.22","bundles":{` +
+			`"claude-2.0.0_hc-0.1.22":{"state":"trusted","seen":"x","probed":"2026-01-02T08:00:00+09:00","result":"pass"},` + // 글로는 더 커 보여도 더 이름
+			`"claude-2.0.2_hc-0.1.22":{"state":"trusted","seen":"x","probed":"2026-01-02T00:00:00Z","result":"pass"},` +
+			`"claude-2.0.1_hc-0.1.22":{"state":"pending","seen":"x","unmeasurable":true}}}`,
+			"claude-2.0.1_hc-0.1.22: pending · 잴 수 없음(설치본 claude-2.0.2_hc-0.1.22과 다름 — 그 세션이 끝나면 사라짐)"},
+		"칸 빔 + 잰 묶음 없음": {`{"hc":"0.1.22","bundles":{"claude-2.0.1_hc-0.1.22":{"state":"pending","seen":"x","unmeasurable":true}}}`,
+			"claude-2.0.1_hc-0.1.22: pending · 잴 수 없음(설치본과 다름 — 그 세션이 끝나면 사라짐)"},
+		"칸 있음": {`{"hc":"0.1.22","installed":"claude-2.0.3_hc-0.1.22","bundles":{` +
+			`"claude-2.0.2_hc-0.1.22":{"state":"trusted","seen":"x","probed":"2026-01-02T00:00:00Z","result":"pass"},` +
+			`"claude-2.0.1_hc-0.1.22":{"state":"pending","seen":"x","unmeasurable":true}}}`,
+			"claude-2.0.1_hc-0.1.22: pending · 잴 수 없음(설치본 claude-2.0.3_hc-0.1.22과 다름 — 그 세션이 끝나면 사라짐)"},
+	} {
+		p := filepath.Join(t.TempDir(), "upstream.json")
+		os.WriteFile(p, []byte(c.json), 0o644)
+		rd, w, _ := os.Pipe()
+		o := os.Stdout
+		os.Stdout = w
+		upstreamPrint(p)
+		os.Stdout = o
+		w.Close()
+		b, _ := io.ReadAll(rd)
+		if !strings.Contains(string(b), c.want) || strings.Contains(string(b), "설치본 -") {
+			t.Errorf("%s:\n%s", name, b)
+		}
+		if after, _ := os.ReadFile(p); string(after) != c.json {
+			t.Errorf("%s: 기록 파일이 바뀜", name)
+		}
+	}
+}
+
 // 보기: 잴 수 없는 묶음은 「점검 - -」(안 잰 것)과 구별되게
 func TestUpstreamPrintUnmeasurable(t *testing.T) {
 	var s sent
