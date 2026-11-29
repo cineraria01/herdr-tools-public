@@ -1,5 +1,7 @@
-       hc-lane stats [--all | --on <기계>…] [--since <시각|30m·2h·1d>] [--until <시각|30m·2h·1d>]
+       hc-lane stats [--all | --on <기계>…] [--since <시각|30m·2h·1d>] [--until <시각|30m·2h·1d>] [--by project] [--daily <n>]
   stats         착지 통계: 이 기계(와 --all이면 hc machine ls의 연결된 기계마다 hc exec --on 한 번)의 events.tsv와 병합기 일지
                 merger-journal.tsv만 읽어 착지 수·제출 → 착지·완료 → 착지·감사 통과 → 착지·병합기 검증 실행·레인 자리 점유를 센다.
+                끝의 「== 건강」 절: 한 번에 착지(다시 손댄 비율)·막힘 도구/레인·운영 막힘 → 풀림·기계별 착지.
+                --by project면 착지 절을 저장소(사건 13칸)마다, --daily n이면 최근 n일을 하루 한 줄로(이 기계 시간대, --since가 없으면 위 표도 그 n일).
                 모르는 것은 숫자에 넣지 않고 「모름 n(까닭)」에 따로. 수집 못 한 기계는 첫 줄에 적고 하나도 세지 않으며 종료 1.
                 정의는 docs/hc-lane/stats.md, 병합기 전 기준선은 docs/land-stats-baseline.md

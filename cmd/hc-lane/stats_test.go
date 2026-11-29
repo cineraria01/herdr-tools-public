@@ -93,6 +93,9 @@ func TestStatsReport(t *testing.T) {
 	if i := strings.Index(got, "기간:"); i >= 0 {
 		got = got[i:] // 머리 「정의:」 줄은 따로 본다
 	}
+	if i := strings.Index(got, "\n== 건강\n"); i >= 0 {
+		got = got[:i+1] // 끝에 더한 건강 절은 stats_health_test가 본다 — 그 앞 기존 줄은 한 글자도 안 바뀐다
+	}
 	if got != want {
 		t.Errorf("표가 다르다\n--- 받음\n%s--- 바람\n%s", got, want)
 	}

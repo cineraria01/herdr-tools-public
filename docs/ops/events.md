@@ -167,3 +167,12 @@
 - 받으면: `hc-fill agent status`로 최근 바퀴를, `hc-fill journal --since 2h`로 에이전트가 한 조치와 되돌리는 명령을 본다. 「사람이 정한다」는 글의 권하는 선택을 읽고 정한다.
 - 사람에게: 「사람이 정한다」 전부.
 - 다음: `hc-fill agent status`
+
+## hc-fill-health
+
+- 뜻: 하루 한 번 건강 보고(`중간`, 키 `hf:health:<날짜>`) — 손잡이 `health_at`(시, 기본 끔)이 켜지면 대기열(hc-fill `run`)이 그 시가 된 그날 첫 바퀴에 바퀴 밖 배경으로 `hc-lane stats --all --since 1d`를 돌려 착지 수 · 완료→착지 중앙 · 제출→착지 중앙 · 한 번에 착지 % · 도구 막힘 수 · 안 풀린 운영 막힘 수 · 수집 못 한 기계를 한 줄로 적는다([stats 건강](../hc-lane/stats.md)). 옛 판 hc-lane이라 없는 칸은 「모름」, 표가 안 나오면 「수집 못 함 — … 다시 시도하지 않음」(그날 다시 안 함).
+- 받는 쪽: 주인 없는 운영 사건이라 대표 지휘. 갈래(watch [한 문](../hc-lane/watch.md)): 소식(묶음).
+- 흔한 까닭: 날마다 한 번.
+- 받으면: 어제와 견주고, 숫자가 튀면 `hc-lane stats --all --since 1d --by project`·`--daily 7`로 어디서 튀었는지 본다. 끄려면 `hc-fill knob set health_at - --why <까닭>`.
+- 사람에게: 아침 보고로 그대로 옮긴다(판단할 것은 없다).
+- 다음: `hc-lane stats --all --since 1d`

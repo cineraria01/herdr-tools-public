@@ -106,6 +106,9 @@ var Defs = []Def{
 	{Name: "pr_open_max", Tool: "hc-fill", Default: "15", Min: 1, Max: 10080, Unit: "분", Desc: "착지 뒤 PR이 이만큼 넘게 OPEN이면 까닭 댓글 뒤 닫음(docs/hc-fill/pr.md)"},
 	// knobs-migrate(2026-11-24): 고정으로 박혔던 hc-fill 설정 키(설정 줄보다 앞선다 — conf가 먼저 본다). 기본은 지금 코드의 값 그대로
 	{Name: "gc", Tool: "hc-fill", Default: "60", Min: 0, Max: 1440, Unit: "분", Desc: "끝난 레인 정리 간격(0이면 끔)"},
+	// 하루 한 번 건강 보고(ht-stats-health, docs/hc-lane/stats.md 「건강」)
+	{Name: "health_at", Tool: "hc-fill", Default: "-", Enum: []string{"-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"},
+		Unit: "시", Desc: "이 시(대기열 기계 시간대)가 된 그날 첫 바퀴에 한 번 hc-lane stats --all --since 1d 핵심 줄을 운영 사건 hc-fill-health 소식으로(- = 끔)"},
 	{Name: "idle_empty", Tool: "hc-fill", Default: "0", Min: 0, Max: 1440, Unit: "분", Desc: "띄울 것 없는 빈 자리 묶음 알림 간격(0이면 안 보냄)"},
 	{Name: "reland_max", Tool: "hc-fill", Default: "2", Min: 0, Max: 10, Unit: "번", Desc: "병합기 충돌 반송 뒤 자동 다시 맞춤 횟수(0이면 끔)"},
 	{Name: "reland_wait", Tool: "hc-fill", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "다시 맞춤 전에 원래 레인을 기다리는 시간"},

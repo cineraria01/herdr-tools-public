@@ -34,6 +34,7 @@ awk 1 "$t" || exit 1; echo "END $f $(awk 'END{print NR}' "$t")"; done`
 func statsCmd(a []string) int {
 	e := &ev{ec: "stats", ed: evdir()}
 	until := ""
+	o := stOpt{loc: time.Local}
 	for i := 0; i < len(a); i++ {
 		switch a[i] {
 		case "--all":
@@ -51,12 +52,28 @@ func statsCmd(a []string) int {
 		case "--until":
 			until = sinceArg(val(a, i))
 			i++
+		case "--by":
+			if val(a, i) != "project" {
+				dieArg("--by 는 project 만 받는다: %s", val(a, i))
+			}
+			o.byProj = true
+			i++
+		case "--daily":
+			n, err := strconv.Atoi(val(a, i))
+			if err != nil || n < 1 || n > 90 {
+				dieArg("--daily 는 1~90 일이다: %s", val(a, i))
+			}
+			o.daily = n
+			i++
 		default:
-			unknownArg(a[i], "", "--all", "--on", "--since", "--until")
+			unknownArg(a[i], "", "--all", "--on", "--since", "--until", "--by", "--daily")
 		}
 	}
 	if until == "" {
 		until = utcAt(time.Now().Unix()) // 관측 마감은 모으기 전에 고정(그 뒤 사건은 세지 않음)
+	}
+	if o.daily > 0 && e.since == "" {
+		e.since = dailySince(o.daily, until, o.loc) // 위 표도 그 n일
 	}
 	e.pick()
 	var bad []string
@@ -97,7 +114,7 @@ func statsCmd(a []string) int {
 		line += " · 수집 못 한 기계: " + strings.Join(bad, " ") + " — 그 기계 것은 하나도 세지 않았다"
 	}
 	fmt.Println(line)
-	fmt.Print(statsReport(ev, jr, e.since, until))
+	fmt.Print(statsReportOpt(ev, jr, e.since, until, o))
 	if got < want || e.pbad {
 		return 1
 	}
@@ -145,8 +162,12 @@ func statsParse(o string) (ev, jr []string, err error) {
 	return ev, jr, nil
 }
 
-// stEv: 사건 한 줄(모자란 칸은 「-」)
-type stEv struct{ t, term, lane, st, sha, msg, run, key string }
+// stEv: 사건 한 줄(모자란 칸은 「-」). ops는 한 문이 운영으로 보는 사건(gate.go isOps 그대로), repo는 13칸(없으면 빈 값)
+type stEv struct {
+	t, term, lane, st, sha, msg, run, key string
+	ops                                   bool
+	repo                                  string
+}
 
 // stLand: 레인 하나의 착지(병합기 일지 「착지」 줄 하나, 또는 레인 직접 착지 보고 하나)
 type stLand struct {
@@ -177,14 +198,19 @@ func stDur(xs []int64) string {
 		return "n 0"
 	}
 	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
-	q := func(p float64) int64 {
-		k := int(float64(len(xs))*p + 0.999999)
-		if k < 1 {
-			k = 1
-		}
-		return xs[k-1]
+	return fmt.Sprintf("n %d · 중앙 %d분 · 상위 10%% %d분", len(xs), (stQ(xs, 0.5)+30)/60, (stQ(xs, 0.9)+30)/60)
+}
+
+// stQ: 정렬된 목록의 ⌈p·n⌉번째(빈 목록은 0)
+func stQ(xs []int64, p float64) int64 {
+	if len(xs) == 0 {
+		return 0
 	}
-	return fmt.Sprintf("n %d · 중앙 %d분 · 상위 10%% %d분", len(xs), (q(0.5)+30)/60, (q(0.9)+30)/60)
+	k := int(float64(len(xs))*p + 0.999999)
+	if k < 1 {
+		k = 1
+	}
+	return xs[k-1]
 }
 
 // stUnk: 「 · 모름 n(까닭 a · 까닭 b)」 — 0인 까닭은 빼고, 모두 0이면 빈 글. 까닭은 주어진 차례대로
@@ -229,10 +255,37 @@ func stHead(s string) string {
 	return string(r)
 }
 
-// statsReport: 사건 줄·일지 줄 → 표. since가 비면 처음부터, until 미만
-func statsReport(evl, jrl []string, since, until string) string {
-	in := func(s string) bool { return s != "-" && s >= since && s < until }
-	var evs []stEv
+// stRun: 병합기 검증 실행 하나(일지에서 착지 시작·끝이 같은 줄들)
+type stRun struct {
+	t0, t1 int64
+	landed bool
+}
+
+// stRes: 한 기간의 재료(stCollect) — 기존 표·건강 절·프로젝트별·날짜별이 함께 쓴다
+type stRes struct {
+	since, until    string
+	evs             []stEv            // 시각 순
+	dones           map[string][]stEv // 작업 → 완료 사건(시각 순)
+	lands           []stLand          // 착지 시각 순
+	runs            map[string]*stRun // 병합기 검증 실행(착지 시작·끝)
+	runUnk, already int
+	whys            map[string]int
+	whyOrder        []string
+	bounce          map[string][]int64 // 작업 → 그 작업의 제출이 병합기에서 돌려보내진 시각
+	landAt          map[string][]int64 // 작업 → 착지 시각(기간 밖 포함 — 한 번에 착지 구간 시작에만)
+	mach, repo      map[string]string  // 작업 → 사건을 적은 기계 · 13칸 저장소(둘이면 stRepoTwo)
+}
+
+// stRepoTwo: 한 작업의 사건에 저장소가 둘 — 어림하지 않고 모름
+const stRepoTwo = "\x00둘"
+
+func (r *stRes) in(s string) bool { return s != "-" && s >= r.since && s < r.until }
+
+// stCollect: 사건 줄·일지 줄 → 한 기간의 재료. since가 비면 처음부터, until 미만
+func stCollect(evl, jrl []string, since, until string) *stRes {
+	r := &stRes{since: since, until: until, dones: map[string][]stEv{}, runs: map[string]*stRun{}, whys: map[string]int{},
+		bounce: map[string][]int64{}, landAt: map[string][]int64{}, mach: map[string]string{}, repo: map[string]string{}}
+	in := r.in
 	seen := map[string]bool{}
 	for _, l := range evl {
 		x := events.Cols(l)
@@ -241,13 +294,17 @@ func statsReport(evl, jrl []string, since, until string) string {
 		}
 		seen[l] = true
 		term := x.Term[strings.LastIndex(x.Term, "/")+1:] // 원격 줄의 「<기계>/<t…>」도 터미널만
-		evs = append(evs, stEv{x.Time, x.Machine + "/" + term, x.Lane, x.State, x.SHA, x.Msg, stCut(x.Run), stCut(x.Key)})
+		r.evs = append(r.evs, stEv{x.Time, x.Machine + "/" + term, x.Lane, x.State, x.SHA, x.Msg, stCut(x.Run), stCut(x.Key), isOps(x), strings.Trim(x.Repo, "-")})
 	}
+	evs := r.evs
 	sort.SliceStable(evs, func(i, j int) bool { return evs[i].t < evs[j].t })
-	subEv := map[string]stEv{}   // 제출 ID → 그 제출 사건
-	hasSub := map[string]bool{}  // 제출한 적 있는 작업
-	dones := map[string][]stEv{} // 작업 → 완료 사건(시각 순)
+	subEv := map[string]stEv{}  // 제출 ID → 그 제출 사건
+	hasSub := map[string]bool{} // 제출한 적 있는 작업
+	dones := r.dones
 	for _, x := range evs {
+		if x.run != "-" {
+			r.track(x)
+		}
 		switch x.st {
 		case "제출":
 			// 제출 ID가 없는 손 report 제출은 제출로 치지 않는다(그 실행의 직접 착지를 빼지 않게 — events.SubmitID)
@@ -260,13 +317,9 @@ func statsReport(evl, jrl []string, since, until string) string {
 		}
 	}
 	// 병합기 일지: 같은 큐·제출 ID·결과는 한 줄(jonce와 같은 열쇠 — 같은 파일을 두 번 받아도)
-	type run struct {
-		t0, t1 int64
-		landed bool
-	}
 	var lands []stLand
-	runs := map[string]*run{}
-	runUnk, already, whys, whyOrder := 0, 0, map[string]int{}, []string{}
+	runs := r.runs
+	runUnk, already, whys, whyOrder := 0, 0, r.whys, []string{}
 	jseen := map[string]bool{}
 	for _, l := range jrl {
 		f := strings.Split(l, tab)
@@ -275,6 +328,10 @@ func statsReport(evl, jrl []string, since, until string) string {
 			continue
 		}
 		jseen[f[1]+tab+f[3]+tab+f[9]] = true
+		if x, ok := subEv[f[3]]; ok && f[9] == "돌려보냄" && x.run != "-" { // 다시 손댄 비율 — 기간과 상관없이(착지 구간으로 거른다)
+			bt, _ := stT(orDefault(strings.Trim(f[8], "-"), f[0]))
+			r.bounce[x.run] = append(r.bounce[x.run], bt)
+		}
 		// 「제출이 이미 <기본> 에 있음」·「제출 내용이 이미 … 에 있음」(병합기 existing): 착지를 부르지 않고 정리만 — 기본 브랜치가 안 옮겨 갔다
 		if f[9] == "착지" && strings.Contains(f[11], "이미 ") && strings.Contains(f[11], " 에 있음") {
 			if lt := orDefault(strings.Trim(f[8], "-"), f[0]); in(lt) {
@@ -291,7 +348,7 @@ func statsReport(evl, jrl []string, since, until string) string {
 			if runs[k] == nil {
 				t0, _ := stT(f[7])
 				t1, _ := stT(f[8])
-				runs[k] = &run{t0: t0, t1: t1}
+				runs[k] = &stRun{t0: t0, t1: t1}
 			}
 			if f[9] == "착지" {
 				runs[k].landed = true
@@ -310,10 +367,13 @@ func statsReport(evl, jrl []string, since, until string) string {
 		if lt == "-" {
 			lt = f[0]
 		}
+		at, _ := stT(lt)
+		if x, ok := subEv[f[3]]; ok && x.run != "-" {
+			r.landAt[x.run] = append(r.landAt[x.run], at)
+		}
 		if !in(lt) {
 			continue
 		}
-		at, _ := stT(lt)
 		sa, ok := stT(f[5])
 		if !ok {
 			sa = -1
@@ -331,10 +391,16 @@ func statsReport(evl, jrl []string, since, until string) string {
 	// 레인 직접 착지: 제출한 적 없는 작업의 「착지」 보고. 병합기가 보낸 착지(「<까닭> — 제출 <sha8>, 제출 ID …|큐 …」 — 10칸은
 	// 병합기 터미널 실행이라 hasSub에 안 걸린다)는 까닭과 상관없이 일지로 센다(감사 atoxryx-kxtet1 중간)
 	for _, x := range evs {
-		if x.st != "착지" || !in(x.t) || stMergerMsg.MatchString(x.msg) || (x.run != "-" && hasSub[x.run]) {
+		if x.st != "착지" || stMergerMsg.MatchString(x.msg) || (x.run != "-" && hasSub[x.run]) {
 			continue
 		}
 		at, _ := stT(x.t)
+		if x.run != "-" {
+			r.landAt[x.run] = append(r.landAt[x.run], at)
+		}
+		if !in(x.t) {
+			continue
+		}
 		ld := stLand{at: at, run: x.run, group: x.lane + "/" + x.sha, batch: 1}
 		if x.run == "-" {
 			ld.why = "작업 ID 없음"
@@ -342,183 +408,21 @@ func statsReport(evl, jrl []string, since, until string) string {
 		lands = append(lands, ld)
 	}
 	sort.SliceStable(lands, func(i, j int) bool { return lands[i].at < lands[j].at })
+	r.lands, r.runUnk, r.already, r.whyOrder = lands, runUnk, already, whyOrder
+	return r
+}
 
-	var b strings.Builder
-	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
-	p("%s", statsDef)
-	p("기간: %s ~ %s", orDefault(since, "(처음)"), until)
-	p("== 착지")
-	groups, nm, nd := map[string]int{}, 0, 0
-	var gorder []string
-	for _, ld := range lands {
-		if _, ok := groups[ld.group]; !ok {
-			gorder = append(gorder, ld.group)
-			if ld.merger {
-				nm++
-			} else {
-				nd++
-			}
-		}
-		groups[ld.group]++
+// track: 작업의 기계(처음 본 사건을 적은 기계)·저장소(13칸 — 다른 값이 둘 나오면 stRepoTwo)
+func (r *stRes) track(x stEv) {
+	if _, ok := r.mach[x.run]; !ok {
+		r.mach[x.run], _, _ = strings.Cut(x.term, "/")
 	}
-	bs := []int64{}
-	for _, g := range gorder {
-		bs = append(bs, int64(groups[g]))
+	if x.repo == "" {
+		return
 	}
-	sort.Slice(bs, func(i, j int) bool { return bs[i] < bs[j] })
-	bat := ""
-	if len(bs) > 0 {
-		bat = fmt.Sprintf(" · 묶음 크기 중앙 %d · 최대 %d", bs[(len(bs)+1)/2-1], bs[len(bs)-1])
+	if p, ok := r.repo[x.run]; !ok {
+		r.repo[x.run] = x.repo
+	} else if p != x.repo {
+		r.repo[x.run] = stRepoTwo
 	}
-	if already > 0 {
-		bat += fmt.Sprintf(" · 이미 들어 있음 %d", already)
-	}
-	p("착지 %d건 (병합기 %d · 레인 직접 %d)%s", nm+nd, nm, nd, bat)
-	var subL, doneL, audL []int64
-	order := []string{"제출 사건 없음", "작업 ID 없음", "완료 없음"}
-	du, au, noAud, noSubT := map[string]int{}, map[string]int{}, 0, 0
-	last := map[string]int64{} // 작업 → 직전 착지 시각
-	for _, ld := range lands {
-		if ld.merger && ld.subAt >= 0 {
-			subL = append(subL, ld.at-ld.subAt)
-		} else if ld.merger {
-			noSubT++
-		}
-		if ld.why != "" {
-			du[ld.why]++
-			au[ld.why]++
-			continue
-		}
-		var first *stEv
-		audited := map[string]bool{ld.sub: ld.sub != ""}
-		for i, x := range dones[ld.run] {
-			xt, _ := stT(x.t)
-			if xt > ld.at {
-				break
-			}
-			if xt > last[ld.run] {
-				if first == nil {
-					first = &dones[ld.run][i]
-				}
-				if !ld.merger {
-					audited[x.sha] = true
-				}
-			}
-		}
-		lo := last[ld.run]
-		if first == nil {
-			du["완료 없음"]++
-		} else {
-			lo, _ = stT(first.t)
-			doneL = append(doneL, ld.at-lo)
-		}
-		// 승인 = 이 작업 구간(첫 완료 — 없으면 직전 착지 — 뒤, 착지 전)의 마지막 통과 판정(높음 0·중간 0). 같은 SHA의 옛 작업 판정은 잇지 않는다
-		at := int64(-1)
-		for _, x := range evs {
-			xt, _ := stT(x.t)
-			if xt > ld.at {
-				break
-			}
-			if x.st == "판정" && audited[x.sha] && x.sha != "-" && strings.Contains(x.msg, "높음 0·중간 0") && xt >= lo {
-				at = xt
-			}
-		}
-		if at < 0 {
-			noAud++
-		} else {
-			audL = append(audL, ld.at-at)
-		}
-		last[ld.run] = ld.at
-	}
-	p("제출 → 착지: %s%s", stDur(subL), stUnk([]string{"제출 시각 없음"}, map[string]int{"제출 시각 없음": noSubT}))
-	p("완료 → 착지: %s%s", stDur(doneL), stUnk(order, du))
-	p("감사 통과 → 착지: %s · 판정 없음 %d%s", stDur(audL), noAud, stUnk(order, au))
-	peak := func(ts []int64) string {
-		c, best, bh := map[string]int{}, 0, ""
-		for _, t := range ts {
-			h := utcAt(t)[:13]
-			c[h]++
-			if c[h] > best || (c[h] == best && h < bh) {
-				best, bh = c[h], h
-			}
-		}
-		if best == 0 {
-			return "0건"
-		}
-		return fmt.Sprintf("%d건(%s)", best, bh)
-	}
-	var lt, dt []int64
-	gs := map[string]bool{}
-	for _, ld := range lands {
-		if !gs[ld.group] {
-			gs[ld.group] = true
-			lt = append(lt, ld.at)
-		}
-	}
-	stuck := 0
-	for _, x := range evs {
-		if !in(x.t) {
-			continue
-		}
-		t, _ := stT(x.t)
-		switch x.st {
-		case "완료":
-			dt = append(dt, t)
-		case "막힘":
-			stuck++
-		}
-	}
-	p("시간당 피크: 착지 %s · 완료 %s", peak(lt), peak(dt))
-
-	p("== 병합기 검증 실행 (착지 한 번 부름 = 무거운 검증 한 번)")
-	nl, tot := 0, int64(0)
-	var rl []int64
-	for _, r := range runs {
-		if r.landed {
-			nl++
-		}
-		rl = append(rl, r.t1-r.t0)
-		tot += r.t1 - r.t0
-	}
-	per := "-"
-	if nl > 0 {
-		per = fmt.Sprintf("%.2f", float64(len(runs))/float64(nl))
-	}
-	p("실행 %d · 착지로 끝남 %d · 돌려보냄 %d · 착지 건당 실행 %s%s", len(runs), nl, len(runs)-nl, per, stUnk([]string{"시작·끝 시각 없음"}, map[string]int{"시작·끝 시각 없음": runUnk}))
-	p("실행 시간: %s · 합 %.1f시간(돌려보낸 것 포함)", stDur(rl), float64(tot)/3600)
-	wl := []string{}
-	for _, w := range whyOrder {
-		wl = append(wl, fmt.Sprintf("%s %d", w, whys[w]))
-	}
-	p("돌려보낸 까닭: %s", orDefault(strings.Join(wl, " · "), "없음"))
-
-	p("== 레인 자리")
-	p("막힘 %d", stuck)
-	var occ, held []int64
-	ou := 0
-	termRun := map[string]string{} // 터미널 → 그때까지 본 마지막 실행 ID(정리됨 줄에는 10칸이 없다 — 시각 순으로 따라간다)
-	for _, x := range evs {
-		if x.run != "-" {
-			termRun[x.term] = x.run
-		}
-		if x.st != "정리됨" || !in(x.t) {
-			continue
-		}
-		ct, _ := stT(x.t)
-		r := termRun[x.term]
-		_, ms, ok := strings.Cut(r, "@")
-		born, err := strconv.ParseInt(ms, 10, 64)
-		if !ok || err != nil || born/1000 > ct {
-			ou++
-			continue
-		}
-		occ = append(occ, ct-born/1000)
-		if d := dones[r]; len(d) > 0 {
-			ft, _ := stT(d[0].t)
-			held = append(held, ct-ft)
-		}
-	}
-	p("자리 점유(터미널 생김 → 정리됨): %s%s", stDur(occ), stUnk([]string{"실행 ID 없음"}, map[string]int{"실행 ID 없음": ou}))
-	p("완료 → 정리됨: %s", stDur(held))
-	return b.String()
 }

@@ -77,22 +77,31 @@ func gcTick() {
 		say("gc 잠금 실패(종료 1, %s/gc.lock) — 이번 바퀴는 안 띄움", DATA)
 		return
 	}
-	log, err := os.OpenFile(DATA+"/gc.log", os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	pid, err := bgSpawn(DATA+"/gc.log", "_gc", lock)
 	if err != nil {
 		say("gc 잠금 실패(종료 1, %s/gc.lock) — 이번 바퀴는 안 띄움", DATA)
 		return
 	}
+	say("gc: 배경으로 띄움(pid %d) — 출력 %s/gc.log", pid, DATA)
+}
+
+// bgSpawn: 바퀴와 따로 도는 실행기 <SELF> <args…>(따로 무리 — 바퀴가 끝나도 이어 감, 출력은 logPath에 덧붙임)를 띄우고 놓아 보낸다.
+// gc·하루 건강 보고(health.go)가 함께 쓴다
+func bgSpawn(logPath string, args ...string) (int, error) {
+	log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return 0, err
+	}
 	defer log.Close()
-	c := exec.Command(SELF, "_gc", lock)
+	c := exec.Command(SELF, args...)
 	c.Stdout, c.Stderr = log, log
-	proc.Group(c) // 바퀴와 따로(바퀴가 끝나도 정리는 이어 감)
+	proc.Group(c)
 	if err := c.Start(); err != nil {
-		say("gc 잠금 실패(종료 1, %s/gc.lock) — 이번 바퀴는 안 띄움", DATA)
-		return
+		return 0, err
 	}
 	pid := c.Process.Pid
 	c.Process.Release()
-	say("gc: 배경으로 띄움(pid %d) — 출력 %s/gc.log", pid, DATA)
+	return pid, nil
 }
 
 // gc_all: repo 줄마다 hc-lane gc(출력은 표준 출력). dry면 --dry-run

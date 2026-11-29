@@ -52,6 +52,8 @@ func runRound() {
 	knobsRemoteTick()
 	tickMark("onland")
 	onlandTick() // 대기열이 비어도(착지한 줄이 빠진 뒤) 돈다
+	tickMark("health")
+	healthTick(time.Now()) // 대기열이 비어도 — 하루 한 번 건강 보고(손잡이 health_at)
 	tickMark("conf")
 	idle := conf("idle")
 	if idle == "" {
