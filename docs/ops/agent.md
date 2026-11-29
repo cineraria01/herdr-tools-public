@@ -46,7 +46,7 @@
 - 같은 항목이 그대로면:
   - 결과 파일까지 끝난 실행이 본 항목 — **다시 띄우지 않는다**(에이전트가 이미 판단했다. 못 한 것은 「사람이 정한다」로 넘겼어야 한다).
   - 떠서 시간 넘김·결과 없이 끝남으로 `ops_agent_tries`번 띄운 항목 — 더 띄우지 않고 「사람이 정한다: <항목> — n번 띄웠는데 못 풀림」 사건 한 번(못 띄움은 이 셈에 안 든다 — 위 「한 바퀴」).
-  - 목록에서 사라진 항목은 잊는다(다시 생기면 새 항목 — advise와 같은 뜻). 목록을 읽었고 없을 때만이다 — 그 항목을 가릴 수 있는 「판정 못 함」이 그 바퀴에 있으면(재료 `hc` 못 읽음, 같은 기계·병합기·감시·배포의 모름 등) 모름이라 기록을 그대로 둔다(지웠더니 회복 뒤 처음인 것처럼 다시 띄워 `ops_agent_tries`가 안 먹었다, 2026-11-24 ops-gate-tighten). 재료 `deploy`의 모름은 배포 항목만 붙든다(이 기계에서 배포한 적 없으면 늘 모름이다).
+  - 목록에서 사라진 항목은 `advise_flap`분(기본 60, 0이면 바로) 뒤 잊는다 — 그 안에 다시 생기면 같은 기록(끝까지 봄·시도 수)이라 다시 안 뜨고, 그 뒤 생기면 새 항목이다(advise와 같은 뜻, 2026-11-29 ht-advise-flap). 목록을 읽었고 없을 때만이다 — 그 항목을 가릴 수 있는 「판정 못 함」이 그 바퀴에 있으면(재료 `hc` 못 읽음, 같은 기계·병합기·감시·배포의 모름 등) 모름이라 기록을 그대로 둔다(지웠더니 회복 뒤 처음인 것처럼 다시 띄워 `ops_agent_tries`가 안 먹었다, 2026-11-24 ops-gate-tighten). 재료 `deploy`의 모름은 배포 항목만 붙든다(이 기계에서 배포한 적 없으면 늘 모름이다).
 - 실행 중에 띄울 명령이나 틀이 바뀌었으면(띄울 때 적은 지문과 다름) `ops_agent`를 `끔`으로 두고 「사람이 정한다」 사건 — 에이전트가 자기 권한을 넓히는 길을 막는다.
 
 ## 손잡이
@@ -86,7 +86,7 @@
 ## 명령
 
 - `hc-fill agent status [--json]` — 방식·띄울 명령/틀 있음·시간당 수/상한·상한 시간·같은 항목 상한·범위, 도는 실행(ID·주소·시각·맡긴 항목), 항목마다 띄운 수·끝까지 봄·사람에게 넘김, 최근 바퀴 10개.
-  - json 칸: `mode` · `launch` · `template` · `run`(없으면 `null` — `id`·`addr`·`mode`·`dir`·`hash`·`by`·`started`·`deadline`·`keys`) · `hour_count` · `hour_max` · `timeout_min` · `tries_max` · `scope` · `keys`(열쇠 → `tries`·`done`·`asked`·`summary`) · `recent`(`id`·`start`·`end`·`result`·`summary`·`keys`) · `launch_fails`(못 띄움이 이어진 수) · `left`(못 닫은 앞 실행 터미널 주소, 없으면 `""`).
+  - json 칸: `mode` · `launch` · `template` · `run`(없으면 `null` — `id`·`addr`·`mode`·`dir`·`hash`·`by`·`started`·`deadline`·`keys`) · `hour_count` · `hour_max` · `timeout_min` · `tries_max` · `scope` · `keys`(열쇠 → `tries`·`done`·`asked`·`summary`·`gone` — 목록에서 사라져 기억 중이면 사라진 초, 떠 있으면 칸 없음) · `recent`(`id`·`start`·`end`·`result`·`summary`·`keys`) · `launch_fails`(못 띄움이 이어진 수) · `left`(못 닫은 앞 실행 터미널 주소, 없으면 `""`).
 - `hc-fill agent run [--why <까닭>]` — 사람이 지금 한 바퀴. 시도 기록·시간당 상한과 상관없이 지금 범위 안 항목 전부를 맡긴다. 꺼져 있으면·도는 실행이 있으면·설정이 없으면 까닭과 종료 1, 항목이 없으면 「손댈 것 없음 — 안 띄움」 종료 0.
 - 상태는 `<DATA>/ops-agent/state.json` 하나(손으로 고치지 않는다).
 

@@ -104,15 +104,49 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	return w
 }
 
-// adviseKnown: 이미 사건으로 알린 열쇠(<DATA>/advise.tsv 둘째 줄부터) — opsstate.Facts.Known
+// adviseKnown: 이미 사건으로 알렸고 지금도 떠 있는 열쇠(<DATA>/advise.tsv의 사라진 때 없는 줄) — opsstate.Facts.Known.
+// 사라졌다고 기억만 하는 열쇠는 안 든다(상태 한 장·hc-fill advise 출력은 그대로)
 func adviseKnown() map[string]bool {
 	k := map[string]bool{}
-	if ls := readLines(DATA + "/advise.tsv"); len(ls) > 1 {
-		for _, x := range ls[1:] {
-			k[x] = true
+	for _, e := range adviseRead(readLines(DATA + "/advise.tsv")) {
+		if e.gone == 0 {
+			k[e.key] = true
 		}
 	}
 	return k
+}
+
+// adviseEnt: advise.tsv 열쇠 줄 — 「열쇠」는 알렸고 떠 있는 것, 「열쇠<탭>초」는 알린 뒤 그 초에 사라진 것(advise_flap분 안에 다시
+// 생기면 새 항목이 아니다 — ht-advise-flap: 바쁜 기계 자리가 찼다 비었다 해 같은 치우침이 70분에 세 번 갔다)
+type adviseEnt struct {
+	key  string
+	gone int64
+}
+
+// adviseRead <파일 줄>: 첫 줄(본 초) 뒤 열쇠 줄. 빈 열쇠·초가 깨지거나 칸이 남는 줄은 그 줄만 버린다. 옛 꼴(열쇠만)은 모두 떠 있는 것
+func adviseRead(ls []string) []adviseEnt {
+	var o []adviseEnt
+	for _, l := range ls[min(1, len(ls)):] {
+		k, g, tab := strings.Cut(l, "\t")
+		var gone int64
+		if tab {
+			n, err := strconv.ParseInt(g, 10, 64)
+			if err != nil || n <= 0 {
+				continue
+			}
+			gone = n
+		}
+		if k != "" {
+			o = append(o, adviseEnt{k, gone})
+		}
+	}
+	return o
+}
+
+// adviseFlap <사라진 초> <지금>: 사라진 열쇠를 아직 기억하나 — advise_flap분(0이면 끔) 안이고 사라진 때가 미래가 아닐 때(시계가
+// 뒤로 가면 잊는다 — 영영 조용히 하지 않게). 운영 에이전트의 항목 기록도 같은 기준(opsagent.go)
+func adviseFlap(gone, now int64) bool {
+	return gone > 0 && now-gone < int64(knobInt("advise_flap"))*60 && now >= gone
 }
 
 // adviseHeld <손댈 것>: 지난 열쇠 가운데 이번에 판정 못 한 재료로 찾는 것(읽었고 항목이 없을 때만 지운다). 병합기 모름은 그 프로젝트의
@@ -212,8 +246,16 @@ func adviseKey(its []opsstate.Item, now time.Time) string {
 	return ""
 }
 
+func adviseLine(e adviseEnt) string {
+	if e.gone == 0 {
+		return e.key
+	}
+	return e.key + "\t" + strconv.FormatInt(e.gone, 10)
+}
+
 // adviseTick <지금>: advise_every분(손잡이, 0이면 끔)마다 손댈 것을 다시 보고, 지난번 목록(<DATA>/advise.tsv — 첫 줄 본 초, 그다음
-// 줄마다 열쇠)에 없던 항목이 생기면 운영 사건 한 번. 판정 못 함은 사건으로 내지 않는다. 보내기를 실패하면 그 열쇠를 안 적어 다음에 다시
+// 줄마다 열쇠, 사라진 열쇠는 「열쇠<탭>초」로 advise_flap분 기억)에 없던 항목이 생기면 운영 사건 한 번. 판정 못 함은 사건으로 내지 않는다.
+// 보내기를 실패하면 그 열쇠를 안 적어 다음에 다시
 func adviseTick(now time.Time) {
 	every := knobInt("advise_every")
 	if every == 0 || dry {
@@ -221,14 +263,20 @@ func adviseTick(now time.Time) {
 	}
 	p := DATA + "/advise.tsv"
 	ls := readLines(p)
-	prev := map[string]bool{}
 	if len(ls) > 0 {
 		if t, err := strconv.ParseInt(ls[0], 10, 64); err == nil && now.Unix()-t < int64(every)*60 && now.Unix() >= t {
 			return
 		}
-		for _, k := range ls[1:] {
-			prev[k] = true
+	}
+	// 알린 열쇠: 떠 있는 것 + 사라졌지만 advise_flap분 안이라 기억하는 것(다시 생겨도 새 항목이 아니다). 기억이 지난 줄은 여기서 잊는다
+	prev := map[string]bool{}
+	var order []adviseEnt
+	for _, e := range adviseRead(ls) {
+		if prev[e.key] || e.gone > 0 && !adviseFlap(e.gone, now.Unix()) {
+			continue
 		}
+		prev[e.key] = true
+		order = append(order, e)
 	}
 	var keep []string
 	var fresh []opsstate.Item
@@ -248,10 +296,13 @@ func adviseTick(now time.Time) {
 			fresh = append(fresh, it)
 		}
 	}
-	for _, k := range ls[min(1, len(ls)):] {
-		if !now1[k] && held(k) {
-			keep = append(keep, k)
-			now1[k] = true
+	for _, e := range order {
+		switch {
+		case now1[e.key]:
+		case held(e.key) || e.gone > 0: // 모름은 줄 그대로(사라진 때도), 기억 중인 것도 그대로 — 두 번째 바퀴에 사라진 때를 새로 덮지 않는다
+			keep = append(keep, adviseLine(e))
+		case knobInt("advise_flap") > 0: // 읽었고 없음 — 사라진 때를 적어 둔다(advise_flap 0이면 바로 잊는다)
+			keep = append(keep, adviseLine(adviseEnt{e.key, now.Unix()}))
 		}
 	}
 	owners, byOwner, rest := adviseRoute(fresh)

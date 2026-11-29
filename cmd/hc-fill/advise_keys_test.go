@@ -64,15 +64,15 @@ func TestAdviseKeysHeldOnUnknown(t *testing.T) {
 	if r := reports(t); len(r) != 1 {
 		t.Fatalf("회복 뒤 같은 사건이 다시: %q", r)
 	}
-	// 대조: 읽었고 멈춤이 풀림 → 열쇠 지움, 다시 멈추면 한 번
+	// 대조: 읽었고 멈춤이 풀림 → 알린 열쇠에서 빠져 사라진 때만 기억(ht-advise-flap), advise_flap분 뒤 다시 멈추면 한 번
 	akLs(t, false, append([]string{"w/t5", "lane-a", "working"}, watch...)...)
 	adviseTick(now.Add(18 * time.Minute))
-	if has(akKeys(t), "lane-error:lane-a") {
+	if has(akKeys(t), "lane-error:lane-a") || adviseKnown()["lane-error:lane-a"] {
 		t.Errorf("항목이 없는데 열쇠가 남음: %q", akKeys(t))
 	}
 	n := len(reports(t)) // working 2시간 → 같은 단계에 오래(lane-long) 한 번
 	akLs(t, false, append([]string{"w/t5", "lane-a", "error"}, watch...)...)
-	adviseTick(now.Add(24 * time.Minute))
+	adviseTick(now.Add(79 * time.Minute))
 	if r := reports(t); len(r) != n+1 || !strings.Contains(r[n], "멈춘 레인(터미널 error): lane-a") {
 		t.Fatalf("다시 멈춤 사건: %q", r)
 	}

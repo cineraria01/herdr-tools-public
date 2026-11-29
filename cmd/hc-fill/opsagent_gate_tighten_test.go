@@ -225,9 +225,14 @@ func TestOpsAgentUnknownKeepsTries(t *testing.T) {
 	if it := adviseNow(at).Items; grepKey(it, key) || !grepKey(it, "unknown:source:deploy") {
 		t.Fatalf("시험이 헛돈다 — 대조 바퀴의 목록: %+v", it)
 	}
-	round(at)
+	// 읽었고 없으면 사라진 때를 적고(모름 바퀴와 달리) advise_flap분(기본 60) 뒤 지운다(ht-advise-flap)
+	at = round(at)
+	if st, _ := oaLoad(); st.Keys[key] == nil || st.Keys[key].Gone == 0 {
+		t.Fatalf("읽었고 없으면 사라진 때를 적어야: %+v", st.Keys[key])
+	}
+	round(at.Add(time.Hour))
 	if st, _ := oaLoad(); st.Keys[key] != nil {
-		t.Fatalf("읽었고 없으면 지워야: %+v", st.Keys[key])
+		t.Fatalf("advise_flap분 뒤에는 지워야: %+v", st.Keys[key])
 	}
 }
 

@@ -50,6 +50,7 @@ type oaKey struct {
 	Done    bool   `json:"done"`  // 에이전트가 끝까지 본 적 있음 — 그대로 남아도 다시 띄우지 않는다
 	Asked   bool   `json:"asked"` // 「사람이 정한다」를 보냈음
 	Summary string `json:"summary"`
+	Gone    int64  `json:"gone,omitempty"` // 목록에서 사라진 초 — advise_flap분 안에 다시 생기면 같은 기록(adviseFlap)
 }
 
 type oaDone struct {
@@ -192,8 +193,10 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 		return nil
 	}
 	s, f := stateCollectF(now)
-	for k := range st.Keys { // 이미 맡긴 항목은 보류(배포 밀림) 동안에도 남긴다 — 빠지면 시도 기록을 잊는다(감사 atozuyd 중간)
-		f.Known[k] = true
+	for k, x := range st.Keys { // 이미 맡긴 항목은 보류(배포 밀림) 동안에도 남긴다 — 빠지면 시도 기록을 잊는다(감사 atozuyd 중간).
+		if x.Gone == 0 { // 사라져 기억만 하는 것은 빼 보류 판정이 전과 같다(adviseKnown과 같게)
+			f.Known[k] = true
+		}
 	}
 	tr := opsstate.Trim(s, knobInt("state_done"))
 	all := opsstate.Advise(tr, f, stateThresholds())
@@ -206,10 +209,11 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 	for _, it := range items {
 		seen[it.Key] = true
 		k := st.Keys[it.Key]
-		if k == nil {
+		if k == nil || k.Gone > 0 && !adviseFlap(k.Gone, now.Unix()) {
 			k = &oaKey{}
 			st.Keys[it.Key] = k
 		}
+		k.Gone = 0
 		k.Summary = it.Summary()
 		switch {
 		case manual || !k.Done && k.Tries < tries:
@@ -227,10 +231,16 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 			unk = append(unk, strings.TrimPrefix(it.Key, "unknown:"))
 		}
 	}
-	for key := range st.Keys {
-		// 사라진 항목은 잊는다 — 다시 생기면 새 항목(advise와 같은 뜻). 다만 목록을 읽었고 없을 때만: 그 항목을 가리는 「판정 못 함」이
-		// 있으면 모름이라 그대로 둔다(지웠더니 회복 뒤 처음인 것처럼 다시 띄워 ops_agent_tries가 안 먹었다, ops-gate-tighten)
-		if !seen[key] && !oaHidden(unk, key) {
+	for key, k := range st.Keys {
+		// 사라진 항목은 advise_flap분 뒤 잊는다 — 그 뒤 다시 생기면 새 항목(advise와 같은 뜻, ht-advise-flap). 다만 목록을 읽었고 없을 때만:
+		// 그 항목을 가리는 「판정 못 함」이 있으면 모름이라 그대로 둔다(지웠더니 회복 뒤 처음인 것처럼 다시 띄워 ops_agent_tries가 안 먹었다, ops-gate-tighten)
+		if seen[key] || oaHidden(unk, key) {
+			continue
+		}
+		if k.Gone == 0 {
+			k.Gone = now.Unix()
+		}
+		if !adviseFlap(k.Gone, now.Unix()) {
 			delete(st.Keys, key)
 		}
 	}

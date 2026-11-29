@@ -261,7 +261,11 @@ func agentStatus(args []string) {
 		say("  못 닫은 앞 실행 터미널 %s — 다음 띄우기 직전에 다시 닫아 본다", o.Left)
 	}
 	for k, x := range st.Keys {
-		say("  항목 %s: %d번 띄움%s%s", k, x.Tries, map[bool]string{true: " · 끝까지 봄", false: ""}[x.Done], map[bool]string{true: " · 사람에게 넘김", false: ""}[x.Asked])
+		gone := ""
+		if x.Gone > 0 {
+			gone = " · 사라짐 " + time.Unix(x.Gone, 0).Format("01-02 15:04") + "(advise_flap분 안에 다시 생기면 같은 기록)"
+		}
+		say("  항목 %s: %d번 띄움%s%s%s", k, x.Tries, map[bool]string{true: " · 끝까지 봄", false: ""}[x.Done], map[bool]string{true: " · 사람에게 넘김", false: ""}[x.Asked], gone)
 	}
 	for _, d := range st.Recent {
 		say("  %s %s: %s — %s", time.Unix(d.End, 0).Format("01-02 15:04"), d.ID, d.Result, d.Summary)
