@@ -89,6 +89,9 @@ type Facts struct {
 	// 열쇠는 「이름@프로젝트」(PredKey) — 같은 이름의 다른 프로젝트 줄과 섞지 않는다.
 	// 추린 떠 있는 레인에서만 찾아 착지한 앞 레인·대기 줄·나이 모름이 「단계 모름」으로 보였다(ht-advise-stage-lookup)
 	Pred map[string]Lane
+	// Moving: 막힘 단계 레인이 막힘 뒤 움직이는 까닭(레인 → 글 — 막힘 뒤 지휘 지시·터미널 working·막힘 뒤 커밋·자동 다시 맞춤이 받음, hc-fill이 채움).
+	// 있으면 lane-escalated를 내지 않는다(ht-advise-stale — 지휘가 답해 고치는 중인 막힘에 알림이 또 갔다). 아님·모름은 넣지 않는다(지금처럼 낸다)
+	Moving map[string]string
 }
 
 // Wait: 대기 줄 하나와 기다리는 까닭
@@ -270,6 +273,9 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		case strings.HasPrefix(l.Stage, "작업 중(done"):
 			look("lane-done", "끝났는데 보고 없음", "완료 보고가 없으면 감사·착지가 시작되지 않는다")
 		case strings.HasPrefix(l.Stage, "막힘"):
+			if f.Moving[l.Name] != "" {
+				continue
+			}
 			look("lane-escalated", "막힌 레인(지휘로 넘어옴)", "지휘가 정할 때까지 그 레인과 그 뒤 선행 사슬이 선다")
 		default:
 			if m := auditWaitRe.FindStringSubmatch(l.Stage); m != nil && th.WaitMin > 0 {
@@ -292,8 +298,8 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			}
 			// 대기열에 살아 있는 줄만(끝남·착지·정리됨은 터미널이 열려 있어도 아님 — Ended), 끊긴 기계 줄은 기계 항목이 맡는다
 			if l.Open && l.Wait == nil && !Ended(l) && !down[l.Machine] && th.StageMin > 0 && l.StageAgeS != nil && *l.StageAgeS >= th.StageMin*60 {
-				look("lane-long", fmt.Sprintf("레인 %s 같은 단계에 %d분", l.Name, *l.StageAgeS/60), "멈췄으면 자리를 잡은 채 시간이 간다")
-				o[len(o)-1].What = fmt.Sprintf("레인 %s: 같은 단계에 %d분 — %s", l.Name, *l.StageAgeS/60, l.Stage)
+				look("lane-long", "", "멈췄으면 자리를 잡은 채 시간이 간다")
+				o[len(o)-1].What = fmt.Sprintf("레인 %s: 같은 단계에 %d분", l.Name, *l.StageAgeS/60) // 단계 글은 근거 첫 칸에 — 두 번 찍지 않는다
 			}
 		}
 	}

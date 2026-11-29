@@ -104,6 +104,46 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	return w
 }
 
+// adviseMoving <대기열 줄> <last.tsv 줄> <터미널 상태> <터미널 cwd> <다시 맞춤 장부> <지금>: 막힘 단계 레인이 막힘 뒤 움직이는 까닭 —
+// opsstate.Facts.Moving(ht-advise-stale: 지휘가 note로 답해 고치는 중인 막힘·레인이나 자동 다시 맞춤이 받은 병합기 반송에 lane-escalated가
+// 또 갔다). takenfix.go 「고치는 중」의 (가) 터미널 working (나) 작업 트리 HEAD가 바뀜(여기선 막힘 뒤 커밋 — 막힘 때 HEAD 기록이 없다)에
+// 막힘 뒤 지휘 지시(coord-notes.md 시각 머리 줄)·막힘 뒤 다시 맞춤 장부 줄(넣음·보냄·다시 냄)을 더한다. 빈 값 = 아님·모름(지금처럼 낸다).
+// shortcut: 막힘 시각은 last.tsv의 분이라 그 다음 분부터를 「뒤」로 본다(같은 분의 답은 놓쳐 지금처럼 낸다) — 사건 초를 싣게 되면 그것으로
+func adviseMoving(r, x Row, live, cwd string, led []Row, now time.Time) string {
+	if live == "working" {
+		return "터미널 working"
+	}
+	a, ok := stateClockAge(x.F(lsWhen), now)
+	if !ok {
+		return ""
+	}
+	at := now.Unix() - int64(a) // 막힘이 적힌 분의 시작
+	for _, l := range led {
+		t, err := time.Parse("2006-01-02T15:04:05Z", l.F(rlAt))
+		if l.F(rlLane) == r.F(qName) && err == nil && t.Unix() >= at && inlist(l.F(rlWhat), "넣음,보냄,다시 냄") {
+			return "자동 다시 맞춤 " + l.F(rlWhat)
+		}
+	}
+	if cwd == "" {
+		if rp := repoOf(r.F(qProj), r.F(qMach)); rp != "" {
+			cwd = strings.TrimSuffix(rp, "/") + ".wt/" + r.F(qName)
+		}
+	}
+	o, rc := onm(nil, r.F(qMach), `n=$(grep '^## [0-9T:Z-]* 지휘$' "$d" 2>/dev/null | tail -n 1 | cut -d ' ' -f 2)
+h=; [ -z "$1" ] || h=$(git -C "$1" log -1 --format=%ct 2>/dev/null); echo "${n:--} ${h:--}"`, coordNotes(r.F(qName)), cwd)
+	f := strings.Fields(sub(o))
+	if rc != 0 || len(f) != 2 {
+		return ""
+	}
+	if t, err := time.Parse("2006-01-02T15:04:05Z", f[0]); err == nil && t.Unix() >= at+60 {
+		return "막힘 뒤 지휘 지시 " + f[0]
+	}
+	if isDigits(f[1]) && int64(atoi10(f[1])) >= at+60 {
+		return "막힘 뒤 커밋"
+	}
+	return ""
+}
+
 // adviseKnown: 이미 사건으로 알렸고 지금도 떠 있는 열쇠(<DATA>/advise.tsv의 사라진 때 없는 줄) — opsstate.Facts.Known.
 // 사라졌다고 기억만 하는 열쇠는 안 든다(상태 한 장·hc-fill advise 출력은 그대로)
 func adviseKnown() map[string]bool {

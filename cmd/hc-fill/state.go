@@ -103,6 +103,13 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 			if e := aWaitEnd(ar); isDigits(e) && now.Unix()-int64(atoi10(e)) < int64(a) {
 				a = int(now.Unix() - int64(atoi10(e)))
 			}
+			// takenfix.go가 맡은 가져간 fix 판정(tk= 있음·fixgo 아님)은 수거 시각부터 — 감사 앞 완료부터 세면 고치는 레인이 lane-long으로
+			// 나갔다(ht-advise-stale). 정말 멈추면 takenfix의 「가져간 뒤 멈춤」이 알린다
+			if fl := dash(ar.F(atFlags)); ar.NF() >= atNF && ar.F(atState) == "taken" && ar.F(atVerdict) == "fix" && !inlist("fixgo", fl) {
+				if tk := flagVal(fl, "tk"); isDigits(tk) && now.Unix()-int64(atoi10(tk)) < int64(a) {
+					a = int(max(0, now.Unix()-int64(atoi10(tk))))
+				}
+			}
 			ln.StageAgeS = ptrI(a)
 		}
 		// 더 할 일 없음: 마지막 사건이 정리됨·착지이고 터미널이 살아 있지 않다(「?」 모름은 살아 있을 수 있어 끝남이 아니다)
@@ -126,7 +133,7 @@ func stateCollect(now time.Time) opsstate.State {
 
 // stateCollectF: stateCollect와 손댈 것 재료(대기 줄마다 까닭·레인 주소·멈춘 기계·상주 판 점검) — 같은 읽기에서
 func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
-	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{},
+	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{}, Moving: map[string]string{},
 		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now)}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
@@ -213,6 +220,17 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		ln := stateUpLane(r, last[name], live, ma, maOK, bats[p][name], rld, now)
 		s.Lanes = append(s.Lanes, ln)
 		predQueued(f.Pred, ln, r.F(qProj), true)
+		if strings.HasPrefix(ln.Stage, "막힘") { // 막힘 뒤 움직임(advise.go adviseMoving) — 막힘 레인만 한 번 읽는다
+			cwd := ""
+			for _, t := range hterms {
+				if t.Address == r.F(qAddr) && t.Name == name {
+					cwd = t.Cwd
+				}
+			}
+			if why := adviseMoving(r, last[name], live, cwd, rld, now); why != "" {
+				f.Moving[name] = why
+			}
+		}
 	}
 	s.Queue.Oldest = oldest
 	predLanded(&f, now) // 겹침 앞 레인 단계 재료(statepred.go)
