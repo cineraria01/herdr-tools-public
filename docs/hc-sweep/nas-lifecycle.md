@@ -8,6 +8,7 @@
 
 - B(받은 사본 만료)는 로컬·짧아 쓸기 바퀴 끝에서 그 자리에서 돈다.
 - A·C는 올리기·되읽기가 길어(아래 실측) 쓸기 잠금 밖 `hc-sweep --nas`로 돈다. 쓸기 바퀴는 그날 안 끝났으면 곁의 `hc-launchd-guard --log <상태>/hc-sweep/nas.log hc-sweep-nas -- <이 hc-sweep> --nas`로 Herdr 터미널 `hc-sweep-nas`를 띄우고 기다리지 않는다 — 지킴이는 그 이름 터미널이 살아 있으면 안 띄운다(launchd의 hc-sweep 띄우기와 같은 도구, 터미널은 끝나면 지워짐).
+- 지킴이가 없고 `systemd-run`이 있는 기계(리눅스 — systemd 사용자 타이머로 hc-sweep을 도는 기계)는 `systemd-run --user --unit=hc-sweep-nas --collect --quiet -p StandardOutput=append:<nas.log> -p StandardError=append:<nas.log> [--setenv=…] <이 hc-sweep> --nas`로 사용자 단위 `hc-sweep-nas.service`를 띄운다. 단위는 부른 쪽 환경을 안 물려받아 `PATH`·`HC_LANE_MACHINE`·`HERDR_TOOLS_CONFIG`·`XDG_STATE_HOME` 가운데 있는 것만 `--setenv`로 넘긴다. 같은 이름 단위가 살아 있으면 systemd가 종료 1(「Unit hc-sweep-nas.service was already loaded or has a fragment file.」, 옛 판 「… already exists.」)로 거절한다 — 지킴이의 「살아 있으면 안 띄움」과 같아 「이미 도는 중」을 찍고 연속은 건드리지 않는다(늘지도 줄지도 않음). `--collect`라 끝난(실패한 것도) 단위는 남지 않는다. 다른 까닭의 실패(사용자 관리자 버스에 못 닿음·옛 systemd가 속성을 모름 등)는 다음 바퀴에 다시 띄우되 실패로 센다 — 그 기계에서 늘 같아 조용히 영영 안 돌 수 있다(감사 atp9yiw 중간 1, 지킴이 실패는 일시적이라 안 센다).
 - `hc-sweep --nas`는 NAS 잠금 `<상태>/hc-sweep/nas.lock` 하나로 겹침만 막는다(남이 쥐면 종료 75). 쓸기 잠금(`sweep.lock`)은 쥐지 않고, 쓸기 바퀴도 NAS 잠금을 기다리지 않는다.
 - 왜(감사 atp9pkh 중간 3): 처음 판은 쓸기 바퀴 안에서 올렸다 — 지킴이는 `hc-sweep` 터미널이 살아 있으면 다음 쓸기를 안 띄우니, 올리는 동안 그 기계의 끝난 터미널 닫기·고아 정리·디스크 부족 알림이 모두 멈췄다.
 - 실측(2026-11-29, 워커 한 대 → NAS, Tailscale·SMB, NAS가 다른 큰 이동을 받는 중): 5GB 날짜 폴더 한 개의 A 한 실행(묶기·올리기·되읽기 대조·로컬 지움)이 1394초(23.2분) — 올리기(`rclone copy`) 17.5분(5GB를 다 쓰기까지 9.6분, 약 8.7MB/s, 그 뒤 마무리 7.7분), 되읽기(`hashsum --download`) 약 5.7분(약 14.6MB/s). 50GB 상한 한 실행은 이 비례면 약 3.9시간 — 쓸기 잠금 밖이라 그동안 쓸기는 그대로 돈다. NAS가 한가하면 더 짧다.
@@ -33,7 +34,7 @@
 - 원격·공유 폴더·보관 기계·저장소 이름은 개인 값이라 손잡이(`internal/knob`, 기본 `-` = 끔)이고 진짜 값은 개인 설정 손잡이 파일(`knobs.tsv`)에 둔다 — 워커에는 개인 `config`가 없고 손잡이 파일은 모든 기계에 맞춰진다. 꺼진 기계에서는 개인 설정(`herdr-tools-config` 하위 프로세스)을 읽지 않는다.
 - rclone은 개인 실행기 `nas`와 같은 짧은 시간 제한(`--contimeout 10s --timeout 30s --retries 2 --low-level-retries 2`)으로 부른다(PATH, 없으면 `/opt/homebrew/bin`·`/usr/local/bin`·`/usr/bin`).
 - 기계 이름(NAS 경로의 `<기계>`·보관 기계 비교)은 `HC_LANE_MACHINE`, 없으면 Tailscale 자기 이름(`tailscale status --self --json`의 DNSName 첫 마디 — hc 기계 이름을 Tailscale 이름과 같게 맞췄다). 호스트 이름은 hc 이름과 다른 기계가 있어 쓰지 않는다. 모르면 NAS 단계를 건너뛴다.
-- NAS가 안 닿거나 rclone이 실패한 실행은 기계 쪽·NAS 쪽 모두 아무것도 안 지운다. 같은 실패가 `sweep.nas_fail_alert`번(개인 설정, 기본 3) 잇달면 사건 `hc-nas-fail` 한 번(디스크 쓸기의 연속 실패 알림과 같은 표식 꼴 `<상태>/hc-sweep/nas-fail`).
+- NAS가 안 닿거나 rclone이 실패한 실행은 기계 쪽·NAS 쪽 모두 아무것도 안 지운다. 실패 연속(`<상태>/hc-sweep/nas-fail`, 디스크 쓸기의 연속 실패 알림과 같은 표식 꼴)은 실패마다 하나 늘고, **A·C가 `run()`에서 실제로 끝까지 성공했을 때만** 지운다 — 띄우기 실패(지킴이·systemd-run 둘 다 없음, systemd-run의 다른 실패)와 A·C 실패가 같은 연속에 하나씩 들고, 띄우기 성공·「이미 도는 중」·lsof를 못 봐 미룬 바퀴는 늘리지도 지우지도 않는다(지휘 결정, 감사 atpa2wj 중간 1 — 「이미 도는 중」이 지우면 리눅스에서 오래 도는 A·C의 실패가 영영 1에 머물렀다). `sweep.nas_fail_alert`번째(개인 설정, 기본 3)에 사건 `hc-nas-fail` 한 번.
 - 하루 한 번: A·C가 실패 없이 끝난 실행이 `<상태>/hc-sweep/nas-day`에 날짜를 적고, 쓸기 바퀴는 그날 더 안 띄운다. 실패하거나 lsof를 못 봐 미룬 날은 안 적어 다음 쓸기 바퀴(5분 뒤)가 다시 띄운다.
 - `--dry-run`은 올릴·지울·예고할 목록과 크기만 찍는다(A는 rclone도 안 부르고, C는 목록·KEEP·등록부·예고 목록만 읽고 「등록된 묶음 n개(파일 m개, 등록 안 된 파일 k개는 안 봄)」를 찍는다).
 - 한 일은 closed.log에 한 줄씩(올림·로컬 지움 개수·크기, NAS 지움 개수·크기, 할당량 지킴).
@@ -87,18 +88,19 @@
 - 새 판이 모든 기계에 깔린 뒤(옛 판 `herdr-tools-config knobs-lint`는 새 손잡이 이름을 모른다) 개인 설정 손잡이 파일에 한꺼번에 넣는다: `nas_remote`·`nas_share`(원격·공유 폴더), `nas_qa_repos`(보관할 저장소), `nas_archive_skip`(손으로 옮기는 중인 저장소 — `nas_qa_repos`에 넣는 저장소가 다른 레인이 옮기는 중이면 꼭 같이), `nas_retention_host`(보관 기계 하나).
 - 보관 기계의 개인 설정 `config`에 `sweep.nas_ref_repo <저장소> <클론 경로> …`(문서가 `.qa`를 가리키는 저장소마다 — 없으면 그 저장소 묶음은 하나도 안 지우고 알림).
 - 손으로·다른 레인이 옮긴 자료를 C가 기한대로 지우게 하려면 그쪽이 제 등록부(`.catalog/<이름>.tsv`)에 줄을 적는다 — 적지 않은 자료는 영영 자동으로 안 지워진다.
-- A·C는 곁에 `hc-launchd-guard`가 있는 기계(launchd 지킴이로 hc-sweep을 도는 맥)에서만 저절로 돈다 — 없으면 쓸기 바퀴가 「hc-launchd-guard가 곁에 없음」을 찍고 실패로 세어 `sweep.nas_fail_alert`번째에 `hc-nas-fail` 한 번(감사 atp9s5y 낮음 3 — 켜 두고 영영 안 돌아도 알림이 없었다) — 그런 기계는 켜지 않거나 손으로 `hc-sweep --nas`.
+- A·C는 곁에 `hc-launchd-guard`가 있는 기계(launchd 지킴이로 hc-sweep을 도는 맥) 또는 systemd 사용자 단위를 띄울 수 있는 기계(`systemd-run`이 있는 리눅스)에서만 저절로 돈다 — 둘 다 없으면 쓸기 바퀴가 「hc-launchd-guard·systemd-run이 곁에 없음」을 찍고 실패로 세어 `sweep.nas_fail_alert`번째에 `hc-nas-fail` 한 번(감사 atp9s5y 낮음 3 — 켜 두고 영영 안 돌아도 알림이 없었다) — 그런 기계는 켜지 않거나 손으로 `hc-sweep --nas`.
 - 켠 뒤 그 기계에서 `hc-sweep --dry-run`으로 올릴·예고할 목록과 등록된 묶음 수를 본다.
 
 ## 되돌리기
 
 - 멈추기: 손잡이 `nas_remote`를 지우거나 `-`로(A·C 끔), `nas_share`도 지우면 B도 끔. 한 단계만: `nas_qa_repos`를 `-`로(A), `nas_retention_host`를 `-`로(C). 도는 실행은 터미널 `hc-sweep-nas`.
+- 리눅스는 `systemctl --user stop hc-sweep-nas`(도는 사용자 단위를 멈춘다).
 - 로컬로 되살리기: `.qa/NAS-ARCHIVE.tsv`의 머리 주석대로 받아 `sha256sum -c`(맥 `shasum -a 256 -c`)로 대조하고 `tar -xf`.
 - NAS에서 지운 것: DSM 휴지통에서 30일 안에 되살린다. 지운 목록은 `.catalog/deleted.tsv`·closed.log·`.retention/pending-*.txt`. 되살린 묶음을 다시 기한에 넣으려면 등록부에 새 옮긴날로 한 줄 더 적는다.
 
 ## 시험
 
-- `cmd/hc-sweep/nas_test.go`(가짜 rclone·lsof·git·hc-lane·지킴이 runner 대역): 보관 정상·되살리기·제 등록부에 한 줄(C가 읽는 꼴) · 날짜 아닌 폴더 보관·7일 안 된 것·낱개 파일·숨은 폴더 안 건드림 · 대조 불일치는 안 지움(올린 뒤 틀림은 멈춤, 이미 있던 다른 체크섬은 그것만 건너뜀) · NAS 안 닿으면 안 지움 · 7일 안·안쪽 새것·열린 것·작업 트리·skip 건너뜀 · lsof 실패면 그날 표식 없이 다음에 다시 · dry-run·상한 · 사본 만료 · 쓸기 바퀴는 지킴이로 `--nas`만 띄움(그날 끝났으면 안 띄움, 지킴이가 없으면 실패로 세어 알림) · 보관 기계가 아니면 C 안 함·실패면 그날 표식 없음.
+- `cmd/hc-sweep/nas_test.go`(가짜 rclone·lsof·git·hc-lane·지킴이 runner 대역): 보관 정상·되살리기·제 등록부에 한 줄(C가 읽는 꼴) · 날짜 아닌 폴더 보관·7일 안 된 것·낱개 파일·숨은 폴더 안 건드림 · 대조 불일치는 안 지움(올린 뒤 틀림은 멈춤, 이미 있던 다른 체크섬은 그것만 건너뜀) · NAS 안 닿으면 안 지움 · 7일 안·안쪽 새것·열린 것·작업 트리·skip 건너뜀 · lsof 실패면 그날 표식 없이 다음에 다시 · dry-run·상한 · 사본 만료 · 쓸기 바퀴는 지킴이로 `--nas`만 띄움(그날 끝났으면 안 띄움, 지킴이가 있으면 systemd-run 안 부름, 둘 다 없으면 실패로 세어 알림) · 리눅스는 systemd-run 사용자 단위(인자·환경 넘김, 「이미 있음」 거절 두 글은 연속 그대로·그날 표식 없음, 다른 실패는 세어 세 번째에 알림) · 실패 연속은 run() 성공에서만 지움(띄움→이미 도는 중→run() 실패 세 번이면 알림 한 번, 이미 도는 중·lsof 미룸은 그대로, `TestNasStreakRunOnly`) · 보관 기계가 아니면 C 안 함·실패면 그날 표식 없음.
 - `cmd/hc-sweep/nasretention_test.go`: 예고 두 단계(옮긴날 기준·mtime 무시, 그사이 KEEP에 오르면 안 지움, 지운 묶음은 deleted.tsv, 사흘째 그대로) · 등록 안 된 것은 안 지움(감사 재현 둘·`.part`·`.partial`) · 등록부 칸 틀림·못 읽음·deleted.tsv 틀림 = 안 지움 · deleted.tsv의 지운날과 옮긴날 · 쓰는 쪽 파일 나뉨·NAS 안 닿으면 안 씀 · KEEP 묶음째(tar 셋·폴더·체크섬목록) · KEEP 없음·틀림·NAS 안 닿음 · 할당량 지킴(등록된 qa만, 옮긴날 오래된 것부터, KEEP·문서 참조 지킴, 등록 안 된 것 안 지움, 그래도 넘음 알림) · `--nas` 잠금을 남이 쥐면 75.
 - `cmd/hc-sweep/nasaudit_test.go`(감사 atp9u0s): 폴더에 나중에 든 파일은 안 지움·체크섬목록 없음·빔·꼴 틀림·`..`·절대 경로면 통째 지키고 같은 키로 알림 · 너무 얕은·모르는 자리 줄은 칸 틀림 · 겹친 파일은 지키는 쪽이 이김(폴더 안 젊은 tar·함께 쓰는 체크섬목록) · 같은 경로 여러 줄은 가장 새 줄 통째·폴더/파일 섞임은 칸 틀림 · `--dry-run`은 파일·예고·지운 기록·알림 그대로에 「지울 것」 줄만. 규칙마다 꺼 보면 이 시험이 실패한다(변이 확인).
 - `cmd/hc-sweep/nasref_test.go`: 문서 참조 걸림·설정 없음·fetch 실패·설정 못 읽음 · archive .qa 묶음 문서 참조.

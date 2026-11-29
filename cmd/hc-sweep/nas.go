@@ -6,11 +6,12 @@ package main
 //   B 받은 사본 만료(쓸기 바퀴마다, 그 자리에서): ~/.cache/<공유 폴더> 아래 오래된 파일·빈 폴더
 //   C NAS 보관 기한(한 기계만, 하루 한 번 — nasretention.go)
 // A·C는 올리기·되읽기가 길어 쓸기 잠금 밖 따로 된 실행 hc-sweep --nas(잠금 nas.lock)로 돈다 — 쓸기 바퀴는 hc-launchd-guard로 그 터미널을
-// 띄우고(살아 있으면 안 띄움) 기다리지 않는다(감사 atp9pkh 중간 3 — 올리는 동안 5분 쓸기가 멈췄다).
+// (리눅스는 systemd-run 사용자 단위로) 띄우고(살아 있으면 안 띄움) 기다리지 않는다(감사 atp9pkh 중간 3 — 올리는 동안 5분 쓸기가 멈췄다).
 // 원격·공유 폴더·보관 기계·저장소 이름은 개인 값이라 손잡이(기본 「-」 = 끔). NAS가 안 닿거나 rclone이 실패한 바퀴는 아무것도 안 지운다
 
 import (
 	"archive/tar"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -69,11 +70,10 @@ func newNasCtx(dry bool, r runner, vals map[string]string) *nasCtx {
 	}
 }
 
-// nasTerm: A·C를 도는 따로 된 실행의 터미널 이름(hc-launchd-guard가 살아 있으면 안 띄운다)
-const nasTerm = "hc-sweep-nas"
+const nasTerm = "hc-sweep-nas" // A·C를 도는 따로 된 실행의 터미널 이름·리눅스 systemd 사용자 단위 이름(살아 있으면 안 띄운다)
 
-// nasSweep: 쓸기 바퀴의 NAS 몫 — B는 그 자리에서(로컬·짧음), A·C는 그날 안 끝났으면 hc-launchd-guard로 hc-sweep --nas를 띄우고 바로 돌아온다
-// (쓸기 잠금 안에서 기다리지 않는다). --dry-run은 A·C도 그 자리에서 찍기만(읽기만이라 짧다)
+// nasSweep: 쓸기 바퀴의 NAS 몫 — B는 그 자리에서(로컬·짧음), A·C는 그날 안 끝났으면 hc-sweep --nas를 띄우고 바로 돌아온다(kick —
+// 쓸기 잠금 안에서 기다리지 않는다). --dry-run은 A·C도 그 자리에서 찍기만(읽기만이라 짧다)
 func nasSweep(dry bool, r runner, vals map[string]string) {
 	c := newNasCtx(dry, r, vals)
 	if c.share != "" {
@@ -91,28 +91,46 @@ func nasSweep(dry bool, r runner, vals map[string]string) {
 		fmt.Println("NAS 단계 건너뜀: 이 실행 파일 경로를 모름:", err)
 		return
 	}
-	c.kick(filepath.Join(binDir, "hc-launchd-guard"), self)
+	sdrun, _ := exec.LookPath("systemd-run") // 없으면 「」
+	c.kick(filepath.Join(binDir, "hc-launchd-guard"), sdrun, self)
 }
 
-// kick: 그날 A·C가 안 끝났으면 지킴이로 「self --nas」를 터미널 nasTerm에 띄운다(살아 있으면 지킴이가 안 띄움). 기다리지 않는다
-func (c *nasCtx) kick(guard, self string) {
+// kick: 그날 A·C가 안 끝났으면 「self --nas」를 기다리지 않고 띄운다 — 지킴이가 있으면 터미널 nasTerm에(살아 있으면 지킴이가 안 띄움), 없고
+// systemd-run이 있으면(리눅스 — systemd 사용자 타이머로 도는 기계) 사용자 단위 nasTerm.service로(살아 있으면 systemd가 거절)
+func (c *nasCtx) kick(guard, sdrun, self string) {
 	if c.doneToday("nas-day") {
 		return
 	}
-	if !executable(guard) { // 실패로 센다 — 켜 두고 영영 안 도는데 알림이 없었다(감사 atp9s5y 낮음 3)
-		fmt.Println("NAS 단계 건너뜀: hc-launchd-guard가 곁에 없음 — 손으로는 hc-sweep --nas")
-		c.streak(true, "hc-launchd-guard가 곁에 없어 A·C를 못 띄움")
-		return
+	log := filepath.Join(c.state, "nas.log")
+	tool, args := guard, []string{"--log", log, nasTerm, "--"}
+	if !executable(guard) {
+		if sdrun == "" { // 실패로 센다 — 켜 두고 영영 안 도는데 알림이 없었다(감사 atp9s5y 낮음 3)
+			fmt.Println("NAS 단계 건너뜀: hc-launchd-guard·systemd-run이 곁에 없음 — 손으로는 hc-sweep --nas")
+			c.streak(true, "hc-launchd-guard·systemd-run이 곁에 없어 A·C를 못 띄움")
+			return
+		}
+		tool, args = sdrun, []string{"--user", "--unit=" + nasTerm, "--collect", "--quiet", "-p", "StandardOutput=append:" + log, "-p", "StandardError=append:" + log}
+		for _, k := range []string{"PATH", "HC_LANE_MACHINE", "HERDR_TOOLS_CONFIG", "XDG_STATE_HOME"} { // 단위는 부른 쪽 환경을 안 물려받는다
+			if v, ok := os.LookupEnv(k); ok {
+				args = append(args, "--setenv="+k+"="+v)
+			}
+		}
 	}
-	if res := c.r(2*time.Minute, nil, guard, "--log", filepath.Join(c.state, "nas.log"), nasTerm, "--", self, "--nas"); !rcOK(res) {
-		fmt.Println("NAS 단계 띄우기 미룸(hc-launchd-guard — 다음 바퀴에 다시):", rcWhy(res))
-		return
+	// 같은 이름 단위가 있어 거절(종료 1, systemd 원본 새 판·옛 판 글 — TestNasKickSystemd)은 「살아 있으면 안 띄움」(--collect라 끝난 단위는 안 남음) — 연속은 안 건드림
+	switch res := c.r(2*time.Minute, nil, tool, append(args, self, "--nas")...); {
+	case tool == sdrun && res.err == nil && res.rc == 1 && (strings.Contains(res.errs, " was already loaded or has a fragment file") || strings.Contains(res.errs, " already exists.")):
+		fmt.Println("NAS 단계: 이미 도는 중(systemd 사용자 단위 " + nasTerm + ".service — 멈추기 systemctl --user stop " + nasTerm + ")")
+	case !rcOK(res):
+		fmt.Println("NAS 단계 띄우기 미룸("+filepath.Base(tool)+" — 다음 바퀴에 다시):", rcWhy(res))
+		if tool == sdrun { // systemd-run 실패(버스 못 닿음·옛 systemd)는 그 기계에서 늘 같아 조용히 영영 안 돈다 — 센다(감사 atp9yiw 중간 1)
+			c.streak(true, "systemd-run으로 A·C를 못 띄움: "+rcWhy(res))
+		}
+	default:
+		fmt.Println("NAS 단계: 따로 된 실행으로 넘김(" + filepath.Base(tool) + " " + nasTerm + ", 기록 " + log + ")")
 	}
-	fmt.Println("NAS 단계: 따로 된 실행으로 넘김(터미널 " + nasTerm + ", 기록 " + filepath.Join(c.state, "nas.log") + ")")
 }
 
-// nasMain: hc-sweep --nas — A·C 한 번. NAS 잠금 nas.lock 하나로 겹침만 막는다(쓸기 잠금은 안 쥔다 — 쓸기 바퀴도 이것을 안 기다린다).
-// 남이 쥐면 75
+// nasMain: hc-sweep --nas — A·C 한 번. NAS 잠금 nas.lock 하나로 겹침만 막는다(남이 쥐면 75, 쓸기 잠금은 안 쥐고 쓸기 바퀴도 이것을 안 기다린다)
 func nasMain(r runner) int {
 	d := filepath.Join(stateHome(), "hc-sweep")
 	if err := os.MkdirAll(d, 0o755); err != nil {
@@ -140,22 +158,21 @@ func nasMain(r runner) int {
 	return 0
 }
 
-// run: A·C 한 번. 실패(NAS 안 닿음·rclone 실패)가 sweep.nas_fail_alert번(기본 3) 잇달면 사건 hc-nas-fail 한 번
+// run: A·C 한 번. 실패 연속(nas-fail)은 실패마다 하나 늘고 A·C가 여기서 끝까지 성공했을 때만 지운다(띄우기 성공·이미 도는 중·lsof를 못 봐 미룬 바퀴는 안 지움 — 감사 atpa2wj)
 func (c *nasCtx) run() {
 	if c.machine = nasMachine(c.r); c.machine == "" {
 		fmt.Println("NAS 단계 건너뜀: 이 기계 이름을 모름(HC_LANE_MACHINE·Tailscale 이름)")
 		return
 	}
-	c.streak(c.round(), "NAS 안 닿음·rclone 실패")
+	if failed := c.round(); failed || !c.retry {
+		c.streak(failed, "NAS 안 닿음·rclone 실패")
+	}
 }
 
-// streak: 실패가 sweep.nas_fail_alert번(기본 3) 잇달면 사건 hc-nas-fail 한 번(why는 글의 까닭), 실패가 아니면 연속을 지운다
+// streak: 실패가 sweep.nas_fail_alert번(기본 3) 잇달면 사건 hc-nas-fail 한 번(why는 글의 까닭), 실패가 아니면 연속을 지운다(부르는 곳은 run 성공뿐)
 func (c *nasCtx) streak(failed bool, why string) {
 	n, _ := strconv.Atoi(func() string { v, _ := conf("sweep.nas_fail_alert", "3"); return v }())
-	m := c.machine
-	if m == "" {
-		m = "이 기계"
-	}
+	m := cmp.Or(c.machine, "이 기계")
 	streakAlert(filepath.Join(c.state, "nas-fail"), failed, n, c.dry, c.lane, "hc-nas-fail", "NAS 단계 실패", func(count int, first string) string {
 		return fmt.Sprintf("NAS 단계(%s:%s, 기계 %s)가 %d번 잇달아 실패(%s, %s부터) — 그동안 기계 쪽·NAS 쪽 모두 아무것도 안 지움",
 			c.remote, c.share, m, count, why, first)

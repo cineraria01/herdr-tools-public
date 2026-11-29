@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -24,6 +25,8 @@ type fakeNas struct {
 	down, corrupt bool
 	lsofFail      bool
 	guard         []string // 지킴이(hc-launchd-guard 대역)를 부른 인자
+	sdrun         []string // systemd-run 대역을 부른 인자
+	sdrunRes      result   // 그 대역의 답
 	held          []string
 	calls         []string
 	reports       []string            // 상태|이름|키|글
@@ -46,6 +49,9 @@ func (f *fakeNas) run(_ time.Duration, _ []string, name string, args ...string) 
 	case "guard":
 		f.guard = append(f.guard, strings.Join(args, " "))
 		return result{}
+	case "systemd-run":
+		f.sdrun = append(f.sdrun, strings.Join(args, " "))
+		return f.sdrunRes
 	case "lsof":
 		if f.lsofFail {
 			return result{rc: 1}
@@ -217,8 +223,8 @@ func oldQA(t *testing.T, c *nasCtx, repo, date string) string {
 	d := filepath.Join(c.home, "work", repo, ".qa", date)
 	putAged(t, d+"/a.log", "a-"+date, 30*day)
 	putAged(t, d+"/sub/b.txt", "b-"+date, 30*day)
-	for _, p := range []string{d + "/sub", d} {
-		at := time.Now().Add(-30 * day)
+	at := time.Now().Truncate(day).Add(-30 * day) // 다시 만들어도 같은 mtime = 같은 tar 체크섬(초 경계를 넘으면 TestNasArchiveNormal이 흔들렸다)
+	for _, p := range []string{d + "/a.log", d + "/sub/b.txt", d + "/sub", d} {
 		os.Chtimes(p, at, at)
 	}
 	return d
@@ -336,27 +342,115 @@ func TestNasLsofFailRetry(t *testing.T) {
 	}
 }
 
-// 쓸기 바퀴는 지킴이로 「self --nas」만 띄우고 기다리지 않는다 — 그날 끝났으면 안 띄움, 지킴이가 없으면 건너뜀(감사 중간 3)
+// 쓸기 바퀴는 지킴이로 「self --nas」만 띄우고 기다리지 않는다 — 그날 끝났으면 안 띄움, 지킴이·systemd-run 둘 다 없으면 건너뜀(감사 중간 3)
 func TestNasKick(t *testing.T) {
 	c, f, T := newTestNas(t)
 	guard := T + "/bin/guard"
 	putAged(t, guard, "#!/bin/sh\n", 0)
 	os.Chmod(guard, 0o755)
-	for i := 0; i < 3; i++ { // 지킴이가 없으면 실패로 세어 세 번째에 hc-nas-fail 한 번(감사 atp9s5y 낮음 3)
-		c.kick(T+"/bin/없음", "/x/hc-sweep")
+	for i := 0; i < 3; i++ { // 둘 다 없으면 실패로 세어 세 번째에 hc-nas-fail 한 번(감사 atp9s5y 낮음 3)
+		c.kick(T+"/bin/없음", "", "/x/hc-sweep")
 	}
-	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "hc-launchd-guard가 곁에 없어") {
-		t.Fatalf("지킴이 없음 알림: %v", f.reports)
+	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "hc-launchd-guard·systemd-run이 곁에 없어") {
+		t.Fatalf("둘 다 없음 알림: %v", f.reports)
 	}
-	c.kick(guard, "/x/hc-sweep")
+	c.kick(guard, "/usr/bin/systemd-run", "/x/hc-sweep")
 	want := "--log " + c.state + "/nas.log hc-sweep-nas -- /x/hc-sweep --nas"
-	if len(f.guard) != 1 || f.guard[0] != want {
-		t.Fatalf("지킴이 인자: %q", f.guard)
+	if len(f.guard) != 1 || f.guard[0] != want || len(f.sdrun) != 0 {
+		t.Fatalf("지킴이가 있으면 지킴이(systemd-run 안 부름): %q %q", f.guard, f.sdrun)
 	}
 	c.markToday("nas-day")
-	c.kick(guard, "/x/hc-sweep")
+	c.kick(guard, "", "/x/hc-sweep")
 	if len(f.guard) != 1 || len(f.calls) != 0 {
 		t.Fatalf("그날 끝났으면 안 띄움·쓸기 바퀴는 rclone을 안 부름: %v %v", f.guard, f.calls)
+	}
+}
+
+// 리눅스(systemd 사용자 타이머로 hc-sweep을 돌고 지킴이 없음)는 systemd-run 사용자 단위로 띄운다. 같은 이름 단위가 살아 있어 거절되면
+// 지킴이의 「살아 있으면 안 띄움」과 같으니 연속을 건드리지 않는다. 거절 글은 systemd 원본 그대로(종료 1): 새 판 src/core/unit.c
+// 「Unit %s was already loaded or has a fragment file.」, 옛 판(v249) dbus-manager.c 「Unit %s already exists.」 — run.c가
+// 「Failed to start transient service unit: 」을 앞에 붙인다. 다른 실패는 그 기계에서 늘 같아 센다(감사 atp9yiw 중간 1)
+func TestNasKickSystemd(t *testing.T) {
+	t.Setenv("HC_LANE_MACHINE", "linux-box")
+	c, f, T := newTestNas(t)
+	sd := "/usr/bin/systemd-run"
+	log := c.state + "/nas.log"
+	for i := 0; i < 3; i++ {
+		c.kick(T+"/bin/없음", sd, "/x/hc-sweep")
+	}
+	if len(f.sdrun) != 3 || len(f.reports) != 0 || len(f.guard) != 0 ||
+		!strings.HasPrefix(f.sdrun[0], "--user --unit=hc-sweep-nas --collect --quiet -p StandardOutput=append:"+log+" -p StandardError=append:"+log+" ") ||
+		!strings.Contains(f.sdrun[0], " --setenv=HC_LANE_MACHINE=linux-box ") || !strings.HasSuffix(f.sdrun[0], " /x/hc-sweep --nas") {
+		t.Fatalf("systemd-run 인자·실패로 안 셈: %q %v", f.sdrun, f.reports)
+	}
+	other := result{rc: 1, errs: "Failed to connect to bus: No medium found\n"}
+	kick := func(n int, res result) {
+		f.sdrunRes = res
+		for i := 0; i < n; i++ {
+			c.kick(T+"/bin/없음", sd, "/x/hc-sweep")
+		}
+	}
+	kick(1, other) // 다른 실패 하나(연속 1) 뒤 「이미 도는 중」만 이어지면 연속은 그대로(늘지도 줄지도 않음), 그날 표식은 도는 단위가 끝나며 찍는다
+	for _, why := range []string{
+		"Failed to start transient service unit: Unit hc-sweep-nas.service was already loaded or has a fragment file.",
+		"Failed to start transient service unit: Unit hc-sweep-nas.service already exists.",
+	} {
+		rd, w, _ := os.Pipe()
+		o := os.Stdout
+		os.Stdout = w
+		got := make(chan []byte)
+		go func() { b, _ := io.ReadAll(rd); got <- b }()
+		kick(3, result{rc: 1, errs: why + "\n"})
+		os.Stdout = o
+		w.Close()
+		out := string(<-got)
+		if len(f.reports) != 0 || nasStreak(c) != "1" || c.doneToday("nas-day") || strings.Count(out, "NAS 단계: 이미 도는 중(systemd 사용자 단위 hc-sweep-nas.service") != 3 || strings.Contains(out, "미룸") {
+			t.Fatalf("이미 도는 중은 실패로 안 셈·연속 그대로·그날 표식 없음: %q %v 연속=%q %q", why, f.reports, nasStreak(c), out)
+		}
+	}
+	kick(2, other) // 다른 까닭이 (이미 도는 중을 사이에 두고도) 세 번째면 hc-nas-fail 한 번
+	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "systemd-run으로 A·C를 못 띄움: 종료 1 Failed to connect to bus") || len(f.sdrun) != 12 {
+		t.Fatalf("다른 까닭의 실패는 센다: %v %d", f.reports, len(f.sdrun))
+	}
+}
+
+// nasStreak: 실패 연속 표식(<상태>/nas-fail 「<횟수><탭><처음><탭><보냄>」)의 횟수, 없으면 「」
+func nasStreak(c *nasCtx) string {
+	b, _ := os.ReadFile(c.state + "/nas-fail")
+	return strings.Split(string(b), "\t")[0]
+}
+
+// 실패 연속은 실패마다 하나 늘고 A·C가 run()에서 끝까지 성공했을 때만 지운다(지휘 t3yx 결정, 감사 atpa2wj 중간 1 — 「이미 도는 중」이
+// 지우면 리눅스에서 오래 도는 단위 안 run() 실패가 영영 1에 머물렀다)
+func TestNasStreakRunOnly(t *testing.T) {
+	t.Setenv("HC_LANE_MACHINE", "m1")
+	c, f, T := newTestNas(t)
+	c.host = "" // C 없이 A만
+	sd, none := "/usr/bin/systemd-run", T+"/bin/없음"
+	alive := result{rc: 1, errs: "Failed to start transient service unit: Unit hc-sweep-nas.service was already loaded or has a fragment file.\n"}
+	f.down = true
+	for i := 0; i < 3; i++ { // 띄움 → 다음 바퀴 이미 도는 중 → 단위 안 run() 실패
+		f.sdrunRes = result{}
+		c.kick(none, sd, "/x/hc-sweep")
+		f.sdrunRes = alive
+		c.kick(none, sd, "/x/hc-sweep")
+		oldQA(t, c, "repo", "2026-01-01")
+		c.run()
+	}
+	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "3번 잇달아 실패(NAS 안 닿음·rclone 실패") {
+		t.Fatalf("띄움·이미 도는 중 사이의 run() 실패 세 번 → 알림 한 번: %v 연속=%q", f.reports, nasStreak(c))
+	}
+	c.kick(none, sd, "/x/hc-sweep") // 이미 도는 중만 계속 — 연속 그대로
+	c.kick(none, sd, "/x/hc-sweep")
+	f.down, f.lsofFail = false, true // lsof를 못 봐 미룬 바퀴 — 끝까지 성공이 아니라 안 지움(세지도 않음)
+	c.run()
+	if nasStreak(c) != "3" || len(f.reports) != 1 {
+		t.Fatalf("이미 도는 중·미룬 바퀴는 연속 그대로: %q %v", nasStreak(c), f.reports)
+	}
+	f.lsofFail, c.retry = false, false // run() 성공 한 번 → 연속 0
+	c.run()
+	if nasStreak(c) != "" || !c.doneToday("nas-day") {
+		t.Fatalf("run() 성공이면 연속을 지운다: %q", nasStreak(c))
 	}
 }
 
