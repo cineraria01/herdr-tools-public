@@ -538,13 +538,12 @@ func anote(n string) string {
 		return "" // 셸 판: awk가 파일을 못 열면 빈 글
 	}
 	var id, r, s, f, v, fl string
-	g := false
-	for _, x := range readRows(DATA + "/audit.tsv") {
-		if x.NF() >= atNF && x.F(atLane) == n {
-			id, r, s, f, v, fl, g = x.F(atID), x.F(atRound), x.F(atState), x.F(atFixes), x.F(atVerdict), x.F(atFlags), true
-		} else if x.NF() >= atoState && x.NF() < atNF && x.F(atoLane) == n {
-			r, f, s, g = x.F(atoRound), x.F(atoFixes), "old", true
-		}
+	x := alast(n)
+	g := x != nil
+	if g && x.NF() >= atNF {
+		id, r, s, f, v, fl = x.F(atID), x.F(atRound), x.F(atState), x.F(atFixes), x.F(atVerdict), x.F(atFlags)
+	} else if g {
+		r, f, s = x.F(atoRound), x.F(atoFixes), "old"
 	}
 	switch {
 	case !g:
@@ -559,7 +558,7 @@ func anote(n string) string {
 		return "감사 중(" + r + "번째)"
 	case s == "deliver":
 		if v == "pass" {
-			return "감사 통과 — 수거 기다림"
+			return "감사 통과 — " + aWaitNote(aWaitOf(x)) // 대기열이 보류한 통과는 무엇을 기다리는지(stands.go)
 		}
 		return "감사 지적 " + f + "번째 — 수거 기다림"
 	case s == "taken":

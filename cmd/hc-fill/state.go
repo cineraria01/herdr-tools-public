@@ -79,12 +79,18 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 		pos = -1 // stIn.Pos: −1 = 줄을 못 읽음
 	}
 	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, Batch: bat, Bg: hangBgWait(name, r.F(qAddr)), Live: live}
+	var wait *opsstate.WaitOn // 대기열이 세워 둔 정상 기다림 — 이 한 곳이 정한다(lane-long은 이 칸만 본다)
 	if r.F(qAudit) == "auto" {
 		in.Aud = anote(name)
+		if k, p := aWaitOf(alast(name)); k == hwPred {
+			wait = &opsstate.WaitOn{Kind: opsstate.WaitPred, On: p}
+		}
+	}
+	if ma.St == "alive" && (pos > 0 || bat != "") {
+		wait = &opsstate.WaitOn{Kind: opsstate.WaitMerge}
 	}
 	in.Bnc, _, _ = stBounce(r, pos, led, nil, x, live)
-	ln := opsstate.Lane{Name: name, Machine: r.F(qMach), Stage: stStage(in), Open: live != "",
-		Queued: ma.St == "alive" && (pos > 0 || bat != "")}
+	ln := opsstate.Lane{Name: name, Machine: r.F(qMach), Stage: stStage(in), Open: live != "", Wait: wait}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
 		ln.PR = strings.TrimSpace(pr + " " + u)
 	}

@@ -271,7 +271,7 @@ func TestStandsStacked(t *testing.T) {
 	sc.row("B", "A", "up", "stacked")
 	auLn, auPa, auPrun, auSha = "B", "here/B", "B@1", strings.Repeat("cd", 20)
 	EV = []string{auTEv("2026-11-28T01:00:00Z", "here/B", "B", "완료", "cdcdcdcd", "글", "B@1")}
-	if s, why := auStands(); s != tri.Yes {
+	if s, why, _ := auStands(); s != tri.Yes {
 		t.Fatalf("쌓아 띄운 줄의 평소 흐름: %v %s", s, why)
 	}
 	if STACK != "" || STREF != "" {
@@ -282,7 +282,7 @@ func TestStandsStacked(t *testing.T) {
 		t.Fatal(err)
 	}
 	FETCHED, FETCHBAD = "", ""
-	if s, _ := auStands(); s != tri.No {
+	if s, _, _ := auStands(); s != tri.No {
 		t.Fatalf("쌓지 않은 줄은 선행이 들어가야 선다: %v", s)
 	}
 }

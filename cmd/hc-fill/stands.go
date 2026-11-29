@@ -18,8 +18,23 @@ var standStates = []string{"완료", "막힘", "주차"}
 
 // auStands: 이 차수(auLn·auPa·auPrun·auSha)의 완료가 아직 서 있나 — Yes · No(까닭) · Unknown(까닭).
 // (가) 그 실행의 마지막 완료·막힘·주차가 이 sha의 완료 (나) 그 줄이 주차로 되돌아가지 않음 (다) 그 줄의 지금 선행이 그 줄 모드의 지금
-// 규칙으로 다 풀림(쌓아 띄운 줄은 선행이 감사 통과로 병합 줄에 서 있으면 풀림 — stackPick) (라) 처리 안 된 사람 리뷰 막음 없음(phJudge)
-func auStands() (tri.State, string) {
+// 규칙으로 다 풀림(쌓아 띄운 줄은 선행이 감사 통과로 병합 줄에 서 있으면 풀림 — stackPick) (라) 처리 안 된 사람 리뷰 막음 없음(phJudge).
+// No면 셋째 값이 보류가 기다리는 것(hw — 아래 표, aWaitOf가 읽는다).
+//
+// 보류 까닭 → hw(차수 16칸, 바퀴마다 지금 값으로 — aGate). 대기열이 세워 둔 정상 기다림은 hwPred 하나뿐이다(상태 한 장 Lane.Wait —
+// 「같은 단계 오래」를 올리지 않음). 나머지는 사람 판단을 기다려 지금 그것을 보는 항목이 그대로 본다
+//
+//	까닭                              hw      정상 기다림  보는 항목
+//	선행 미착지, 선행 줄이 대기열에 있음  pred    예           선행 레인의 항목
+//	선행 미착지, 선행 줄이 대기열에 없음  gone    아니오       lane-long(이 레인)
+//	완료 뒤 막힘·주차 보고, 줄이 주차·대기  judge   아니오       단계 글이 막힘·주차(lane-escalated 등)·떠 있지 않은 줄
+//	처리 안 된 사람 리뷰                 review  아니오       lane-long(이 레인)
+//	(보류 풀림 — held 깃발이 남은 줄)     none    아니오       지금처럼 「수거 기다림」
+const (
+	hwPred, hwGone, hwJudge, hwReview, hwNone = "pred", "gone", "judge", "review", "none"
+)
+
+func auStands() (tri.State, string, string) {
 	saved := EV
 	EV = nil
 	for _, e := range saved {
@@ -30,29 +45,40 @@ func auStands() (tri.State, string) {
 	l := runlast(auLn, auPa, auPrun, "")
 	EV = saved
 	if st := evF(l, evState); st != "완료" || !auSameSha(auSha, evF(l, evSHA)) {
-		return tri.No, "레인이 그 뒤 「" + st + " " + evF(l, evSHA) + "」를 보고했다"
+		return tri.No, "레인이 그 뒤 「" + st + " " + evF(l, evSHA) + "」를 보고했다", hwJudge
 	}
 	q := qrow(auLn)
 	if q == nil {
-		return tri.Yes, ""
+		return tri.Yes, "", ""
 	}
 	if q.F(qState) == "wait" { // 떠 있는 줄의 14칸 parked는 주차 뒤 채택한 실행일 수 있다 — 주차 자체는 (가)의 사건으로 본다
-		return tri.No, "줄이 주차·대기로 돌아갔다"
+		return tri.No, "줄이 주차·대기로 돌아갔다", hwJudge
 	}
 	if a := dash(q.F(qAfter)); a != "-" {
 		switch ar := afterOK(auLn, q.F(qProj), a); {
 		case ar == 2:
-			return tri.Unknown, "선행 " + a + " 판정 못 함"
+			return tri.Unknown, "선행 " + a + " 판정 못 함", ""
 		case ar == 1 && rowMode(q) == mStacked && !stackRead():
-			return tri.Unknown, "쌓아 띄운 선행 " + a + " 의 병합 줄을 읽지 못함"
+			return tri.Unknown, "쌓아 띄운 선행 " + a + " 의 병합 줄을 읽지 못함", ""
 		case ar == 1 && !(rowMode(q) == mStacked && stackKeep(q)):
-			return tri.No, "선행 " + a + " 가 아직 안 들어갔다"
+			return tri.No, "선행 " + a + " 가 아직 안 들어갔다", predAlive(q.F(qProj), a)
 		}
 	}
 	if h := phHeld(auLn); h != "" {
-		return tri.No, h
+		return tri.No, h, hwReview
 	}
-	return tri.Yes, ""
+	return tri.Yes, "", ""
+}
+
+// predAlive <프로젝트> <선행 목록>: 선행 줄 가운데 하나라도 대기열에 있으면 hwPred(그 줄의 항목이 본다), 다 없으면 hwGone
+// shortcut: 선행이 여럿이면 안 들어간 것을 가리지 않고 「하나라도 줄에 있음」 — 들어간 선행 줄이 남고 안 들어간 선행이 사라지면 가린다, 잦으면 선행마다 landingHit로
+func predAlive(p, list string) string {
+	for _, a := range words(list) {
+		if n, _ := afterAt(a, p); qrow(n) != nil {
+			return hwPred
+		}
+	}
+	return hwGone
 }
 
 // stackRead: 바로 앞 afterOK가 fetch한 저장소(FR)의 병합 줄을 읽을 수 있나 — stackPick은 못 읽음도 거짓이라 모름을 먼저 가른다
@@ -93,16 +119,80 @@ func aGate() (unk, stop bool) {
 	if auAv != "pass" {
 		return false, false
 	}
-	switch s, why := auStands(); s {
+	switch s, why, kind := auStands(); s {
 	case tri.No:
+		aHwPut(kind)
 		aHold(why)
 		return false, true
-	case tri.Unknown:
+	case tri.Unknown: // hw는 지난 바퀴 값 그대로 — 모름은 올리지도 가리지도 않는다
 		fmt.Println("판정 보류 " + auAn + " → " + auLn + ": 완료가 아직 서 있는지 모른다(" + why + ") — 이 바퀴는 제출·깨우기 없이, 다음 바퀴에")
 		return true, false
 	case tri.Yes:
+		if inlist("held", dash(auAfl)) || flagVal(auAfl, "hw") != "" { // 보류가 풀렸다 — held는 「알렸음」이라 남고 hw만 바꾼다
+			aHwPut(hwNone)
+		}
 	}
 	return false, false
+}
+
+// aHwPut <hw>: 이 차수 16칸 hw=를 지금 값으로(같으면 쓰지 않음 — 두 번째 실행에 줄을 다시 쓰지 않는다)
+func aHwPut(v string) {
+	if dry || flagVal(auAfl, "hw") == v {
+		return
+	}
+	auAfl = flagPut(auAfl, "hw", v)
+	aupd(auAid, cv{atFlags, auAfl})
+}
+
+// aWaitOf <차수 줄>: 그 차수가 감사 통과를 보류해 기다리는 것(hw)과 지금 선행(그 줄 4칸 — 지휘가 edit --after로 바꾸면 바퀴를 기다리지
+// 않고 새 값). deliver·pass가 아니거나 보류가 아니면(hw 없음·none) 빈 값. 이 판 전에 보류한 옛 꼴(held만, hw 없음)은 첫 바퀴가 hw를 적을
+// 때까지 지금 선행이 있으면 pred, 없으면 judge. 선행이 없어졌으면(지휘가 뺌) pred가 아니다 — 다음 바퀴가 다시 본다
+func aWaitOf(x Row) (kind, pred string) {
+	if x.NF() < atNF || x.F(atState) != "deliver" || x.F(atVerdict) != "pass" {
+		return "", ""
+	}
+	fl := dash(x.F(atFlags))
+	switch kind = flagVal(fl, "hw"); {
+	case kind == hwNone, kind == "" && !inlist("held", fl):
+		return "", ""
+	}
+	pred = "-"
+	if q := qrow(x.F(atLane)); q != nil {
+		pred = dash(q.F(qAfter))
+	}
+	if kind == "" {
+		kind = hwPred
+	}
+	if (kind == hwPred || kind == hwGone) && pred == "-" {
+		kind = hwJudge
+	}
+	return kind, pred
+}
+
+// alast <레인>: 그 레인의 마지막 감사 차수 줄(칸 수가 모자란 옛 꼴이면 NF < atNF), 없으면 nil — anote·상태 한 장이 읽는다
+func alast(n string) Row {
+	var last Row
+	for _, x := range readRows(DATA + "/audit.tsv") {
+		if x.NF() >= atNF && x.F(atLane) == n || x.NF() >= atoState && x.NF() < atNF && x.F(atoLane) == n {
+			last = x
+		}
+	}
+	return last
+}
+
+// aWaitNote: 보류한 통과의 단계 글 꼬리(「감사 통과 — 」 뒤)
+func aWaitNote(kind, pred string) string {
+	switch kind {
+	case hwPred:
+		return "선행 " + pred + " 착지 기다림"
+	case hwGone:
+		return "선행 " + pred + " 착지 기다림(선행이 대기열에 없음)"
+	case hwReview:
+		return "사람 리뷰 처리 기다림"
+	case hwJudge:
+		return "보류(지휘 판단 기다림)"
+	}
+	return "수거 기다림"
 }
 
 // aHeldEnd: 보류(held)한 차수의 부모 실행이 끝났다(주차한 레인을 닫음 등) — 보류할 때 지휘에 알렸으니 다시 알리지 않고 superseded

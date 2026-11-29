@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/opsstate"
 )
 
 // sqFx: stFx + 병합기 클론(이 기계 m, 터미널 t9) + lane-a의 마지막 사건 「제출」 2시간 전. ma = merger-alive.tsv 한 줄
@@ -53,7 +55,7 @@ func sqLane(t *testing.T) (stage string, queued, long bool) {
 	now := time.Now()
 	for _, l := range stateCollect(now).Lanes {
 		if l.Name == "lane-a" {
-			stage, queued = l.Stage, l.Queued
+			stage, queued = l.Stage, l.Wait != nil && l.Wait.Kind == opsstate.WaitMerge
 		}
 	}
 	for _, it := range adviseNow(now).Items {

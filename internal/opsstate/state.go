@@ -139,9 +139,21 @@ type Lane struct {
 	Done      bool   `json:"done"`         // 더 할 일 없음: 마지막 사건이 정리됨·착지이고 터미널이 살아 있지 않다(모으는 쪽이 정한다 — 단계 글과 무관)
 	Open      bool   `json:"open"`         // 터미널이 살아 있다(또는 살아 있는지 모른다) — 단계 글이 착지·끝남이어도 끝난 레인이 아니다
 	PR        string `json:"pr,omitempty"` // PR 거울이 연 PR 「PR #n <주소>」(없으면 칸 없음 — docs/hc-fill/pr.md)
-	// Queued: 병합 줄에서 정상으로 기다림 — 병합기가 살아 있고 그 제출이 줄에 있거나 도는 묶음의 구성원(모으는 쪽이 정한다).
-	// 「같은 단계 오래」를 올리지 않는다(줄이 안 움직이는 것은 병합 줄 항목이 본다)
-	Queued bool `json:"queued"`
+	// Wait: 대기열이 스스로 세워 둔 정상 기다림 — 무엇을 기다리나(모으는 쪽 한 곳이 정한다, nil = 아님). 「같은 단계 오래」는 이 칸만
+	// 본다 — 기다리는 대상(병합 줄·선행 레인)이 멈추면 그 대상의 항목이 본다
+	Wait *WaitOn `json:"wait"`
+}
+
+// Wait 종류: WaitMerge 병합 줄(병합기가 살아 있고 그 제출이 줄에 있거나 도는 묶음의 구성원) · WaitPred 선행 착지(선행이 아직 안 들어가
+// 대기열이 감사 통과를 보류했고 그 선행 줄이 대기열에 있다 — On은 지금 선행 목록)
+const (
+	WaitMerge = "merge"
+	WaitPred  = "pred"
+)
+
+type WaitOn struct {
+	Kind string `json:"kind"`
+	On   string `json:"on,omitempty"`
 }
 
 type MergeLine struct {

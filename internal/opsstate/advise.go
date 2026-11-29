@@ -346,7 +346,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				}
 			}
 			// 대기열에 살아 있는 줄만(끝남·착지·정리됨은 터미널이 열려 있어도 아님 — Ended), 끊긴 기계 줄은 기계 항목이 맡는다
-			if l.Open && !l.Queued && !Ended(l) && !down[l.Machine] && th.StageMin > 0 && l.StageAgeS != nil && *l.StageAgeS >= th.StageMin*60 {
+			if l.Open && l.Wait == nil && !Ended(l) && !down[l.Machine] && th.StageMin > 0 && l.StageAgeS != nil && *l.StageAgeS >= th.StageMin*60 {
 				look("lane-long", fmt.Sprintf("레인 %s 같은 단계에 %d분", l.Name, *l.StageAgeS/60), "멈췄으면 자리를 잡은 채 시간이 간다")
 				o[len(o)-1].What = fmt.Sprintf("레인 %s: 같은 단계에 %d분 — %s", l.Name, *l.StageAgeS/60, l.Stage)
 			}
