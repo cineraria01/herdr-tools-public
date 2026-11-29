@@ -36,7 +36,10 @@ type State struct {
 	Notable     []string    `json:"notable"`
 	Hidden      *Hidden     `json:"hidden"`
 	NAS         NAS         `json:"nas"` // NAS 사용량(sys.go)
-	goneWatch   []Watch     // Trim이 숨긴 안 도는 감시 — Advise가 본다(숨기기 전 상태로 판정)
+	// LandedToday: 오늘(이 기계 날짜) main에 들어간 레인(이 기계 병합기 일지 착지 + 레인 스스로 착지 보고), 이른 것 먼저. 웹 상황판 흐름 칸만 —
+	// 지문 밖(착지는 사건·대기열 수에 이미 남는다)
+	LandedToday []Landed `json:"landed_today"`
+	goneWatch   []Watch  // Trim이 숨긴 안 도는 감시 — Advise가 본다(숨기기 전 상태로 판정)
 }
 
 // Source: 재료 하나 — 어디서 언제 읽었나, 이번 호출에서 든 원격 호출 수·초
@@ -137,10 +140,13 @@ type Waiting struct {
 }
 
 type Lane struct {
-	Name      string `json:"name"`
-	Project   string `json:"project"`
-	Machine   string `json:"machine"`
-	Stage     string `json:"stage"`
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	Machine string `json:"machine"`
+	Stage   string `json:"stage"`
+	// Kind: 단계 종류 wait·work·audit·merge·blocked·done·unknown — 단계 글을 만드는 자리(hc-fill stStep)가 함께 정한다(웹 상황판 흐름 칸은
+	// 글의 낱말로 가르지 않는다). 지문에는 Stage로 이미 든다
+	Kind      string `json:"kind"`
 	StageAgeS *int   `json:"stage_age_s"`
 	LastEvent string `json:"last_event"`
 	Done      bool   `json:"done"`         // 더 할 일 없음: 마지막 사건이 정리됨·착지이고 터미널이 살아 있지 않다(모으는 쪽이 정한다 — 단계 글과 무관)

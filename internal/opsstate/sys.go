@@ -52,14 +52,19 @@ type NAS struct {
 }
 
 // gb: 바이트 → 「9.4GB」「1.62TB」(10⁹ — 디스크·메모리 표시는 사람 눈 단위)
-func gb(p *int64) string {
+func gb(p *int64) string { return size(p, 1000) }
+
+// gib: 2진(1024³) — 메모리(16GiB 기계가 「17GB」로 보였다)와 NAS(DSM 화면과 같게, ht-board-fix). 글자는 사람 눈에 익은 GB·TB
+func gib(p *int64) string { return size(p, 1024) }
+
+func size(p *int64, k float64) string {
 	if p == nil {
 		return "모름"
 	}
-	v := float64(*p) / 1e9
+	v := float64(*p) / (k * k * k)
 	switch {
-	case v >= 1000:
-		return fmt.Sprintf("%.2fTB", v/1000)
+	case v >= k:
+		return fmt.Sprintf("%.2fTB", v/k)
 	case v < 10:
 		return fmt.Sprintf("%.1fGB", v)
 	}
@@ -76,7 +81,7 @@ func SysNote(m Machine, now time.Time) string {
 		up = dur(int(*m.UptimeS))
 	}
 	t := fmt.Sprintf("  수치 CPU %s · 메모리 남음 %s/%s · SSD 남음 %s/%s · 가동 %s · %s 전 잼",
-		fval(m.CPUPct, "%.0f%%"), gb(m.MemFree), gb(m.MemTotal), gb(m.DiskFree), gb(m.DiskTotal), up, dur(int(now.Sub(*m.MeasuredAt).Seconds())))
+		fval(m.CPUPct, "%.0f%%"), gib(m.MemFree), gib(m.MemTotal), gb(m.DiskFree), gb(m.DiskTotal), up, dur(int(now.Sub(*m.MeasuredAt).Seconds())))
 	if m.Work != nil {
 		t += fmt.Sprintf(" · 일 %d", len(m.Work))
 	}
@@ -93,10 +98,10 @@ func NASNote(n NAS) string {
 		k string
 		v *int64
 	}{{"qa", n.QA}, {"archive", n.Archive}, {"media", n.Media}, {"tools", n.Tools}, {"그 밖", n.Other}} {
-		parts = append(parts, x.k+" "+gb(x.v))
+		parts = append(parts, x.k+" "+gib(x.v))
 	}
 	return fmt.Sprintf("사용 %s / 할당량 %s(%s) · 등록 묶음 %s · 그날 올림 %s · 지움 %s · 예고 %s · %s",
-		gb(n.Total), gb(n.Quota), strings.Join(parts, " · "), ival64(n.Units), ival64(n.Up), ival64(n.Deleted), ival64(n.Pending),
+		gib(n.Total), gib(n.Quota), strings.Join(parts, " · "), ival64(n.Units), ival64(n.Up), ival64(n.Deleted), ival64(n.Pending),
 		n.At.Local().Format("01-02 15:04"))
 }
 

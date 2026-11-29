@@ -45,7 +45,31 @@ func TestSysParse(t *testing.T) {
 	}
 }
 
-// 실제 sh로 이 기계에서 — 값이 차고, 늘어난 시간이 1초 안
+// macOS CPU: iostat 둘째 표본(1초)의 100 − id — 첫 줄(부팅 뒤 평균)은 버리고, 칸은 머리 줄 「id」 자리로. 가짜 iostat을 PATH 앞에(ht-board-fix)
+func TestSysSnipMacCPU(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS 길")
+	}
+	d := t.TempDir()
+	for _, c := range []struct{ out, want string }{
+		{"      cpu    load average\n us sy id   1m   5m   15m\n 25 10 65  1.15 2.22 4.44\n 27 66  6  11.40 9.0 7.0\n", "94.0"}, // 100 − 6(둘째 표본)
+		{"      cpu    load average\n us sy id   1m   5m   15m\n 25 10 65  1.15 2.22 4.44\n", "35.0"},                           // 표본 하나뿐이면 그것(모름보다 낫다 — 꼴만 보는 시험)
+		{"garbage\n", "-"},
+	} {
+		os.WriteFile(d+"/iostat", []byte("#!/bin/sh\nprintf '%s' '"+c.out+"'\n"), 0o755)
+		cmd := exec.Command("sh", "-c", sysSnip+":")
+		cmd.Env = append(os.Environ(), "PATH="+d+":"+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := strings.Fields(strings.TrimSpace(string(out))); len(f) != 7 || f[2] != c.want {
+			t.Errorf("iostat %q → %q, CPU 칸 %q이어야", c.out, out, c.want)
+		}
+	}
+}
+
+// 실제 sh로 이 기계에서 — 값이 차고, 늘어난 시간이 2초 안(macOS CPU 표본 1초)
 func TestSysSnipReal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sh 없음")
@@ -60,8 +84,8 @@ func TestSysSnipReal(t *testing.T) {
 	if !s.Got || s.Up <= 0 || s.MemT <= 0 || s.MemF < 0 || s.DiskT <= 0 || s.DiskF < 0 || s.CPU < 0 {
 		t.Fatalf("이 기계 수치(%v): %q → %+v", took, out, s)
 	}
-	if took > time.Second {
-		t.Fatalf("조각이 %v 걸림 — 1초 안이어야", took)
+	if took > 2*time.Second {
+		t.Fatalf("조각이 %v 걸림 — 2초 안이어야", took)
 	}
 	t.Logf("재기 조각 %v: %s", took.Round(time.Millisecond), strings.TrimSpace(string(out)))
 }
@@ -206,18 +230,28 @@ func TestWorkOf(t *testing.T) {
 		kind, stg string
 		ok        bool
 	}{
-		{hcjson.Terminal{Name: "ht-a", Status: "working"}, "lane", "감사 중(1번째)", true},
-		{hcjson.Terminal{Name: "audit-x-1a2b", Status: "done"}, "audit", "감사 · 끝남", true},
+		{hcjson.Terminal{Name: "ht-a", Status: "idle"}, "lane", "감사 중(1번째)", true}, // 끝나지 않은 레인은 터미널 상태와 무관
+		{hcjson.Terminal{Name: "audit-x-1a2b", Status: "working"}, "audit", "감사 · 작업 중", true},
+		{hcjson.Terminal{Name: "audit-x-1a2b", Status: "done"}, "", "", false},                                // 끝난 감사는 지금 하는 일이 아니다(ht-board-fix)
 		{hcjson.Terminal{Address: "box/t9", Name: "anything", Agent: "env"}, "merge", "병합 검증 · 추측 (p)", true}, // 이름이 아니라 병합기 기록의 주소로
 		{hcjson.Terminal{Address: "box/t8", Name: "anything", Agent: "env"}, "", "", false},
-		{hcjson.Terminal{Name: "inquiry-loop", Status: "idle"}, "agent", "쉼", true},
+		{hcjson.Terminal{Name: "inquiry-loop", Status: "working"}, "agent", "작업 중", true},
+		{hcjson.Terminal{Name: "inquiry-loop", Status: "blocked"}, "agent", "막힘", true},
+		{hcjson.Terminal{Name: "inquiry-loop", Status: "idle"}, "", "", false},
+		{hcjson.Terminal{Name: "sec-daily-2026-11-28", Status: "done"}, "", "", false}, // 지휘 맥에서 「끝남」 2일째로 보였다
+		{hcjson.Terminal{Name: "ht-old", Status: "done"}, "", "", false},               // 끝난 레인(lanes에 없음)의 쉬는 터미널
 		{hcjson.Terminal{Name: "pool-proxy", Agent: "env"}, "", "", false},
 		{hcjson.Terminal{Name: "hc-sweep-nas", Agent: "sh"}, "", "", false},
+		{hcjson.Terminal{Address: "t7", Cwd: "/u/work/app/herdr-tools", Status: "working"}, "agent", "작업 중", true}, // 이름 없는 지휘 세션
+		{hcjson.Terminal{Address: "t8", Cwd: "/u"}, "", "", false},                                                 // 이름·상태 없는 셸(HUD)
 	} {
 		w, ok := workOf(c.t, lanes, merges)
 		if ok != c.ok || ok && (w.Kind != c.kind || w.Stage != c.stg) {
-			t.Errorf("%s: %+v %v", c.t.Name, w, ok)
+			t.Errorf("%s %s: %+v %v", c.t.Name, c.t.Status, w, ok)
 		}
+	}
+	if w, _ := workOf(hcjson.Terminal{Address: "box/t7", Cwd: "/u/work/app/herdr-tools", Status: "working"}, lanes, merges); w.Name != "herdr-tools (box/t7)" {
+		t.Errorf("이름 없는 에이전트 이름: %q", w.Name)
 	}
 }
 
@@ -228,7 +262,7 @@ func TestStateSys(t *testing.T) {
 	t.Cleanup(func() { LOCAL = ol })
 	LOCAL = "here"
 	s := opsstate.State{Machines: []opsstate.Machine{{Name: "here", Reach: "ok"}, {Name: "box", Reach: "ok"}, opsstate.MachineUnknown("gone", "연결 안 됨")},
-		Lanes: []opsstate.Lane{{Name: "ht-a", Stage: "작업 중(working)"}},
+		Lanes: []opsstate.Lane{{Name: "ht-a", Stage: "작업 중(working)", Kind: kWork}, {Name: "ht-z", Stage: "착지 abcd1234", Kind: kDone, Open: true}},
 		Merge: []opsstate.MergeLine{{Project: "p", Waits: []opsstate.MergeWait{{Machine: "box", Addr: "box/t3", Role: "몫 1/2"}}}}}
 	recs := map[string]loadRec{"here": {l: mLoad{Sys: sysM{Got: true, Up: 3600, CPU: 20, MemT: 100, MemF: 40, DiskT: -1, DiskF: -1, At: 1700000000}}}}
 	terms := []hcjson.Terminal{
@@ -236,7 +270,9 @@ func TestStateSys(t *testing.T) {
 		{Address: "t2", State: "live", Name: "pool-proxy", HasName: true, Agent: "env"},
 		{Address: "box/t3", State: "live", Name: "v-1", HasName: true, Agent: "env"},
 		{Address: "gone/t4", State: "live", Name: "x", HasName: true, Status: "working"},
-		{Address: "t5", State: "live", Status: "working"}, // 이름 없음 — HUD
+		{Address: "t5", State: "live", Cwd: "/u/herdr-tools", Status: "working"},    // 이름 없는 working 에이전트(지휘 세션) — 폴더 이름과 주소로
+		{Address: "t6", State: "live", Cwd: "/u"},                                   // 이름·상태 없음 — HUD
+		{Address: "t7", State: "live", Name: "ht-z", HasName: true, Status: "idle"}, // 착지한 레인의 남은 터미널
 	}
 	src := opsstate.Source{Name: "hc"}
 	stateSys(&s, recs, terms, true, &src)
@@ -247,10 +283,11 @@ func TestStateSys(t *testing.T) {
 	if b.MeasuredAt != nil || b.CPUPct != nil || b.SysWhy == "" {
 		t.Fatalf("못 잰 기계는 null과 까닭: %+v", b.Sys)
 	}
-	if len(h.Work) != 1 || h.Work[0].Name != "ht-a" || h.Work[0].Kind != "lane" || h.Work[0].Since == nil || h.Work[0].Since.UnixMilli() != 1700000000000 {
-		t.Fatalf("이 기계 하는 일(프록시·이름 없음 뺌): %+v", h.Work)
+	if len(h.Work) != 2 || h.Work[0].Name != "ht-a" || h.Work[0].Kind != "lane" || h.Work[0].Since == nil || h.Work[0].Since.UnixMilli() != 1700000000000 ||
+		h.Work[1].Name != "herdr-tools (t5)" || h.Work[1].Kind != "agent" {
+		t.Fatalf("이 기계 하는 일(프록시·HUD·착지한 레인 뺌, 이름 없는 working 넣음): %+v", h.Work)
 	}
-	if len(b.Work) != 1 || b.Work[0].Kind != "merge" || b.Work[0].Stage != "병합 검증 · 몫 1/2 (p)" || g.Work != nil || src.Calls != 2 {
+	if len(b.Work) != 1 || b.Work[0].Kind != "merge" || b.Work[0].Stage != "병합 검증 · 몫 1/2 (p)" || g.Work != nil || src.Calls != 3 {
 		t.Fatalf("원격 병합 검증·닿지 않는 기계 칸 없음·hc get 수: %+v %+v %d", b.Work, g.Work, src.Calls)
 	}
 	// hc ls를 못 읽으면 하는 일은 null(빈 목록 = 쉼과 다르다)
@@ -417,7 +454,7 @@ func TestSysTickNoQueueInterval(t *testing.T) {
 	ol, oc, od, ocf, ox, ot, ols := LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS
 	t.Cleanup(func() { LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS = ol, oc, od, ocf, ox, ot, ols })
 	LOCAL, dry = "here", false
-	confLines = []string{"local here", "machine here 3 - -", "repo p here /x"} // 이 기계는 저장소 줄이 있어 sysTick이 따로 안 잰다
+	confLines = []string{"local here", "machine here 3 - -", "repo p here /x"} // 이 기계(LOCAL)는 로컬 sh로 재서 sysExecF를 안 거친다(calls["here"] 0)
 	CONN = []string{"srv", "win"}                                              // gone은 연결 안 됨
 	calls := map[string]int{}
 	var mu sync.Mutex
@@ -453,6 +490,43 @@ func TestSysTickNoQueueInterval(t *testing.T) {
 	write(time.Now().Add(2 * noQueueKeep * time.Second))
 	if r := loadRecs(); r["win"].m != "" || r["srv"].m != "srv" {
 		t.Fatalf("하루 넘게 끊긴 줄은 빠짐, 연결된 줄은 남음: %v", r)
+	}
+}
+
+// 손잡이 host_only(바탕 운영체제만 있는 기계, 2026-11-30 사용자 결정): 그 기계는 재지 않고(원격 호출 0 — PowerShell 포함) load.tsv 줄도 없고
+// 상태 한 장 machines[]에 없다. 손잡이가 없으면(기본 -) 지금과 같다 — 위 TestSysTickNoQueueInterval·TestStateNoQueueMachines
+func TestHostOnly(t *testing.T) {
+	setData(t)
+	ol, oc, od, ocf, ox, ot, ols := LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS
+	t.Cleanup(func() { LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS = ol, oc, od, ocf, ox, ot, ols })
+	LOCAL, dry = "here", false
+	confLines = []string{"local here", "machine here 3 - -", "repo p here /x", "machine hq 3 - -", "host_only win, hq"}
+	CONN = []string{"srv", "win", "hq"}
+	calls := map[string]int{}
+	var mu sync.Mutex
+	sysExecF = func(m string, argv ...string) (string, string, int) {
+		mu.Lock()
+		calls[m]++
+		mu.Unlock()
+		return "", "sh: not found", 127 // 부르면 sh 없음 → PowerShell까지 두 번 부른다
+	}
+	LOADS = map[string]mLoad{}
+	sysTick()
+	if calls["win"] != 0 || calls["hq"] != 0 || calls["srv"] == 0 {
+		t.Fatalf("host_only 기계를 부름: %v", calls)
+	}
+	if rows := loadNoQueueRows(loadRecs(), time.Now()); strings.Contains(rows, "win\t") || !strings.Contains(rows, "srv\t") {
+		t.Fatalf("load.tsv 대기열 밖 줄: %q", rows)
+	}
+
+	stFx(t, `{"machines":[{"name":"w","state":"connected"},{"name":"x","state":"connected"},{"name":"srv","state":"connected"},{"name":"win","state":"connected"}]}`)
+	confLines = append(confLines, "host_only win,x")
+	var names []string
+	for _, m := range stateCollect(time.Now()).Machines {
+		names = append(names, m.Name)
+	}
+	if strings.Join(names, ",") != "m,w,srv" {
+		t.Fatalf("상태 한 장 기계: %v (win·x 빠져야)", names)
 	}
 }
 

@@ -17,41 +17,59 @@ import (
 
 // stIn: 한 줄의 단계를 정하는 재료
 type stIn struct {
-	State string  // 대기열 6칸(wait|up|sent)
-	Mode  relMode // 14칸(rowMode)
-	Lane  string  // 레인 이름(쌓아 띄움 덧말 — stack.go)
-	Live  string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
-	Last  Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
-	Aud   string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
-	Pos   int     // 병합기 줄 차례(1부터) · 0 줄에 없음 · -1 줄을 못 읽음
-	Batch string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
-	Pin   string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
-	Ovl   string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
-	Bg    bool    // 살아 있는 배경 셸을 기다림(hangBgWait)
-	Land  string  // 착지(stEnd — 「<sha 8> <월-일 시:분>」, status_done.go), 아니면 빈 값
-	Bnc   string  // 반송 뒤 끝남(stBounce — 「반송됨 → <줄>」 등, status_done.go), 아니면 빈 값
-	Rev   string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
+	State  string  // 대기열 6칸(wait|up|sent)
+	Mode   relMode // 14칸(rowMode)
+	Lane   string  // 레인 이름(쌓아 띄움 덧말 — stack.go)
+	Live   string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
+	Last   Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
+	Aud    string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
+	Pos    int     // 병합기 줄 차례(1부터) · 0 줄에 없음 · -1 줄을 못 읽음
+	Batch  string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
+	Pin    string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
+	Ovl    string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
+	Bg     bool    // 살아 있는 배경 셸을 기다림(hangBgWait)
+	Land   string  // 착지(stEnd — 「<sha 8> <월-일 시:분>」, status_done.go), 아니면 빈 값
+	Bnc    string  // 반송 뒤 글(stBounce — 「반송됨 → <줄>」 등, status_done.go), 아니면 빈 값
+	BncEnd bool    // 그 반송이 끝난 줄(stBounce 셋째 값)
+	Rev    string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
-func stStage0(in stIn) string {
+func stStage0(in stIn) string { t, _ := stStep(in); return t }
+
+// stKind: 단계 종류(상태 한 장 lanes[].kind — 웹 상황판 흐름 칸이 글의 낱말로 가르지 않게 단계 글과 같은 자리 stStep에서 정한다)
+func stKind(in stIn) string { _, k := stStep(in); return k }
+
+// 단계 종류(docs/ops/state.md): 대기 · 작업 · 감사(완료 보고 뒤 판정까지) · 병합(제출 뒤) · 막힘 · 끝남(착지·반송 끝·끝남) · 모름(끊긴 기계)
+const (
+	kWait    = "wait"
+	kWork    = "work"
+	kAudit   = "audit"
+	kMerge   = "merge"
+	kBlocked = "blocked"
+	kDone    = "done"
+	kUnknown = "unknown"
+)
+
+// stStep: 단계 한 마디와 그 종류
+func stStep(in stIn) (string, string) {
 	switch in.State {
 	case "wait":
 		if in.Pin != "" { // 선행은 들어갔다 — 「선행 기다림」이 아니라 진짜 까닭(ht-advise-only-stuck)
-			return "대기(묶인 기계 " + in.Pin + ")"
+			return "대기(묶인 기계 " + in.Pin + ")", kWait
 		}
 		if in.Mode == mBounced { // bounce.go
-			return "반송됨 — 다시 띄움 대기"
+			return "반송됨 — 다시 띄움 대기", kWait
 		}
 		if in.Mode == mParked {
-			return "대기(주차 — 선행 기다림)"
+			return "대기(주차 — 선행 기다림)", kWait
 		}
 		if in.Ovl != "" {
-			return "대기(" + in.Ovl + ")"
+			return "대기(" + in.Ovl + ")", kWait
 		}
-		return "대기"
+		return "대기", kWait
 	case "sent":
-		return "되돌려줌"
+		return "되돌려줌", kWait
 	}
 	ls, sha, msg := in.Last.F(lsState), in.Last.F(lsSHA), in.Last.F(lsMsg)
 	bat := ""
@@ -60,37 +78,39 @@ func stStage0(in stIn) string {
 	}
 	switch {
 	case in.Pos == 1: // 우선·병합기 쉼은 안 보니 「지금 넣는 중」이라 하지 않는다(감사 낮음 1)
-		return "제출됨(병합기 줄 맨 앞" + bat + ")"
+		return "제출됨(병합기 줄 맨 앞" + bat + ")", kMerge
 	case in.Pos > 1:
-		return fmt.Sprintf("제출됨(병합기 줄 %d번째%s)", in.Pos, bat)
+		return fmt.Sprintf("제출됨(병합기 줄 %d번째%s)", in.Pos, bat), kMerge
 	case in.Land != "": // 착지 표식이 사건보다 앞선다 — 대기열이 제출한 레인엔 착지 사건이 오지 않는다
-		return "착지 " + in.Land
+		return "착지 " + in.Land, kDone
+	case in.Bnc != "" && in.BncEnd:
+		return in.Bnc, kDone
 	case in.Bnc != "":
-		return in.Bnc
+		return in.Bnc, kWait
 	case ls == "착지":
-		return "착지 " + sha
+		return "착지 " + sha, kDone
 	case strings.HasPrefix(in.Rev, "꺼져 죽음"): // 터미널이 없어졌는데 끝 보고가 없다 — 「끝남」·마지막 보고로 묻히지 않게(revive.go)
-		return in.Rev
+		return in.Rev, kBlocked
 	case ls == "막힘":
-		return "막힘: " + dash(msg)
+		return "막힘: " + dash(msg), kBlocked
 	case ls == "제출" && in.Pos < 0:
-		return "제출됨(병합기 줄 모름" + bat + ")"
+		return "제출됨(병합기 줄 모름" + bat + ")", kMerge
 	case ls == "제출":
-		return "제출됨(줄에서 빠짐 — 결과 기다림)"
+		return "제출됨(줄에서 빠짐 — 결과 기다림)", kMerge
 	case ls == "주차":
-		return "주차"
+		return "주차", kWait
 	case in.Aud != "" && in.Aud != "자동 감사(완료 기다림)" && in.Aud != "옛 감사 기록":
-		return in.Aud
+		return in.Aud, kAudit
 	case ls == "완료":
-		return "완료 " + sha
+		return "완료 " + sha, kAudit
 	case strings.HasPrefix(in.Live, "?"):
-		return "모름(" + in.Live[1:] + ")"
+		return "모름(" + in.Live[1:] + ")", kUnknown
 	case in.Live != "" && in.Bg:
-		return "배경 일 기다림(" + in.Live + ")"
+		return "배경 일 기다림(" + in.Live + ")", kWork
 	case in.Live != "":
-		return "작업 중(" + in.Live + ")"
+		return "작업 중(" + in.Live + ")", kWork
 	}
-	return "끝남"
+	return "끝남", kDone
 }
 
 var mqNameRe = regexp.MustCompile(`^refs/merge-queue/([0-9]{10})-(.+)$`)
@@ -424,6 +444,7 @@ func statusCmd(args []string) {
 				done = true
 			} else {
 				in.Bnc, end, done = stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live)
+				in.BncEnd = done
 			}
 			in.Rev = rvNote(rvl, r, in.Live)
 			stage := stStage(in)

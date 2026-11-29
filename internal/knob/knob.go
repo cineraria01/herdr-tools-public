@@ -81,6 +81,7 @@ var Defs = []Def{
 	// (추천)」·「Tailscale 안 기기도 (휴대폰 포함)」, 「현재 무슨일들을 하고 있는지 … cpu 사용량, 메모리 남은것, ssd 용량 등을 데시보드에서」). 주의 문턱 기본은 승인된 시안 값
 	{Name: "web_port", Tool: "hc-fill", Default: "8780", Min: 0, Max: 65535, Unit: "포트", Desc: "hc-fill web 포트 — 127.0.0.1과 이 기계 Tailscale IPv4에서 듣는다. 대기열 바퀴가 지킴이로 늘 띄운다(0이면 안 띄움)"},
 	{Name: "web_deny", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web을 못 보게 막을 Tailscale 기계 이름(쉼표, - = 없음 — tailscale whois로 보고 403, whois를 못 하면 127.0.0.1 밖은 모두 403)"},
+	{Name: "host_only", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "바탕 운영체제만 있는 기계 — 상황판에 안 보이고 수치도 재지 않는다(쉼표, - = 없음). 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」"},
 	{Name: "web_ssd_crit_pct", Tool: "hc-fill", Default: "10", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 빨강(위험)"},
 	{Name: "web_ssd_crit_gb", Tool: "hc-fill", Default: "25", Min: 0, Max: 100000, Unit: "GB", Desc: "웹 상황판: SSD 남은 공간이 이 GB 아래면 빨강(위험)"},
 	{Name: "web_ssd_warn_pct", Tool: "hc-fill", Default: "15", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 노랑(주의)"},

@@ -113,7 +113,9 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	}
 	lanes, merges := map[string]string{}, map[string]string{}
 	for _, l := range s.Lanes {
-		lanes[l.Name] = l.Stage
+		if l.Kind != kDone && !opsstate.Ended(l) { // 끝난 단계(착지·정리됨·끝남)는 지금 하는 일이 아니다(ht-board-fix)
+			lanes[l.Name] = l.Stage
+		}
 	}
 	for _, g := range s.Merge { // 병합기가 기다리는 대상(병합기 기록 — 이름 꼴로 추측하지 않는다, staterec_test 지킴)
 		for _, w := range g.Waits {
@@ -129,7 +131,7 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	}
 	var js []job
 	for _, t := range terms {
-		if t.State != "live" || !t.HasName || t.Unknown != "" {
+		if t.State != "live" || t.Unknown != "" {
 			continue
 		}
 		m, _, remote := strings.Cut(t.Address, "/")
@@ -162,23 +164,28 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	}
 }
 
-// workOf: 이름 붙은 터미널 하나가 「하는 일」인가 — 대기열 레인(단계는 레인 표와 같은 글)·감사(audit-…)·병합 검증(병합기 기록이 기다리는 주소
-// merges — 단계는 그 역할)·그 밖은 상태를 보내는 에이전트(루프·지휘·손 레인)만. 상태 없는 셸·env 터미널(프록시·지킴이가 띄운 도구)은 일로 세지 않는다
+// workOf: 살아 있는 터미널 하나가 지금 움직이는 「하는 일」인가 — 끝나지 않은 대기열 레인(lanes — 단계는 레인 표와 같은 글)·병합 검증(병합기
+// 기록이 기다리는 주소 merges — 단계는 그 역할)·그 밖은 상태가 working·blocked인 에이전트만(감사 audit-…·루프·지휘·손 레인 — 끝남·쉼은 뺀다).
+// 이름 없는 에이전트는 「<작업 폴더 이름> (<주소>)」(지휘 세션 등, ht-board-fix). 상태 없는 셸·env 터미널(HUD·프록시·지킴이가 띄운 도구)은 일이 아니다
 func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, bool) {
 	w := opsstate.Work{Name: t.Name}
+	named := t.Name != ""
+	if !named {
+		w.Name = filepath.Base(t.Cwd) + " (" + t.Address + ")"
+	}
 	st, isLane := lanes[t.Name]
 	mg, isMerge := merges[t.Address]
 	switch {
-	case isLane:
+	case isLane && named:
 		w.Kind, w.Stage = "lane", st
 	case isMerge:
 		w.Kind, w.Stage = "merge", mg
-	case strings.HasPrefix(t.Name, "audit-") && t.Status != "":
-		w.Kind, w.Stage = "audit", "감사 · "+statusKo(t.Status)
-	case t.Status != "":
-		w.Kind, w.Stage = "agent", statusKo(t.Status)
-	default:
+	case t.Status != "working" && t.Status != "blocked":
 		return w, false
+	case strings.HasPrefix(t.Name, "audit-"):
+		w.Kind, w.Stage = "audit", "감사 · "+statusKo(t.Status)
+	default:
+		w.Kind, w.Stage = "agent", statusKo(t.Status)
 	}
 	return w, true
 }

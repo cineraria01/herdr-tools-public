@@ -38,7 +38,8 @@
   - 병합기 검증·건너뜀·맡김(이력): 병합기가 이 기계에 있는 프로젝트만 이 기계 병합기 일지 `<XDG_STATE_HOME, 없으면 ~/.local/state>/hc-lane/merger-journal.tsv`(읽기만).
     최근 착지 20번(후보 SHA로 묶고 「이미 … 에 있음」 정리는 뺌 — `hc-lane merger --why`와 같은 셈)의 수·검증 건너뜀 수와 마지막 착지의 착지 시간(시작 → 끝, 검증 포함), 최근 20번의 검증 맡김(추측 기다림). 일지는 지금 상태 판정에 쓰지 않는다.
     이 기계 병합기 프로젝트가 둘 이상이면 일지 줄을 대기열의 레인 → 프로젝트로 가른다(대기열에서 정리된 레인 줄은 빠진다).
-  - 레인 마지막 사건·최근 사건: `<DATA>/last.tsv`([마지막 보고](../hc-fill/last-report.md)). 그 사건 시각부터 지금까지가 `stage_age_s`다.
+  - 레인 마지막 사건·최근 사건: `<DATA>/last.tsv`([마지막 보고](../hc-fill/last-report.md)). 그 사건 시각(9칸 유닉스 초)부터 지금까지가 `stage_age_s`다.
+  - 오늘 착지(`landed_today`): 위 병합기 일지의 착지 줄(끝 시각이 이 기계 오늘, 「이미 … 에 있음」 정리는 뺌)과 `last.tsv`의 착지 사건. 병합기가 다른 기계면 그 일지 몫은 빠진다(원격으로 안 읽는다).
   - 대기 까닭: 띄우기 거절 기록 · `overlap.tsv` 겹침 · `need.tsv` 능력 · `pinned.tsv` 묶인 기계([묶인 기계](../hc-fill/pinned.md)) · 대기열의 선행 칸 · 그 밖은 「자리·차례」(기계별 까닭은 `machines[].skip_why`).
 - 이번에 부르는 것(`sources[]`의 `hc` 줄 — 호출 수·초): `hc ls --json`(레인 살아 있음·감시 터미널) · `hc machine ls --json`(기계 연결). 둘 다 이 기계 코어에 묻는 것이다.
 - 배포 기록의 옛 이 기계 이름 `맥`은 설정 `local` 기계로 읽는다(herdr-sync가 그 이름으로 적기 전 기록 — [이 기계 이름](../herdr-sync/local-name.md)).
@@ -56,7 +57,8 @@
   - `machines[].health` 넷(잠자기·키체인·디스크·Tailscale) — 기계 건강 점검이 기록을 남기면 채운다.
   - `merge[].recent_verify_s`·`skip_ratio`·`lands`·`skipped`·`delegated`(이력 — 일지 통계) — 병합기가 다른 기계에 있으면 그 기계 일지에만 있다(원격으로 읽지 않는다, `merge[].why`에 적힌다). 이 기계 병합기라도 일지가 없거나 못 읽으면 모두 모름.
   - `merge[].last_round_age_s`·`phase…`·`waits`·`inner` — 병합기 기록(run 바퀴가 `hc-merger --state`로 이 기계·다른 기계 모두 같은 길로 받아 둔 것)이 없으면 모름. 옛 판 병합기면 `why`에 「모름(옛 판 병합기 — 다시 띄우면 기록)」.
-- `stage_age_s`는 마지막 사건 시각(`last.tsv`는 시:분만)에서 잰다. 하루 넘게 머문 단계는 하루 미만으로 읽힌다.
+- `stage_age_s`는 마지막 사건 시각에서 잰다 — `last.tsv` 9칸(유닉스 초)으로. 9칸이 없는 옛 줄(끊긴 기계의 지난 값)만 4칸 시:분으로 재서 하루 넘게 머문 단계가 하루 미만으로 읽힌다.
+  2026-11-30 ht-board-fix 전에는 모든 줄이 시:분이라, 며칠 전 정리된 레인이 몇 분 전으로 읽혀 끝난 줄 창(`state_done`)에 안 걸렸다(지휘 맥 `lanes` 72줄 가운데 54줄이 끝난 줄).
 
 ## 상태 지문
 
@@ -146,6 +148,7 @@
 | `lanes[].project` | 프로젝트(대기열 줄) |
 | `lanes[].machine` | 기계 |
 | `lanes[].stage` | 단계(`hc-fill status`와 같은 글) |
+| `lanes[].kind` | 단계 종류 — 단계 글을 만드는 자리(`stStep`)가 함께 정한다(글의 낱말로 가르지 않는다): `wait` 대기(주차·반송 뒤 다시 띄움 대기 포함) · `work` 작업 · `audit` 감사(완료 보고 뒤 판정까지) · `merge` 병합(제출 뒤) · `blocked` 막힘(꺼져 죽음 포함) · `done` 끝남(착지·반송 끝·끝남) · `unknown` 모름(끊긴 기계) |
 | `lanes[].stage_age_s` | 그 단계에 머문 초 |
 | `lanes[].last_event` | 마지막 사건 한 줄 |
 | `lanes[].done` | 더 할 일 없음(마지막 사건 정리됨·착지, 터미널 살아 있지 않음) |
@@ -192,6 +195,10 @@
 | `knobs[].until` | 언제까지 |
 | `journal` | 최근 조치(일지 꼬리) |
 | `events` | 최근 사건 요약 |
+| `landed_today` | 오늘(이 기계 날짜) main에 들어간 레인, 레인마다 마지막 하나를 이른 차례로. 없으면 `[]`. 지문에 안 든다(착지는 사건·대기열 수에 남는다) |
+| `landed_today[].lane` | 레인 |
+| `landed_today[].project` | 프로젝트(대기열 줄로 — 모르면 빈 값) |
+| `landed_today[].at` | 착지한 때(RFC3339 — 병합기 일지 끝 시각 또는 착지 사건 시각) |
 | `notable` | 눈에 띄는 것 — 지금 손댈 것(`hc-fill advise`)의 요약 한 줄씩 |
 | `hidden` | 기본 출력이 숨긴 개수, `--all`이면 `null` |
 | `hidden.lanes` | 숨긴 끝난 레인(더 할 일 없음, 끝난 지 `state_done`분 넘음) 수 |

@@ -91,6 +91,7 @@ const (
 	lsSeen  = 6 // 읽은 시각
 	lsFresh = 7 // fresh·old(끊긴 기계의 지난 값)
 	lsRID   = 8 // 대기열 줄 ID
+	lsAt    = 9 // 사건 시각 유닉스 초(모르면 -) — 4칸은 날짜가 없어 하루 넘은 사건이 하루 안으로 읽혔다(ht-board-fix). 이 칸 없는 옛 줄은 4칸으로
 )
 
 // 시도 기록 try.tsv(docs/hc-fill/launch-check.md) — tryput이 7칸으로 쓰고, 미확정 시도는 8·9칸을 더한다

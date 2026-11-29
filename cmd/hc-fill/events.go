@@ -181,11 +181,11 @@ func evTick() {
 			b.WriteString(strings.Join([]string{n, "-", "-", "-", "-", enow, "fresh", rid}, "\t") + "\n")
 			continue
 		}
-		eh := "?"
+		eh, ea := "?", "-"
 		if t, err := time.Parse("2006-01-02T15:04:05Z", evF(l, evTime)); err == nil {
-			eh = t.Local().Format("15:04")
+			eh, ea = t.Local().Format("15:04"), strconv.FormatInt(t.Unix(), 10)
 		}
-		b.WriteString(strings.Join([]string{n, dash(evF(l, evState)), dash(head(evF(l, evSHA), 8)), eh, dash(runeCut(evF(l, evMsg), 40)), enow, "fresh", rid}, "\t") + "\n")
+		b.WriteString(strings.Join([]string{n, dash(evF(l, evState)), dash(head(evF(l, evSHA), 8)), eh, dash(runeCut(evF(l, evMsg), 40)), enow, "fresh", rid, ea}, "\t") + "\n")
 	}
 	if err := writeAtomic(lrt, b.String()); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)

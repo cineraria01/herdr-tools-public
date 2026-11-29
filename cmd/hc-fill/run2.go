@@ -29,7 +29,7 @@ func launchRows() {
 	loadTick()
 	tickMark("cordon")
 	cordonTick() // 저장소 읽기 점검·격리 — 띄우기 전(cordon.go)
-	sysTick()    // 저장소 줄 없는 기계의 부하·기계 수치(sysm.go — 웹 상황판)
+	sysTick()    // 모든 기계의 기계 수치(2분마다, sysm.go — 웹 상황판)
 	tickMark("upstream")
 	upstreamTick() // 판이 바뀐 기계에 실물 점검 한 대씩(upstream.go — 조각의 probe upstream 줄)
 	NDOLD, NDNOW = readLines(DATA+"/need.tsv"), nil

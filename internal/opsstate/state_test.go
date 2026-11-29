@@ -48,11 +48,12 @@ func fake() State {
 			{Machine: "a", Version: "abc1234", Behind: ip(4)},
 			{Machine: "u", Why: "연결 안 됨"},
 		},
-		Watch:   []Watch{{Owner: "t1", Alive: bp(true)}, {Owner: "t2"}},
-		Knobs:   []Knob{{Name: "idle", Value: "20", By: "t1", Why: "밤", Until: "2026-11-24 18:00"}},
-		Journal: []string{"12:00 knob set idle 20"},
-		Events:  []string{"11:58 lane-ok 완료"},
-		Hidden:  &Hidden{Lanes: 3, Watch: 1},
+		Watch:       []Watch{{Owner: "t1", Alive: bp(true)}, {Owner: "t2"}},
+		Knobs:       []Knob{{Name: "idle", Value: "20", By: "t1", Why: "밤", Until: "2026-11-24 18:00"}},
+		Journal:     []string{"12:00 knob set idle 20"},
+		Events:      []string{"11:58 lane-ok 완료"},
+		LandedToday: []Landed{{Lane: "lane-ok", Project: "p", At: t0}},
+		Hidden:      &Hidden{Lanes: 3, Watch: 1},
 	}
 }
 

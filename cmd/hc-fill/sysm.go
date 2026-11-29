@@ -1,8 +1,8 @@
 package main
 
 // 기계 수치(2026-11-30 ht-web-board, docs/ops/web.md — 사용자 「얼마동안 구동중인지, 그리고 서버의 용량, cpu 사용량, 메모리 남은것, ssd 용량 등을
-// 데시보드에서」 → 모으는 길 「있는 hc 통로로 가서 읽기 (추천)」): 부하를 읽는 그 조각(loadSnip)에 한 줄을 더해 같은 호출로 잰다.
-// 저장소 줄이 없어 그 조각을 안 부르는 기계(병합 검증 전용 등)와 설정 machine 줄이 없는 hc 기계는 sysTick이 같은 간격(2분)으로 부하·수치 조각을 따로 부른다.
+// 데시보드에서」 → 모으는 길 「있는 hc 통로로 가서 읽기 (추천)」): 모든 기계를 sysTick이 2분마다 같은 hc exec 통로로 부하·수치 조각을 불러 잰다
+// (2026-11-30 ht-board-fix 전에는 부하 조각 loadSnip에 붙어 있었다 — macOS CPU 표본이 1초가 되자 바퀴 차례 단계마다 1초씩 늘어 따로 뗐다).
 // 잰 값은 load.tsv 끝 칸(loadEnd)에 잰 때와 함께 남고, hc-fill state가 machines[]에 싣는다(모름은 null — 0으로 적지 않는다)
 
 import (
@@ -33,15 +33,16 @@ type sysM struct {
 }
 
 // sysSnip: 「sys <가동 초> <CPU %> <메모리 전체> <메모리 남음> <홈 볼륨 전체> <홈 볼륨 남음>」 한 줄(못 잰 칸은 「-」).
-// 리눅스는 /proc(CPU는 /proc/stat을 0.2초 사이 두 번, 메모리 남음 = MemAvailable). macOS는 sysctl·ps·vm_stat — CPU는 프로세스 %cpu(최근 감쇠 평균) 합 ÷
-// 코어 수(2026-11-30 워커 넷 실측: top 1초 표본과 1~2%p 안, top -l 1 한 표본은 top 자신 몫으로 5~10%p 부풀고 0.2초 더 듦). 메모리 남음은
+// 리눅스는 /proc(CPU는 /proc/stat을 0.2초 사이 두 번, 메모리 남음 = MemAvailable). macOS는 sysctl·iostat·vm_stat — CPU는 iostat 둘째 표본(1초 동안)의
+// 100 − id. 프로세스 %cpu(감쇠 평균) 합 ÷ 코어는 빌드·시험 중 짧게 사는 프로세스를 못 잡아 top 표본 93.6%일 때 15%로 읽혔다(2026-11-30 ht-board-fix
+// 워커 한 대 부하 11.4/12). iostat 첫 줄은 부팅 뒤 평균이라 버리고, 칸은 머리 줄의 「id」 자리로 찾는다. 조각이 1초 늘어난다(기계마다 동시에 부름). 메모리 남음은
 // 전체에서 활성 상태 보기의 「사용된 메모리」(앱 메모리 = 익명 − 제거 가능, + 고정 + 압축)를 뺀 것. 홈 볼륨은 df -kP $HOME(macOS는 데이터 볼륨,
 // 남음 = 쓸 수 있는 공간). 큰 수는 awk %.0f로(%d를 32비트로 자르는 awk가 있다). HC_FILL_SYS_ROOT는 시험이 가짜 /proc을 쓰려고만(원격 셸엔 없다)
 const sysSnip = `{ R=${HC_FILL_SYS_ROOT:-}; if [ -r "$R/proc/meminfo" ]; then up=$(cut -d' ' -f1 "$R/proc/uptime"); a=$(head -n1 "$R/proc/stat"); sleep 0.2; ` +
 	`b=$(head -n1 "$R/proc/stat"); cpu=$(printf '%s\n%s\n' "$a" "$b" | awk '{t=0; for(i=2;i<=NF&&i<=9;i++) t+=$i; d=$5+$6; if(NR==1){t0=t;d0=d} else if(t>t0) printf "%.1f", 100*(1-(d-d0)/(t-t0))}'); ` +
 	`mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t>0&&a!="") printf "%.0f %.0f", t*1024, a*1024}' "$R/proc/meminfo"); ` +
 	`else bt=$(sysctl -n kern.boottime | sed -n 's/^{ sec = \([0-9]*\),.*/\1/p'); [ -n "$bt" ] && up=$(( $(date +%s) - bt )); ` +
-	`cpu=$(ps -A -o %cpu= | awk -v n="$(sysctl -n hw.ncpu)" '{s+=$1} END{if(n>0){v=s/n; if(v>100)v=100; printf "%.1f", v}}'); t=$(sysctl -n hw.memsize); ` +
+	`cpu=$(iostat -n 0 -c 2 -w 1 | awk '!k{for(i=1;i<=NF;i++) if($i=="id") k=i; next} {v=$k} END{if(k && v ~ /^[0-9.]+$/ && v<=100) printf "%.1f", 100-v}'); t=$(sysctl -n hw.memsize); ` +
 	`mem=$(vm_stat | awk -v t="$t" '/page size of/{ps=$8} /^Anonymous pages/{an=$3} /^Pages purgeable/{pu=$3} /^Pages wired down/{w=$4} /^Pages occupied by compressor/{c=$5} END{if(ps>0&&t>0) printf "%.0f %.0f", t, t-(an-pu+w+c)*ps}'); fi; ` +
 	`dsk=$(df -kP "$HOME" | awk 'NR==2{printf "%.0f %.0f", $2*1024, $4*1024}'); printf 'sys %s %s %s %s\n' "${up:--}" "${cpu:--}" "${mem:-- -}" "${dsk:-- -}"; } 2>/dev/null; `
 
@@ -190,16 +191,20 @@ func sysWhyOf(l mLoad) string {
 	return ""
 }
 
-// noQueueNames: 설정 machine 줄이 없는 기계 — 이 기계(LOCAL) 먼저, 그다음 names 차례(겹침 없이)
+// noQueueNames: 설정 machine 줄이 없는 기계 — 이 기계(LOCAL) 먼저, 그다음 names 차례(겹침 없이). 손잡이 host_only 기계는 빼서 카드·재기(sysTick·
+// load.tsv 줄) 모두 없다
 func noQueueNames(names []string) []string {
 	var o []string
 	for _, m := range append([]string{LOCAL}, names...) {
-		if m != "" && !machineKnown(m) && !has(o, m) {
+		if m != "" && !machineKnown(m) && !has(o, m) && !hostOnly(m) {
 			o = append(o, m)
 		}
 	}
 	return o
 }
+
+// hostOnly: 손잡이 host_only(바탕 운영체제만 있는 기계 — 실제 일은 그 안의 WSL 등, 2026-11-30 사용자 결정)에 든 기계인가. 상황판에 안 보이고 재지 않는다
+func hostOnly(m string) bool { return inlist(m, strings.ReplaceAll(conf("host_only"), " ", "")) }
 
 // noQueueKeep: 끊긴 대기열 밖 기계 줄을 남기는 동안(초) — 마지막 잰 때·시도 때가 이보다 오래면 load.tsv에서 뺀다
 const noQueueKeep = 86400
@@ -243,9 +248,15 @@ func loadNoQueueRows(old map[string]loadRec, now time.Time) string {
 // SYSTRY: 이번 바퀴 sysTick이 잰 대기열 밖 기계 → 못 잰 까닭(잼 = 빈 값). loadEnd가 그 줄의 까닭·잰 시도 때 칸에 적는다(loadMu)
 var SYSTRY map[string]string
 
-// sysTick: 저장소 줄이 없는 기계(격리 점검 조각을 안 부름)는 이번 바퀴에 부하를 못 읽었고 마지막 수치가 sysEvery 넘게 묵었으면 부하·수치만
-// 따로 읽는다(기계마다 한 번 동시에). 설정 machine 줄이 없는 연결된 hc 기계(루프 기계·리눅스 서버·Windows — 웹 상황판, ht-web-board-all)도
-// 마지막 시도가 sysEvery 넘게 지났으면 같은 조각으로(sysMeasure). 연결 안 됨·dry-run은 안 읽는다(모름)
+// SYSONLY: 이번 바퀴 sysTick이 잰 대기열 기계 → 수치. loadEnd가 그 기계 기록의 수치 칸에만 얹는다 — 배치 판정이 쓰는 LOADS에 넣으면 그 바퀴에
+// 부하 조각이 안 읽은 기계의 검증 수(verifies·gates)가 모름으로 덮였다(감사 atpacy3 중간 1)
+var SYSONLY map[string]sysM
+
+// sysTick: 기계 수치는 모두 여기서 잰다(기계마다 한 번 동시에 — 단계 하나라 CPU 표본 1초가 바퀴에 한 번만 붙고, 잰 지 sysEvery 안이면 안 부름).
+// 설정 machine 줄 기계는 마지막 잰 때가 sysEvery 넘었으면 부하·수치 조각을 불러 수치만 SYSONLY에 둔다(loadEnd가 기록의 수치 칸에만 얹는다 —
+// 배치 판정의 LOADS·검증 수는 안 건드림). 설정 machine 줄이 없는
+// 연결된 hc 기계(루프 기계·리눅스 서버·Windows — 웹 상황판, ht-web-board-all)는 마지막 시도가 sysEvery 넘게 지났으면 같은 조각으로(sysMeasure).
+// host_only·연결 안 됨·dry-run은 안 읽는다(모름)
 func sysTick() {
 	if dry {
 		return
@@ -253,7 +264,7 @@ func sysTick() {
 	old := loadRecs()
 	now := nowUnix()
 	loadMu.Lock()
-	SYSTRY = map[string]string{}
+	SYSTRY, SYSONLY = map[string]string{}, map[string]sysM{}
 	loadMu.Unlock()
 	var wg sync.WaitGroup
 	for _, m := range noQueueNames(CONN) {
@@ -274,20 +285,19 @@ func sysTick() {
 	}
 	for _, mc := range machines() {
 		m := mc.Name
-		loadMu.Lock()
-		_, have := LOADS[m]
-		loadMu.Unlock()
-		// 부하만 읽히고 수치를 못 재는 기계(옛 셸 등)도 바퀴마다 다시 부르지 않게 둘 가운데 나중 것으로
-		if have || len(repoPaths(m)) > 0 || m != LOCAL && !connHas(m) || now-max(old[m].l.At, old[m].l.Sys.At) < sysEvery {
+		// 대기열 기계도 수치는 여기서만 잰다(부하 조각 loadSnip은 수치를 안 실음 — 바퀴 차례 단계마다 CPU 표본 1초가 붙었다, ht-board-fix)
+		// ponytail: 수치 줄을 못 내는 기계(옛 셸)는 잰 때가 안 생겨 바퀴마다 다시 부른다 — 그런 기계가 생기면 시도 때를 load.tsv에
+		if hostOnly(m) || m != LOCAL && !connHas(m) || now-old[m].l.Sys.At < sysEvery {
 			continue
 		}
 		wg.Add(1)
 		go func(m string) {
 			defer wg.Done()
-			if out, rc := onm(nil, m, sysOnlySnip); rc == 0 {
-				if l := loadParse(out); l.OK {
-					loadPut(m, l)
-				}
+			out, rc := onm(nil, m, sysOnlySnip)
+			if l := loadParse(out); rc == 0 && l.Sys.Got {
+				loadMu.Lock()
+				SYSONLY[m] = l.Sys
+				loadMu.Unlock()
 			}
 		}(m)
 	}

@@ -84,8 +84,9 @@ func loadSnip(m string) string {
 	if poolDue(m) { // 에이전트 풀(cordonprobe.go) — env라 옛 판은 모른 채 그대로 돈다(표식 뒤 줄 없음 = 모름)
 		try = "HC_LANE_PROBE_POOL=" + shq(poolCmd()) + "; export HC_LANE_PROBE_POOL; echo " + poolAsked + "; " + try
 	}
-	// clock: 부른 쪽 시각과 그 기계 시각(시계 틀림 — cordonprobe.go, 받는 쪽이 받은 때와 견준다)
-	return loadLine1 + sysSnip + `echo "clock ` + fmt.Sprint(nowUnix()) + ` $(date +%s)"; ` + try + `hc-lane merger --spec-idle; } 2>/dev/null || :`
+	// clock: 부른 쪽 시각과 그 기계 시각(시계 틀림 — cordonprobe.go, 받는 쪽이 받은 때와 견준다). 기계 수치(sysSnip — CPU 표본에 1초)는 여기 싣지 않는다:
+	// 이 조각은 바퀴의 차례 단계 셋(actTick·loadTick·cordonTick)이 부르니 단계마다 1초씩 늘었다(ht-board-fix) — 수치는 sysTick이 2분마다 따로
+	return loadLine1 + `echo "clock ` + fmt.Sprint(nowUnix()) + ` $(date +%s)"; ` + try + `hc-lane merger --spec-idle; } 2>/dev/null || :`
 }
 
 // loadParse: 출력에서 「load」로 시작하는 첫 줄(부하). 꼴이 틀리거나 없으면 모름. --spec-idle 줄이 있으면 그 verifies= 를 검증 수로
@@ -511,6 +512,9 @@ func loadEnd(now time.Time) {
 					x.sent = now.Unix()
 				}
 			}
+		}
+		if s, ok := SYSONLY[m]; ok { // sysTick이 잰 수치만(sysm.go) — 부하·검증 칸은 위 그대로
+			x.l.Sys = sysNext(x.l.Sys, s, now)
 		}
 		l1, c, at, ver, gates := "-", "-", "-", "-", "-"
 		if x.l.OK {

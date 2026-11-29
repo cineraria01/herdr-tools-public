@@ -91,14 +91,14 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	if ma.St == "alive" && (pos > 0 || bat != "") {
 		wait = &opsstate.WaitOn{Kind: opsstate.WaitMerge}
 	}
-	in.Bnc, _, _ = stBounce(r, pos, led, nil, x, live)
-	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Open: live != "", Wait: wait}
+	in.Bnc, _, in.BncEnd = stBounce(r, pos, led, nil, x, live)
+	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: live != "", Wait: wait}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
 		ln.PR = strings.TrimSpace(pr + " " + u)
 	}
 	if x != nil && x.F(lsState) != "-" {
 		ln.LastEvent = strings.Join(strings.Fields(strings.ReplaceAll(x.F(lsState)+" "+x.F(lsSHA)+" "+x.F(lsMsg), " -", "")), " ")
-		if a, ok := stateClockAge(x.F(lsWhen), now); ok {
+		if a, ok := stateEventAge(x, now); ok {
 			// 정상 기다림이었던 구간은 단계 나이에 넣지 않는다 — 풀린 뒤 완료부터 세면 보류 구간이 통째로 든다(ht-stall-after-hold)
 			if e := aWaitEnd(ar); isDigits(e) && now.Unix()-int64(atoi10(e)) < int64(a) {
 				a = int(now.Unix() - int64(atoi10(e)))
@@ -244,6 +244,9 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		ms, nq[m] = append(ms, Machine{Name: m}), true
 	}
 	for _, mc := range ms {
+		if hostOnly(mc.Name) { // 바탕 운영체제만 있는 기계(손잡이 host_only)는 상태 한 장에 없다
+			continue
+		}
 		if !nq[mc.Name] {
 			f.Paused[mc.Name] = machPaused(mc.Name)
 		}
@@ -313,10 +316,31 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	// 최근 사건(마지막 보고 10)
 	jr := stateJournal(&s, &f, now)
 	s.Events = stateEvents(last)
+	s.LandedToday = stateLandedToday(rows, last, now)
 	dep := stateDeploy(&s, now)
 	f.DeployHold = deployHoldIf(s.Deploy, now)
 	s.Sources = []opsstate.Source{tick, hc, dep, jr}
 	return s, f
+}
+
+// stateLandedToday: 오늘 착지한 레인 — 이 기계 병합기 일지(stateMergeJournal과 같은 파일, 병합기가 다른 기계면 원격 일지는 안 읽어 그 몫은 빠진다)와
+// 레인 스스로 적은 착지 사건(last.tsv 9칸 시각). 프로젝트는 대기열 줄로
+func stateLandedToday(rows []Row, last map[string]Row, now time.Time) []opsstate.Landed {
+	proj := map[string]string{}
+	for _, r := range rows {
+		proj[r.F(qName)] = r.F(qProj)
+	}
+	var more []opsstate.Landed
+	for n, x := range last {
+		if at := x.F(lsAt); x.F(lsState) == "착지" && isDigits(at) {
+			more = append(more, opsstate.Landed{Lane: n, Project: proj[n], At: time.Unix(int64(atoi10(at)), 0)})
+		}
+	}
+	var jl []string
+	if b, err := os.ReadFile(stateDir() + "/hc-lane/merger-journal.tsv"); err == nil {
+		jl = lines(string(b))
+	} // 없음·못 읽음은 일지 몫 없음 — 못 읽은 까닭은 병합 줄 why가 이미 싣는다(statemerge.go)
+	return opsstate.LandedOn(jl, more, func(l string) string { return proj[l] }, now)
 }
 
 // stateJournal: 최근 조치 — 일지 24시간을 f.Acts(손댈 것의 조치함)에, 꼬리 5줄을 s.Journal에. 못 읽으면 재료 journal의 까닭
@@ -406,8 +430,20 @@ func stateAddedAge(added string, now time.Time) (int, bool) {
 	return int(now.Sub(t).Seconds()), true
 }
 
+// stateEventAge: last.tsv 줄의 사건에서 지난 초 — 9칸(유닉스 초)이 있으면 그것, 없는 옛 줄(끊긴 기계의 지난 값)만 4칸 시:분으로.
+// 시:분만으로 재면 며칠 전 정리된 레인이 하루 안으로 읽혀 끝난 줄 창(state_done)에 안 걸렸다(ht-board-fix — 지휘 맥 lanes 72줄 중 54줄)
+func stateEventAge(x Row, now time.Time) (int, bool) {
+	if at := x.F(lsAt); isDigits(at) {
+		v, err := strconv.ParseInt(at, 10, 64)
+		if err == nil {
+			return int(max(0, now.Unix()-v)), true
+		}
+	}
+	return stateClockAge(x.F(lsWhen), now)
+}
+
 // stateClockAge: last.tsv 사건 시각(이 기계 「15:04」, 날짜 없음) → 지난 초. 앞날이면 어제로
-// ponytail: 날짜가 없어 하루 넘게 머문 단계는 하루 미만으로 읽힌다 — last.tsv에 날짜가 생기면 그것으로
+// ponytail: 날짜가 없어 하루 넘게 머문 단계는 하루 미만으로 읽힌다 — 9칸(lsAt)이 없는 옛 줄에만 쓴다
 func stateClockAge(hm string, now time.Time) (int, bool) {
 	t, err := time.ParseInLocation("15:04", hm, time.Local)
 	if err != nil {
