@@ -229,8 +229,9 @@ func TestAdviseFlapBrokenLines(t *testing.T) {
 	if n, r := flErr(t), reports(t); n != 1 || len(r) != 1 {
 		t.Fatalf("깨진 줄의 열쇠만 새 항목이어야: %q", r)
 	}
+	// 옛 판이 적은 선행 열쇠 free-wait:lane-b(ht-advise-drop-after가 걷은 항목)는 사건 없이 사라진 것으로 적힌다
 	k := strings.Join(akKeys(t), "\n")
-	if k != "free-wait:lane-b\nfree-wait:lane-c\nlane-err\t"+itoa(now.Unix())+"\nlane-error:lane-a" {
+	if k != "free-wait:lane-c\nfree-wait:lane-b\t"+itoa(now.Unix())+"\nlane-err\t"+itoa(now.Unix())+"\nlane-error:lane-a" {
 		t.Fatalf("남은 줄: %q", k)
 	}
 }

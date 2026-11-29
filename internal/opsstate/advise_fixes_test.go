@@ -75,7 +75,7 @@ func TestAdviseIdleZeroOff(t *testing.T) {
 			f.Waits[i].AgeS = ip(120)
 		}
 	}
-	if it := Advise(aBase(), f, th); len(kinds(it, "free-wait")) != 3 || len(kinds(it, "chain")) != 1 {
+	if it := Advise(aBase(), f, th); len(kinds(it, "free-wait")) != 2 || len(kinds(it, "chain")) != 0 { // 선행 c1·c2는 항목 아님(ht-advise-drop-after)
 		t.Errorf("idle 1·2분 기다림: %+v", it)
 	}
 }

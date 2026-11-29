@@ -1,7 +1,7 @@
 package opsstate
 
 // 지금 손댈 것(2026-11-24 ops-advise, docs/ops/advise.md) — 사용자 「워커들 놀지 말고 다 쉬는것 없이 다 돌려서 그 시간이야 ?」:
-// 놀고 있는 자리·풀 수 있는 대기·한 줄 사슬·멈춘 레인·굶는 감사·병합기·밀린 배포·옛 판 상주처럼 도구가 이미 아는 사실의 조합을
+// 놀고 있는 자리·풀 수 있는 대기(겹침)·멈춘 레인·굶는 감사·병합기·밀린 배포·옛 판 상주처럼 도구가 이미 아는 사실의 조합을
 // 항목마다 「무엇 · 근거 · 놓치면 · 다음 명령 · 확신」으로 묶는다. 읽기만 한다 — 조치는 사람이나 지휘 에이전트가 다음 명령을 쳐서 한다.
 // 문턱은 손잡이(Thresholds), 모름은 「판정 못 함」 항목(없음으로 내지 않는다). 상태 한 장의 「눈에 띄는 것」은 이 목록의 요약이다(Notable).
 
@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +42,7 @@ type Item struct {
 }
 
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
-var laneKinds = map[string]bool{"chain": true, "rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
+var laneKinds = map[string]bool{"rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
 	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true}
 
 // Lane: 레인 항목이면 그 레인 이름, 아니면 빈 값
@@ -85,14 +84,11 @@ type Facts struct {
 	Known map[string]bool
 	// Acts: 최근 일지(상태 한 장이 읽은 24시간 — 항목의 「조치함」, Claims)
 	Acts []journal.Entry
-	// Pred: 선행·겹침 앞 레인 단계 — 대기열 전체(주인·상태 상관없이, Trim이 숨긴 끝난 줄도), 대기열에 없으면 그 프로젝트 기본 가지의
+	// Pred: 겹침 앞 레인 단계 — 대기열 전체(주인·상태 상관없이, Trim이 숨긴 끝난 줄도), 대기열에 없으면 그 프로젝트 기본 가지의
 	// 착지(Stage 「착지 <sha8>」, 나이 = 커밋 뒤 초). 착지도 없으면 넣지 않는다(= 대기열에 없음). nil = 재료 없음(단계 모름).
 	// 열쇠는 「이름@프로젝트」(PredKey) — 같은 이름의 다른 프로젝트 줄과 섞지 않는다.
-	// 추린 떠 있는 레인에서만 찾아 착지한 선행·대기 줄·나이 모름이 「단계 모름」으로 보였다(ht-advise-stage-lookup)
+	// 추린 떠 있는 레인에서만 찾아 착지한 앞 레인·대기 줄·나이 모름이 「단계 모름」으로 보였다(ht-advise-stage-lookup)
 	Pred map[string]Lane
-	// Then: --then으로 앞 레인 지시문에 이어 붙인 단계 이름 → 받은 대기열 줄(선행 판정 overlap2.go의 thenof·THENMAP과 같은 대응 — 그 이름
-	// 자체가 대기열 줄이면 넣지 않는다). nil = 재료 없음
-	Then map[string]string
 }
 
 // Wait: 대기 줄 하나와 기다리는 까닭
@@ -101,9 +97,6 @@ type Wait struct {
 	AgeS          *int     // 넣은 뒤 초(모르면 nil — 문턱을 적용하지 않는다)
 	After         []string // 선행(「이름」 또는 「이름@프로젝트」)
 	PredHold      bool     // 선행 때문에 띄울 차례가 아님 — 띄우기 바퀴의 선행 판정이 띄울 차례로 보지 않았다(아직·판정 못 함·기록 없음)
-	PredSame      bool     // 예약 파일(지시문 「파일:」·「쓰기:」)이 선행과 겹침 — 선행을 풀어도 겹침으로 다시 기다리거나 착지 충돌(ht-advise-chain-overlap)
-	PredNoRes     bool     // 이 줄이나 같은 프로젝트 선행 가운데 예약을 모르는 쪽이 있음(「파일:」 줄 없음·선행이 대기열에 없음)
-	NoEarly       bool     // --no-early: 선행의 산출물(착지한 판) 없이는 준비조차 못 하는 줄 — 선행을 풀 수 없다
 	Front         string   // 겹침 앞 레인
 	Behind        bool     // Front는 떠 있는 레인이 아니라 줄 차례가 앞선 겹침 대기 줄(overlap.tsv 6칸 「줄」)
 	Keys          []string // 겹치는 파일·폴더(overlap.tsv — 두 개까지만 적힌다)
@@ -179,62 +172,8 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		return ""
 	}
 
-	// 한 줄 사슬: 대기 줄이 대기 줄을 기다린다 — 머리(선행이 대기 줄이 아님)에서 가장 긴 길
-	kids := map[string][]string{}
-	for _, w := range f.Waits {
-		if p := parentWait(w); p != "" {
-			kids[p] = append(kids[p], w.Lane)
-		}
-	}
-	var longest func(n string, seen map[string]bool) []string
-	longest = func(n string, seen map[string]bool) []string {
-		if seen[n] {
-			return nil // 서로 기다림(고리) — 사슬 길이는 여기서 끊는다
-		}
-		seen[n] = true
-		var best []string
-		for _, k := range kids[n] {
-			if p := longest(k, seen); len(p) > len(best) {
-				best = p
-			}
-		}
-		return append([]string{n}, best...)
-	}
-	for _, w := range f.Waits {
-		if parentWait(w) != "" || len(kids[w.Lane]) == 0 {
-			continue
-		}
-		path := longest(w.Lane, map[string]bool{})
-		n, c, ft := freeFor(w.Can)
-		if len(path) < 2 || n == 0 || !old(w) {
-			continue
-		}
-		var next []string
-		sure := SureJudge
-		for _, l := range path[1:] {
-			if predStuck(waitBy[l]) { // 같은 파일·산출물 의존으로 일부러 건 마디는 풀라고 하지 않는다
-				continue
-			}
-			if waitBy[l].PredNoRes {
-				sure = SureJudge + noRes
-			}
-			next = append(next, "hc-fill edit "+l+" --after - --why '사슬 풀기(hc-fill advise)'")
-		}
-		if len(next) == 0 {
-			continue
-		}
-		head := "선행 없음"
-		if len(w.After) > 0 {
-			head = "머리 " + w.Lane + "의 선행 " + predStages(s, f, w) // 선행마다 제 단계(advise_pred.go)
-		}
-		add(Item{Key: "chain:" + w.Lane, Kind: "chain",
-			What:     fmt.Sprintf("한 줄 사슬: %s부터 %d줄이 하나씩만 돈다", w.Lane, len(path)),
-			Evidence: fmt.Sprintf("사슬 %d(%s) · %s · 빈 자리 %d(%s) · 코어 %d", len(path), strings.Join(path, " → "), head, n, ft, c),
-			Cost:     fmt.Sprintf("안 풀면: 사슬이 끝날 때까지(레인 %d개를 차례로 — 끝 예상 모름) 자리 %d개가 논다 · 풀면: 같은 파일을 고치는 줄이면 착지 때 rebase 충돌 풀이", len(path), n),
-			Next:     next, Sure: sure})
-	}
-
-	// 대기 줄마다: 거절 · 겹침 · 선행(사슬 가운데 줄은 사슬 항목이 맡는다)
+	// 대기 줄마다: 거절 · 겹침. 선행(--after)만으로 기다리는 줄·한 줄 사슬은 내지 않는다 — 선행은 지휘가 일부러 거는 것이라 도구는
+	// 풀어도 되는지 모른다(2026-11-30 사용자 결정 「선행·사슬 권고를 없애기」, ht-advise-drop-after). 노는 자리는 놀고 있음 알림이 본다
 	for _, w := range f.Waits {
 		if w.Reject != "" {
 			add(Item{Key: "rejected:" + w.Lane, Kind: "rejected", What: "띄우기 거절로 멈춘 줄: " + w.Lane,
@@ -243,7 +182,8 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				Next:     []string{"hc-fill retry " + w.Lane + " --why '거절 까닭 고침(hc-fill advise)'"}, Sure: SureJudge})
 			continue
 		}
-		if parentWait(w) != "" || !old(w) || w.Behind { // 앞선 대기 줄 뒤에 선 줄은 그 앞 줄 항목이 맡는다(풀면 줄 차례가 깨진다)
+		// 선행이 대기 줄이면 겹침을 풀어도 선행에 막힌다 · 앞선 대기 줄 뒤에 선 줄은 그 앞 줄 항목이 맡는다(풀면 줄 차례가 깨진다)
+		if parentWait(w) != "" || !old(w) || w.Behind {
 			continue
 		}
 		if len(w.Can) == 0 && len(w.LightOnly) > 0 { // 띄울 곳이 가벼운 일만 받는 기계뿐 — 무게를 고치거나 손잡이를 풀 때까지 안 뜬다
@@ -283,21 +223,6 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", n, ft, w.Lane, age(w.AgeS), what, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
 				Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: " + gain,
 				Next:     next, Sure: sure})
-		case slices.ContainsFunc(w.After, func(a string) bool { return thenWait(f, a, w.Project) != "" }):
-			// 앞 레인 지시문에 이어 붙인 단계(--then)는 그 레인이 마저 하는 중 — 선행을 풀면 이어서 단계를 안 기다리고 뜬다(ht-advise-noise:
-			// 「선행이 대기열에 없음 → 풀 수 있음」을 지휘 넷이 받았다). 근거 글은 선행 단계(predStage)가 「… 이어서 단계 … 대기」로 보인다
-		case len(w.After) > 0 && predStuck(w):
-			// 풀어도 겹침으로 다시 기다리거나 착지 충돌, --no-early는 선행이 착지한 판이 있어야 준비된다 — 권고 자체가 틀린다
-		case len(w.After) > 0:
-			sure := SureJudge
-			if w.PredNoRes {
-				sure += noRes
-			}
-			add(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
-				What:     fmt.Sprintf("풀 수 있는 대기: %s(선행 %s)", w.Lane, strings.Join(w.After, ",")),
-				Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · 선행 %s", n, ft, w.Lane, age(w.AgeS), predStages(s, f, w)),
-				Cost:     "안 풀면: 선행 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: 선행의 산출물이 필요한 레인이면 못 푼다(지시문을 본다), 같은 파일이면 착지 때 rebase 충돌 풀이",
-				Next:     []string{"hc-fill edit " + w.Lane + " --after - --why '선행 풀기(hc-fill advise)'"}, Sure: sure})
 		}
 	}
 

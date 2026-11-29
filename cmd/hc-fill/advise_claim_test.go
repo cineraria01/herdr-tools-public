@@ -20,17 +20,17 @@ func TestAdviseClaimOwnerTick(t *testing.T) {
 	q, _ := os.ReadFile(DATA + "/queue.tsv")
 	akWrite(t, "queue.tsv", string(q)+strings.Join([]string{"lane-d", "app", "b", "-", "-", "wait", "-", "-", "-", add, "-", "-", "normal", "-", "-", "-", "r4"}, "\t")+"\n")
 	akWrite(t, "overlap.tsv", "lane-c\tlane-a\tdocs/x.md\t-\tapp\nlane-d\tlane-a\tdocs/y.md\t-\tapp\n")
-	if err := journal.Append(journal.Entry{Time: now.Add(-5 * time.Minute), By: "w9/t3", Tool: "hc-fill", Action: "edit", Target: "lane-b", Why: "선행 풀기", Result: "됨"}); err != nil {
+	if err := journal.Append(journal.Entry{Time: now.Add(-5 * time.Minute), By: "w9/t3", Tool: "hc-fill", Action: "edit", Target: "lane-c", Why: "겹침 풀기", Result: "됨"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.Append(journal.Entry{Time: now.Add(-50 * time.Minute), By: "w9/t3", Tool: "hc-fill", Action: "edit", Target: "lane-c", Why: "옛 조치", Result: "됨"}); err != nil {
+	if err := journal.Append(journal.Entry{Time: now.Add(-50 * time.Minute), By: "w9/t3", Tool: "hc-fill", Action: "edit", Target: "lane-d", Why: "옛 조치", Result: "됨"}); err != nil {
 		t.Fatal(err)
 	}
 	a := adviseNow(now)
 	for _, it := range a.Items {
 		switch it.Key {
-		case "free-wait:lane-b":
-			if !strings.HasPrefix(it.Claim, "w9/t3 5분 전 — edit lane-b(선행 풀기)") {
+		case "free-wait:lane-c":
+			if !strings.HasPrefix(it.Claim, "w9/t3 5분 전 — edit lane-c(겹침 풀기)") {
 				t.Errorf("조치함 안 붙음: %+v", it)
 			}
 		default:
@@ -49,13 +49,13 @@ func TestAdviseClaimOwnerTick(t *testing.T) {
 			all = append(all, r)
 		}
 	}
-	if len(own) != 1 || !strings.Contains(own[0], "손댈 것: 풀 수 있는 대기: lane-b") || !strings.Contains(own[0], "조치함: w9/t3 5분 전 — edit lane-b(선행 풀기) 외 ") {
+	if len(own) != 1 || !strings.Contains(own[0], "손댈 것: 풀 수 있는 대기: lane-c") || !strings.Contains(own[0], "조치함: w9/t3 5분 전 — edit lane-c(겹침 풀기) 외 ") {
 		t.Errorf("주인 지휘에게: %q\n전체 %q", own, reports(t))
 	}
 	if len(ref) != 0 { // ht-alert-sources: 사본 줄을 더 적지 않는다(전체를 보려면 hc-fill advise) — 주인 줄 하나뿐
 		t.Errorf("다른 지휘에게 참고 사본이 적힘: %q", ref)
 	}
-	if len(all) != 1 || !strings.Contains(all[0], "lane-d") || strings.Contains(all[0], "lane-b") || strings.Contains(all[0], "lane-c") {
+	if len(all) != 1 || !strings.Contains(all[0], "lane-d") || strings.Contains(all[0], "lane-c") {
 		t.Errorf("주인 없는 레인은 모두에게: %q", all)
 	}
 }
@@ -73,7 +73,7 @@ func TestAdviseOwnerGoneToAll(t *testing.T) {
 			akWrite(t, "hc", "#!/bin/sh\ncase \"$1\" in ls) cat '"+DATA+"/lsjson';; machine) cat '"+DATA+"/mls' || exit 1;;\nget) "+get+";; esac\n")
 			adviseTick(time.Now())
 			r := reports(t)
-			if len(r) != 1 || strings.Contains(r[0], "--to ") || !strings.Contains(r[0], "손댈 것: 풀 수 있는 대기: lane-b") || len(refReports(t)) != 0 {
+			if len(r) != 1 || strings.Contains(r[0], "--to ") || !strings.Contains(r[0], "손댈 것: 풀 수 있는 대기: lane-c") || len(refReports(t)) != 0 {
 				t.Fatalf("사라진 주인의 레인 항목은 모두에게 한 사건: %q 참고 %q", r, refReports(t))
 			}
 		})

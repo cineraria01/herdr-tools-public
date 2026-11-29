@@ -96,40 +96,22 @@ func TestAdviseNoiseEndedNeverLong(t *testing.T) {
 	}
 }
 
-// ⑤ --then 이어 붙인 단계를 --after로 가진 줄 → 「풀 수 있음」 아님, 근거 글은 「앞 레인 <받은 줄>의 이어서 단계 <이름> 대기」
-// ⑥ 진짜로 대기열에 없는 선행 → 지금처럼 권고
-func TestAdviseNoiseThenStep(t *testing.T) {
+// 선행(--after)만으로 기다리는 줄 — 이어 붙인 단계·대기열에 없는 선행·끝난 선행·사슬 — 은 빈 자리가 있어도 항목이 없다
+// (2026-11-30 사용자 결정 「선행·사슬 권고를 없애기」, ht-advise-drop-after — 선행은 지휘가 일부러 건다)
+func TestAdviseNoPredItems(t *testing.T) {
 	s := aBase()
 	f := Facts{Waits: []Wait{
 		{Lane: "after-then", Project: "p", AgeS: ip(30 * 60), After: []string{"step-2"}},
 		{Lane: "after-gone", Project: "p", AgeS: ip(30 * 60), After: []string{"lane-gone"}},
-		{Lane: "head", Project: "p", AgeS: ip(30 * 60), After: []string{"step-2"}},
+		{Lane: "after-ended", Project: "p", AgeS: ip(30 * 60), After: []string{"lane-front"}},
+		{Lane: "head", Project: "p", AgeS: ip(30 * 60), After: []string{"lane-front"}},
 		{Lane: "tail", Project: "p", AgeS: ip(30 * 60), After: []string{"head"}},
 	},
-		Then: map[string]string{"step-2": "lane-front"},
-		Pred: map[string]Lane{"lane-front@p": {Name: "lane-front", Machine: "a", Stage: "작업 중(working)", StageAgeS: ip(40 * 60)}}}
-	by := map[string]Item{}
+		Pred: map[string]Lane{"lane-front@p": {Name: "lane-front", Machine: "a", Stage: "끝남", LastEvent: "정리됨 - 정리"}}}
 	for _, it := range Advise(s, f, ath) {
-		by[it.Key] = it
-	}
-	if it, ok := by["free-wait:after-then"]; ok {
-		t.Errorf("이어 붙인 단계 선행에 풀 수 있음: %+v", it)
-	}
-	if _, ok := by["free-wait:after-gone"]; !ok {
-		t.Errorf("대기열에 없는 선행은 지금처럼 권고: %+v", by)
-	}
-	c, ok := by["chain:head"]
-	if !ok || !strings.Contains(c.Evidence, "step-2 앞 레인 lane-front의 이어서 단계 step-2 대기(작업 중(working) 40분째(a))") {
-		t.Errorf("사슬 머리 선행 글: %+v", c)
-	}
-	// 받은 줄이 끝났으면(이어서 단계가 착지 없이 사라짐) 지금처럼 권고 — 영영 안 풀리는 줄을 숨기지 않는다
-	f.Pred["lane-front@p"] = Lane{Name: "lane-front", Machine: "a", Stage: "끝남", LastEvent: "정리됨 - 정리"}
-	by = map[string]Item{}
-	for _, it := range Advise(s, f, ath) {
-		by[it.Key] = it
-	}
-	if _, ok := by["free-wait:after-then"]; !ok {
-		t.Errorf("받은 줄이 끝난 이어서 단계는 권고: %+v", by)
+		if it.Kind == "chain" || it.Lane() != "" && it.Lane() != "lane-front" {
+			t.Errorf("선행 대기에 항목: %+v", it)
+		}
 	}
 }
 

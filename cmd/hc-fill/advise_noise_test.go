@@ -131,7 +131,8 @@ func TestAdviseNoiseConnUnknown(t *testing.T) {
 	}
 }
 
-// ⑤ --then 이어 붙인 단계를 --after로 가진 줄 → 풀 수 있음 아님 · ⑥ 진짜로 대기열에 없는 선행은 지금처럼 권고 · ⑦ json 칸·키 꼴 그대로
+// ⑤ --then 이어 붙인 단계를 --after로 가진 줄 · ⑥ 대기열에 없는 선행 — 둘 다 풀 수 있음 아님(선행 권고는 ht-advise-drop-after가 걷었다)
+// · ⑦ json 칸·키 꼴 그대로
 func TestAdviseNoiseThenAfter(t *testing.T) {
 	advFx(t)
 	brief := DATA + "/lane-a.md"
@@ -143,14 +144,10 @@ func TestAdviseNoiseThenAfter(t *testing.T) {
 	os.WriteFile(DATA+"/queue.tsv", append(q, []byte(
 		row("then-w", "app", "b", "lane-a-2", "-", "wait", "-", "-", "-", add, "-", "m/t1", "normal", "-", "-", "-", "r21")+
 			row("gone-w", "app", "b", "lane-zz", "-", "wait", "-", "-", "-", add, "-", "m/t1", "normal", "-", "-", "-", "r22"))...), 0o644)
-	_, f := stateCollectF(time.Now())
-	if f.Then["lane-a-2"] != "lane-a" {
-		t.Fatalf("이어 붙인 이름 대응: %v", f.Then)
-	}
 	a := adviseNow(time.Now())
 	ks := fmt.Sprint(noiseKeys(a))
-	if strings.Contains(ks, "free-wait:then-w") || !strings.Contains(ks, "free-wait:gone-w") {
-		t.Errorf("이어서 단계는 권하지 않고 대기열에 없는 선행은 권고: %s", ks)
+	if strings.Contains(ks, "free-wait:then-w") || strings.Contains(ks, "free-wait:gone-w") {
+		t.Errorf("선행 대기에 풀 수 있음: %s", ks)
 	}
 	var buf bytes.Buffer
 	if err := opsstate.AdviseJSON(&buf, a); err != nil {

@@ -95,7 +95,7 @@ func TestAdviseFreeWaitPackage(t *testing.T) {
 	}
 }
 
-// ③ 한 줄 사슬 넷 → 사슬 항목(길이·노는 자리·코어), 사슬 가운데 줄은 따로 항목을 내지 않는다
+// ③ 한 줄 사슬 넷(빈 자리 3) → 사슬·선행 항목 없음(ht-advise-drop-after — 사슬은 지휘가 일부러 건다)
 func TestAdviseChain(t *testing.T) {
 	f := Facts{Waits: []Wait{
 		{Lane: "c1", Project: "p", AgeS: ip(3600), After: []string{"lane-front"}},
@@ -103,23 +103,8 @@ func TestAdviseChain(t *testing.T) {
 		{Lane: "c3", Project: "p", AgeS: ip(3600), After: []string{"c2"}},
 		{Lane: "c4", Project: "p", AgeS: ip(3600), After: []string{"c3"}},
 	}}
-	it := Advise(aBase(), f, ath)
-	ch := kinds(it, "chain")
-	if len(ch) != 1 {
-		t.Fatalf("사슬 항목 %d: %+v", len(ch), it)
-	}
-	for _, w := range []string{"사슬 4", "c1 → c2 → c3 → c4", "빈 자리 3", "코어 12"} {
-		if !strings.Contains(ch[0].Evidence, w) {
-			t.Errorf("사슬 근거에 %q 없음: %s", w, ch[0].Evidence)
-		}
-	}
-	if ch[0].Sure != SureJudge || len(ch[0].Next) != 3 || ch[0].Next[0] != "hc-fill edit c2 --after - --why '사슬 풀기(hc-fill advise)'" {
-		t.Errorf("사슬 다음 명령: %q", ch[0].Next)
-	}
-	for _, x := range kinds(it, "free-wait") {
-		if x.Key != "free-wait:c1" {
-			t.Errorf("사슬 가운데 줄에 따로 항목: %+v", x)
-		}
+	if it := Advise(aBase(), f, ath); len(kinds(it, "chain"))+len(kinds(it, "free-wait")) != 0 {
+		t.Errorf("사슬에 항목: %+v", it)
 	}
 }
 
