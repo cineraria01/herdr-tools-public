@@ -101,27 +101,6 @@ func relandEvOK() bool {
 	return true
 }
 
-// relandKey: 주인 알림 키 — 넣음은 hf:reland:<큐 이름>, 원래 레인에 보냄은 그 뒤 「:sent」(같은 반송이 보냄 뒤 넣음이 되면
-// hc-lane report --key가 같은 키를 이미 있다고 보고 넣음 알림을 삼켰다 — 작업 중 발견해 함께 고침)
-func relandKey(n, res string) string {
-	if res == "보냄" {
-		return "hf:reland:" + n + ":sent"
-	}
-	return "hf:reland:" + n
-}
-
-// relandTell: 주인 지휘에 알림(중간) — 되면 장부에 「알림 <결과>」 줄, 안 되면 그대로 두어 다음 바퀴가 같은 키로 다시(R-19)
-func relandTell(rf, n, lane, base, res, owner, msg string) {
-	if hcLaneReport("중간", msg, lane, owner, relandKey(n, res)) != 0 {
-		say("알림 실패(hc-lane report) — 다음 바퀴에 다시: %s", msg)
-		return
-	}
-	if err := appendLine(rf, strings.Join([]string{n, lane, base, "알림", res, utcnow()}, "\t")); err != nil {
-		fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
-	}
-	say("%s", msg)
-}
-
 // relandTick: run 바퀴가 사건(EV)을 읽은 뒤 부른다. dry-run·사건 못 읽음은 건너뜀.
 // 장부 reland.tsv 줄: 「큐 이름 레인 바탕 결과 다시맞춤 시각 [주인 알림글]」 — 넣음·보냄은 주인·알림글을 함께 적고, 알림이 되면
 // 「큐 이름 레인 바탕 알림 <결과> 시각」을 따로 적는다(알림 줄이 없으면 다음 바퀴가 다시 보낸다). 바탕은 원래 레인 이름 —
@@ -183,7 +162,7 @@ func relandTick() {
 			if ow == "-" {
 				ow = ""
 			}
-			relandTell(rf, r.F(rlFailed), r.F(rlLane), r.F(rlBase), r.F(rlWhat), ow, r.F(rlMsg))
+			relandTell(rf, r.F(rlFailed), r.F(rlLane), r.F(rlBase), r.F(rlWhat), ow, r.F(rlMsg), r.F(rlKey))
 		}
 	}
 	mg := mgSet() // 이름 바꾼 기계의 옛 이름도(rename.go)
@@ -354,11 +333,16 @@ func relandOne(rf, n, files, base string, r Row, mx int, cnt map[string]int, liv
 		}
 	}
 	// recTell: 결과 줄에 주인·알림글을 함께 적고(등록), 알림은 따로(relandTell — 안 되면 다음 바퀴가 다시)
+	// 넣음이면 반송 열쇠 + :up을 장부에도(알림을 다음 바퀴가 다시 보낼 때 같은 열쇠)
 	recTell := func(res, name, msg string) {
-		if err := appendLine(rf, strings.Join([]string{n, lane, base, res, name, utcnow(), dash(owner), msg}, "\t")); err != nil {
+		up := ""
+		if res == "넣음" {
+			up = relandUp(r)
+		}
+		if err := appendLine(rf, strings.Join([]string{n, lane, base, res, name, utcnow(), dash(owner), msg, dash(up)}, "\t")); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 		}
-		relandTell(rf, n, lane, base, res, owner, msg)
+		relandTell(rf, n, lane, base, res, owner, msg, up)
 	}
 	p, st := relandFind(n)
 	switch st {

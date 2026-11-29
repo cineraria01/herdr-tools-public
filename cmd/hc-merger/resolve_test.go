@@ -14,8 +14,14 @@ import (
 )
 
 // fakeAgent: 띄울 명령. FAKE_RESOLVE = ok(양쪽을 살려 풀고 풀림) · cant(못 풂) · none(아무것도 안 씀),
-// FAKE_AUDIT = pass · bad(중간 1) · wrongid(다른 차수 ID) · none. 띄운 이름은 $LAUNCHLOG에
+// FAKE_AUDIT = pass · bad(중간 1) · wrongid(다른 차수 ID) · none. 띄운 이름은 $LAUNCHLOG에. 띄운 터미널은 일을 마친 뒤에도 살아 있다
+// ($HCFAKE/get.<이름> — 가짜 hc kill이 지울 때까지), 같은 이름이 살아 있으면 hc run처럼 name_taken 종료 1
 const fakeAgent = `#!/bin/sh
+if [ -f "$HCFAKE/get.$HC_MERGE_NAME" ]; then
+  echo "Traceback (most recent call last): hc run name_taken" >&2
+  echo '{"error":{"kind":"name_taken","message":"a live terminal is already named"}}' >&2; exit 1
+fi
+printf '{"address":"box:t-%s","state":"live","status":"idle","agent":"claude","name":"%s","cwd":"/x","pid":1,"created_ms":1}\n' "$HC_MERGE_NAME" "$HC_MERGE_NAME" >"$HCFAKE/get.$HC_MERGE_NAME"
 printf '%s\n' "$HC_MERGE_NAME" >>"$LAUNCHLOG"
 case "$HC_MERGE_NAME" in
 merge-*)
@@ -32,7 +38,11 @@ audit-merge-*)
   wrongid) printf '감사 완료 mr-00000000 높음 0·중간 0·낮음 0\n' >"$v" ;;
   esac ;;
 esac
-echo "box:t-$HC_MERGE_NAME"
+if [ -n "$FAKE_JSON" ]; then # hc run --bg가 터미널 아닐 때처럼 JSON 한 줄(실측)
+  printf '{"address":"box:t-%s","agent":"claude","name":"%s","state":"live","turn":0}\n' "$HC_MERGE_NAME" "$HC_MERGE_NAME"
+else
+  echo "box:t-$HC_MERGE_NAME"
+fi
 `
 
 type rfx struct {

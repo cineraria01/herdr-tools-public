@@ -16,6 +16,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -241,16 +242,91 @@ func (m *M) rlaunch(r *rstate, name, tmpl string, extra map[string]string) (addr
 	if err := writeVia(bp, strings.NewReplacer(kv...).Replace(string(t))); err != nil {
 		return "", "지시문을 쓰지 못했다"
 	}
+	if why := m.rfree(r, name); why != "" {
+		return "", why
+	}
 	o, rc, e := boundedRun(launchMax, "sh", []string{"HC_MERGE_NAME=" + name, "HC_MERGE_DIR=" + r.wt, "HC_MERGE_BRIEF=" + bp}, "-c", cmd)
-	if rc != 0 {
-		return "", fmt.Sprintf("띄울 명령 종료 %d: %s", rc, bcut(200, flat(strings.TrimSpace(e))))
+	if rc != 0 { // 띄울 명령의 출력(Traceback 등)은 로그에만 — 사건 글에는 로그 경로(ht-reland-quiet)
+		lg := fmt.Sprintf("%s/%s-launch-%s-%d.log", m.ml, r.ln, time.Now().Format("20060102-150405"), os.Getpid())
+		if os.WriteFile(lg, []byte(o+e), 0o666) != nil {
+			lg = "못 씀"
+		}
+		return "", fmt.Sprintf("띄울 명령 종료 %d(로그 %s)", rc, lg)
 	}
 	addr, _, _ = strings.Cut(strings.TrimSpace(o), "\n")
+	var j struct{ Address string } // 본보기 명령 hc run --bg는 터미널이 아니면 첫 줄이 JSON 객체다(hc 0.1.22 실측) — 그 주소 칸
+	if strings.HasPrefix(addr, "{") && json.Unmarshal([]byte(addr), &j) == nil && j.Address != "" {
+		addr = j.Address
+	}
+	if err := os.MkdirAll(m.mj+"/resolve-term", 0o777); err != nil || writeVia(m.rtermPath(name), addr+"\n") != nil {
+		fmt.Fprintf(os.Stderr, "hc-lane merger: 풀이 터미널 장부를 적지 못했다(%s) — 닫기는 상태 기록의 주소로\n", name)
+	}
 	return addr, ""
+}
+
+// 풀이 터미널 장부(ht-reland-quiet — 같은 제출이 다시 충돌하자 앞 풀이 터미널 merge-<레인>이 끝난 뒤에도 살아 있어 둘째 풀이가
+// name_taken으로 못 떴다): <일지 폴더>/resolve-term/<이름> = 병합기가 띄우고 받은 주소. 띄울 때 적고 닫으면 지운다 — 닫기가 실패했거나
+// 병합기가 그 사이 다시 떠도 다음 띄우기가 같은 이름의 살아 있는 터미널이 「병합기가 앞서 띄운 것」인지 가른다
+func (m *M) rtermPath(name string) string { return m.mj + "/resolve-term/" + name }
+
+// term: 그 풀이가 지금 띄운 터미널 이름(단계 resolve는 merge-<레인>, audit는 audit-merge-<레인>)
+func (r *rstate) term() string {
+	if r.phase == "audit" {
+		return "audit-merge-" + r.ln
+	}
+	return "merge-" + r.ln
+}
+
+// rclose: 끝난 풀이의 터미널을 병합기가 받은 그 주소로 닫는다(rdrop·감사로 넘어갈 때 — 풀이가 끝나는 길 모두). 이미 없음(종료 3)도 닫힘.
+// 못 닫으면 장부를 두어 다음 띄우기가 닫는다(rfree)
+func (m *M) rclose(name, addr string) {
+	if addr == "" || addr[0] == '-' {
+		return
+	}
+	if _, rc, e := hcRun(hcLook, "kill", addr); rc != 0 && rc != 3 {
+		fmt.Fprintf(os.Stderr, "hc-lane merger: 풀이 터미널 %s 를 닫지 못했다(종료 %d): %s — 다음 띄우기에서 다시\n", addr, rc, bcut(200, flat(strings.TrimSpace(e))))
+		return
+	}
+	if strings.TrimSpace(readS(m.rtermPath(name))) == addr {
+		removeQuiet(m.rtermPath(name))
+	}
+}
+
+// rfree: 띄우기 직전 — 같은 이름의 살아 있는 터미널이 병합기가 앞서 띄운 것(장부 주소)이고 그 풀이가 끝났으면 닫는다. 남의 터미널이면
+// 건드리지 않고 못 띄우는 까닭(짧게). 조회를 못 하면 그대로 띄워 본다(띄울 명령이 실패하면 지금처럼)
+func (m *M) rfree(r *rstate, name string) string {
+	if !addrOK(name) {
+		return ""
+	}
+	t, found, err := hcGet(name, "")
+	if err != nil || !found || t.State != "live" || t.Name != name {
+		return ""
+	}
+	own := strings.TrimSpace(readS(m.rtermPath(name)))
+	if own == "" || !(own == t.Address || strings.HasSuffix(own, "/"+t.Address)) || m.rbusy(r, own) {
+		return fmt.Sprintf("같은 이름의 다른 터미널 %s가 살아 있다", t.Address)
+	}
+	m.rclose(name, own)
+	if fileExists(m.rtermPath(name)) {
+		return fmt.Sprintf("같은 이름의 앞 풀이 터미널 %s를 닫지 못했다", own)
+	}
+	return ""
+}
+
+// rbusy: 주소 a가 아직 끝나지 않은 다른 풀이의 터미널인가
+func (m *M) rbusy(self *rstate, a string) bool {
+	des, _ := os.ReadDir(m.mj + "/resolve")
+	for _, d := range des {
+		if o, ok := loadR(m.mj + "/resolve/" + d.Name()); ok && o.dir != self.dir && o.addr == a {
+			return true
+		}
+	}
+	return false
 }
 
 // rdrop: 풀이 작업 트리·상태를 치운다(반송·다시 넣기 뒤, 또는 풀이를 시작하지 못함)
 func (m *M) rdrop(r *rstate) {
+	m.rclose(r.term(), r.addr)
 	if fileExists(r.wt) && runQ("worktree", "remove", "-f", "-f", r.wt) != 0 {
 		if err := os.RemoveAll(r.wt); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-lane merger: 풀이 작업 트리를 지우지 못했다: %v\n", err)
@@ -395,6 +471,7 @@ func (m *M) rcheck(r *rstate) bool {
 	if _, err := rand.Read(id[:]); err != nil {
 		return false
 	}
+	m.rclose(r.term(), r.addr) // 풀이 에이전트는 끝났다 — 감사가 r.addr를 덮기 전에
 	r.R, r.pid, r.auto, r.aid, r.phase, r.t0 = R, pid, auto, "mr-"+hex.EncodeToString(id[:]), "audit", time.Now().Unix()
 	removeQuiet(r.dir + "/audit")
 	addr, err := m.rlaunch(r, "audit-merge-"+r.ln, "merger-resolve-audit.md", map[string]string{"{resolved}": R, "{auto_tree}": auto,

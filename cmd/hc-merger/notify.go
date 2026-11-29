@@ -23,8 +23,11 @@ import (
 // outbox: 보낼 사건을 out/<이름>에 — 상태·sha·글·레인·지휘(--to)·기계·터미널·결과 열쇠·판정 열쇠·터미널 실행 시각·지휘 실행
 func (m *M) outbox(mt meta, n, st, sha, msg, ln string) bool {
 	vk := ""
-	if st == "착지" && mt.verdict != "" {
+	switch {
+	case st == "착지" && mt.verdict != "":
 		vk = "hf:" + mt.verdict + ":landed"
+	case st == "막힘": // 반송(fail) — 자동 다시 맞춤이 받으면 이 열쇠 + :up(docs/hc-lane/watch.md 「종류별 풀림」, ht-reland-quiet)
+		vk = "hc-merger-fail:" + n
 	}
 	body := strings.Join([]string{st, sha, msg, ln, mt.owner, mt.host, mt.term, mt.key(n), vk, mt.born, mt.ownerRun}, "\n") + "\n"
 	if err := writeVia(m.mj+"/out/"+n, body); err != nil {

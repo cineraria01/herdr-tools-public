@@ -10,11 +10,18 @@ import (
 	"time"
 )
 
-// fakeHcWatch: 풀이 시험의 가짜 hc — 부른 인자를 $HCFAKE/hc.log에, get은 $HCFAKE/get(없으면 실패), read는 $HCFAKE/screen
+// fakeHcWatch: 풀이 시험의 가짜 hc — 부른 인자를 $HCFAKE/hc.log에, get <주소>는 $HCFAKE/get(없으면 실패), get <이름>(「:」 없음)은
+// $HCFAKE/get.<이름>(없으면 not_found 종료 3 — hc 0.1.22 실측), read는 $HCFAKE/screen. kill <주소>는 그 주소가 든 get.<이름>을 지운다
+// (kill 뒤 이름이 바로 빈다 — 실측), $HCFAKE/killfail이 있으면 종료 1
 const fakeHcWatch = `#!/bin/sh
 echo "$*" >>"$HCFAKE/hc.log"
 case "$1" in
-get) [ -f "$HCFAKE/get" ] || exit 1; cat "$HCFAKE/get" ;;
+get) case "$2" in
+  *:*) [ -f "$HCFAKE/get" ] || exit 1; cat "$HCFAKE/get" ;;
+  *) [ -f "$HCFAKE/get.$2" ] || { echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3; }; cat "$HCFAKE/get.$2" ;;
+  esac ;;
+kill) [ -f "$HCFAKE/killfail" ] && { echo '{"error":{"kind":"io"}}' >&2; exit 1; }
+  for f in "$HCFAKE"/get.*; do [ -f "$f" ] && grep -q "\"address\":\"$2\"" "$f" && rm -f "$f"; done ;;
 read) cat "$HCFAKE/screen" 2>/dev/null ;;
 esac
 exit 0

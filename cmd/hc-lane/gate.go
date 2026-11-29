@@ -115,6 +115,11 @@ func opsKeyDone(x, y events.Event) bool {
 	return x.Key != "" && x.Key != "-" && y.Lane == x.Lane && (y.Key == x.Key || y.Key == x.Key+upSuffix) && y.State != "막힘"
 }
 
+// keyUp: y가 막힘 x의 열쇠 + upSuffix인 같은 이름의 막힘 아닌 사건(반송을 자동 다시 맞춤이 받음 — ht-reland-quiet)
+func keyUp(x, y events.Event) bool {
+	return x.Key != "" && x.Key != "-" && y.Lane == x.Lane && y.Key == x.Key+upSuffix && y.State != "막힘"
+}
+
 var reFront = regexp.MustCompile(`맨 앞 (\S+) 검증`)
 
 // frontDone: 병합기 「맨 앞 못 맡김」은 그 맨 앞 레인의 착지·반송(막힘), 또는 같은 병합기의 맨 앞이 다른 제출로 바뀜으로 풀림
@@ -139,6 +144,11 @@ var gateTable = []kindRow{
 	{"운영 풀림", brNews, func(x events.Event) bool {
 		return isOps(x) && x.State != "막힘" && strings.HasSuffix(x.Key, upSuffix)
 	}, nil},
+	// 레인 풀림: 레인 이름으로 적은 같은 꼴(자동 다시 맞춤 넣음 — 반송 막힘 열쇠 + :up, 띄우기 거절 풀림). 글에 실패 낱말이 있어도
+	// 열쇠로 읽는다(「실패가 든 중간」보다 먼저 — ht-reland-quiet)
+	{"레인 풀림", brNews, func(x events.Event) bool {
+		return x.State != "막힘" && strings.HasSuffix(x.Key, upSuffix)
+	}, nil},
 	// 병합기 풀이 진행 중간(「충돌 — 병합 쪽에서 푸는 중」): 할 일 없는 진행. 풀이가 못 풂으로 끝나면 레인 반송 막힘으로 따로 온다
 	{"병합기 풀이 진행", brNews, func(x events.Event) bool {
 		return opsIn("중간", events.OpsMerger)(x) && strings.HasPrefix(x.Key, "hc-merger-resolve:") && !failWord(x.Msg)
@@ -159,7 +169,7 @@ var gateTable = []kindRow{
 	{"운영 알림", brNow, isOps, nil},
 	{"충돌 반송", brHold, func(x events.Event) bool {
 		return x.State == "막힘" && strings.HasPrefix(x.Msg, "병합기: 착지 실패") && strings.Contains(x.Msg, "충돌")
-	}, laneMoved},
+	}, func(x, y events.Event) bool { return laneMoved(x, y) || keyUp(x, y) }},
 	{"레인 막힘", brNow, func(x events.Event) bool { return x.State == "막힘" }, laneMoved},
 	{"멈춤 blocked·error", brNow, stopIs("blocked ", "error "), sameRunMoved},
 	{"연결 안 됨", brNow, stopIs("연결 안 됨"), nil},
@@ -282,6 +292,9 @@ func (w *gworld) doneBy(x events.Event, done func(x, y events.Event) bool) (even
 			switch {
 			case i == xi || same(x, y):
 				continue
+			case !isOps(x) && keyUp(x, y):
+				// 그 막힘을 이름으로 짚은 풀림 — 다른 기계 시계로 앞 시각이어도 뒤 사건(반송 열쇠는 큐 이름마다 하나라 다시 막힘이 없다.
+				// 운영 막힘은 같은 열쇠로 다시 막히니 시각 차례 그대로)
 			case y.Time == x.Time && !t0.IsZero():
 				// 같은 초: 같은 기계 파일에서 x보다 뒤 줄일 때만(다른 기계면 차례를 모른다 — 뒤로 치지 않는다)
 				if xi < 0 || i < xi || y.Machine != w.hist[xi].Machine {

@@ -191,11 +191,7 @@ func (m *M) stAgents() []mergerstate.Wait {
 		if !ok || r.addr == "" || r.addr[0] == '-' {
 			continue
 		}
-		name := "merge-" + r.ln
-		if r.phase == "audit" {
-			name = "audit-merge-" + r.ln
-		}
-		ws = append(ws, mergerstate.Wait{Machine: m.mme, Addr: r.addr, Name: name, Role: "풀이 " + r.phase, At: r.t0})
+		ws = append(ws, mergerstate.Wait{Machine: m.mme, Addr: r.addr, Name: r.term(), Role: "풀이 " + r.phase, At: r.t0})
 	}
 	return ws
 }

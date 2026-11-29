@@ -65,6 +65,7 @@ const (
 	evMsg   = 7  // 한 줄
 	evTo    = 9  // --to(받는 지휘)
 	evRun   = 10 // 발행 실행(옛 사건은 없거나 -)
+	evRKey  = 12 // 결과 열쇠 --key(옛 사건은 없거나 -)
 )
 
 // 받은편지 장부 inbox.tsv(LED, docs/hc-fill/inbox.md)
@@ -116,6 +117,7 @@ const (
 	rlAt      = 6 // 시각(UTC)
 	rlOwner   = 7 // 주인 지휘(알림이 안 간 줄을 다시 알릴 때)
 	rlMsg     = 8 // 알림 글
+	rlKey     = 9 // 넣음: 알림 열쇠(반송 막힘 열쇠 + :up — 옛 줄·열쇠 없는 반송은 없거나 -)
 )
 
 // 띄우기 거절·실패 기록 reject.tsv(reject.go)
