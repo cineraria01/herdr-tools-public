@@ -19,6 +19,7 @@ func TestStallMergerHandled(t *testing.T) {
 		name, lane, hcl, mq, mf, reland string
 		log, cfg                        string // 기본 브랜치 커밋 「sha 초 제목」 · 가지 설정 branch.<레인>.hcLane
 		cfgBad, mfBad                   bool
+		fixIdle                         bool   // 그 sha 차수가 수거 뒤 멈춤 알림을 이미 냄(16칸 fixidle — takenfix.go)
 		aud, done                       string // 대기열 감사 칸(빈 값 = auto) · 완료 sha(빈 값 = sha)
 		want                            string // "" = 알리지 않음
 	}{
@@ -37,6 +38,9 @@ func TestStallMergerHandled(t *testing.T) {
 		{name: "옛 같은 이름 커밋·남의 이름 머리는 착지 아님", lane: "w8",
 			log:  fmt.Sprintf("%s %d w8: 옛 착지\n%s %d w8-other: 남의 레인\n", cand, before, cand, after),
 			want: "w8 완료 뒤 멈춤 — 120분째 감사·착지 없음 (m/w8, 완료 e4e507b4) --name w8"},
+		// ht-fix-taken-idle: fix 판정을 가져간 뒤 멈춤을 이미 알린 줄 — 같은 커밋으로 「완료 뒤 멈춤」을 또 내지 않는다(한 일에 알림 한 번)
+		{name: "수거 뒤 멈춤 알림이 간 줄", lane: "w12", fixIdle: true,
+			log: fmt.Sprintf("%s %d w12: 옛 착지\n", cand, before)},
 		{name: "가지 설정 못 읽음", lane: "w9", cfgBad: true,
 			want: "w9 완료 뒤 멈춤 — 120분째 감사·착지 없음 (m/w9, 완료 e4e507b4) (착지 판정 못 함) --name w9"},
 		{name: "묶음 착지 d1-inbox-claim", lane: "d1-inbox-claim",
@@ -108,6 +112,9 @@ func TestStallMergerHandled(t *testing.T) {
 				ds = sha
 			}
 			wr("queue.tsv", strings.Join([]string{n, "app", "b", "-", "m", "up", "m", "m/" + n, "-", "t", "-", "-", "normal", "-", aud, "-", "r1"}, "\t")+"\n")
+			if c.fixIdle {
+				wr("audit.tsv", strings.Join([]string{"a1", n, "1", n + "@1700000000000", sha, "m", "m/" + n, "taken", "1", "fix", "2", "60", "-", "-", "0", "hml=0.1.0,tk=1,fixidle", "-"}, "\t")+"\n")
+			}
 			wr("try.tsv", n+"\tr1\tm\t-\t-\tm/"+n+"\t"+n+"@1700000000000\n")
 			EV = []string{auTEv(done.UTC().Format("2006-01-02T15:04:05Z"), "m/"+n, n, "완료", ds, "끝", n+"@1700000000000")}
 			stallTick()

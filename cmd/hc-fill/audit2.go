@@ -34,7 +34,7 @@ func aRound() {
 	case strings.HasPrefix(auAst, "escalate:"):
 		aSendEsc(auAid)
 	default:
-		aCleanup()
+		aEnded() // 수거된 fix면 수거 뒤를 보고 정리(takenfix.go)
 	}
 }
 
@@ -260,7 +260,7 @@ func aDeliver() {
 	asNote, asRest = "", ""
 	switch mark {
 	case "taken", "landing":
-		aupd(auAid, cv{atState, "taken"})
+		auTaken() // 수거 시각 tk=(takenfix.go)
 		fmt.Println("판정 수거됨 " + auAn + " → " + auLn + " (" + mark + ")")
 		aCleanupNow()
 		return

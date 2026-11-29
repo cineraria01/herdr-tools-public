@@ -183,7 +183,7 @@ func stallTick() {
 			if r.NF() < atNF || r.F(atLane) != n || !auSameRound(r, s) {
 				continue
 			}
-			if !aterm(r.F(atState)) {
+			if !aterm(r.F(atState)) || inlist("fixidle", r.F(atFlags)) { // 수거 뒤 멈춤을 이미 알림(takenfix.go) — 한 일에 알림 한 번
 				open = true
 				break
 			}

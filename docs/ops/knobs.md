@@ -48,7 +48,7 @@
 - 새 손잡이는 그 표에 한 줄 더하고 도구는 한 함수로 읽는다.
   - hc-fill: 표의 이름이 설정 키와 같으면 `conf(<키>)`가 손잡이를 먼저 본다 — 읽는 코드는 그대로다.
   - 다른 기계의 도구: `knob.ReadRemote`(아래)로 읽고 `Remote.Get(<이름>)`.
-- 지금 표의 hc-fill 설정 키: `idle`·`hold`·`done_stall`·`wake_every`·`ack_max`(분), `early_wait`(시간). 뜻은 [설정](../hc-fill/config.md)과 같다.
+- 지금 표의 hc-fill 설정 키: `idle`·`hold`·`done_stall`·`wake_every`·`ack_max`(분), `early_wait`(시간). 뜻은 [설정](../hc-fill/config.md)과 같다(`wake_every`·`ack_max`는 fix 판정 수거 뒤 멈춘 레인 다시 깨우기·알림에도 쓴다 — [자동 감사](../hc-fill/audit.md) 「수거 뒤」).
   부하 보고 고르기([부하](../hc-fill/load-steer.md)): `load_band`·`load_busy`(%), `load_starve`·`skew_min`·`skew_every`(분).
   기계 닿지 않음([끊김](../hc-fill/unreach.md)): `unreach`(분). 다시 닿은 기계의 꺼져 죽은 레인 스스로 이어 띄우기([이어 띄우기](../hc-fill/revive.md)): `revive_max`(줄당 번, 기본 2, 0이면 스스로 안 함 — `hc-fill revive` 명령은 그대로). 기계 격리([격리](../hc-fill/cordon.md)): `cordon`(분, 기본 5, 0이면 알리기만 — 점검 항목 모두가 함께 쓴다. 시계는 늘 알리기만) — 격리 상태 `cordon@<기계>`는 손잡이가 아니라 hc-fill이 원격 참조에 싣는 실행 상태다(기한 있음, 사람이 걸지 않는다).
   다른 지휘가 막 넣은 레인 알림([주인 지휘](../hc-fill/owner.md)): `sibling_min`(분, 기본 120, 0 끔).

@@ -30,4 +30,18 @@ func auLaneHead() string {
 	return ""
 }
 
+// auLaneTree: 레인 작업 트리의 HEAD 40자와 바뀐 것이 있나(git status --porcelain — 추적 안 하는 새 파일 포함). ok=false면 모름
+func auLaneTree() (h string, dirty, ok bool) {
+	d := laneCwd(auPa, aproj(auAid), auAm, auLn)
+	if d == ".wt/"+auLn {
+		return "", false, false
+	}
+	o, rc := onm(nil, auAm, `h=$(git -C "$d" rev-parse --verify -q HEAD) && s=$(git -C "$d" status --porcelain) && echo "$h ${s:+dirty}"`, d)
+	f := strings.Fields(sub(o))
+	if rc != 0 || len(f) == 0 || !sha40Re.MatchString(f[0]) {
+		return "", false, false
+	}
+	return f[0], len(f) > 1, true
+}
+
 var sha40Re = regexp.MustCompile(`^[0-9a-f]{40}$`)
