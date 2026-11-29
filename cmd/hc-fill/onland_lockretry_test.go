@@ -31,7 +31,7 @@ func TestOnlandRetryAfterLockBusy(t *testing.T) {
 		t.Fatalf("rc %d", rc)
 	}
 	reps, _ := readFile(rec)
-	if strings.Contains(reps, "막힘") || !strings.HasPrefix(reps, "report|중간|-|착지 뒤 dev 성공: 배포할 것 없음") || !strings.Contains(reps, "종료 75 뒤 다시") {
+	if strings.Contains(reps, "막힘") || !strings.HasPrefix(reps, "report|중간|-|착지 뒤 dev 성공 (종료 75 뒤 다시") || !strings.Contains(reps, "종료 75 뒤 다시") {
 		t.Fatalf("75 뒤 다시 돌려 성공이어야: %s", reps)
 	}
 }

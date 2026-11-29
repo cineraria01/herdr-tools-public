@@ -344,14 +344,18 @@ func TestNasLsofFailRetry(t *testing.T) {
 
 // 쓸기 바퀴는 지킴이로 「self --nas」만 띄우고 기다리지 않는다 — 그날 끝났으면 안 띄움, 지킴이·systemd-run 둘 다 없으면 건너뜀(감사 중간 3)
 func TestNasKick(t *testing.T) {
+	t.Setenv("HC_LANE_MACHINE", "")
+	t.Setenv("HC_SWEEP_TAILSCALE", "off")
 	c, f, T := newTestNas(t)
+	c.machine = "" // 쓸기 바퀴의 kick은 run() 전이라 이름을 아직 안 구했다(newNasCtx) — 이름을 모르면 「기계 이 기계」 대신 조각을 뺀다
 	guard := T + "/bin/guard"
 	putAged(t, guard, "#!/bin/sh\n", 0)
 	os.Chmod(guard, 0o755)
 	for i := 0; i < 3; i++ { // 둘 다 없으면 실패로 세어 세 번째에 hc-nas-fail 한 번(감사 atp9s5y 낮음 3)
 		c.kick(T+"/bin/없음", "", "/x/hc-sweep")
 	}
-	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "hc-launchd-guard·systemd-run이 곁에 없어") {
+	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "hc-launchd-guard·systemd-run이 곁에 없어") ||
+		!strings.Contains(f.reports[0], "NAS 단계(fake:share)가 3번") {
 		t.Fatalf("둘 다 없음 알림: %v", f.reports)
 	}
 	c.kick(guard, "/usr/bin/systemd-run", "/x/hc-sweep")
@@ -373,6 +377,7 @@ func TestNasKick(t *testing.T) {
 func TestNasKickSystemd(t *testing.T) {
 	t.Setenv("HC_LANE_MACHINE", "linux-box")
 	c, f, T := newTestNas(t)
+	c.machine = "" // kick 갈래 실패 알림도 기계 이름을 구해 싣는다(2026-11-30 ht-alert-smalls — 리눅스 워커에서 「기계 이 기계」)
 	sd := "/usr/bin/systemd-run"
 	log := c.state + "/nas.log"
 	for i := 0; i < 3; i++ {
@@ -409,7 +414,8 @@ func TestNasKickSystemd(t *testing.T) {
 		}
 	}
 	kick(2, other) // 다른 까닭이 (이미 도는 중을 사이에 두고도) 세 번째면 hc-nas-fail 한 번
-	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "systemd-run으로 A·C를 못 띄움: 종료 1 Failed to connect to bus") || len(f.sdrun) != 12 {
+	if len(f.reports) != 1 || !strings.Contains(f.reports[0], "|hc-nas-fail|") || !strings.Contains(f.reports[0], "systemd-run으로 A·C를 못 띄움: 종료 1 Failed to connect to bus") || len(f.sdrun) != 12 ||
+		!strings.Contains(f.reports[0], "NAS 단계(fake:share, 기계 linux-box)가 3번") {
 		t.Fatalf("다른 까닭의 실패는 센다: %v %d", f.reports, len(f.sdrun))
 	}
 }

@@ -294,8 +294,8 @@ func (e *ev) loop(to int64) int {
 	}
 	if e.ec == "watch" {
 		e.watchLock()
-		// 커서·보냄 표시는 파일이고 바퀴 사이(보내기 밖)에서만 넘어가니 같은 사건을 두 번 보내거나 건너뛰지 않는다. 메모리 상태(쉼·질문 창
-		// 보류 시각, 「연결 안 됨」 알린 기계)는 새 판에서 처음부터 — 「연결 안 됨」이 한 번 더 갈 수 있다. 넘겨줌은 정상 동작이라
+		// 커서·보냄 표시는 파일이고 바퀴 사이(보내기 밖)에서만 넘어가니 같은 사건을 두 번 보내거나 건너뛰지 않는다(「연결 안 됨」 알린 기계도
+		// 보냄 기록의 표식 — unreach.go). 메모리 상태(쉼·질문 창 보류 시각)는 새 판에서 처음부터. 넘겨줌은 정상 동작이라
 		// watch.log에만(운영 기록에는 안 남김 — 감사 낮음 1)
 		e.self = selfexec.New("hc-lane watch", func(l string) { e.wlog(l) })
 	}
@@ -359,7 +359,7 @@ func (e *ev) loop(to int64) int {
 	now := func() int64 { return time.Now().Unix() }
 	end := now() + to*60
 	idle0 := now()
-	var told []string
+	told := unreachTold(e.wsf) // 「연결 안 됨」을 알린 기계 — 보냄 기록에서(새 판으로 넘겨줘도 다시 안 냄)
 	lsf, lf0, lsa := 0, "", false
 	if e.mine {
 		e.myp = me
@@ -397,23 +397,8 @@ func (e *ev) loop(to int64) int {
 				evl = append(evl, l)
 			}
 		}
-		var t2 []string
-		for _, m := range told {
-			if has(mu, m) {
-				t2 = append(t2, m)
-			}
-		}
-		told = t2
-		for _, m := range mu {
-			if has(told, m) {
-				continue
-			}
-			fmt.Fprintf(os.Stderr, "hc-lane %s: 모름 %s (연결되면 그때 본다)\n", e.ec, m)
-			if e.ec == "watch" && !e.wsend("hc-lane watch: 연결 안 됨 "+m+" — 다음 바퀴에 다시 본다") {
-				continue
-			}
-			told = append(told, m)
-		}
+		// 닿지 않는 기계는 상태가 바뀔 때만 한 번씩(unreach.go)
+		told = e.unreachRound(told, mu)
 		e.win = append(append([]string(nil), ctx...), evl...) // 한 문의 재료(watch, wait의 공용 보냄 기록)
 		e.lrepo = laneRepos(e.win)
 		cand := append([]string(nil), evl...)

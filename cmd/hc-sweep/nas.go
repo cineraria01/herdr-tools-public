@@ -11,7 +11,6 @@ package main
 
 import (
 	"archive/tar"
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,7 +29,6 @@ import (
 
 	"herdr-tools/internal/atomic"
 	"herdr-tools/internal/lockx"
-	"herdr-tools/internal/verified"
 )
 
 type nasCtx struct {
@@ -172,9 +170,9 @@ func (c *nasCtx) run() {
 // streak: 실패가 sweep.nas_fail_alert번(기본 3) 잇달면 사건 hc-nas-fail 한 번(why는 글의 까닭), 실패가 아니면 연속을 지운다(부르는 곳은 run 성공뿐)
 func (c *nasCtx) streak(failed bool, why string) {
 	n, _ := strconv.Atoi(func() string { v, _ := conf("sweep.nas_fail_alert", "3"); return v }())
-	m := cmp.Or(c.machine, "이 기계")
+	m := c.machineNote(failed)
 	streakAlert(filepath.Join(c.state, "nas-fail"), failed, n, c.dry, c.lane, "hc-nas-fail", "NAS 단계 실패", func(count int, first string) string {
-		return fmt.Sprintf("NAS 단계(%s:%s, 기계 %s)가 %d번 잇달아 실패(%s, %s부터) — 그동안 기계 쪽·NAS 쪽 모두 아무것도 안 지움",
+		return fmt.Sprintf("NAS 단계(%s:%s%s)가 %d번 잇달아 실패(%s, %s부터) — 그동안 기계 쪽·NAS 쪽 모두 아무것도 안 지움",
 			c.remote, c.share, m, count, why, first)
 	}, c.r)
 }
@@ -206,31 +204,6 @@ func (c *nasCtx) markToday(mark string) {
 		return
 	}
 	atomic.WriteFile(filepath.Join(c.state, mark), []byte(c.today()+"\n"), 0o644)
-}
-
-// nasMachine: NAS 경로의 기계 이름 = hc 기계 이름. HC_LANE_MACHINE, 없으면 Tailscale 자기 이름(hc 이름을 Tailscale 이름과 같게 맞췄다 —
-// 2026-11-24 sync-local-name). 호스트 이름은 hc 이름과 다른 기계가 있어 쓰지 않는다. 모르면 ""
-func nasMachine(r runner) string {
-	if m := os.Getenv("HC_LANE_MACHINE"); m != "" {
-		if verified.MachineOK(m) {
-			return m
-		}
-		return ""
-	}
-	ts := tsFind()
-	if ts == "" {
-		return ""
-	}
-	res := r(30*time.Second, nil, ts, "status", "--self", "--peers=false", "--json")
-	var v struct{ Self struct{ DNSName string } }
-	if res.err != nil || res.rc != 0 || json.Unmarshal([]byte(res.out), &v) != nil {
-		return ""
-	}
-	m, _, _ := strings.Cut(strings.ToLower(v.Self.DNSName), ".")
-	if !verified.MachineOK(m) {
-		return ""
-	}
-	return m
 }
 
 func rclonePath() string {

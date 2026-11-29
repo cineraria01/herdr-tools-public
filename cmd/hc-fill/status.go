@@ -5,6 +5,7 @@ package main
 // 원격 조회는 프로젝트마다 git ls-remote 한 번(병합기 줄 refs/merge-queue/*와 착지 표식 refs/hc-landed/*를 함께), hc ls·hc machine ls 한 번씩.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"regexp"
@@ -95,10 +96,13 @@ func stStage0(in stIn) string {
 var mqNameRe = regexp.MustCompile(`^refs/merge-queue/([0-9]{10})-(.+)$`)
 var landedRe = regexp.MustCompile(`^refs/hc-landed/[^/]+/([0-9]+)$`)
 
-// stRemote: ls-remote 출력에서 병합기 줄(레인 이름, 제출 시각 순)과 레인 착지 시각(초, 오름차순)
+// stRemote: ls-remote 출력에서 병합기 줄(레인 이름, 제출 시각 순)과 그 제출 시각(초, 같은 차례)
 // ponytail: 줄 차례는 제출 시각만 — 병합기는 제출 기록의 우선을 먼저 본다(기록을 받아야 해서 빼 둠). 우선이 엇갈리면 차례가 다를 수 있다
-func stRemote(out string) (queue []string, landed []int64) {
-	type q struct{ name, lane string }
+func stRemote(out string) (queue []string, sub []int64) {
+	type q struct {
+		name, lane string
+		sub        int64
+	}
 	var qs []q
 	for _, l := range lines(out) {
 		f := fields(l)
@@ -106,59 +110,120 @@ func stRemote(out string) (queue []string, landed []int64) {
 			continue
 		}
 		if m := mqNameRe.FindStringSubmatch(f[1]); m != nil {
-			qs = append(qs, q{f[1], m[2]})
-		} else if m := landedRe.FindStringSubmatch(f[1]); m != nil {
-			if s, err := strconv.ParseInt(m[1], 10, 64); err == nil {
-				landed = append(landed, s)
-			}
+			s, _ := strconv.ParseInt(m[1], 10, 64) // 정규식이 숫자 10자리만 받는다
+			qs = append(qs, q{f[1], m[2], s})
 		}
 	}
 	sort.Slice(qs, func(i, j int) bool { return qs[i].name < qs[j].name })
 	for _, x := range qs {
-		queue = append(queue, x.lane)
+		queue, sub = append(queue, x.lane), append(sub, x.sub)
 	}
-	sort.Slice(landed, func(i, j int) bool { return landed[i] < landed[j] })
-	return queue, landed
+	return queue, sub
 }
 
-// stBatchGap: 앞 표식과 이 초 안이면 같은 착지(병합기는 묶음 구성원마다 레인 표식을 몇 초 사이로 둔다 — 감사 중간 1)
-const stBatchGap = 120
+// stLand: 병합기 일지의 착지 한 번 — 걸린 초(병합기가 그 일을 맡은 때 → 착지 끝), 묶음 크기
+type stLand struct{ sec, n int64 }
 
-// stEstimate: (줄 차례 ÷ 한 번에 넣은 최대 개수, 올림) × 최근 착지 간격 중앙값. 표식을 착지 한 번으로 묶은 뒤 마지막 6번의
-// 간격 5개(쉰 틈에 덜 흔들리게 평균 대신 중앙값). 착지가 두 번 안 되면 빈 값
-// ponytail: 묶음 크기는 최근 6번에서 본 최대 — 병합기 설정(HC_LANE_MERGER_BATCH)은 그 기계에 있어 읽지 않는다
-func stEstimate(pos int, landed []int64) string {
-	if pos < 1 || len(landed) == 0 {
-		return ""
+// stRuns <일지 줄(hc-merger result.go jrec 12칸)> <keep(레인)>: 착지마다(후보 SHA로 묶음, 「이미 … 에 있음」 정리는 뺌 —
+// opsstate.MergeJournal과 같은 셈) 걸린 시간과, 마지막 착지·돌려보냄의 끝(초). 맡은 때 = max(제출, 앞 착지·돌려보냄 끝) — 줄이 빈
+// 시간과 앞 레인을 기다린 시간은 세지 않는다(2026-11-30 ht-alert-smalls — 착지 사이 간격으로 재서 「~2h20m」였는데 실제로는 15분 만에 착지)
+func stRuns(ls []string, keep func(string) bool) (runs []stLand, last int64) {
+	ts := func(s string) int64 {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return 0
+		}
+		return t.Unix()
 	}
-	var ev []int64 // 착지 한 번의 첫 표식 시각
-	var sz []int   // 그 착지의 표식 수
-	for i, t := range landed {
-		if i > 0 && t-landed[i-1] <= stBatchGap {
-			sz[len(sz)-1]++
+	seen := map[string]bool{}
+	for _, l := range ls {
+		c := strings.Split(l, "\t")
+		if len(c) < 12 || !keep(c[2]) || (c[9] != "착지" && c[9] != "돌려보냄") {
 			continue
 		}
-		ev, sz = append(ev, t), append(sz, 1)
+		end := ts(c[8])
+		if end == 0 {
+			continue
+		}
+		if c[9] == "착지" && !seen[c[10]] && !(strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음")) {
+			seen[c[10]] = true
+			st := ts(c[5]) // 묶음의 첫 줄 = 맨 앞 구성원(가장 이른 제출)
+			if st == 0 {
+				st = ts(c[7])
+			}
+			n, err := strconv.ParseInt(c[6], 10, 64)
+			if err != nil || n < 1 {
+				n = 1
+			}
+			runs = append(runs, stLand{max(0, end-max(st, last)), n})
+		}
+		last = max(last, end)
 	}
-	if len(ev) < 2 {
+	return runs, last
+}
+
+// stEstimate <줄 차례> <최근 착지(stRuns)> <맨 앞이 도는 중이면 지난 초, 아니면 0> <모르는 까닭>: (줄 차례 ÷ 한 번에 넣은 최대 개수,
+// 올림) × 최근 착지 6번의 걸린 시간 중앙값(가끔 긴 착지에 덜 흔들리게) − 맨 앞 지난 시간(0 아래로 안 감). 일지를 못 읽었거나 착지가
+// 3번이 안 되면 「모름(…)」
+// ponytail: 묶음 크기는 최근 6번에서 본 최대 — 병합기 설정(HC_LANE_MERGER_BATCH)은 그 기계에 있어 읽지 않는다
+func stEstimate(pos int, runs []stLand, ran int64, why string) string {
+	switch {
+	case pos < 1:
 		return ""
+	case why != "":
+		return "모름(" + why + ")"
+	case len(runs) < 3:
+		return fmt.Sprintf("모름(병합기 일지의 착지 %d번 — 3번부터 셈)", len(runs))
 	}
-	if len(ev) > 6 {
-		ev, sz = ev[len(ev)-6:], sz[len(sz)-6:]
+	if len(runs) > 6 {
+		runs = runs[len(runs)-6:]
 	}
-	batch := 1
-	for _, n := range sz {
-		batch = max(batch, n)
+	var secs []int64
+	batch := int64(1)
+	for _, r := range runs {
+		secs, batch = append(secs, r.sec), max(batch, r.n)
 	}
-	var gaps []int64
-	for i := 1; i < len(ev); i++ {
-		gaps = append(gaps, ev[i]-ev[i-1])
+	sort.Slice(secs, func(i, j int) bool { return secs[i] < secs[j] })
+	med := secs[len(secs)/2]
+	rounds := (int64(pos) + batch - 1) / batch
+	ago := ""
+	if ran > 0 {
+		ago = " − 맨 앞 지난 " + stDur(ran)
 	}
-	sort.Slice(gaps, func(i, j int) bool { return gaps[i] < gaps[j] })
-	med := gaps[len(gaps)/2]
-	rounds := (pos + batch - 1) / batch
-	return fmt.Sprintf("~%s (줄 %d번째 → 착지 %d번 × 최근 착지 간격 중앙값 %s, 최근 착지 %d번·한 번에 최대 %d개)",
-		stDur(int64(rounds)*med), pos, rounds, stDur(med), len(ev), batch)
+	return fmt.Sprintf("~%s (줄 %d번째 → 착지 %d번 × 최근 착지 걸린 시간 중앙값 %s%s, 최근 착지 %d번·한 번에 최대 %d개)",
+		stDur(max(0, rounds*med-ran)), pos, rounds, stDur(med), ago, len(runs), batch)
+}
+
+// stJournal: 이 기계 병합기 일지 줄(이 기계에 병합기 프로젝트가 없으면 읽지 않음), 프로젝트 → 그 프로젝트 레인만 고르는 함수(이 기계
+// 병합기 프로젝트가 둘 이상일 때만 대기열 줄의 레인 → 프로젝트로 가름 — stateMergeJournal과 같은 셈), 못 읽은 까닭
+func stJournal(mr map[string]maRow, rows []Row) (ls []string, keep func(p string) func(string) bool, bad string) {
+	local := 0
+	for _, x := range mr {
+		if x.M == LOCAL {
+			local++
+		}
+	}
+	proj := map[string]string{}
+	for _, r := range rows {
+		proj[r.F(qName)] = r.F(qProj)
+	}
+	keep = func(p string) func(string) bool {
+		if local < 2 {
+			return func(string) bool { return true }
+		}
+		return func(l string) bool { return proj[l] == p }
+	}
+	if local == 0 {
+		return nil, keep, ""
+	}
+	b, err := os.ReadFile(stateDir() + "/hc-lane/merger-journal.tsv")
+	switch {
+	case os.IsNotExist(err):
+		return nil, keep, "이 기계 병합기 일지 없음"
+	case err != nil:
+		return nil, keep, "이 기계 병합기 일지 못 읽음"
+	}
+	return lines(string(b)), keep, ""
 }
 
 // stDur: 초 → 「1h05m」·「12m」
@@ -274,13 +339,17 @@ func statusCmd(args []string) {
 	type rem struct {
 		ok     bool
 		queue  []string
-		landed []int64
+		subs   []int64           // queue마다 제출 초
 		marks  map[string]stMark // 레인마다 가장 늦은 착지 표식(stMarks — 끝난 줄 가리기)
 		failed map[string]int64  // 레인마다 가장 늦은 반송 참조의 초(stFailed — 반송 뒤 끝남)
 		bat    map[string]string // 도는 묶음의 구성원 → 덧말(이 기계 병합기 기록 — mqBatch)
+		runs   []stLand          // 이 기계 병합기 일지의 착지(stRuns — 예상), estWhy가 있으면 모름
+		ran    int64             // 맨 앞이 도는 묶음이면 맡은 뒤 지난 초
+		estWhy string
 	}
 	rems := map[string]*rem{}
 	mr := maLoad()
+	jl, jkeep, jbad := stJournal(mr, rows)
 	for _, r := range rows {
 		p := r.F(qProj)
 		if r.F(qState) != "up" || rems[p] != nil {
@@ -291,9 +360,21 @@ func statusCmd(args []string) {
 		if repo := repoOf(p, LOCAL); repo != "" {
 			if out, rc := run("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/hc-landed/*", "refs/merge-failed/*"); rc == 0 {
 				x.ok = true
-				x.queue, x.landed = stRemote(out)
+				x.queue, x.subs = stRemote(out)
 				x.marks, x.failed = stMarks(out), stFailed(out)
 			}
+		}
+		var last int64
+		switch m := mr[p].M; {
+		case m != LOCAL:
+			x.estWhy = "병합기 일지가 " + cmp.Or(dash0(m), "모르는 기계") + "에 있음"
+		case jbad != "":
+			x.estWhy = jbad
+		default:
+			x.runs, last = stRuns(jl, jkeep(p))
+		}
+		if len(x.queue) > 0 && x.bat[x.queue[0]] != "" {
+			x.ran = max(0, time.Now().Unix()-max(x.subs[0], last))
 		}
 	}
 	now := time.Now()
@@ -355,7 +436,7 @@ func statusCmd(args []string) {
 			if h := prHumanNote(name); h != "" { // 사람 리뷰(prhuman.go) — 꺼져 있으면 줄이 전과 같다
 				stage += " · " + h
 			}
-			show(r, done, end, in.Live, stage, stEstimate(in.Pos, x.landed))
+			show(r, done, end, in.Live, stage, stEstimate(in.Pos, x.runs, x.ran, x.estWhy))
 			continue
 		}
 		stage := stStage(in)

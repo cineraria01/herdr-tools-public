@@ -43,8 +43,8 @@ func TestOnlandEveryCoalescesLandings(t *testing.T) {
 	}
 	reps, _ := readFile(rec)
 	ls := lines(strings.TrimSpace(reps))
-	if len(ls) != 1 || !strings.HasPrefix(ls[0], "report|중간|-|착지 뒤 dev 성공: 배포할 것 2커밋: lane-a,lane-b — lane-a,lane-b 착지(") || strings.Contains(ls[0], "--to") {
-		t.Fatalf("사건 한 번(끝 줄·주인 없음):\n%s", reps)
+	if len(ls) != 1 || !strings.HasPrefix(ls[0], "report|중간|-|착지 뒤 dev 성공 — lane-a,lane-b 착지(") || strings.Contains(ls[0], "--to") {
+		t.Fatalf("사건 한 번(성공은 끝 줄 없음·주인 없음):\n%s", reps)
 	}
 
 	// 실패 → 막힘(끝 줄을 붙여)

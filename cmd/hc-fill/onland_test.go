@@ -170,7 +170,7 @@ func TestOnlandOneEventMixedOwners(t *testing.T) {
 // 성공에 열쇠 없음, 같은 바퀴 두 번이면 풀림 한 번, 다른 이름의 성공은 안 풂, 옛 꼴(열쇠 없는 앞 실패)이 남아도 깨지지 않음
 func TestOnlandFailThenUp(t *testing.T) {
 	d := t.TempDir()
-	rec := onlandEnv(t, d, `test -f "$OK" || exit 3`)
+	rec := onlandEnv(t, d, `echo "box-4: 같음"; test -f "$OK" || { echo 배포 오류; exit 3; }`)
 	confLines = append(confLines, "on-land web app true")
 	ok := t.TempDir() + "/ok"
 	t.Setenv("OK", ok)
@@ -194,13 +194,14 @@ func TestOnlandFailThenUp(t *testing.T) {
 	}
 	// 성공만 → 열쇠 없음(보낸 실패가 없다) — 바퀴 순서 반대(성공이 먼저)도 이 갈래
 	os.WriteFile(ok, nil, 0o644)
-	if l := run("dev", "s0"); !strings.HasPrefix(l, "report|중간|-|착지 뒤 dev 성공") || keyOf(l) != "" {
+	// 성공 글에 명령의 끝 줄(herdr-sync의 마지막 기계 줄)을 싣지 않고 걸린 시간을(2026-11-30 ht-alert-smalls), 실패는 끝 줄(오류)을
+	if l := run("dev", "s0"); !strings.HasPrefix(l, "report|중간|-|착지 뒤 dev 성공 — a 착지(s0) · 0s · 로그 ") || strings.Contains(l, "같음") || keyOf(l) != "" {
 		t.Fatalf("성공만: %s", l)
 	}
 	os.Remove(ok)
 	f1 := run("dev", "s1")
 	k := keyOf(f1)
-	if !strings.HasPrefix(f1, "report|막힘|-|착지 뒤 dev 실패(종료 3)") || !strings.HasPrefix(k, "hf:onland:app:dev:") {
+	if !strings.HasPrefix(f1, "report|막힘|-|착지 뒤 dev 실패(종료 3): 배포 오류 — a 착지(s1) · 로그 ") || !strings.HasPrefix(k, "hf:onland:app:dev:") {
 		t.Fatalf("실패에 열쇠: %s", f1)
 	}
 	if f2 := run("dev", "s2"); keyOf(f2) != k {

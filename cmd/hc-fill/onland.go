@@ -360,7 +360,7 @@ func onlandOnce(name string, rs []Row) {
 	p, cmdline := onlandConf(name)
 	repo := repoOf(p, LOCAL)
 	lg := fmt.Sprintf("%s/%s-%s.log", onlandDir(), name, time.Now().Format("20060102-150405"))
-	rc, why, tries := 0, "", 1
+	rc, why, tries, t0 := 0, "", 1, time.Now()
 	switch {
 	case cmdline == "":
 		rc, why = 1, "설정에 on-land "+name+" 줄이 없어짐"
@@ -394,8 +394,10 @@ func onlandOnce(name string, rs []Row) {
 			why = fmt.Sprintf("상한 %s 넘김", onlandMax)
 		}
 	}
-	tail := "" // 명령의 끝 줄을 사건 글에(예: herdr-sync --landed의 「배포할 것 …」)
-	if b, err := os.ReadFile(lg); err == nil {
+	// 실패만 명령의 끝 줄(오류)을 사건 글에 — 성공의 끝 줄은 뜻이 없다(herdr-sync의 마지막 기계 줄 「<기계>: 같음」이 밤사이 8건
+	// 모두 요약으로 실렸다, 2026-11-30 ht-alert-smalls). 성공은 걸린 시간을 싣는다
+	tail := ""
+	if b, err := os.ReadFile(lg); rc != 0 && err == nil {
 		if t := onlandTail(b); t != "" {
 			tail = ": " + t
 		}
@@ -415,7 +417,8 @@ func onlandOnce(name string, rs []Row) {
 	if rc == 0 && sent != "" {
 		key, verb, upMsg = sent+":up", "다시 성공", " — 앞서 알린 실패가 풀림"
 	}
-	st, msg := "중간", fmt.Sprintf("착지 뒤 %s %s%s%s%s — %s 착지(%s) · 로그 %s", name, verb, tail, retry, upMsg, strings.Join(lanes, ","), head(sha, 8), lg)
+	st, msg := "중간", fmt.Sprintf("착지 뒤 %s %s%s%s — %s 착지(%s) · %s · 로그 %s", name, verb, retry, upMsg, strings.Join(lanes, ","), head(sha, 8),
+		time.Since(t0).Round(time.Second), lg)
 	if rc != 0 {
 		key = cmp.Or(sent, pre+strconv.FormatInt(time.Now().Unix(), 10))
 		if why == "" {
