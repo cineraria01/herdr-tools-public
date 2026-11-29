@@ -92,6 +92,8 @@ func sub(name string) func([]string) bool {
 var Kinds = []Kind{
 	{"hc-lane watch", "hc-lane", sub("watch")},
 	{"hc-fill watch", "hc-fill", sub("watch")},
+	// 웹 상황판(docs/ops/web.md) — web --conf는 서버가 손잡이를 읽으려 띄우는 한 번짜리 속 명령이라 상주가 아니다
+	{"hc-fill web", "hc-fill", func(a []string) bool { return sub("web")(a) && !slices.Contains(a, "--conf") }},
 	{"herdr-balance", "herdr-balance", func(a []string) bool {
 		for _, x := range a[1:] {
 			if x == "--watch" {

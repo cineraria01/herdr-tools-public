@@ -35,6 +35,7 @@ type State struct {
 	Events      []string    `json:"events"`
 	Notable     []string    `json:"notable"`
 	Hidden      *Hidden     `json:"hidden"`
+	NAS         NAS         `json:"nas"` // NAS 사용량(sys.go)
 	goneWatch   []Watch     // Trim이 숨긴 안 도는 감시 — Advise가 본다(숨기기 전 상태로 판정)
 }
 
@@ -71,6 +72,7 @@ type Machine struct {
 	MergeVerifies *int `json:"merge_verifies"`
 	// Cordon: 저장소 읽기 막힘 격리 중이면 그 까닭(cordon.go), 아니면 nil
 	Cordon *Cordon `json:"cordon"`
+	Sys            // 기계 수치·지금 하는 일(sys.go — 웹 상황판)
 }
 
 // Health: 빈 글 = 모름(json null)
@@ -132,6 +134,7 @@ type Waiting struct {
 
 type Lane struct {
 	Name      string `json:"name"`
+	Project   string `json:"project"`
 	Machine   string `json:"machine"`
 	Stage     string `json:"stage"`
 	StageAgeS *int   `json:"stage_age_s"`
@@ -423,6 +426,7 @@ func Human(w io.Writer, s State) error {
 		}
 		p("  %s  %s  에이전트 %s/%s  레인 %s/%s%s  빈 자리 %s%s%s",
 			m.Name, ld, ival(m.Live), ival(m.Seats), ival(m.Lanes), ival(m.LaneCap), VerNote(m.Verifies, m.MergeVerifies), ival(m.Free), ht, steer(m))
+		p("  %s %s", strings.Repeat(" ", len(m.Name)), SysNote(m, s.At)) // 수치는 그 기계 줄 바로 아래 한 줄
 	}
 	if trim && !anyH && len(s.Machines) > 0 {
 		p("  건강 값 없음 — 점검이 아직 안 남김")
@@ -515,6 +519,7 @@ func Human(w io.Writer, s State) error {
 	if hid.Watch > 0 {
 		p("  안 도는 지휘 흔적 %d개(--all)", hid.Watch)
 	}
+	p("\nNAS %s", NASNote(s.NAS))
 	sec("손잡이", len(s.Knobs))
 	for _, k := range s.Knobs {
 		p("  %s=%s (%s · %s · %s)", k.Name, k.Value, or(k.By, "-"), or(k.Why, "-"), or(k.Until, "계속"))

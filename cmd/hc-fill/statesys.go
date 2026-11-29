@@ -1,0 +1,201 @@
+package main
+
+// 상태 한 장의 기계 수치·지금 하는 일·NAS 사용량(2026-11-30 ht-web-board, docs/ops/web.md). 수치는 바퀴 기록(load.tsv — sysm.go)을 다시 쓰고,
+// 지금 하는 일은 이번 hc ls(stateCollectF가 이미 부름)의 이름 붙은 에이전트 터미널 + 그 터미널마다 hc get 한 번(띄운 때 — 이 기계 코어에 묻는 것,
+// 한 번에 수 ms), NAS는 이 기계가 보관 기계(손잡이 nas_retention_host)일 때만 hc-sweep이 쓴 nas-usage 한 장(원격은 안 읽는다)
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/knob"
+	"herdr-tools/internal/opsstate"
+)
+
+// stateSys: 닿은 기계마다 수치(마지막으로 잰 값과 잰 때 — 묵은 정도는 measured_at으로 보인다)와 지금 하는 일
+func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Terminal, termsOK bool, hc *opsstate.Source) {
+	idx := map[string]int{}
+	for i, m := range s.Machines {
+		if m.Reach != "ok" {
+			continue
+		}
+		idx[m.Name] = i
+		x := &s.Machines[i].Sys
+		if termsOK {
+			x.Work = []opsstate.Work{}
+		}
+		r, ok := recs[m.Name]
+		if !ok || !r.l.Sys.Got {
+			x.SysWhy = "아직 안 잼(바퀴 기록 load.tsv에 수치 없음)"
+			continue
+		}
+		v := r.l.Sys
+		at := time.Unix(v.At, 0)
+		x.MeasuredAt = &at
+		x.UptimeS, x.MemTotal, x.MemFree, x.DiskTotal, x.DiskFree = ptrN64(v.Up), ptrN64(v.MemT), ptrN64(v.MemF), ptrN64(v.DiskT), ptrN64(v.DiskF)
+		if v.CPU >= 0 {
+			x.CPUPct = ptrF(v.CPU)
+		}
+	}
+	if !termsOK {
+		return
+	}
+	lanes, merges := map[string]string{}, map[string]string{}
+	for _, l := range s.Lanes {
+		lanes[l.Name] = l.Stage
+	}
+	for _, g := range s.Merge { // 병합기가 기다리는 대상(병합기 기록 — 이름 꼴로 추측하지 않는다, staterec_test 지킴)
+		for _, w := range g.Waits {
+			if w.Addr != "" {
+				merges[w.Addr] = strings.TrimSuffix("병합 검증 · "+w.Role, " · ") + " (" + g.Project + ")"
+			}
+		}
+	}
+	type job struct {
+		i    int
+		addr string
+		w    opsstate.Work
+	}
+	var js []job
+	for _, t := range terms {
+		if t.State != "live" || !t.HasName || t.Unknown != "" {
+			continue
+		}
+		m, _, remote := strings.Cut(t.Address, "/")
+		if !remote {
+			m = LOCAL
+		}
+		i, ok := idx[m]
+		if !ok {
+			continue
+		}
+		if w, ok := workOf(t, lanes, merges); ok {
+			js = append(js, job{i, t.Address, w})
+		}
+	}
+	var wg sync.WaitGroup
+	for k := range js {
+		wg.Add(1)
+		go func(j *job) {
+			defer wg.Done()
+			if g, found, err := hcGet(j.addr); err == nil && found && g.Created > 0 {
+				c := time.UnixMilli(g.Created)
+				j.w.Since = &c
+			}
+		}(&js[k])
+	}
+	wg.Wait()
+	hc.Calls += len(js)
+	for _, j := range js {
+		s.Machines[j.i].Work = append(s.Machines[j.i].Work, j.w)
+	}
+}
+
+// workOf: 이름 붙은 터미널 하나가 「하는 일」인가 — 대기열 레인(단계는 레인 표와 같은 글)·감사(audit-…)·병합 검증(병합기 기록이 기다리는 주소
+// merges — 단계는 그 역할)·그 밖은 상태를 보내는 에이전트(루프·지휘·손 레인)만. 상태 없는 셸·env 터미널(프록시·지킴이가 띄운 도구)은 일로 세지 않는다
+func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, bool) {
+	w := opsstate.Work{Name: t.Name}
+	st, isLane := lanes[t.Name]
+	mg, isMerge := merges[t.Address]
+	switch {
+	case isLane:
+		w.Kind, w.Stage = "lane", st
+	case isMerge:
+		w.Kind, w.Stage = "merge", mg
+	case strings.HasPrefix(t.Name, "audit-") && t.Status != "":
+		w.Kind, w.Stage = "audit", "감사 · "+statusKo(t.Status)
+	case t.Status != "":
+		w.Kind, w.Stage = "agent", statusKo(t.Status)
+	default:
+		return w, false
+	}
+	return w, true
+}
+
+func statusKo(s string) string {
+	if k, ok := map[string]string{"working": "작업 중", "idle": "쉼", "done": "끝남", "blocked": "막힘", "error": "오류"}[s]; ok {
+		return k
+	}
+	return s
+}
+
+// ptrN64: 0 이상이면 그 값, 음수(모름)면 nil
+func ptrN64(v int64) *int64 {
+	if v < 0 {
+		return nil
+	}
+	return &v
+}
+
+// knobAny: 다른 도구 손잡이의 지금 값(살아 있는 손잡이 > 설정 파일 > 기본) — 목록 손잡이는 첫 이름
+func knobAny(k string) string {
+	d, ok := knob.Find(k)
+	if !ok {
+		return ""
+	}
+	v := d.Default
+	if e, ok := knobEntries()[k]; ok && e.Live(time.Now()) {
+		v = e.Value
+	} else if c, ok := knobFile()[k]; ok {
+		v = c.Value
+	}
+	if d.List {
+		v, _, _ = strings.Cut(v, ",")
+	}
+	return v
+}
+
+// nasUsagePath: hc-sweep NAS 정리(C)가 쓰는 사용량 한 장(cmd/hc-sweep/nasretention.go noteUsage와 같은 자리)
+func nasUsagePath() string {
+	st := os.Getenv("XDG_STATE_HOME")
+	if st == "" {
+		st = filepath.Join(HOME, ".local", "state")
+	}
+	return filepath.Join(st, "hc-sweep", "nas-usage")
+}
+
+// stateNAS: 이 기계가 보관 기계면 nas-usage를 읽는다. 아니면·못 읽으면 모름과 까닭
+func stateNAS() opsstate.NAS {
+	h := knobAny("nas_retention_host")
+	switch {
+	case h == "" || h == "-":
+		return opsstate.NAS{Why: "NAS 정리 꺼짐(손잡이 nas_retention_host)"}
+	case h != LOCAL:
+		return opsstate.NAS{Why: "보관 기계 " + h + "에만 있음(원격으로 안 읽음)"}
+	}
+	b, err := os.ReadFile(nasUsagePath())
+	if err != nil {
+		return opsstate.NAS{Why: "사용량 기록 없음(" + nasUsagePath() + ") — NAS 정리가 아직 안 돎"}
+	}
+	return nasParse(string(b))
+}
+
+// nasParse: 「키<TAB>값」 줄(값 「-」·숫자 아님은 모름). at이 없으면 통째로 모름
+func nasParse(body string) opsstate.NAS {
+	var n opsstate.NAS
+	ptr := map[string]**int64{"secs": &n.Secs, "total": &n.Total, "qa": &n.QA, "archive": &n.Archive, "media": &n.Media, "tools": &n.Tools,
+		"other": &n.Other, "quota": &n.Quota, "units": &n.Units, "up": &n.Up, "up_bytes": &n.UpBytes, "deleted": &n.Deleted,
+		"deleted_bytes": &n.DeletedBytes, "pending": &n.Pending, "pending_bytes": &n.PendingBytes}
+	for _, l := range strings.Split(body, "\n") {
+		k, v, _ := strings.Cut(l, "\t")
+		x, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil || x < 0 {
+			continue
+		}
+		if k == "at" && x > 0 {
+			t := time.Unix(x, 0)
+			n.At = &t
+		} else if p, ok := ptr[k]; ok {
+			*p = &x
+		}
+	}
+	if n.At == nil {
+		return opsstate.NAS{Why: "사용량 기록의 꼴이 틀림(at 없음)"}
+	}
+	return n
+}

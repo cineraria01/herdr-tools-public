@@ -77,6 +77,7 @@ func loadRecs() map[string]loadRec {
 		if v, err := strconv.Atoi(r.F(loOut)); err == nil && v >= 0 {
 			x.out = v
 		}
+		x.l.Sys = sysRow(r) // 기계 수치(sysm.go) — 부하를 못 읽은 줄에도 지난 수치가 남는다
 		o[x.m] = x
 	}
 	return o

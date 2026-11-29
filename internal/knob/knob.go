@@ -77,6 +77,15 @@ var Defs = []Def{
 	// 멈춘 레인(2026-11-25 ht-lane-hang-detect, docs/hc-fill/hang.md)
 	{Name: "hang_min", Tool: "hc-fill", Default: "15", Min: 0, Max: 1440, Unit: "분", Desc: "레인 터미널의 「생각 중」 진행 표시와 그 위 화면이 도구 실행 없이 이만큼 그대로면 멈춘 레인으로 알림(0이면 멈춘 레인 감지 끔)"},
 	{Name: "hang_esc", Tool: "hc-fill", Default: "1", Min: 0, Max: 1, Desc: "「생각 중」에 멈춘 레인에 Escape 한 번 + 이어 가라는 글(한 레인에 한 시간에 한 번, 0이면 알리기만)"},
+	// 웹 상황판(2026-11-30 ht-web-board, docs/ops/web.md — 사용자 「지휘컴에서는 전체 서버들 상태를 웹페이지에서 볼수 있으면 좋겠는데」 → 「Go 내장 웹 화면
+	// (추천)」·「Tailscale 안 기기도 (휴대폰 포함)」, 「현재 무슨일들을 하고 있는지 … cpu 사용량, 메모리 남은것, ssd 용량 등을 데시보드에서」). 주의 문턱 기본은 승인된 시안 값
+	{Name: "web_port", Tool: "hc-fill", Default: "8780", Min: 0, Max: 65535, Unit: "포트", Desc: "hc-fill web 포트 — 127.0.0.1과 이 기계 Tailscale IPv4에서 듣는다. 대기열 바퀴가 지킴이로 늘 띄운다(0이면 안 띄움)"},
+	{Name: "web_deny", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web을 못 보게 막을 Tailscale 기계 이름(쉼표, - = 없음 — tailscale whois로 보고 403, whois를 못 하면 127.0.0.1 밖은 모두 403)"},
+	{Name: "web_ssd_crit_pct", Tool: "hc-fill", Default: "10", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 빨강(위험)"},
+	{Name: "web_ssd_crit_gb", Tool: "hc-fill", Default: "25", Min: 0, Max: 100000, Unit: "GB", Desc: "웹 상황판: SSD 남은 공간이 이 GB 아래면 빨강(위험)"},
+	{Name: "web_ssd_warn_pct", Tool: "hc-fill", Default: "15", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 노랑(주의)"},
+	{Name: "web_mem_warn_pct", Tool: "hc-fill", Default: "8", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: 메모리 남은 것이 이 % 아래면 노랑(주의)"},
+	{Name: "web_cpu_warn_pct", Tool: "hc-fill", Default: "85", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: CPU 사용률이 이 %를 넘으면 노랑(주의)"},
 	{Name: "state_done", Tool: "hc-fill", Default: "60", Min: 0, Max: 10080, Unit: "분", Desc: "상태 한 장 기본 출력이 끝난 레인(착지·끝남)을 남기는 시간 — 넘으면 개수 한 줄(--all은 전체)"},
 	// 지금 손댈 것(2026-11-24 ops-advise, docs/ops/advise.md). 풀 수 있는 대기·사슬의 문턱은 놀고 있음 알림과 같은 idle
 	{Name: "advise_wait", Tool: "hc-fill", Default: "15", Min: 0, Max: 1440, Unit: "분", Desc: "감사 자리 없음·병합 줄 안 움직임(가장 오래된 제출 뒤 병합기 일지 줄 없음)이 이만큼 넘으면 손댈 것(0이면 끔). hc-lane watch는 병합기 「맨 앞 못 맡김」·충돌 반송을 이만큼 보류한다(그 사이 풀리면 안 보냄)"},

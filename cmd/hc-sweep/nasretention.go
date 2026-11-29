@@ -17,8 +17,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/atomic"
 )
 
 type nasEntry struct {
@@ -32,6 +35,7 @@ var nasPendingRe = regexp.MustCompile(`^\.retention/pending-(\d{4}-\d{2}-\d{2})\
 
 // retention: C 한 실행. failed = 목록·읽기·쓰기·지우기 가운데 rclone 실패(그 뒤로는 안 지움)
 func (c *nasCtx) retention() (failed bool) {
+	t0 := time.Now()
 	res := c.rc(10*time.Minute, "lsjson", "-R", "--exclude", "/#recycle/**", c.at(""))
 	var all []nasEntry
 	if !rcOK(res) || json.Unmarshal([]byte(res.out), &all) != nil {
@@ -44,6 +48,11 @@ func (c *nasCtx) retention() (failed bool) {
 			files[e.Path] = e
 		}
 	}
+	// 사용량 한 장(웹 상황판 — noteUsage): 목록을 읽은 뒤로는 어느 길로 끝나든 그때까지 안 것으로
+	var units map[string]*catUnit
+	var pend []string
+	gone := map[string]bool{}
+	defer func() { c.noteUsage(files, units, gone, pend, time.Since(t0)) }()
 	unknown := func(key, msg string) {
 		fmt.Println(msg)
 		if !c.dry {
@@ -58,9 +67,12 @@ func (c *nasCtx) retention() (failed bool) {
 		unknown("keep", fmt.Sprintf("NAS 보관 기한: %s:%s/KEEP.txt가 없거나 못 읽음 — 기한·할당량 지킴 모두 아무것도 안 지움(만들어 두면 다음 날 다시 봄)", c.remote, c.share))
 		return false
 	}
-	units, bad, failed := c.readCatalog(files)
+	cat, bad, failed := c.readCatalog(files)
 	if failed {
 		return true
+	}
+	if bad == "" {
+		units = cat // 틀린 줄이 있으면 묶음 수는 모름
 	}
 	if bad != "" {
 		unknown("catalog", "NAS 보관 기한: 등록부 줄이 틀림("+bad+") — 기한·할당량 지킴 모두 아무것도 안 지움")
@@ -72,7 +84,7 @@ func (c *nasCtx) retention() (failed bool) {
 	if failed {
 		return true
 	}
-	var del, pend []string
+	var del []string
 	for _, p := range exp {
 		if prev[p] {
 			del = append(del, p)
@@ -80,7 +92,6 @@ func (c *nasCtx) retention() (failed bool) {
 			pend = append(pend, p)
 		}
 	}
-	gone := map[string]bool{}
 	for _, p := range del {
 		gone[p] = true
 	}
@@ -404,6 +415,9 @@ func (c *nasCtx) quota(files map[string]nasEntry, units map[string]*catUnit, kee
 		if !c.deleteAll(del) {
 			return true
 		}
+		for p := range cut { // 사용량 한 장(noteUsage)의 그날 지움에도
+			gone[p] = true
+		}
 		fmt.Println(msg)
 		record("nas:"+c.remote+":"+c.share, "-", "NAS 할당량 지킴(등록된 qa/ 오래된 것부터, 예고 없음)", "-", "-", msg)
 		c.alert("중간", "hc-nas-quota", msg+" — "+strings.Join(names, " · "), "hc-nas-quota:"+c.today())
@@ -416,6 +430,60 @@ func (c *nasCtx) quota(files map[string]nasEntry, units map[string]*catUnit, kee
 			gib(after), c.quotaPct, gib(limit)), "hc-nas-quota:over:"+c.today())
 	}
 	return false
+}
+
+// noteUsage: 사용량 한 장 <상태>/hc-sweep/nas-usage(「키<TAB>값」, 모름 「-」) — 보관 기계의 hc-fill state가 읽는다(웹 상황판, docs/ops/web.md,
+// cmd/hc-fill/statesys.go nasParse). 크기는 이번 목록(휴지통 뺌)에서 이번에 지운 것을 뺀 것, 맨 위 폴더별(qa·archive·media·tools·그 밖).
+// 올림 = 등록부의 옮긴날이 오늘인 묶음(어느 기계가 올렸든), 등록부를 못 읽었거나 틀린 줄이 있으면 묶음 수·올림은 모름. 지움 = 이번 실행이 지운 파일
+func (c *nasCtx) noteUsage(files map[string]nasEntry, units map[string]*catUnit, gone map[string]bool, pend []string, took time.Duration) {
+	if c.dry {
+		return
+	}
+	n := func(v int64) string { return strconv.FormatInt(v, 10) }
+	top := map[string]int64{}
+	var total, delB, pendB int64
+	for p, e := range files {
+		if gone[p] {
+			delB += e.Size
+			continue
+		}
+		total += e.Size
+		k, _, _ := strings.Cut(p, "/")
+		if k != "qa" && k != "archive" && k != "media" && k != "tools" || !strings.Contains(p, "/") {
+			k = "other"
+		}
+		top[k] += e.Size
+	}
+	for _, p := range pend {
+		pendB += files[p].Size
+	}
+	unitsN, up, upB, quota := "-", "-", "-", "-"
+	if units != nil {
+		var k, b int64
+		for _, u := range units {
+			if u.day.Format("2006-01-02") == c.today() {
+				k, b = k+1, b+u.size
+			}
+		}
+		unitsN, up, upB = n(int64(len(units))), n(k), n(b)
+	}
+	if c.quotaGB > 0 {
+		quota = n(quotaFull(c.quotaGB))
+	}
+	var b strings.Builder
+	for _, kv := range [][2]string{{"at", n(time.Now().Unix())}, {"secs", n(int64(took.Seconds()))}, {"total", n(total)},
+		{"qa", n(top["qa"])}, {"archive", n(top["archive"])}, {"media", n(top["media"])}, {"tools", n(top["tools"])}, {"other", n(top["other"])},
+		{"quota", quota}, {"units", unitsN}, {"up", up}, {"up_bytes", upB}, {"deleted", n(int64(len(gone)))}, {"deleted_bytes", n(delB)},
+		{"pending", n(int64(len(pend)))}, {"pending_bytes", n(pendB)}} {
+		b.WriteString(kv[0] + "\t" + kv[1] + "\n")
+	}
+	err := os.MkdirAll(c.state, 0o755)
+	if err == nil {
+		err = atomic.WriteFile(filepath.Join(c.state, "nas-usage"), []byte(b.String()), 0o644)
+	}
+	if err != nil {
+		fmt.Println("NAS 사용량 한 장을 못 씀(웹 상황판만 모름):", err)
+	}
 }
 
 // quotaFull: 할당량 바이트 — DSM의 「GB」는 GiB다. 시험이 작은 할당량을 쓰려 바꾼다

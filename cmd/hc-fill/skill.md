@@ -26,6 +26,7 @@
 
 - `hc-fill advise --json` — 지금 손댈 것(놀고 있는 자리에 풀 수 있는 대기·한 줄 사슬·멈춘 레인·굶는 감사·밀린 배포 …)을 근거·다음 명령·확신과 함께. 먼저 이것부터. 칸: docs/ops/advise.md
 - `hc-fill state --json` — 한 장에 기계·대기열·레인·병합·배포·손잡이·사건. 지문(fingerprint)이 같으면 다시 볼 필요 없다. 기본은 움직이는 것만(숨긴 수 hidden), 전체는 `--all`. 칸: docs/ops/state.md
+- `hc-fill web [--port <n>]` — 같은 한 장(기계 수치·지금 하는 일·NAS 포함)을 사람이 브라우저로 보는 화면. 바퀴가 지킴이로 늘 띄우니 에이전트는 부르지 않는다. docs/ops/web.md
 - `hc-fill ls --json` — 대기열 줄마다(칸: docs/ops/agents.md). 사람용 표는 `hc-fill ls`.
 - `hc-fill status` — 레인마다 단계·기계·예상, 끝에 기계 줄과 병합기.
 - `hc-fill machine --json` — 기계마다 부하·자리·조정·안 띄운 까닭. `outside`(줄 「대기열 밖 m」)·`resting`은 자리에 안 드는 에이전트 수이지 부하의 까닭이 아니다(대개 쉬는 지휘·점검 세션) — 부하는 그 기계에서 도는 레인·검증부터 본다.

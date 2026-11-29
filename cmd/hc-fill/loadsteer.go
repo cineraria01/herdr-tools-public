@@ -35,6 +35,7 @@ type mLoad struct {
 	// 안 든다(병합기 터미널은 hc-lane 라벨 없는 env 터미널이라 countSeats가 안 센다, ht-fill-gate-seat). GatesOK 거짓이면 모름(옛 판 워커)
 	Gates   int
 	GatesOK bool
+	Sys     sysM // 같은 조각이 잰 기계 수치(sysm.go) — 부하와 따로 모름일 수 있다
 }
 
 // Per: 코어당 부하(모름이면 0 — 부르는 쪽은 OK를 먼저 본다)
@@ -84,8 +85,7 @@ func loadSnip(m string) string {
 		try = "HC_LANE_PROBE_POOL=" + shq(poolCmd()) + "; export HC_LANE_PROBE_POOL; echo " + poolAsked + "; " + try
 	}
 	// clock: 부른 쪽 시각과 그 기계 시각(시계 틀림 — cordonprobe.go, 받는 쪽이 받은 때와 견준다)
-	return `{ l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null) || l=$(sysctl -n vm.loadavg | awk '{print $2}'); c=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu); printf 'load %s %s\n' "$l" "$c"; ` +
-		`echo "clock ` + fmt.Sprint(nowUnix()) + ` $(date +%s)"; ` + try + `hc-lane merger --spec-idle; } 2>/dev/null || :`
+	return loadLine1 + sysSnip + `echo "clock ` + fmt.Sprint(nowUnix()) + ` $(date +%s)"; ` + try + `hc-lane merger --spec-idle; } 2>/dev/null || :`
 }
 
 // loadParse: 출력에서 「load」로 시작하는 첫 줄(부하). 꼴이 틀리거나 없으면 모름. --spec-idle 줄이 있으면 그 verifies= 를 검증 수로
@@ -104,6 +104,10 @@ func loadParse(out string) mLoad {
 					}
 				}
 			}
+			continue
+		}
+		if len(f) > 0 && f[0] == "sys" && !o.Sys.Got {
+			o.Sys = sysParse(f)
 			continue
 		}
 		if seen || len(f) == 0 || f[0] != "load" {
@@ -482,7 +486,7 @@ func loadEnd(now time.Time) {
 		x := old[m]
 		x.m, x.used, x.cp, x.why = m, agentsOn(m), int(num(mc.Cap)), MWHY[m]
 		if l, ok := LOADS[m]; ok && l.OK {
-			x.l, x.l.At = l, now.Unix()
+			x.l, x.l.At, x.l.Sys = l, now.Unix(), sysNext(x.l.Sys, l.Sys, now)
 			switch {
 			case busy <= 0 || l.Per() <= busy:
 				x.hotSince = 0
@@ -513,8 +517,8 @@ func loadEnd(now time.Time) {
 		}
 		x.free, _ = machRoom(mc, false) // 이 바퀴 띄우기 판정 그대로의 빈 자리 — 상태 한 장 free, advise는 이것만 읽는다
 		x.freeOK = true
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%s\t%d\t%d\n", m, l1, c, at, x.used, x.cp, dash(flat1(x.why)), x.hotSince, x.sent, ver, x.free, gates,
-			cnt(SREST, m), cnt(SOUT, m))
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%s\t%d\t%d%s\n", m, l1, c, at, x.used, x.cp, dash(flat1(x.why)), x.hotSince, x.sent, ver, x.free, gates,
+			cnt(SREST, m), cnt(SOUT, m), sysCols(x.l.Sys))
 	}
 	if dry {
 		return

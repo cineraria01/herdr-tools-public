@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Herdr 상황판</title>
+<style>
+/* 상황판(docs/ops/web.md, 승인 시안 ~/.claude-tasks/ht-web-board-mockup.html 바탕): 요약 줄 → 주의 목록 → 기계 카드 격자 → 레인 표 + 옆 칸(병합·배포·NAS).
+   폰에서는 한 줄로. 글꼴은 기기 글꼴 — 바깥 자원 없이 Tailscale 안에서 뜬다 */
+:root {
+  --bg: #F2F4F3; --panel: #FFFFFF; --ink: #17201D; --muted: #5B6863; --line: #D9E0DC; --track: #E6EBE8;
+  --accent: #0D6E78; --accent-soft: #D6EBEC; --ok: #2E7D4F; --warn: #A86B12; --crit: #BF2F2F; --unk: #7F8A86;
+  --warn-bg: #FBF1DF; --crit-bg: #FBE5E3; --unk-bg: #ECEFEE; --ok-bg: #E2F1E7; --seg2: #5FA8AE; --seg3: #A9CFD2;
+  --sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101513; --panel: #182019; --ink: #E3EAE6; --muted: #93A29C; --line: #2A3430; --track: #26302C;
+    --accent: #4CB6BE; --accent-soft: #19393B; --ok: #5CBF83; --warn: #E0A54A; --crit: #F07474; --unk: #8E9A95;
+    --warn-bg: #3A2D16; --crit-bg: #3E1E1E; --unk-bg: #222A27; --ok-bg: #1B3326; --seg2: #2F8088; --seg3: #1F5257;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101513; --panel: #182019; --ink: #E3EAE6; --muted: #93A29C; --line: #2A3430; --track: #26302C;
+  --accent: #4CB6BE; --accent-soft: #19393B; --ok: #5CBF83; --warn: #E0A54A; --crit: #F07474; --unk: #8E9A95;
+  --warn-bg: #3A2D16; --crit-bg: #3E1E1E; --unk-bg: #222A27; --ok-bg: #1B3326; --seg2: #2F8088; --seg3: #1F5257;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow-x: hidden; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1400px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 40px; display: grid; gap: 20px; }
+.mono, td.num, .el { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+header.top h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; text-wrap: balance; }
+.live { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.live.stale .dot { background: var(--crit); }
+.live.stale { color: var(--crit); }
+
+.sum { display: flex; flex-wrap: wrap; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.sum div { flex: 1 1 140px; padding: 10px 16px; border-right: 1px solid var(--line); min-width: 0; }
+.sum div:last-child { border-right: 0; }
+.sum b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.sum span { font-size: 12px; color: var(--muted); letter-spacing: 0.02em; }
+
+h2 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.attn { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.attn li { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 6px; background: var(--warn-bg); min-width: 0; overflow-wrap: anywhere; }
+.attn li.crit { background: var(--crit-bg); }
+.attn li.unk { background: var(--unk-bg); }
+.attn li.none { background: var(--ok-bg); color: var(--ok); }
+.attn .sev { font-size: 12px; font-weight: 700; flex: none; color: var(--warn); }
+.attn li.crit .sev { color: var(--crit); }
+.attn li.unk .sev { color: var(--unk); }
+
+.chips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.chip { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.chip:focus-visible, .mc:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 12px; }
+.mc { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 10px; cursor: pointer; text-align: left; font: inherit; color: inherit; min-width: 0; }
+.mc[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mc .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mc .nm { font-family: var(--mono); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.role { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 3px; padding: 1px 6px; }
+.pill { margin-left: auto; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.crit { color: var(--crit); background: var(--crit-bg); }
+.pill.unk { color: var(--unk); background: var(--unk-bg); }
+.spec { font-size: 12px; color: var(--muted); }
+.meters { display: grid; gap: 6px; }
+.mt { display: grid; grid-template-columns: 46px 1fr; gap: 2px 8px; align-items: center; }
+.mt .lb { font-size: 12px; color: var(--muted); }
+.mt .bar { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
+.mt .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.mt.warn .bar i { background: var(--warn); }
+.mt.crit .bar i { background: var(--crit); }
+.mt .vl { grid-column: 2; font-size: 12px; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
+.mt.warn .vl b { color: var(--warn); }
+.mt.crit .vl b { color: var(--crit); }
+.mt .vl b { color: var(--ink); font-weight: 600; }
+.mt.unk .vl { color: var(--unk); }
+.seats { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.seats .s { letter-spacing: 2px; color: var(--accent); }
+.work { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.work li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; font-size: 13px; min-width: 0; }
+.work .wn { font-family: var(--mono); overflow-wrap: anywhere; }
+.work .ws { grid-column: 1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.work .el { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12px; color: var(--ink); }
+.work .idle { color: var(--muted); font-size: 12px; }
+.mc.unreach .why { font-size: 13px; color: var(--muted); }
+
+.lower { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+.tbl { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td.ln { font-family: var(--mono); }
+.st { font-size: 12px; border-radius: 3px; padding: 1px 6px; }
+.st.run { color: var(--accent); background: var(--accent-soft); }
+.st.audit { color: var(--warn); background: var(--warn-bg); }
+.st.wait { color: var(--muted); background: var(--unk-bg); }
+.st.merge { color: var(--ok); background: var(--ok-bg); }
+.st.block { color: var(--crit); background: var(--crit-bg); }
+.filt { font-size: 12px; color: var(--muted); }
+.filt button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+
+.side { display: grid; gap: 12px; min-width: 0; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
+.box h3 { margin: 0; font-size: 13px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.nasbar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--track); }
+.nasbar i { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; background: var(--c); vertical-align: 0; }
+.muted { color: var(--muted); }
+footer { font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .mt .bar i { transition: width .6s ease; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Herdr 상황판</h1>
+    <div class="live" id="live" role="status"><span class="dot"></span><span id="liveTxt">불러오는 중</span></div>
+  </header>
+
+  <section class="sum" id="sum" aria-label="요약"></section>
+
+  <section aria-labelledby="h-attn">
+    <h2 id="h-attn">눈에 띄는 것</h2>
+    <ul class="attn" id="attn"></ul>
+  </section>
+
+  <section aria-labelledby="h-m">
+    <h2 id="h-m">기계 <span class="chips" role="group" aria-label="기계 거르기">
+      <button class="chip" data-f="all" aria-pressed="true">전체</button>
+      <button class="chip" data-f="busy" aria-pressed="false">일하는 기계</button>
+      <button class="chip" data-f="attn" aria-pressed="false">주의</button>
+    </span></h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <div class="lower">
+    <section aria-labelledby="h-l">
+      <h2 id="h-l">레인·작업 <span class="filt" id="filt"></span></h2>
+      <div class="tbl"><table>
+        <thead><tr><th>이름</th><th>프로젝트</th><th>기계</th><th>단계</th><th>단계 시간</th></tr></thead>
+        <tbody id="lanes"></tbody>
+      </table></div>
+    </section>
+    <aside class="side">
+      <div class="box"><h3>병합기</h3><dl class="kv" id="merge"></dl></div>
+      <div class="box"><h3>도구 판</h3><dl class="kv" id="deploy"></dl></div>
+      <div class="box">
+        <h3>NAS</h3>
+        <div class="nasbar" id="nasbar" role="img" aria-label="NAS 사용량"></div>
+        <div class="legend" id="naslg"></div>
+        <dl class="kv" id="nas"></dl>
+      </div>
+    </aside>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+// 5초마다 /api/state(= hc-fill state --json)를 받아 그린다. 모름(null)은 「모름」으로 — 0으로 적지 않는다. 문턱은 서버가 손잡이 값을 박아 넣는다
+const C = /*WEBCONF*/null || { ssd_crit_pct: 10, ssd_crit_gb: 25, ssd_warn_pct: 15, mem_warn_pct: 8, cpu_warn_pct: 85 };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const has = (v) => v !== null && v !== undefined;
+const dur = (s) => { if (!has(s)) return "모름"; s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60);
+  if (s < 60) return s + "초"; if (m < 60) return m + "분"; if (m < 1440) return Math.floor(m/60) + "시간 " + (m%60) + "분";
+  return Math.floor(m/1440) + "일 " + Math.floor((m%1440)/60) + "시간"; };
+const gb = (b) => { if (!has(b)) return "모름"; const v = b / 1e9; return v >= 1000 ? (v/1000).toFixed(2) + "TB" : (v < 10 ? v.toFixed(1) : Math.round(v)) + "GB"; };
+const ago = (iso) => has(iso) ? (Date.now() - Date.parse(iso)) / 1000 : null;
+const hm = (d) => d.toLocaleTimeString("ko-KR", { hour12: false });
+
+let S = null, okAt = 0, failAt = 0, fil = "all", pick = null;
+
+function judge(x) {
+  if (x.reach !== "ok") return { lvl:"unk", notes:[["unk", x.name + " " + (x.why || "모름")]] };
+  const notes = [];
+  x.ssdLvl = x.memLvl = x.cpuLvl = "";
+  if (has(x.disk_total) && has(x.disk_free)) {
+    const p = x.disk_free / x.disk_total * 100;
+    x.ssdLvl = (p < C.ssd_crit_pct || x.disk_free < C.ssd_crit_gb * 1e9) ? "crit" : p < C.ssd_warn_pct ? "warn" : "";
+    if (x.ssdLvl) notes.push([x.ssdLvl, x.name + " SSD 남은 공간 " + gb(x.disk_free) + " (" + Math.round(p) + "%)"]);
+  }
+  if (has(x.mem_total) && has(x.mem_free) && x.mem_free / x.mem_total * 100 < C.mem_warn_pct) {
+    x.memLvl = "warn"; notes.push(["warn", x.name + " 메모리 남은 것 " + gb(x.mem_free)]);
+  }
+  if (has(x.cpu_pct) && x.cpu_pct > C.cpu_warn_pct) {
+    x.cpuLvl = "warn"; notes.push(["warn", x.name + " CPU " + Math.round(x.cpu_pct) + "%" + (has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : "")]);
+  }
+  if (x.cordon) notes.push(["crit", x.name + " 격리 중 — " + x.cordon.why]);
+  if (!has(x.measured_at)) notes.push(["unk", x.name + " 수치 모름 — " + (x.sys_why || "까닭 모름")]);
+  const lvl = notes.some((n) => n[0] === "crit") ? "crit" : notes.some((n) => n[0] === "warn") ? "warn" : notes.length ? "unk" : "ok";
+  return { lvl, notes };
+}
+
+function meter(label, used, total, lvl, text) {
+  if (!has(used) || !has(total) || total <= 0) return `<div class="mt unk"><span class="lb">${label}</span><span class="bar"></span><span class="vl">모름</span></div>`;
+  return `<div class="mt ${lvl}"><span class="lb">${label}</span><span class="bar"><i style="width:${Math.min(100, used / total * 100).toFixed(1)}%"></i></span><span class="vl">${text}</span></div>`;
+}
+function card(x) {
+  const pillTxt = { ok:"정상", warn:"주의", crit:"위험", unk:"모름" }[x.lvl];
+  const role = x.cordon ? `<span class="role">격리</span>` : x.steer ? `<span class="role">${esc(x.steer)}</span>` : "";
+  const head = `<div class="hd"><span class="nm">${esc(x.name)}</span>${role}<span class="pill ${x.lvl}">${pillTxt}</span></div>`;
+  if (x.reach !== "ok") return `<button class="mc unreach" data-n="${esc(x.name)}" aria-pressed="${pick === x.name}">${head}<div class="why">${esc(x.why || "닿지 않음")} — CPU·메모리·SSD 모름</div></button>`;
+  const spec = [has(x.cores) ? x.cores + "코어" : "", has(x.mem_total) ? gb(x.mem_total) : ""].filter(Boolean).join(" · ");
+  const measured = has(x.measured_at) ? `${dur(ago(x.measured_at))} 전에 잼` : "수치 모름";
+  const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
+  const ssdUsed = has(x.disk_total) && has(x.disk_free) ? x.disk_total - x.disk_free : null;
+  const seats = has(x.seats) ? `<div class="seats">자리 <span class="s" aria-hidden="true">${"●".repeat(Math.min(x.live || 0, x.seats))}${"○".repeat(Math.max(0, x.seats - (x.live || 0)))}</span><span class="mono">${has(x.live) ? x.live : "?"}/${x.seats}</span></div>` : "";
+  const work = !x.work ? `<li><span class="idle">하는 일 모름(hc ls 못 읽음)</span></li>` : x.work.length
+    ? x.work.map((w) => `<li><span class="wn">${esc(w.name)}</span><span class="ws">${esc(w.stage)}</span><span class="el">${has(w.since) ? dur(ago(w.since)) : "모름"}</span></li>`).join("")
+    : `<li><span class="idle">쉬는 중</span></li>`;
+  return `<button class="mc" data-n="${esc(x.name)}" aria-pressed="${pick === x.name}">${head}
+    <div class="spec">${esc(spec)}${spec ? " · " : ""}가동 <span class="el">${dur(x.uptime_s)}</span> · ${measured}</div>
+    <div class="meters">
+      ${meter("CPU", x.cpu_pct, has(x.cpu_pct) ? 100 : null, x.cpuLvl, `<b>${has(x.cpu_pct) ? Math.round(x.cpu_pct) : "?"}%</b>${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}`)}
+      ${meter("메모리", memUsed, x.mem_total, x.memLvl, `${gb(memUsed)} / ${gb(x.mem_total)} · 남음 <b>${gb(x.mem_free)}</b>`)}
+      ${meter("SSD", ssdUsed, x.disk_total, x.ssdLvl, `${gb(ssdUsed)} / ${gb(x.disk_total)} · 남음 <b>${gb(x.disk_free)}</b>`)}
+    </div>${seats}<ul class="work" aria-label="지금 하는 일">${work}</ul></button>`;
+}
+function laneKind(l) {
+  const s = l.stage || "";
+  if (/막힘|거절|모름/.test(s)) return "block";
+  if (l.wait && l.wait.kind === "merge" || /제출|착지/.test(s)) return "merge";
+  if (/감사/.test(s)) return "audit";
+  if (/대기|주차/.test(s) || l.wait) return "wait";
+  return "run";
+}
+function kv(rows) { return rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join(""); }
+
+function render() {
+  if (!S) return;
+  const M = S.machines.map((x) => Object.assign(x, judge(x)));
+  const L = S.lanes || [];
+  const reach = M.filter((x) => x.reach === "ok").length;
+  const busy = M.reduce((n, x) => n + (x.work ? x.work.length : 0), 0);
+  const wait = (S.queue && S.queue.counts && S.queue.counts.wait) || 0;
+  const mlen = (S.merge || []).reduce((n, g) => n + (g.length || 0), 0);
+  const attn = M.flatMap((x) => x.notes).concat((S.notable || []).map((n) => ["warn", n]));
+  const nas = S.nas || {};
+  const nasPct = has(nas.total) && has(nas.quota) && nas.quota > 0 ? Math.round(nas.total / nas.quota * 100) + "%" : "모름";
+  $("#sum").innerHTML = [
+    [reach + " / " + M.length, "닿은 기계"], [busy, "도는 일"], [wait, "대기"], [mlen, "병합 줄"],
+    [attn.length, "눈에 띄는 것"], [nasPct, "NAS " + gb(nas.total) + " / " + gb(nas.quota)],
+  ].map(([b, s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+  const order = { crit:0, warn:1, unk:2 };
+  $("#attn").innerHTML = attn.length ? attn.sort((a, b) => order[a[0]] - order[b[0]])
+    .map(([l, t]) => `<li class="${l}"><span class="sev">${{ crit:"위험", warn:"주의", unk:"모름" }[l]}</span><span>${esc(t)}</span></li>`).join("")
+    : `<li class="none">눈에 띄는 것 없음</li>`;
+  const shown = M.filter((x) => fil === "all" || (fil === "busy" ? x.work && x.work.length : x.lvl !== "ok"));
+  $("#grid").innerHTML = shown.map(card).join("") || `<p class="muted">맞는 기계가 없습니다.</p>`;
+  const rows = L.filter((l) => !pick || l.machine === pick);
+  $("#lanes").innerHTML = rows.length ? rows.map((l) => `<tr><td class="ln">${esc(l.name)}</td><td>${esc(l.project || "-")}</td><td class="mono">${esc(l.machine || "-")}</td><td><span class="st ${laneKind(l)}">${esc(l.stage)}</span></td><td class="num">${dur(l.stage_age_s)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="muted">${pick ? esc(pick) + "에서 도는 레인이 없습니다." : "떠 있는 레인이 없습니다."}</td></tr>`;
+  $("#filt").innerHTML = pick ? `${esc(pick)} 것만 보는 중 · <button type="button" id="clr">모두 보기</button>` : "기계 카드를 누르면 그 기계 것만";
+  const clr = $("#clr"); if (clr) clr.onclick = () => { pick = null; render(); };
+
+  const mg = S.merge || [];
+  $("#merge").innerHTML = mg.length ? kv(mg.map((g) => [g.project,
+    `줄 ${has(g.length) ? g.length : "모름"}건 · ${esc(g.merger)}${g.phase ? " · " + esc(g.phase_why || g.phase) + " " + dur(g.phase_age_s) + "째" : ""}${g.landing ? " · 착지 " + esc(g.landing) : ""}${g.why ? " · " + esc(g.why) : ""}`]))
+    : kv([["줄", "없음"]]);
+  const dp = S.deploy || [];
+  const same = dp.filter((d) => d.version && d.behind === 0), behind = dp.filter((d) => d.version && d.behind > 0), unk = dp.filter((d) => !d.version || !has(d.behind));
+  $("#deploy").innerHTML = kv([
+    ["판", esc([...new Set(dp.filter((d) => d.version).map((d) => d.version))].join(", ") || "모름")],
+    ["깔린 판", `${same.length}대 최신` + (behind.length ? ` · 밀림 ${behind.map((d) => esc(d.machine) + " " + d.behind).join(", ")}` : "") + (unk.length ? ` · 모름 ${unk.map((d) => esc(d.machine)).join(", ")}` : "")],
+  ]);
+
+  const parts = [["qa", nas.qa, "--accent"], ["archive", nas.archive, "--seg2"], ["media", nas.media, "--seg3"], ["tools", nas.tools, "--line"], ["그 밖", nas.other, "--unk"]];
+  const q = has(nas.quota) && nas.quota > 0 ? nas.quota : null;
+  $("#nasbar").innerHTML = q ? parts.filter((p) => has(p[1])).map(([n, v, c]) => `<i style="width:${v / q * 100}%;background:var(${c})" title="${esc(n)} ${gb(v)}"></i>`).join("") : "";
+  $("#naslg").innerHTML = has(nas.at) ? parts.map(([n, v, c]) => `<span style="--c:var(${c})">${esc(n)} ${gb(v)}</span>`).join("") : "";
+  $("#nas").innerHTML = has(nas.at) ? kv([
+    ["사용", `${gb(nas.total)} / ${q ? gb(q) + " (할당량) · 남음 " + gb(q - nas.total) : "할당량 모름"}`],
+    ["그날 자동 정리", `올림 ${has(nas.up) ? nas.up + "개 " + gb(nas.up_bytes) : "모름"} · 지움 ${has(nas.deleted) ? nas.deleted : "모름"} · 예고 ${has(nas.pending) ? nas.pending : "모름"}`],
+    ["등록된 묶음", has(nas.units) ? nas.units + "개 (등록 안 된 것은 안 지움)" : "모름"],
+    ["마지막 정리", `${esc(new Date(nas.at).toLocaleString("ko-KR", { hour12: false }))}${has(nas.secs) ? " · " + dur(nas.secs) : ""}`],
+  ]) : kv([["사용", "모름 — " + esc(nas.why || "까닭 모름")]]);
+}
+
+$("#foot").textContent = `주의 기준: SSD 남은 공간 ${C.ssd_crit_pct}% 아래·${C.ssd_crit_gb}GB 아래는 빨강, ${C.ssd_warn_pct}% 아래는 노랑 · 메모리 남은 것 ${C.mem_warn_pct}% 아래는 노랑 · CPU ${C.cpu_warn_pct}% 넘음은 노랑 · 닿지 않거나 못 잰 값은 회색 「모름」(0으로 적지 않음). 읽기만 하는 화면 — 손잡이는 hc-fill knob.`;
+document.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => {
+  fil = b.dataset.f; document.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === b))); render();
+}));
+$("#grid").addEventListener("click", (e) => { const c = e.target.closest(".mc"); if (!c) return; pick = pick === c.dataset.n ? null : c.dataset.n; render(); });
+
+function live() {
+  const el = $("#live");
+  if (failAt && failAt >= okAt) {
+    el.classList.add("stale");
+    $("#liveTxt").textContent = "연결 끊김 · 마지막 갱신 " + (okAt ? hm(new Date(okAt)) : "없음");
+    return;
+  }
+  el.classList.remove("stale");
+  $("#liveTxt").textContent = okAt ? `갱신 ${Math.floor((Date.now() - okAt) / 1000)}초 전 · 5초마다` : "불러오는 중";
+}
+async function pull() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    S = await r.json(); okAt = Date.now(); render();
+  } catch (e) { failAt = Date.now(); }
+  live();
+}
+pull();
+setInterval(pull, 5000);
+setInterval(live, 1000);
+</script>
+</body>
+</html>

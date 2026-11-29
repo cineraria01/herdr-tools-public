@@ -120,6 +120,19 @@
 | `machines[].health.tailscale` | Tailscale 연결 |
 | `machines[].steer` | 걸려 있는 조정(손잡이) |
 | `machines[].skip_why` | 이번 바퀴 안 띄운 까닭 |
+| `machines[].uptime_s` | 가동 시간(초) — 아래 수치는 모두 부하 조각이 마지막으로 잰 값([웹 상황판](web.md) 「재기」), 모르면 `null` |
+| `machines[].cpu_pct` | CPU 사용률(%) — 리눅스는 0.2초 사이 `/proc/stat` 두 번, macOS는 `ps` 프로세스 %cpu 합 ÷ 코어 수 |
+| `machines[].mem_total` | 메모리 전체(바이트) |
+| `machines[].mem_free` | 메모리 남은 것(바이트) — 리눅스 `MemAvailable`, macOS는 전체 − 활성 상태 보기의 「사용된 메모리」 |
+| `machines[].disk_total` | 홈이 있는 볼륨 전체(바이트, macOS는 데이터 볼륨) |
+| `machines[].disk_free` | 그 볼륨의 쓸 수 있는 공간(바이트) |
+| `machines[].measured_at` | 위 수치를 잰 때(RFC3339), 잰 적 없으면 `null` — 묵은 정도는 이것으로 본다(지난 값을 지금 값처럼 적지 않는다) |
+| `machines[].sys_why` | 수치를 모르는 까닭(재서 일부 칸만 모르면 빈 값) |
+| `machines[].work` | 그 기계에서 지금 도는 일 — 이번 `hc ls`의 이름 붙은 에이전트 터미널. `hc ls`를 못 읽었으면 `null` |
+| `machines[].work[].name` | 터미널 이름 |
+| `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(그 터미널 주소가 `merge[].waits[].addr`에 있음 — 단계는 「병합 검증 · <역할> (<프로젝트>)」) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
+| `machines[].work[].stage` | 단계 — 레인은 `lanes[].stage`와 같은 글, 그 밖은 상태(작업 중·쉼·끝남·막힘) |
+| `machines[].work[].since` | 터미널을 띄운 때(`hc get`의 `created_ms` — 터미널마다 이 기계 코어에 한 번, `sources[]`의 `hc` 호출 수에 셈), 모르면 `null` |
 | `queue` | 대기열 |
 | `queue.counts` | 상태별 줄 수 |
 | `queue.oldest` | 가장 오래 기다린 줄, 없으면 `null` |
@@ -128,6 +141,7 @@
 | `queue.oldest.why` | 기다리는 까닭(선행·겹침·자리·거절) |
 | `lanes` | 떠 있는 레인마다 한 줄 |
 | `lanes[].name` | 레인 이름 |
+| `lanes[].project` | 프로젝트(대기열 줄) |
 | `lanes[].machine` | 기계 |
 | `lanes[].stage` | 단계(`hc-fill status`와 같은 글) |
 | `lanes[].stage_age_s` | 그 단계에 머문 초 |
@@ -181,3 +195,21 @@
 | `hidden.lanes` | 숨긴 끝난 레인(더 할 일 없음, 끝난 지 `state_done`분 넘음) 수 |
 | `hidden.watch` | 숨긴 안 도는 지휘 감시 흔적 수 |
 | `hidden.deploy` | 숨긴 배포 대상 아닌 기계 수 |
+| `nas` | NAS 사용량 — NAS 정리(hc-sweep C)가 하루 한 번 쓴 한 장 `<XDG_STATE_HOME, 없으면 ~/.local/state>/hc-sweep/nas-usage`. 이 기계가 보관 기계(손잡이 `nas_retention_host`)일 때만 읽고, 아니면 모든 칸 `null`과 `why`(원격으로 안 읽는다) |
+| `nas.at` | 쓴 때(RFC3339) |
+| `nas.secs` | 그 정리에 든 초 |
+| `nas.total` | 공유 폴더 사용량(바이트, 휴지통 뺌 — 그 실행이 지운 것을 뺀 뒤) |
+| `nas.qa` | 그 가운데 `qa/` |
+| `nas.archive` | `archive/` |
+| `nas.media` | `media/` |
+| `nas.tools` | `tools/` |
+| `nas.other` | 그 밖(등록부·예고·맨 위 파일 등) |
+| `nas.quota` | 할당량(바이트, 손잡이 `nas_quota_gb` — GiB) |
+| `nas.units` | 등록된 묶음 수(등록부를 못 읽었거나 틀린 줄이 있으면 `null`) |
+| `nas.up` | 그날 올림 — 등록부의 옮긴날이 그날인 묶음 수(어느 기계가 올렸든) |
+| `nas.up_bytes` | 그 크기 |
+| `nas.deleted` | 그 실행이 지운 파일 수(기한·할당량 지킴) |
+| `nas.deleted_bytes` | 그 크기 |
+| `nas.pending` | 그날 지울 예고에 든 파일 수 |
+| `nas.pending_bytes` | 그 크기 |
+| `nas.why` | 모르는 까닭 |

@@ -92,7 +92,7 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 		wait = &opsstate.WaitOn{Kind: opsstate.WaitMerge}
 	}
 	in.Bnc, _, _ = stBounce(r, pos, led, nil, x, live)
-	ln := opsstate.Lane{Name: name, Machine: r.F(qMach), Stage: stStage(in), Open: live != "", Wait: wait}
+	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Open: live != "", Wait: wait}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
 		ln.PR = strings.TrimSpace(pr + " " + u)
 	}
@@ -295,6 +295,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		s.Merge = append(s.Merge, g)
 	}
 
+	stateSys(&s, recs, hterms, htermsOK, &hc) // 기계 수치·지금 하는 일(statesys.go — 병합 검증은 위 병합 줄의 기다리는 대상으로)
+	s.NAS = stateNAS()
 	s.Watch = stateWatch(rows, terms, termsOK, conn, connKnown)
 
 	// 손잡이(살아 있는 것)

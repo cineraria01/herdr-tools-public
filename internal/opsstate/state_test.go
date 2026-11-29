@@ -31,7 +31,8 @@ func fake() State {
 		},
 		Machines: []Machine{
 			{Name: "a", Reach: "ok", Load1: fp(37.2), Cores: ip(12), LoadPerCore: fp(3.1), Live: ip(3), Seats: ip(3), Lanes: ip(2), LaneCap: ip(3), Free: ip(0),
-				Health: Health{Sleep: "off", Keychain: "ok", DiskFreeGB: fp(120), Tailscale: "ok"}, Steer: "자리 2(지휘, 30분)", SkipWhy: ""},
+				Health: Health{Sleep: "off", Keychain: "ok", DiskFreeGB: fp(120), Tailscale: "ok"}, Steer: "자리 2(지휘, 30분)", SkipWhy: "",
+				Sys: Sys{CPUPct: fp(72), MeasuredAt: &t0, Work: []Work{{Name: "lane-stuck", Kind: "lane", Stage: "작업 중(working)", Since: &t0}}}},
 			{Name: "b", Reach: "ok", Load1: fp(0.8), Cores: ip(8), LoadPerCore: fp(0.1), Live: ip(0), Seats: ip(3), Lanes: ip(0), LaneCap: ip(3), Free: ip(3),
 				Health: Health{Sleep: "off", Keychain: "ok", DiskFreeGB: fp(80), Tailscale: "ok"}},
 			MachineUnknown("u", "연결 안 됨"),
