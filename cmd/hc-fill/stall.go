@@ -187,7 +187,7 @@ func stallTick() {
 				open = true
 				break
 			}
-			for _, c := range []string{r.F(atChecked), r.F(atWoke)} {
+			for _, c := range []string{r.F(atChecked), r.F(atWoke), aWaitEnd(r)} {
 				if isDigits(c) {
 					if ts := time.Unix(int64(atoi10(c)), 0); ts.After(t0) {
 						t0 = ts

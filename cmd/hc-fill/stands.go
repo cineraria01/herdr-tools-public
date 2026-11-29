@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"herdr-tools/internal/tri"
@@ -135,14 +136,26 @@ func aGate() (unk, stop bool) {
 	return false, false
 }
 
-// aHwPut <hw>: 이 차수 16칸 hw=를 지금 값으로(같으면 쓰지 않음 — 두 번째 실행에 줄을 다시 쓰지 않는다)
+// aHwPut <hw>: 이 차수 16칸 hw=를 지금 값으로(같으면 쓰지 않음 — 두 번째 실행에 줄을 다시 쓰지 않는다). 정상 기다림(pred — 옛 꼴 held만이면
+// aWaitOf가 읽는 대로)에서 다른 값으로 바뀌는 바퀴는 그 시각을 hwe=<초>로 — 정상 기다림이 끝난 때(aWaitEnd, ht-stall-after-hold)
 func aHwPut(v string) {
-	if dry || flagVal(auAfl, "hw") == v {
+	old := flagVal(auAfl, "hw")
+	if dry || old == v {
 		return
 	}
+	if old == "" {
+		old, _ = aWaitOf(arow(auAid))
+	}
 	auAfl = flagPut(auAfl, "hw", v)
+	if old == hwPred && v != hwPred {
+		auAfl = flagPut(auAfl, "hwe", strconv.FormatInt(nowUnix(), 10))
+	}
 	aupd(auAid, cv{atFlags, auAfl})
 }
+
+// aWaitEnd <차수 줄>: 그 차수의 정상 기다림이 끝난 시각(16칸 hwe=, 유닉스 초 글) — 없으면 빈 값. 완료 뒤 멈춤 시계(stallTick)는 정상
+// 기다림이었던 구간을 세지 않고 이때부터 센다(보류한 동안은 차수가 열려 있어 건너뛰고, 풀린 뒤 완료 시각부터 세면 보류 구간이 통째로 든다)
+func aWaitEnd(r Row) string { return flagVal(dash(r.F(atFlags)), "hwe") }
 
 // aWaitOf <차수 줄>: 그 차수가 감사 통과를 보류해 기다리는 것(hw)과 지금 선행(그 줄 4칸 — 지휘가 edit --after로 바꾸면 바퀴를 기다리지
 // 않고 새 값). deliver·pass가 아니거나 보류가 아니면(hw 없음·none) 빈 값. 이 판 전에 보류한 옛 꼴(held만, hw 없음)은 첫 바퀴가 hw를 적을

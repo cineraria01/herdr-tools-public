@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,8 @@ func TestHeldWaitPred(t *testing.T) {
 	t.Logf("② 선행 착지 바퀴 뒤\n$ hc-fill status\n%s", s.cmdOut(statusCmd))
 }
 
-// ③ 선행이 대기열에서 사라짐(착지 표식 없이 지워짐)·보류 그대로 → 그 바퀴부터 정상 기다림 아님 → lane-long
+// ③ 선행이 대기열에서 사라짐(착지 표식 없이 지워짐)·보류 그대로 → 그 바퀴부터 정상 기다림 아님 → 그때부터 센 단계 나이가 문턱을 넘으면
+// lane-long(정상 기다림이었던 선행 기다림 구간은 세지 않는다 — ht-stall-after-hold)
 func TestHeldWaitPredGone(t *testing.T) {
 	s := hwSetup(t, "idle")
 	s.round()
@@ -110,6 +112,11 @@ func TestHeldWaitPredGone(t *testing.T) {
 		t.Fatalf("바퀴 전(지난 바퀴가 본 값): wait=%+v long=%v", w, long)
 	}
 	s.noSubmit("선행 사라짐", s.round())
+	if _, _, long := s.seen(); long || flagVal(arow("a1").F(atFlags), "hwe") == "" {
+		t.Fatalf("③ 사라진 바퀴: 정상 기다림 끝(hwe)부터 센다 — long=%v 16칸 %q", long, arow("a1").F(atFlags))
+	}
+	r := arow("a1")
+	wr(t, AT, strings.Join(r.Set(atFlags, flagPut(r.F(atFlags), "hwe", strconv.FormatInt(time.Now().Add(-95*time.Minute).Unix(), 10))), "\t")+"\n")
 	st, w, long := s.seen()
 	if s.hw() != "gone" || w != nil || !long || st != "감사 통과 — 선행 p2 착지 기다림(선행이 대기열에 없음)" {
 		t.Fatalf("③ 선행 사라짐: %q wait=%+v long=%v hw=%q", st, w, long, s.hw())

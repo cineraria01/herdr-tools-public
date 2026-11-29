@@ -80,9 +80,11 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	}
 	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, Batch: bat, Bg: hangBgWait(name, r.F(qAddr)), Live: live}
 	var wait *opsstate.WaitOn // 대기열이 세워 둔 정상 기다림 — 이 한 곳이 정한다(lane-long은 이 칸만 본다)
+	var ar Row                // 마지막 감사 차수 줄 — 정상 기다림이 끝난 때(aWaitEnd)도 여기서
 	if r.F(qAudit) == "auto" {
 		in.Aud = anote(name)
-		if k, p := aWaitOf(alast(name)); k == hwPred {
+		ar = alast(name)
+		if k, p := aWaitOf(ar); k == hwPred {
 			wait = &opsstate.WaitOn{Kind: opsstate.WaitPred, On: p}
 		}
 	}
@@ -97,6 +99,10 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	if x != nil && x.F(lsState) != "-" {
 		ln.LastEvent = strings.Join(strings.Fields(strings.ReplaceAll(x.F(lsState)+" "+x.F(lsSHA)+" "+x.F(lsMsg), " -", "")), " ")
 		if a, ok := stateClockAge(x.F(lsWhen), now); ok {
+			// 정상 기다림이었던 구간은 단계 나이에 넣지 않는다 — 풀린 뒤 완료부터 세면 보류 구간이 통째로 든다(ht-stall-after-hold)
+			if e := aWaitEnd(ar); isDigits(e) && now.Unix()-int64(atoi10(e)) < int64(a) {
+				a = int(now.Unix() - int64(atoi10(e)))
+			}
 			ln.StageAgeS = ptrI(a)
 		}
 		// 더 할 일 없음: 마지막 사건이 정리됨·착지이고 터미널이 살아 있지 않다(「?」 모름은 살아 있을 수 있어 끝남이 아니다)
