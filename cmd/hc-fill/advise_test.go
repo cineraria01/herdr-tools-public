@@ -64,11 +64,85 @@ func TestAdviseCollect(t *testing.T) {
 	if !strings.Contains(c.Evidence, "빈 자리 2(m 2)") || !strings.Contains(c.Evidence, "lane-a 작업 중(working)") {
 		t.Errorf("근거(m 자리 3·에이전트 1·레인 상한 2 → 2, w는 에이전트 기록 없음): %s", c.Evidence)
 	}
-	if b, ok := by["free-wait:lane-b"]; !ok || b.Sure != opsstate.SureJudge || b.Next[0] != "hc-fill edit lane-b --after - --why '선행 풀기(hc-fill advise)'" {
+	// lane-a·lane-b 지시문(b)이 없어 예약 모름 — 그대로 내되 확신에 「예약 모름」
+	if b, ok := by["free-wait:lane-b"]; !ok || b.Sure != opsstate.SureJudge+" · 예약 모름 — 같은 파일이면 못 푼다" || b.Next[0] != "hc-fill edit lane-b --after - --why '선행 풀기(hc-fill advise)'" {
 		t.Errorf("선행 대기: %+v", b)
 	}
 	if a.Fingerprint == "" {
 		t.Error("지문 없음")
+	}
+}
+
+// advPredFx: advFx의 대기열을 갈아 끼운다 — 줄마다 {이름, 선행(-면 w에 떠 있는 lane-a 자리), 지시문 본문, 먼저 띄움 칸}
+func advPredFx(t *testing.T, rows ...[4]string) map[string]opsstate.Item {
+	t.Helper()
+	advFx(t)
+	add := time.Now().Add(-3 * time.Hour).Format("2006-01-02T15:04")
+	var q []string
+	for i, r := range rows {
+		b := DATA + "/" + r[0] + ".md"
+		if err := os.WriteFile(b, []byte(r[2]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st, m, addr := "wait", "-", "-"
+		if r[1] == "-" {
+			st, m, addr = "up", "w", "w/t5"
+		}
+		q = append(q, strings.Join([]string{r[0], "app", b, r[1], "-", st, m, addr, "-", add, "-", "m/t1", "normal", r[3], "-", "-", "r" + itoa(int64(i+1))}, "\t"))
+	}
+	if err := os.WriteFile(Q, []byte(strings.Join(q, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]opsstate.Item{}
+	for _, it := range adviseNow(time.Now()).Items {
+		by[it.Key] = it
+	}
+	return by
+}
+
+// ht-advise-chain-overlap: 선행과 예약 파일이 겹치거나 --no-early인 대기 줄에는 「선행 풀기」를 권하지 않는다
+// (2026-11-29 t3yx ht-gocache-daily ← ht-nas-lifecycle 같은 파일, 2026-11-30 t5xr lf-e2e5·lf-e2e4 실측 의존)
+func TestAdviseFreeWaitPredReserve(t *testing.T) {
+	head := [4]string{"lane-a", "-", "파일: cmd/x.go\n", "-"}
+	for _, c := range []struct {
+		why, brief, early string
+		want              bool
+		noRes             bool
+	}{
+		{"같은 파일", "파일: cmd/x.go\n", "-", false, false},
+		{"다른 파일", "파일: cmd/y.go\n", "-", true, false},
+		{"예약 모름", "그냥 일\n", "-", true, true},
+		{"다른 파일 + --no-early", "파일: cmd/y.go\n", "no-early", false, false},
+	} {
+		by := advPredFx(t, head, [4]string{"lane-b", "lane-a", c.brief, c.early})
+		it, ok := by["free-wait:lane-b"]
+		if ok != c.want {
+			t.Errorf("%s: free-wait 있음 %v, 바람 %v — %+v", c.why, ok, c.want, it)
+			continue
+		}
+		if ok && strings.Contains(it.Sure, "예약 모름") != c.noRes {
+			t.Errorf("%s: 확신 %q", c.why, it.Sure)
+		}
+	}
+}
+
+// 사슬 세 줄이 한 파일을 함께 예약하면 chain 없음, 서로 다른 파일이면 있음, --no-early 마디는 다음 명령에서 빠진다
+func TestAdviseChainReserve(t *testing.T) {
+	head := [4]string{"lane-a", "-", "파일: cmd/x.go\n", "-"}
+	chain := func(f1, f2, f3, e3 string) map[string]opsstate.Item {
+		return advPredFx(t, head, [4]string{"lane-h", "lane-a", "파일: " + f1 + "\n", "-"},
+			[4]string{"lane-i", "lane-h", "파일: " + f2 + "\n", "-"}, [4]string{"lane-j", "lane-i", "파일: " + f3 + "\n", e3})
+	}
+	if it, ok := chain("cmd/x.go", "cmd/x.go", "cmd/x.go", "-")["chain:lane-h"]; ok {
+		t.Errorf("같은 파일 사슬인데 chain: %+v", it)
+	}
+	it, ok := chain("cmd/h.go", "cmd/i.go", "cmd/j.go", "-")["chain:lane-h"]
+	if !ok || len(it.Next) != 2 || it.Sure != opsstate.SureJudge {
+		t.Errorf("다른 파일 사슬: %v %+v", ok, it)
+	}
+	it, ok = chain("cmd/h.go", "cmd/i.go", "cmd/j.go", "no-early")["chain:lane-h"]
+	if !ok || len(it.Next) != 1 || !strings.Contains(it.Next[0], "lane-i") {
+		t.Errorf("--no-early 마디: %v %+v", ok, it)
 	}
 }
 

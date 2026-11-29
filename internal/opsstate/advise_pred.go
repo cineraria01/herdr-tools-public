@@ -6,6 +6,13 @@ package opsstate
 
 import "strings"
 
+// noRes: 예약을 모르는 선행·사슬 항목의 확신 꼬리 — 모름은 권하지 않음 쪽이 아니라 알리는 쪽(ht-advise-chain-overlap)
+const noRes = " · 예약 모름 — 같은 파일이면 못 푼다"
+
+// predStuck: 선행을 풀어도 못 뜨는 줄 — 예약 파일이 선행과 겹치거나 --no-early(선행 산출물 의존) — free-wait(선행)·chain을 내지 않는다.
+// 2026-11-29 지휘 t3yx(ht-gocache-daily ← ht-nas-lifecycle 같은 파일)·2026-11-30 t5xr(lf-e2e5 사슬 같은 파일, 실측 의존)
+func predStuck(w Wait) bool { return w.PredSame || w.NoEarly }
+
 // PredKey: Pred 열쇠 — 「이름@프로젝트」 꼴은 그대로, 아니면 기다리는 줄 프로젝트를 붙인다(같은 이름의 다른 프로젝트 줄과 섞지 않는다)
 func PredKey(a, proj string) string {
 	if strings.Contains(a, "@") {

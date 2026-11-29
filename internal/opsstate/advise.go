@@ -101,6 +101,9 @@ type Wait struct {
 	AgeS          *int     // 넣은 뒤 초(모르면 nil — 문턱을 적용하지 않는다)
 	After         []string // 선행(「이름」 또는 「이름@프로젝트」)
 	PredHold      bool     // 선행 때문에 띄울 차례가 아님 — 띄우기 바퀴의 선행 판정이 띄울 차례로 보지 않았다(아직·판정 못 함·기록 없음)
+	PredSame      bool     // 예약 파일(지시문 「파일:」·「쓰기:」)이 선행과 겹침 — 선행을 풀어도 겹침으로 다시 기다리거나 착지 충돌(ht-advise-chain-overlap)
+	PredNoRes     bool     // 이 줄이나 같은 프로젝트 선행 가운데 예약을 모르는 쪽이 있음(「파일:」 줄 없음·선행이 대기열에 없음)
+	NoEarly       bool     // --no-early: 선행의 산출물(착지한 판) 없이는 준비조차 못 하는 줄 — 선행을 풀 수 없다
 	Front         string   // 겹침 앞 레인
 	Behind        bool     // Front는 떠 있는 레인이 아니라 줄 차례가 앞선 겹침 대기 줄(overlap.tsv 6칸 「줄」)
 	Keys          []string // 겹치는 파일·폴더(overlap.tsv — 두 개까지만 적힌다)
@@ -207,8 +210,18 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			continue
 		}
 		var next []string
+		sure := SureJudge
 		for _, l := range path[1:] {
+			if predStuck(waitBy[l]) { // 같은 파일·산출물 의존으로 일부러 건 마디는 풀라고 하지 않는다
+				continue
+			}
+			if waitBy[l].PredNoRes {
+				sure = SureJudge + noRes
+			}
 			next = append(next, "hc-fill edit "+l+" --after - --why '사슬 풀기(hc-fill advise)'")
+		}
+		if len(next) == 0 {
+			continue
 		}
 		head := "선행 없음"
 		if len(w.After) > 0 {
@@ -218,7 +231,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			What:     fmt.Sprintf("한 줄 사슬: %s부터 %d줄이 하나씩만 돈다", w.Lane, len(path)),
 			Evidence: fmt.Sprintf("사슬 %d(%s) · %s · 빈 자리 %d(%s) · 코어 %d", len(path), strings.Join(path, " → "), head, n, ft, c),
 			Cost:     fmt.Sprintf("안 풀면: 사슬이 끝날 때까지(레인 %d개를 차례로 — 끝 예상 모름) 자리 %d개가 논다 · 풀면: 같은 파일을 고치는 줄이면 착지 때 rebase 충돌 풀이", len(path), n),
-			Next:     next, Sure: SureJudge})
+			Next:     next, Sure: sure})
 	}
 
 	// 대기 줄마다: 거절 · 겹침 · 선행(사슬 가운데 줄은 사슬 항목이 맡는다)
@@ -273,12 +286,18 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		case slices.ContainsFunc(w.After, func(a string) bool { return thenWait(f, a, w.Project) != "" }):
 			// 앞 레인 지시문에 이어 붙인 단계(--then)는 그 레인이 마저 하는 중 — 선행을 풀면 이어서 단계를 안 기다리고 뜬다(ht-advise-noise:
 			// 「선행이 대기열에 없음 → 풀 수 있음」을 지휘 넷이 받았다). 근거 글은 선행 단계(predStage)가 「… 이어서 단계 … 대기」로 보인다
+		case len(w.After) > 0 && predStuck(w):
+			// 풀어도 겹침으로 다시 기다리거나 착지 충돌, --no-early는 선행이 착지한 판이 있어야 준비된다 — 권고 자체가 틀린다
 		case len(w.After) > 0:
+			sure := SureJudge
+			if w.PredNoRes {
+				sure += noRes
+			}
 			add(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
 				What:     fmt.Sprintf("풀 수 있는 대기: %s(선행 %s)", w.Lane, strings.Join(w.After, ",")),
 				Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · 선행 %s", n, ft, w.Lane, age(w.AgeS), predStages(s, f, w)),
 				Cost:     "안 풀면: 선행 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: 선행의 산출물이 필요한 레인이면 못 푼다(지시문을 본다), 같은 파일이면 착지 때 rebase 충돌 풀이",
-				Next:     []string{"hc-fill edit " + w.Lane + " --after - --why '선행 풀기(hc-fill advise)'"}, Sure: SureJudge})
+				Next:     []string{"hc-fill edit " + w.Lane + " --after - --why '선행 풀기(hc-fill advise)'"}, Sure: sure})
 		}
 	}
 

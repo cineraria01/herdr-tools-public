@@ -72,7 +72,9 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	}
 	if a := dash(r.F(qAfter)); a != "-" {
 		w.After, w.PredHold = words(a), !inTurn(name, r.F(qRID)) // 띄울 차례는 띄우기 바퀴의 선행 판정 그대로(turn.go)
+		w.PredSame, w.PredNoRes = advisePredRes(p, r.F(qBrief), w.After)
 	}
+	w.NoEarly = rowMode(r) == mNoEarly
 	if x := lsFirst(DATA+"/overlap.tsv", name); x != nil {
 		w.Front, w.Behind = x.F(wtFront), x.F(wtQueue) == "줄"
 		switch k := x.F(wtKey); {
@@ -102,6 +104,49 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 		w.Pin, w.PinS = why, ptrI(int(max(0, now.Unix()-since)))
 	}
 	return w
+}
+
+// advisePredRes <프로젝트> <지시문> <선행들>: 예약 파일(「파일:」·「쓰기:」 — lkeys의 R, add 알림 claimNote와 같은 줄)이 같은 프로젝트
+// 선행의 예약과 겹치나(띄우기 겹침 판정과 같은 ovcmp 「예약」), 이 줄이나 그 선행 가운데 예약을 모르는(줄 없음·대기열에 없음) 쪽이 있나.
+// 다른 프로젝트 선행은 저장소가 달라 겹치지 않는다(ht-advise-chain-overlap)
+func advisePredRes(p, brief string, after []string) (same, unknown bool) {
+	res := func(b string) []Row {
+		var o []Row
+		for _, k := range lkeys(p, b) {
+			if k.F(kyKind) == "R" {
+				o = append(o, k)
+			}
+		}
+		return o
+	}
+	mine := res(brief)
+	unknown = len(mine) == 0
+	rows := qRows()
+	for _, a := range after {
+		n, ap, _ := strings.Cut(a, "@")
+		if ap != "" && ap != p {
+			continue
+		}
+		var theirs []Row
+		for _, r := range rows {
+			if r.F(qName) == n && r.F(qProj) == p {
+				theirs = res(r.F(qBrief))
+				break
+			}
+		}
+		if len(theirs) == 0 {
+			unknown = true
+			continue
+		}
+		var own []Row
+		for _, k := range theirs {
+			own = append(own, Row{n, "R", k.F(kyKey)})
+		}
+		for _, x := range ovcmp(own, mine) {
+			same = same || x.F(ovGrade) == "예약"
+		}
+	}
+	return same, unknown
 }
 
 // adviseKnown: 이미 사건으로 알렸고 지금도 떠 있는 열쇠(<DATA>/advise.tsv의 사라진 때 없는 줄) — opsstate.Facts.Known.
