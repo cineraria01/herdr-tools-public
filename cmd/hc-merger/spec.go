@@ -74,6 +74,7 @@ type specRow struct {
 	conflict, dispatchX bool   // 제목의 state=conflict · state=lost(띄우기 실패)
 	busy                bool   // 제목의 state=busy(그 기계 일꾼이 바빠 검증하지 않음)
 	gone                bool   // 이 바퀴에 끝내고 참조를 지움(frontsteady.go specKill) — 길은 없는 것으로 본다
+	fly                 bool   // 워커에서 착지 중인 맨 앞(원격 추측 아님 — landfly.go flyRow): 통과처럼 앞으로, 기계는 착지 기계
 	lost                string // 모름의 까닭(시간 넘김·안 뜸·못 띄움·준비 실패 — 일지 「직접 검증(추측 <까닭>)」, 모르면 빈 값)
 }
 
@@ -222,11 +223,15 @@ const (
 	specWaitFront                     // 맨 앞 추측이 도는 중 — 이 바퀴는 착지하지 않는다
 	specReject                        // 맨 앞 혼자가 검증 기계에서 시험 실패(묶음 실패 뒤 혼자 추측 — specCulpritWhy, 두 기계 — specfront.go) — 착지 없이 반송
 	specShrink                        // 묶음 맨 앞이 검증 기계에서 시험 실패 — 착지 없이 마지막을 빼고 다시(specfront.go)
+	specFly                           // 맨 앞이 워커에서 착지 중 — 뒤 무리만 챙기고 착지·반송 판단은 없다(landfly.go)
 )
 
 func specFront(st []specStep) specDecision {
 	if len(st) == 0 || st[0].row == nil {
 		return specLand
+	}
+	if st[0].row.fly {
+		return specFly
 	}
 	switch st[0].row.state {
 	case specPass:
@@ -237,11 +242,11 @@ func specFront(st []specStep) specDecision {
 	return specLand
 }
 
-// specBusy: 도는 중인 추측이 있는 기계(길 위든 아니든 — 끝날 때까지 그 기계를 쓰지 않는다)
+// specBusy: 도는 중인 추측이 있는 기계(길 위든 아니든 — 끝날 때까지 그 기계를 쓰지 않는다)와 맨 앞을 착지 중인 기계
 func specBusy(rows []specRow) map[string]bool {
 	b := map[string]bool{}
 	for _, r := range rows {
-		if r.state == specRun {
+		if r.state == specRun || r.fly {
 			b[r.machine] = true
 		}
 	}

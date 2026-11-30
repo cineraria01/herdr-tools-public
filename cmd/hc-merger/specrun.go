@@ -69,14 +69,14 @@ func (m *M) spec() (specDecision, string) {
 func (m *M) specDecide() (specDecision, string) {
 	m.vw, m.wre, m.sfid, m.landOff, m.sided = vwhy{why: "모름"}, "", "", landOff{}, false
 	c, ok := m.specLoad()
-	if ok {
-		m.vers = c.vers // 착지 실행 기계 후보(landon.go)
-	} else {
+	if !ok {
 		if m.vw.why == "모름" {
 			m.vw.why = "추측 참조 못 읽음"
 		}
 		return specLand, ""
 	}
+	m.vers = c.vers // 착지 실행 기계 후보(landon.go)
+	m.flyRow(c)     // 착지 중 바퀴 — 맨 앞 자리는 그 착지의 후보(landfly.go)
 	groups := m.specGroups()
 	now := time.Now().Unix()
 	m.specDead(c, groups, now) // 일꾼이 죽었다고 확신하는 도는 추측은 상한을 기다리지 않고 모름(specdead.go)

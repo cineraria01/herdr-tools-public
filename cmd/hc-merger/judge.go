@@ -216,41 +216,13 @@ func (m *M) proof(id string) tri.State {
 
 // recover: 일지가 있으면(앞 실행이 끊김) 먼저 정리. true 정리함(새로 골라도 됨) · false 원격을 못 봐 쉼
 func (m *M) recover() bool {
-	b, err := os.ReadFile(m.mj + "/cur")
-	if errors.Is(err, os.ErrNotExist) {
+	jC, _, has, ok := m.jload()
+	if !has {
 		return true
 	}
-	head, rest, nl := strings.Cut(string(b), "\n")
-	if err != nil || !nl {
-		die("merger: 일지를 읽지 못했다: %s/cur", m.mj)
-	}
-	hf := strings.Fields(head)
-	for len(hf) < 3 {
-		hf = append(hf, "")
-	}
-	m.br = hf[0]
-	jC := hf[2]
-	if len(strings.Fields(head)) > 3 {
-		jC = strings.Join(strings.Fields(head)[2:], " ")
-	}
-	m.b = nil
-	for _, line := range strings.Split(rest, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 {
-			continue
-		}
-		for len(f) < 4 {
-			f = append(f, "")
-		}
-		e := entry{q: f[0], s: f[1], l: f[2], m: strings.Join(f[3:], " ")}
-		mt, ok := readMeta(strings.TrimPrefix(e.m, "-"), e.s)
-		if !ok {
-			fmt.Fprintf(os.Stderr, "hc-lane merger: 끊긴 앞 실행의 제출 기록(%s)을 읽지 못했다 — 일지를 두고 다음 바퀴에\n", e.l)
-			m.mer = true
-			return false
-		}
-		e.d, e.v, e.p = mt.id, mt.verdict, mt.patch // 일지(cur)에 없는 판정·patch-id는 제출 기록에서 되살린다(R-C06 — 옛 cur 꼴 그대로)
-		m.b = append(m.b, e)
+	if !ok {
+		m.mer = true
+		return false
 	}
 	why := "앞 병합기 실행이 넣었음"
 	if len(m.b) > 1 {
@@ -316,6 +288,47 @@ func (m *M) recover() bool {
 	}
 	m.mq = "x" // 이 바퀴에 일을 했다(--once가 이어 돈다)
 	return true
+}
+
+// jload: 일지(cur)를 후보 가지(m.br)·담긴 제출(m.b)로 읽고 후보 첫 커밋 칸(jC)과 기준(jB)을 돌려준다. 없으면 has=false, 제출 기록을
+// 못 읽으면 ok=false(일지를 두고 다음 바퀴에). 끊긴 앞 실행 정리(recover)와 착지 중 바퀴(landfly.go flyLoad)가 같은 읽기
+func (m *M) jload() (jC, jB string, has, ok bool) {
+	b, err := os.ReadFile(m.mj + "/cur")
+	if errors.Is(err, os.ErrNotExist) {
+		return "", "", false, true
+	}
+	head, rest, nl := strings.Cut(string(b), "\n")
+	if err != nil || !nl {
+		die("merger: 일지를 읽지 못했다: %s/cur", m.mj)
+	}
+	hf := strings.Fields(head)
+	for len(hf) < 3 {
+		hf = append(hf, "")
+	}
+	m.br, jB, jC = hf[0], hf[1], hf[2]
+	if len(strings.Fields(head)) > 3 {
+		jC = strings.Join(strings.Fields(head)[2:], " ")
+	}
+	m.b = nil
+	for _, line := range strings.Split(rest, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		for len(f) < 4 {
+			f = append(f, "")
+		}
+		e := entry{q: f[0], s: f[1], l: f[2], m: strings.Join(f[3:], " ")}
+		mt, ok := readMeta(strings.TrimPrefix(e.m, "-"), e.s)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "hc-lane merger: 끊긴 앞 실행의 제출 기록(%s)을 읽지 못했다 — 일지를 두고 다음 바퀴에\n", e.l)
+			return jC, jB, true, false
+		}
+		e.d, e.v, e.p = mt.id, mt.verdict, mt.patch // 일지(cur)에 없는 판정·patch-id는 제출 기록에서 되살린다(R-C06 — 옛 cur 꼴 그대로)
+		e.ow, e.owr = mt.owner, mt.ownerRun
+		m.b = append(m.b, e)
+	}
+	return jC, jB, true, true
 }
 
 // doneAll: 담긴 제출을 모두 완료. 망 오류면 false(일지를 두고 다음 바퀴에)

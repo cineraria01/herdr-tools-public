@@ -19,6 +19,8 @@ import (
 //     병합기 쪽 길은 같다). --cwd가 없으면 hc 자신의 실패. get <기계>/land-…은 fakeHcIdle(없으면 not_found = 끝남)
 //   - LANDRUN_OLD=<폴더 이름>: 그 기계 hc-lane은 --land-run을 모르는 옛 판(「알 수 없는 인자」 종료 1, 결과 파일 없음)
 //   - LAND_STEAL=1: 워커 착지가 push 직전에 차례 참조가 지워진다(병합기가 그 실행을 끊긴 것으로 보고 치운 것과 같다)
+//   - LAND_HOLD=<폴더 이름>: 그 기계 착지는 띄우기만 하고(터미널 살아 있음 — get-land-…) 명령은 $IDLEDIR/held.args에 둔다 — 시험이
+//     release로 돌리거나 vanish로 결과 없이 끝낸다(landawait_test.go — 진짜 hc run --bg처럼 곧 돌아온다)
 //   - LAND_VANISH=<폴더 이름>: 그 기계의 land 터미널이 결과 없이 사라진다(밖에서 SIGTERM — ht-land-offload-lost). LAND_VANISH_AFTER=1이면
 //     착지(push)까지 한 뒤 결과 파일 없이 사라진다
 func landFx(t *testing.T) (*sfx, func() []string) {
@@ -54,10 +56,13 @@ exec %q "$@"
 if [ "$1" = run ]; then
   case " $* " in *" --name land-"*)
     shift
-    cwd=
-    while [ $# -gt 0 ]; do case "$1" in --cwd|--on|--name|--label) [ "$1" = --cwd ] && cwd=$2; shift 2;; --*) shift;; *) break;; esac; done
+    cwd= name=
+    while [ $# -gt 0 ]; do case "$1" in --cwd|--on|--name|--label) [ "$1" = --cwd ] && cwd=$2; [ "$1" = --name ] && name=$2; shift 2;; --*) shift;; *) break;; esac; done
     cd "$cwd" 2>/dev/null || { echo '{"error":{"kind":"spawn_failed","message":"no such cwd"}}' >&2; exit 1; }
-    if [ "$LAND_VANISH" = "$(basename "$cwd")" ]; then
+    if [ "$LAND_HOLD" = "$(basename "$cwd")" ]; then
+      printf '%%s\0' "$@" >"$IDLEDIR/held.args"; echo "$cwd" >"$IDLEDIR/held.cwd"; echo "$name" >>"$IDLEDIR/held.log"
+      printf '{"address":"x/t9","state":"live","cwd":"/x","name":"%%s","status":"working","pid":1,"created_ms":1}\n' "$name" >"$IDLEDIR/get-$name"
+    elif [ "$LAND_VANISH" = "$(basename "$cwd")" ]; then
       [ -n "$LAND_VANISH_AFTER" ] && "$@" >/dev/null 2>&1
       rm -f "$cwd".land-wt/*.rc
     else

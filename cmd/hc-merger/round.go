@@ -50,6 +50,7 @@ type M struct {
 	capTo                           int        // 추측 실패로 줄일 묶음 크기(0이면 하나 빼기 — 앞 무리로 범인을 가르면 그 앞, culprit.go)
 	steady                                     // 맨 앞을 흔들지 않기(frontsteady.go)
 	landOff                                    // 착지 실행 기계(landon.go)
+	fly                             *flight    // 워커에 맡긴 착지가 판정 전(착지 중 — landfly.go), 아니면 nil
 	recM                                       // 상태 한 장(staterec.go)
 	stackM                                     // 쌓인 제출(stack.go)
 }
@@ -320,7 +321,7 @@ func (m *M) round() {
 		m.defer_("후보 작업 트리 정리 실패")
 		return
 	}
-	if !m.recover() {
+	if m.flyLoad(); m.fly == nil && !m.recover() { // 워커에 맡긴 착지가 판정 전이면 일지를 그대로 둔다(landfly.go)
 		return
 	}
 	m.fretry()
@@ -342,7 +343,9 @@ func (m *M) round() {
 		m.mer = true
 		return
 	}
-	m.landUnmark() // 일지를 정리한 뒤라 이 병합기는 착지 중이 아니다(landing.go)
+	if m.fly == nil {
+		m.landUnmark() // 일지를 정리한 뒤라 이 병합기는 착지 중이 아니다(landing.go)
+	}
 	// 제출 기록(레인이 같은 push로 올림)을 한 번에 받는다. 못 받으면 이 바퀴는 쉰다
 	if strings.Contains(m.qs, "refs/merge-queue-meta/") {
 		if fetchr(true, "-q", "origin", "+refs/merge-queue-meta/*:refs/hc-merger/meta/*") != 0 {
@@ -351,11 +354,18 @@ func (m *M) round() {
 			return
 		}
 	}
+	if m.fly != nil && m.flyTick() { // 착지 중 — 결과를 한 번 읽는다. 끝났거나 끊겼으면 판정까지 하고 이 바퀴는 끝(landfly.go)
+		return
+	}
 	if m.resolveTick() { // 병합 쪽 풀이(resolve.go) — 반송·다시 넣기로 큐를 바꿨으면 새 목록으로 바로 다음 바퀴
 		m.mq = "x"
 		return
 	}
 	m.prescan() // 줄 전체를 지금 기준과 견줘 실제 rebase로도 충돌하는 것을 차례 전에 반송(prescan.go)
+	if m.fly != nil {
+		m.landBehind() // 착지 중 바퀴 — 맨 앞은 그대로 두고 그 착지 후보를 부모로 뒤 무리 추측·미리 줄(landfly.go)
+		return
+	}
 	if !m.pickBatch() {
 		if m.mq == "" && !m.mer {
 			m.specIdle()
@@ -466,37 +476,7 @@ func (m *M) round() {
 		}
 		return
 	}
-	labs := make([]string, len(m.b))
-	for i, e := range m.b {
-		labs[i] = e.l
-	}
-	m.mlab = strings.Join(labs, "+")
-	more := ""
-	if len(m.b) > 1 {
-		more = fmt.Sprintf(", 묶음 %d", len(m.b))
-	}
-	m.landMark()
-	fmt.Printf("hc-lane merger: 착지 시작 — %s (기준 %s%s)\n", m.mlab, first8(m.B), more)
-	m.mbn, m.ls0 = fmt.Sprint(len(m.b)), time.Now().Unix()
-	// 상주 부모가 끝났으면 새 착지를 시작하지 않는다. 이미 시작한 착지의 결과는 다음 병합기가 일지로 수거한다
-	if !m.parentAlive() || !m.landPrep() {
-		return
-	}
-	lrc := m.landExec() // 병합기 기계 또는 고른 워커(landon.go)
-	if lrc == rcLost || !m.parentAlive() {
-		return
-	}
-	if lrc == rcNotRun { // 명령은 안 돌았다 — 후보만 치우고 큐는 그대로 쉰다(이어지면 deferNote가 막힘 사건)
-		if m.fin() {
-			// 까닭은 바퀴마다 같은 글(로그 경로처럼 바뀌는 값을 넣지 않는다 — deferNote가 같은 까닭으로 센다)
-			m.defer_("준비 훅·착지를 띄우지 못했다(모름 — 명령은 안 돎: 고아 기록·시작 시각을 확정 못 함 또는 실행 파일 없음, 자세한 것은 착지 로그)")
-		}
-		return
-	}
-	m.lr = fmt.Sprint(lrc)
-	m.ls1 = time.Now().Unix()
-	tail5(m.lgf)
-	m.judge()
+	m.landGo() // 착지 시작 → 판정(landfly.go)
 }
 
 // filterBatch: 묶음 뒤쪽(2번째부터)에서 맨 앞이 될 때 따로 처리할 것을 뺀다 — 이미 든 것·없는 착지 스크립트를 들이는 것·

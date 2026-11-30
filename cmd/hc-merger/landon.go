@@ -43,6 +43,7 @@ const (
 	jLandOn      = "착지 실행"                // 일지 결과 칸 — 착지를 돌릴 기계를 정함
 	rcLandRunNot = 70                     // --land-run: 착지를 시작하지 못함(받기·차례 바뀜·작업 트리) — 병합기는 워커가 죽은 것과 같게
 	rcLost       = -2                     // landExec: 맡긴 워커가 죽어 일지로 판정했다(또는 병합기 기계 명령 없음으로 쉼 — runLocal) — 바퀴는 여기서 끝(round)
+	rcFly        = -3                     // landExec: 워커에 맡긴 착지가 도는 중 — 판정은 다음 바퀴들이 결과를 읽어서(landfly.go)
 	localTag     = "병합기 기계 · "            // 일지 까닭의 머리 — 병합기 기계에서 돌림(--why가 가른다)
 	lostNoCmd    = "준비 훅 명령 없음"           // landParse: 워커의 준비 훅이 127(그 기계에 도구 없음) — 끊김 길 + 사건 한 번
 )
@@ -342,15 +343,21 @@ func (m *M) landExec() int {
 	}
 	rc, lost := m.runRemote(v)
 	if lost == "" {
-		return rc
+		return rc // rcFly면 착지 중 — 다음 바퀴들이 결과를 읽는다(landfly.go)
 	}
-	m.landDeadAdd(v.Machine)
+	return m.landLost(v.Machine, lost)
+}
+
+// landLost: 맡긴 워커 mach가 죽음(까닭 lost) — 이 맨 앞의 착지 후보에서 그 기계를 빼고 차례를 치운 뒤 일지로 판정한다(rcLost).
+// 바퀴 안에서 기다린 착지(landExec)와 착지 중 바퀴가 읽은 결과(landfly.go flyTick)가 같은 길
+func (m *M) landLost(mach, lost string) int {
+	m.landDeadAdd(mach)
 	if strings.HasPrefix(lost, lostNoCmd) { // 되풀이해도 같은 까닭 — 운영 사건 한 번(그 기계·맨 앞 제출마다 열쇠)
 		reportBlockedKey(fmt.Sprintf("병합기 맨 앞 %s 착지 — %s 에서 %s — 그 기계를 이 제출의 착지 후보에서 빼고 다른 워커로(그 기계 셸 환경 ~/.zshrc의 PATH에 그 도구를)",
-			m.b[0].l, v.Machine, lost), "hc-merger-land-nocmd:"+v.Machine+":"+m.b[0].s)
+			m.b[0].l, mach, lost), "hc-merger-land-nocmd:"+mach+":"+m.b[0].s)
 	}
 	m.ls1 = time.Now().Unix()
-	m.jround(jLandOn, fmt.Sprintf("%s 착지 실행 끊김(%s) — 일지로 판정하고 다음 바퀴에 다른 워커로", v.Machine, lost), ", 로그 "+m.lgf)
+	m.jround(jLandOn, fmt.Sprintf("%s 착지 실행 끊김(%s) — 일지로 판정하고 다음 바퀴에 다른 워커로", mach, lost), ", 로그 "+m.lgf)
 	if !m.unclaim(m.lclaim) { // 차례를 못 지움 — 그 실행이 아직 넣을 수 있다. 일지를 두고 다음 바퀴에(landPrep이 기다리거나 치운 뒤 recover)
 		m.mer, m.mq = true, ""
 		return rcLost
@@ -445,7 +452,7 @@ func (m *M) runRemote(v verified.Verifier) (int, string) {
 	env := m.landEnv(lf, m.ex+" :"+ref+" --force-with-lease="+ref+":"+cm, parts)
 	// 추측 일꾼과 같은 꼴(hc run --bg --rm — hc exec는 600초가 상한이라 긴 착지를 못 기다린다). 결과는 그 기계 파일 <클론>.land-wt/<차례 12>.rc
 	dir := v.Path + ".land-wt"
-	res, lg := dir+"/"+cm[:12]+".rc", dir+"/"+cm[:12]+".log"
+	res := dir + "/" + cm[:12] + ".rc"
 	// HERDR_LAND_PHASE: 착지 안쪽 단계 한 줄(착지 스크립트가 덮어씀 — 병합기가 진행을 잴 때 함께 읽는다, staterec.go)
 	args := append([]string{"run", "--bg", "--json", "--no-parent", "--rm", "--on", v.Machine, "--name", "land-" + cm[:8],
 		"--label", "hc-merger-land=1", "--cwd", v.Path, "env", "HC_MERGER_LAND_DIR=" + dir, "HC_MERGER_LAND_RESULT=" + res,
@@ -456,12 +463,29 @@ func (m *M) runRemote(v verified.Verifier) (int, string) {
 		fmt.Fprintf(lf, "hc-lane merger: 워커에 착지를 띄우지 못했다(종료 %d): %s\n", rc, strings.TrimSpace(e))
 		return 0, "못 띄움"
 	}
-	stop := m.stLandRemote(v.Machine, cm) // 기다리는 동안 상태 한 장을 이어 씀(staterec.go)
+	if m.landAsync() { // 결과를 한 번만 읽고(곧 끝났으면 지금처럼 판정), 아니면 착지 중으로 적고 바퀴를 끝낸다(landfly.go)
+		if rc, lost, st := landStep(v.Machine, cm, res); st == stepDone {
+			return m.landFinish(v.Machine, cm, v.Path, rc, lost)
+		}
+		m.flySave(&flight{cm: cm, mach: v.Machine, path: v.Path, t0: time.Now().Unix(), lgf: m.lgf, why: m.vw.why})
+		m.stLandFly()
+		return rcFly, ""
+	}
+	stop := m.stLandRemote(v.Machine, cm) // 옛 길(손잡이 merger_land_async 0) — 바퀴 안에서 기다리며 상태 한 장을 이어 씀(staterec.go)
 	rc, lost := landAwait(v.Machine, cm, res)
 	stop()
-	landLogTail(lf, v.Machine, lg)
+	return m.landFinish(v.Machine, cm, v.Path, rc, lost)
+}
+
+// landFinish: 워커 착지가 끝났거나 끊겼다 — 그 로그 끝을 병합기 착지 로그 뒤에 붙이고, 끝났으면(lost 없음) 차례를 치운다(실패로
+// 끝난 실행의 차례 — 못 지우면 다음 바퀴 landPrep이 끝남을 보고 치운다)
+func (m *M) landFinish(mach, cm, path string, rc int, lost string) (int, string) {
+	if lf, err := os.OpenFile(m.lgf, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666); err == nil {
+		landLogTail(lf, mach, path+".land-wt/"+cm[:12]+".log")
+		lf.Close()
+	}
 	if lost == "" {
-		m.unclaim(cm) // 실패로 끝난 실행의 차례 — 못 지우면 다음 바퀴 landPrep이 끝남을 보고 치운다
+		m.unclaim(cm)
 	}
 	return rc, lost
 }
@@ -482,38 +506,56 @@ var (
 	landMiss = 20
 )
 
-// landAwait: 워커 착지의 결과 파일을 짧은 hc exec로 읽어 기다린다. 착지 종료 코드, 또는 lost 까닭(시작 못 함·결과 없이 끝남·닿지 않음·살아 있음 모름·
-// 시간 넘김 — landWait)
+// landAwait: 워커 착지의 결과를 바퀴 안에서 기다린다(옛 길 — 손잡이 merger_land_async 0). 착지 종료 코드, 또는 lost 까닭(landStep의
+// 끝남 까닭 · 못 읽음이 landMiss번 이어짐 · 시간 넘김 — landWait)
 func landAwait(mach, cm, res string) (int, string) {
 	end := time.Now().Add(time.Duration(landWait()) * time.Second)
 	for miss := 0; ; time.Sleep(landPoll) {
-		r, ok := landResult(mach, res)
-		switch {
-		case !ok:
+		rc, lost, st := landStep(mach, cm, res)
+		switch st {
+		case stepDone:
+			return rc, lost
+		case stepMiss:
 			if miss++; miss >= landMiss {
-				return 0, "닿지 않음"
+				return 0, lost
 			}
-		case r != "":
-			return landParse(r)
 		default:
-			switch landLive(mach, cm) {
-			case idIdle: // 터미널이 끝났는데 결과가 없다 — 그사이 적었을 수 있어 한 번 더
-				if r, ok := landResult(mach, res); ok && r != "" {
-					return landParse(r)
-				}
-				return 0, "결과 없이 끝남"
-			case idUnknown: // 살아 있는지 못 읽음이 이어지면 결과 못 읽음과 같이 끊김(차례 lease가 두 번 넣기를 막는다)
-				if miss++; miss >= landMiss {
-					return 0, "살아 있음 모름"
-				}
-			default:
-				miss = 0
-			}
+			miss = 0
 		}
 		if time.Now().After(end) {
 			return 0, "시간 넘김"
 		}
 	}
+}
+
+// landStep 결과: 끝남(종료 코드 또는 lost 까닭 — 시작 못 함·결과 없이 끝남) · 도는 중 · 못 읽음(까닭 — 이어지면 끊김)
+const (
+	stepDone = iota
+	stepRun
+	stepMiss
+)
+
+// landStep: 워커 착지 결과 파일을 짧은 hc exec로 한 번 읽는다 — 바퀴 안 기다림(landAwait)과 착지 중 바퀴(landfly.go flyTick)가 같은 판정
+func landStep(mach, cm, res string) (int, string, int) {
+	r, ok := landResult(mach, res)
+	switch {
+	case !ok:
+		return 0, "닿지 않음", stepMiss
+	case r != "":
+		rc, lost := landParse(r)
+		return rc, lost, stepDone
+	}
+	switch landLive(mach, cm) {
+	case idIdle: // 터미널이 끝났는데 결과가 없다 — 그사이 적었을 수 있어 한 번 더
+		if r, ok := landResult(mach, res); ok && r != "" {
+			rc, lost := landParse(r)
+			return rc, lost, stepDone
+		}
+		return 0, "결과 없이 끝남", stepDone
+	case idUnknown: // 살아 있는지 못 읽음이 이어지면 결과 못 읽음과 같이 끊김(차례 lease가 두 번 넣기를 막는다)
+		return 0, "살아 있음 모름", stepMiss
+	}
+	return 0, "", stepRun
 }
 
 // landParse: 결과 파일 — 「<종료>」(착지가 돌았다) 또는 「nostart <종료>」(시작 못 함 → lost)

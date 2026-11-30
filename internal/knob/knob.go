@@ -187,6 +187,8 @@ var Defs = []Def{
 	{Name: "merger_busy_max", Tool: "hc-merger", Default: "2", Min: 0, Max: 20, Unit: "번", Remote: true, Desc: "같은 맨 앞의 바쁨이 이만큼 넘으면 다시 고르지 않음 — 착지 실행 워커의 끊김도 같은 상한(HC_LANE_SPEC_BUSY_MAX)"},
 	// ht-merger-land-offload(2026-11-26): 직접 검증 착지(준비 훅·hc-lane land·착지 스크립트)를 병합기 기계 대신 워커에서
 	{Name: "merger_land_on", Tool: "hc-merger", Default: "auto", List: true, Unit: "기계", Remote: true, Desc: "직접 검증 착지를 돌릴 기계 — auto(추측과 같은 고르기: 검증 0인 워커를 검증 기계 목록 차례로, 모두 검증 중이면 병합기 기계) · local(병합기 기계) · 기계 목록(쉼표, 사람이 덮어씀 — 그 안에서만)(HC_LANE_MERGER_LAND_ON)"},
+	// ht-merger-round-live(2026-12-01): 워커 착지를 바퀴 밖에서 기다림 — 옛 동기 길과 이 손잡이는 2026-12-15에 지운다
+	{Name: "merger_land_async", Tool: "hc-merger", Default: "1", Enum: []string{"0", "1"}, Remote: true, Desc: "워커 착지가 도는 동안에도 바퀴가 돎 — 풀이 잇기·줄 미리 훑기·뒤 제출 추측(착지 후보를 부모로)·미리 줄(0이면 옛 길: 바퀴 안에서 착지가 끝날 때까지 기다림, 2026-12-15 지움, HC_LANE_MERGER_LAND_ASYNC)"},
 	// ht-merger-shards(2026-11-26): 맨 앞 추측 하나를 검증 기계 여럿에 나눠 — 검증 스크립트가 HERDR_VERIFY_SHARD 계약을 따르는 저장소만 켠다
 	{Name: "merger_shards", Tool: "hc-merger", Default: "1", Min: 1, Max: 8, Unit: "몫", Remote: true, Desc: "맨 앞 추측을 이만큼의 서로 다른 검증 기계에 몫(HERDR_VERIFY_SHARD=i/K)으로 나눠 돌리고 한 기계에서 마무리(1이면 끔 — 지금 그대로, docs/hc-lane/merger-spec-verify.md 「나눠 돌리기」, HC_LANE_MERGER_SHARDS)"},
 	// ht-merger-gate-slot(2026-11-26): 병합 검증 우선 자리 — 그 검증 기계에서는 병합 검증이 레인 검증 잠금·부하를 기다리지 않는다

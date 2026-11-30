@@ -217,7 +217,7 @@ func (m *M) stEnd(rc int) {
 	m.rs.mu.Lock()
 	set, ph, q := m.rs.set, m.rs.cur.Phase, m.rs.queue
 	m.rs.mu.Unlock()
-	landed := ph == mergerstate.Land || ph == mergerstate.LandOn
+	landed := (ph == mergerstate.Land || ph == mergerstate.LandOn) && m.fly == nil // 착지 중(landfly.go)이면 land-on 그대로
 	if set && !landed {
 		return
 	}

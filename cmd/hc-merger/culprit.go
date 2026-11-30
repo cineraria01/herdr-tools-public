@@ -60,7 +60,7 @@ func (m *M) culpritPar() bool {
 // parCap: 이 바퀴가 앞 무리를 함께 가르는 바퀴인가. 착지 스크립트 저장소는 옆으로 빼기(손잡이 aside)가 켜졌을 때만 — 추측 실패를
 // 반송 근거가 아니라 차례 근거로 쓴다(범인은 반송하지 않고 혼자 착지 검증으로, frontsteady.go B)
 func (m *M) parCap(disp bool) bool {
-	return disp && (m.hb == "" || m.sideline()) && len(m.b) >= 2 && m.capN() > 0 && m.culpritPar()
+	return disp && m.fly == nil && (m.hb == "" || m.sideline()) && len(m.b) >= 2 && m.capN() > 0 && m.culpritPar() // 착지 중인 맨 앞은 가르지 않는다(landfly.go)
 }
 
 func rowOf(c *specCtx, id string) *specRow {
@@ -291,7 +291,7 @@ func prefixKeep(c *specCtx, ps []prefix) []specStep {
 // 아이디는 다음 바퀴 맨 앞이 혼자일 때의 무리(기준 트리 + 맨 앞)와 같아, 그 바퀴 specWalk가 결과를 그대로 읽는다. 기계가 없거나 바쁘거나
 // 이미 그 추측이 있으면 아무것도 안 한다(지금 그대로)
 func (m *M) specSolo(c *specCtx, busy map[string]bool, now int64, disp bool) {
-	if m.capN() == 0 || len(m.b) < 2 {
+	if m.capN() == 0 || len(m.b) < 2 || m.fly != nil { // 착지 중인 맨 앞의 혼자는 짓지 않는다(landfly.go)
 		return
 	}
 	g := newGroup(m.b[:1])
