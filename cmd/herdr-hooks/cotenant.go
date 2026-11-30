@@ -363,11 +363,25 @@ func (g *cg) gitRun(env []string, stdin string, args ...string) (string, int) {
 	return out, rc
 }
 
+// gitRunE: 가드의 git은 모두 여기를 지난다. 환경은 가드가 정한다 — 이 프로세스 환경에서 GIT_로 시작하는 이름을 모두 빼고
+// 가드의 값(env)만 얹는다. 저장소는 가드가 -C로 준 폴더에서 git이 스스로 찾는다. 호출자(에이전트·그 에이전트를 띄운 도구)의
+// GIT_CEILING_DIRECTORIES가 그 찾기를 끊어 혼자인 트리의 쓰기를 모두 막았고(2026-12-01 형식 검증 도구), GIT_DIR·GIT_WORK_TREE는
+// 엉뚱한 트리로 판정해 남의 파일을 통과시켰다. git(1) ENVIRONMENT의 저장소·경로 표기·속성·설정 변수(GIT_DIR·GIT_WORK_TREE·
+// GIT_COMMON_DIR·GIT_INDEX_FILE·GIT_CEILING_DIRECTORIES·GIT_DISCOVERY_ACROSS_FILESYSTEM·GIT_*_PATHSPECS·GIT_ATTR_SOURCE·
+// GIT_CONFIG_* 등)가 모두 GIT_ 이름이라, 이름을 하나씩 적지 않고 이름 공간째 뺀다(ht-guard-git-ceiling)
 func (g *cg) gitRunE(env []string, stdin string, args ...string) (string, string, int) {
-	if env != nil {
-		env = append(os.Environ(), env...)
+	return hookRun(append([]string{"git"}, args...), 0, gitEnv(env), stdin, g.git, args...)
+}
+
+// gitEnv: os.Environ()에서 GIT_* 를 뺀 것 + extra
+func gitEnv(extra []string) []string {
+	var e []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			e = append(e, kv)
+		}
 	}
-	return hookRun(append([]string{"git"}, args...), 0, env, stdin, g.git, args...)
+	return append(e, extra...)
 }
 
 // gitFail: 판정에 쓸 git이 실패·시간 넘김 — 모르니 막는다
@@ -394,7 +408,8 @@ func (g *cg) tree(dir string) bool {
 	}
 	if rc == 128 && strings.Contains(errOut, "fatal: not a git repository") {
 		if m := gitMarker(dir); m != "" {
-			g.block(m + " 이 있는데 git이 저장소로 열지 못했다(읽을 수 없음·끊긴 gitfile 등). 작업 트리인지 판정할 수 없어 막았다. 사람에게 알려라.")
+			why, _, _ := strings.Cut(strings.TrimSpace(errOut), "\n")
+			g.block(m + " 이 있는데 git이 저장소로 열지 못했다(읽을 수 없음·끊긴 gitfile 등 — git: " + why + "). 작업 트리인지 판정할 수 없어 막았다. 사람에게 알려라.")
 		}
 		return false
 	}
