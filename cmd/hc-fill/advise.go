@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/events"
+	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/journal"
 	"herdr-tools/internal/opsstate"
@@ -102,7 +103,21 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	if why, since := pinOf(name, r.F(qRID)); why != "" && since > 0 {
 		w.Pin, w.PinS = why, ptrI(int(max(0, now.Unix()-since)))
 	}
+	w.WhyS = whyAge(name, r.F(qRID), w.AgeKind(), now) // 까닭 나이(turn.go whysince.tsv) — 지금 종류와 같은 기록만
 	return w
+}
+
+// nudgeAges <지금>: 레인마다 마지막 nudge 뒤 초(nudge.tsv — 대기열·지휘 누가 했든) — opsstate.Facts.Nudged(끝났는데 보고 없음의 단계)
+func nudgeAges(now time.Time) map[string]int {
+	o := map[string]int{}
+	for _, r := range readRows(DATA + "/nudge.tsv") {
+		if v, err := strconv.ParseInt(r.F(nuAt), 10, 64); err == nil && now.Unix() >= v {
+			if a, ok := o[r.F(nuLane)]; !ok || int(now.Unix()-v) < a {
+				o[r.F(nuLane)] = int(now.Unix() - v)
+			}
+		}
+	}
+	return o
 }
 
 // adviseMoving <대기열 줄> <last.tsv 줄> <터미널 상태> <터미널 cwd> <다시 맞춤 장부> <지금>: 막힘 단계 레인이 막힘 뒤 움직이는 까닭 —
@@ -279,12 +294,77 @@ func adviseRoute(fresh []opsstate.Item) (owners []string, byOwner map[string][]o
 }
 
 // adviseKey <한 사건의 항목>: 조치 방식 운영 에이전트가 다 맡을 항목이면 키(지휘에는 묶음 — coord-digest, 지휘 watch의 digest.go가
-// 이 키 머리로 가른다), 아니면 빈 값. 사건마다 따로 본다(주인 사건·모두에게 사건 — 감사 atp2vpf 낮음 1)
-func adviseKey(its []opsstate.Item, now time.Time) string {
-	if adviseAgentTakes(its) {
-		return events.AdviseAgentKey + strconv.FormatInt(now.Unix(), 10)
+// 이 키 머리로 가른다), 아니면 빈 값. 사건마다 따로 본다(주인 사건·모두에게 사건 — 감사 atp2vpf 낮음 1). 키 끝에 받는 쪽(주인 주소·
+// 「rep-<프로젝트>」)을 붙인다 — hc-lane report는 같은 키를 「이미 있음」으로 버리고 종료 0이라, 한 바퀴의 주인 둘·주인과 대표·프로젝트 둘이
+// 같은 초 키를 달면 둘째부터 사라졌다(감사 atpbniy 중간 1). watch는 머리만 본다
+func adviseKey(its []opsstate.Item, now time.Time, to string) string {
+	if !adviseAgentTakes(its) {
+		return ""
 	}
-	return ""
+	tail := strings.Map(func(r rune) rune { // 키 글자(A-Za-z0-9_.:/-) 밖은 _
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.:/-", r)) {
+			return r
+		}
+		return '_'
+	}, to)
+	return events.AdviseAgentKey + strconv.FormatInt(now.Unix(), 10) + ":" + tail
+}
+
+// adviseNudge <새 항목> <남길 열쇠>: 대기열 몫(끝났는데 보고 없음 1단계, Item.QueueAct)은 지휘에 안 보내고 hc-fill nudge 한 번 —
+// 보냈으면 열쇠만 남기고(age_done분 뒤에도 그대로면 2단계가 주인에게), 못 보냈으면(받는 쪽 막힘·간격·모름) 지금처럼 주인에게
+func adviseNudge(fresh []opsstate.Item, keep []string) ([]opsstate.Item, []string) {
+	var o []opsstate.Item
+	for _, it := range fresh {
+		if it.QueueAct() {
+			if _, rc := (Cmd{Name: SELF, Args: []string{"nudge", it.Lane(), "--why", "끝났는데 보고 없음 — 대기열이 먼저 깨움(hc-fill advise)"}}).Run(); rc == 0 {
+				keep = append(keep, it.Key)
+				continue
+			}
+			say("손댈 것: %s nudge 못 함 — 주인 지휘에게", it.Lane())
+		}
+		o = append(o, it)
+	}
+	return o, keep
+}
+
+// adviseToReps <항목> <지금>: 프로젝트마다 한 사건, 받는 쪽은 watch가 고른다(13칸 저장소 → alert_coord@<프로젝트>, 저장소 모름이면 전역 대표).
+// 보낸 항목의 열쇠를 돌려준다(실패한 묶음은 다음에 다시)
+func adviseToReps(its []opsstate.Item, now time.Time) []string {
+	var ps []string
+	by := map[string][]opsstate.Item{}
+	for _, it := range its {
+		if by[it.Project] == nil {
+			ps = append(ps, it.Project)
+		}
+		by[it.Project] = append(by[it.Project], it)
+	}
+	var keep []string
+	for _, p := range ps {
+		g := by[p]
+		// 이름은 events.OpsAdvise — 이름 표 시험(internal/events ops_test)이 글자로 찾는다
+		if _, rc := hcLaneReportRepo("중간", adviseMsg(g), "hc-fill-advise", "", adviseKey(g, now, "rep-"+p), projRepoID(p)); rc != 0 {
+			say("손댈 것 알림 실패(hc-lane report, 프로젝트 %s) — 다음에 다시", dash(p))
+			continue
+		}
+		for _, it := range g {
+			keep = append(keep, it.Key)
+		}
+	}
+	return keep
+}
+
+// projRepoID <프로젝트>: 이 기계 그 프로젝트 저장소(repo 줄)의 origin 식별자(gitx.RepoID — hc-lane 사건 13칸과 같은 값), 모르면 빈 값.
+// shortcut: 이 기계(대기열 기계) 클론만 본다 — 병합 줄 항목의 병합기가 이 기계에 있어 보통 있다, 없으면 전역 대표(지금과 같음)
+func projRepoID(p string) string {
+	d := repoOf(p, LOCAL)
+	if p == "" || d == "" {
+		return ""
+	}
+	out, rc := Cmd{Name: "git", Args: []string{"-C", d, "config", "--get", "remote.origin.url"}}.Run()
+	if rc != 0 {
+		return ""
+	}
+	return gitx.RepoID(out)
 }
 
 func adviseLine(e adviseEnt) string {
@@ -346,30 +426,29 @@ func adviseTick(now time.Time) {
 			keep = append(keep, adviseLine(adviseEnt{e.key, now.Unix()}))
 		}
 	}
+	fresh, keep = adviseNudge(fresh, keep)
 	owners, byOwner, rest := adviseRoute(fresh)
 	// 다른 지휘에게 가던 참고 사본(hf:advise:ref:)은 적지 않는다 — 문이 밀어 넣지 않는데 사건 파일·판정 창만 먹었다(ht-alert-sources,
 	// 7일 137건). 전체를 보려면 hc-fill advise
 	for _, o := range owners {
 		its := byOwner[o]
-		if hcLaneReport("중간", adviseMsg(its), "hc-fill-advise", o, adviseKey(its, now)) != 0 {
+		if hcLaneReport("중간", adviseMsg(its), "hc-fill-advise", o, adviseKey(its, now, o)) != 0 {
 			say("손댈 것 알림 실패(hc-lane report --to %s) — 다음에 다시", o)
 			continue
 		}
+		var up []opsstate.Item // 올린 단계는 그 프로젝트 대표에게도(받는 쪽은 watch가 13칸 저장소로 고른다 — 주인과 같으면 그 지휘가 두 번 본다)
 		for _, it := range its {
-			keep = append(keep, it.Key)
-		}
-	}
-	fresh = rest
-	if len(fresh) > 0 {
-		// 이름은 events.OpsAdvise — 이름 표 시험(internal/events ops_test)이 글자로 찾는다
-		if hcLaneReport("중간", adviseMsg(fresh), "hc-fill-advise", "", adviseKey(fresh, now)) == 0 {
-			for _, it := range fresh {
+			if it.Up {
+				up = append(up, it)
+			} else {
 				keep = append(keep, it.Key)
 			}
-		} else {
-			say("손댈 것 알림 실패(hc-lane report) — 다음에 다시")
 		}
+		// 대표 사건이 실패한 올린 단계는 열쇠를 안 남긴다 — 다음 바퀴에 주인·대표 둘 다 다시(감사 atpbniy 낮음 5)
+		keep = append(keep, adviseToReps(up, now)...)
 	}
+	// 주인 없는 항목: 프로젝트마다 한 사건(13칸 저장소) — 레인 없는 프로젝트 항목(병합 줄이 느림 등)이 전역 대표로 갔다
+	keep = append(keep, adviseToReps(rest, now)...)
 	if err := writeAtomic(p, strings.Join(append([]string{strconv.FormatInt(now.Unix(), 10)}, keep...), "\n")+"\n"); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 	}

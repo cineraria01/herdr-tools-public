@@ -73,6 +73,7 @@ type Attn struct {
 	Text       string     `json:"text"`
 	At         *time.Time `json:"at"` // 근거 시각 — 기계 항목은 잰 때, 손댈 것은 상태 한 장의 때
 	Handling   Handling   `json:"handling"`
+	Up         bool       `json:"up,omitempty"` // 오래 선 것의 올린 단계(Item.Up) — 위험 등급이고 목록 맨 위
 }
 
 // HandleFacts: 처리 상태 재료(hc-fill이 채움). Acts는 일지(시각 순), Win은 그 안의 조치만 「처리됨」(손잡이 advise_claim)
@@ -93,7 +94,7 @@ func itemLevel(it Item) string {
 	switch {
 	case it.Kind == "unknown" || it.Kind == "machine":
 		return LvUnknown
-	case critKinds[it.Kind]:
+	case critKinds[it.Kind] || it.Up:
 		return LvCrit
 	}
 	return LvWarn
@@ -130,13 +131,19 @@ func Attention(s State, items []Item, th AttnTh, h HandleFacts) []Attn {
 	for _, it := range items {
 		t, tk := itemTarget(it)
 		o = append(o, Attn{Key: it.Key, Kind: it.Kind, Level: itemLevel(it), Target: t, TargetKind: tk, Text: it.Summary(), At: &at,
-			Handling: itemHandling(it, s.At, mach, h)})
+			Handling: itemHandling(it, s.At, mach, h), Up: it.Up})
 	}
 	for _, m := range s.Machines {
 		o = append(o, machineAttn(m, th, h)...)
 	}
-	rk := map[string]int{LvCrit: 0, LvWarn: 1, LvUnknown: 2}
-	sort.SliceStable(o, func(i, j int) bool { return rk[o[i].Level] < rk[o[j].Level] })
+	rk := map[string]int{LvCrit: 1, LvWarn: 2, LvUnknown: 3}
+	r := func(a Attn) int {
+		if a.Up {
+			return 0
+		}
+		return rk[a.Level]
+	}
+	sort.SliceStable(o, func(i, j int) bool { return r(o[i]) < r(o[j]) })
 	return o
 }
 
@@ -148,6 +155,8 @@ func itemHandling(it Item, now time.Time, mach map[string]string, h HandleFacts)
 		return Handling{State: HAuto, By: "운영 에이전트 " + h.AgentID, What: "보는 중"}
 	case h.Asked[it.Key]:
 		return Handling{State: HHuman, By: "운영 에이전트", What: "운영 에이전트가 사람에게 넘김"}
+	case it.QueueAct():
+		return Handling{State: HAuto, By: "hc-fill 대기열", What: "nudge로 한 번 깨움 — 그 뒤에도 그대로면 주인 지휘에게(손잡이 age_done)"}
 	}
 	if e, ok := lastAct(it, now, mach, h); ok {
 		t := e.Time

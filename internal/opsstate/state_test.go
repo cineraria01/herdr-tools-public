@@ -193,7 +193,9 @@ func TestNotable(t *testing.T) {
 func TestJSONKeysMatchDoc(t *testing.T) {
 	s := fake()
 	s.Notable = Notable(s, th)
-	s.Attention = Attention(s, Advise(s, Facts{}, th), attTh, HandleFacts{})
+	// 오래 선 것(ht-wait-age-escalate): 까닭 나이가 기록된 대기 줄·올린 단계 항목이 있어야 그 칸(칸 없음이 기본)을 본다
+	s.Queue.Waits = []Waiting{{Lane: "w", AgeS: 60, Why: "겹침 a", WhyKind: "겹침", WhyS: ip(60)}}
+	s.Attention = Attention(s, append(Advise(s, Facts{}, th), Item{Key: "free-wait@2:w", Kind: "free-wait", Stage: 2, Up: true}), attTh, HandleFacts{})
 	s.RecentActs = []Act{{At: t0, By: "사람", Action: "knob set", Target: "idle", Why: "시험", Result: "됨", Undo: "hc-fill knob unset idle"}}
 	if len(s.Attention) == 0 {
 		t.Fatal("가짜 상태에 봐야 할 것이 없다 — 칸을 못 본다")

@@ -45,8 +45,7 @@ func TestLandedTickKeepsAfterClean(t *testing.T) {
 	landedTick()
 	EV = []string{clean} // 사건 창에서 착지가 빠진 바퀴
 	landedTick()
-	last := map[string]Row{"lane-a": splitRow(strings.Join([]string{"lane-a", "정리됨", "-", "10:00", "hc-sweep", "-", "fresh", "r1", itoa(now.Unix())}, "\t"))}
-	got, src := stateLandedToday(qRows(), last, now)
+	got, src := stateLandedToday(qRows(), now)
 	if ldNames(got) != "lane-a/app" || src.Name != "landed" || src.Why != "" || src.AgeS == nil {
 		t.Fatalf("오늘 착지 %q, 재료 %+v", ldNames(got), src)
 	}
@@ -56,14 +55,63 @@ func TestLandedTickKeepsAfterClean(t *testing.T) {
 	}
 }
 
-// 장부가 없으면(옛 판 바퀴) 모름과 까닭 — 지금 읽을 수 있는 일지·마지막 보고 몫은 그대로 싣는다
+// 장부가 없으면(옛 판 바퀴) 모름과 까닭, 수는 0 — 재료는 장부 하나다(ht-landed-one-source: last.tsv 몫을 더하면 그 줄이 바뀔 때 빠진다)
 func TestLandedNoLedger(t *testing.T) {
 	ldFx(t)
-	now := time.Now()
-	last := map[string]Row{"lane-a": splitRow(strings.Join([]string{"lane-a", "착지", "-", "10:00", "x", "-", "fresh", "r1", itoa(now.Unix())}, "\t"))}
-	got, src := stateLandedToday(qRows(), last, now)
-	if ldNames(got) != "lane-a/app" || !strings.Contains(src.Why, "장부") {
+	got, src := stateLandedToday(qRows(), time.Now())
+	if len(got) != 0 || !strings.Contains(src.Why, "장부") {
 		t.Fatalf("오늘 착지 %q, 재료 %+v", ldNames(got), src)
+	}
+}
+
+// 불변식(ht-landed-one-source, 2026-11-30 「119 까지 올라갔다가 왜 다시 118 로」): 같은 날 안에서 사건이 어떤 차례로 오든 바퀴를
+// 거듭해도 landed_today의 이름 집합은 줄지 않는다 — 착지 뒤 정리됨·사건 창에서 착지가 빠짐·같은 레인 다시 착지·기계별 사건이 섞인
+// 차례·사건을 못 읽은 바퀴·사건 없는 바퀴. 병합기의 「이미 … 에 있음」 착지 사건은 처음부터 안 센다(셌다 빠지는 레인이 없다)
+func TestLandedTodayNeverShrinks(t *testing.T) {
+	ldFx(t)
+	now := time.Now()
+	ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
+	a1 := evAt(ago(30), "mg", "lane-a", "착지", "병합기 착지 — 제출 1234abcd")
+	ac := evAt(ago(29), "w", "lane-a", "정리됨", "hc-sweep R2")
+	b1 := evAt(ago(20), "w", "lane-b", "착지", "레인 직접 착지")
+	cx := evAt(ago(19), "mg", "lane-c", "착지", "제출이 이미 main 에 있음 — 제출 9999aaaa")
+	cc := evAt(ago(18), "w", "lane-c", "정리됨", "hc-lane clean")
+	a2 := evAt(ago(10), "mg", "lane-a", "착지", "병합기 착지 — 제출 5678abcd")
+	ticks := []struct {
+		ev  []string
+		bad bool
+	}{
+		{ev: []string{a1}},
+		{ev: []string{ac, a1}},          // 기계별로 모은 차례 — 시각 차례가 아님
+		{ev: []string{ac}},              // 착지가 사건 창에서 빠짐
+		{ev: []string{cx, b1, ac}},      // 「이미 … 에 있음」 착지
+		{ev: []string{cc, cx}},          // 그 레인이 정리됨
+		{ev: nil, bad: true},            // 사건을 못 읽은 바퀴
+		{ev: []string{a2, ac, a1}},      // 같은 레인 다시 착지
+		{ev: nil},                       // 사건 없는 바퀴
+		{ev: []string{"모름 mg", b1, cc}}, // 병합기 기계를 못 읽음
+	}
+	seen := map[string]bool{}
+	for i, tk := range ticks {
+		EV, EVBAD = tk.ev, tk.bad
+		landedTick()
+		got, _ := stateLandedToday(qRows(), now)
+		cur := map[string]bool{}
+		for _, x := range got {
+			cur[x.Lane] = true
+		}
+		for n := range seen {
+			if !cur[n] {
+				t.Fatalf("바퀴 %d: %s 가 빠짐 (지금 %q)", i, n, ldNames(got))
+			}
+		}
+		if cur["lane-c"] {
+			t.Fatalf("바퀴 %d: 「이미 … 에 있음」을 착지로 셈: %q", i, ldNames(got))
+		}
+		seen = cur
+	}
+	if len(seen) != 2 || !seen["lane-a"] || !seen["lane-b"] {
+		t.Fatalf("끝: %v", seen)
 	}
 }
 
@@ -74,14 +122,14 @@ func TestLandedTickMergerUnread(t *testing.T) {
 	EV, MGM = []string{"모름 mg"}, " mg"
 	CONN = []string{"mg"}
 	landedTick()
-	_, src := stateLandedToday(qRows(), nil, time.Now())
+	_, src := stateLandedToday(qRows(), time.Now())
 	if !strings.Contains(src.Why, "mg") {
 		t.Fatalf("재료: %+v", src)
 	}
 	EV = nil // 다시 맞춤을 꺼 병합기 사건을 안 읽는 구성
 	confLines = []string{"local m", "merger app mg", "reland_max 0"}
 	landedTick()
-	if _, src := stateLandedToday(qRows(), nil, time.Now()); !strings.Contains(src.Why, "안 읽") {
+	if _, src := stateLandedToday(qRows(), time.Now()); !strings.Contains(src.Why, "안 읽") {
 		t.Fatalf("재료(안 읽음): %+v", src)
 	}
 }

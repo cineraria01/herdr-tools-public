@@ -226,7 +226,7 @@ func TestAdviseNoPlaceholders(t *testing.T) {
 // json 칸 이름이 문서(docs/ops/advise.md 「json 칸」 표)와 맞다
 func TestAdviseJSONKeysMatchDoc(t *testing.T) {
 	var j bytes.Buffer
-	it := Advise(fake(), Facts{}, th)
+	it := append(Advise(fake(), Facts{}, th), Item{Key: "free-wait@2:w", Kind: "free-wait", Stage: 2, Up: true}) // 단계 칸(칸 없음이 기본)
 	if err := AdviseJSON(&j, Advice{Schema: AdviseSchema, At: t0, Fingerprint: "f", Items: it}); err != nil {
 		t.Fatal(err)
 	}

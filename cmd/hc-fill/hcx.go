@@ -319,6 +319,12 @@ func hcLaneReport(state, msg, name, to, key string) int {
 
 // hcLaneReportOut: hcLaneReport와 같고 표준 출력도(키로 이미 적힌 사건인지 — aesc reportHad)
 func hcLaneReportOut(state, msg, name, to, key string) (string, int) {
+	return hcLaneReportRepo(state, msg, name, to, key, "")
+}
+
+// hcLaneReportRepo: hcLaneReportOut에 사건 13칸 저장소(gitx.RepoID 꼴, 빈 값이면 안 실음 — HC_LANE_REPO_ID)를 — watch가 그 저장소의
+// 대표(alert_coord@<프로젝트>)를 고른다(레인 없는 프로젝트 항목·올린 단계, ht-wait-age-escalate)
+func hcLaneReportRepo(state, msg, name, to, key, repo string) (string, int) {
 	a := []string{"report", state, "-", msg, "--name", name}
 	if to != "" {
 		a = append(a, "--to", to)
@@ -326,5 +332,9 @@ func hcLaneReportOut(state, msg, name, to, key string) (string, int) {
 	if key != "" {
 		a = append(a, "--key", key)
 	}
-	return Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE"}}.Run()
+	c := Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE", "HC_LANE_REPO_ID"}}
+	if repo != "" {
+		c.Env = []string{"HC_LANE_REPO_ID=" + repo}
+	}
+	return c.Run()
 }

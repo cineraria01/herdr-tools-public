@@ -39,11 +39,18 @@ type Item struct {
 	// Claim: 이 항목 대상에 최근 다른 지휘가 한 조치(일지에서 hc-fill이 채움) — 「<지휘> n분 전 — <명령>(<까닭>)」, 없으면 빈 값.
 	// 막지 않는다 — 같은 알림을 두 지휘가 따로 손대지 않게 보이기만(ht-advise-claim). 요약(Summary)·지문에는 넣지 않는다
 	Claim string `json:"claim"`
+	// Stage: 오래 선 것의 단계(0 = 단계 없음 — ht-wait-age-escalate). 단계가 있으면 열쇠는 「<종류>@<단계>:<이름>」이라 단계가 바뀔 때만
+	// 새 항목이다. Up: 올린 단계 — 주인에 더해 그 프로젝트 대표(alert_coord@<프로젝트>)에게도, 상황판 attention 맨 위(위험).
+	// Project: 그 항목의 프로젝트(hc-fill이 사건 13칸 저장소로 실어 대표를 고르게 한다 — json에는 안 낸다)
+	Stage   int    `json:"stage,omitempty"`
+	Up      bool   `json:"up,omitempty"`
+	Project string `json:"-"`
 }
 
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
 var laneKinds = map[string]bool{"rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
-	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true}
+	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true,
+	"early-wait": true, "seat-wait": true, "merge-wait": true}
 
 // Lane: 레인 항목이면 그 레인 이름, 아니면 빈 값
 func (i Item) Lane() string {
@@ -92,6 +99,8 @@ type Facts struct {
 	// Moving: 막힘 단계 레인이 막힘 뒤 움직이는 까닭(레인 → 글 — 막힘 뒤 지휘 지시·터미널 working·막힘 뒤 커밋·자동 다시 맞춤이 받음, hc-fill이 채움).
 	// 있으면 lane-escalated를 내지 않는다(ht-advise-stale — 지휘가 답해 고치는 중인 막힘에 알림이 또 갔다). 아님·모름은 넣지 않는다(지금처럼 낸다)
 	Moving map[string]string
+	// Nudged: 떠 있는 레인에 마지막으로 nudge한 뒤 초(nudge.tsv — 대기열·지휘 누가 했든, 없으면 칸 없음). 끝났는데 보고 없음의 단계(AgeTh.Done)
+	Nudged map[string]int
 }
 
 // Wait: 대기 줄 하나와 기다리는 까닭
@@ -111,6 +120,9 @@ type Wait struct {
 	LightOnly     []string // 보통 레인이라 뺀 가벼운 일만 받는 기계(light_only@ — 기계 제한 안). Can이 비고 여기만 있으면 「가벼운 기계만 남음」
 	Pin           string   // 묶인 기계가 모두 상한·멈춤이라 못 뜬 까닭(바퀴가 pinned.tsv에 적음), 아니면 빈 값
 	PinS          *int     // 그렇게 된 지 초
+	// WhyS: 지금 까닭 종류(AgeKind)가 이어진 초 — 바퀴가 그 종류를 처음 본 때부터(whysince.tsv). 앞 레인이 바뀌어도 종류가 같으면 이어
+	// 센다(사슬 전체 나이). nil = 기록 없음(단계를 매기지 않는다 — 다음 바퀴가 적는다)
+	WhyS *int
 }
 
 // Why: 띄우기 바퀴가 이 줄을 안 띄운 까닭 하나 — 대기 줄 권고(Advise)와 치우침(SkewMovable)은 이것만 본다(ht-advise-one-why: 거름 조건을
@@ -196,7 +208,12 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				Next:     []string{"hc-fill retry " + w.Lane + " --why '거절 까닭 고침(hc-fill advise)'"}, Sure: SureJudge})
 			continue
 		}
-		if !old(w) {
+		if it, ok := waitAgeItem(w, th.Age); ok { // 먼저 띄움 막힘·자리 없음이 오래(advise_age.go)
+			add(it)
+			continue
+		}
+		st, byAge := overlapStage(w, th.Age) // 겹침·단독은 단계 문턱이 켜졌으면 idle 대신 까닭 나이로(advise_age.go)
+		if byAge && st == 0 || !byAge && !old(w) {
 			continue
 		}
 		if why == "가벼움" { // 띄울 곳이 가벼운 일만 받는 기계뿐 — 무게를 고치거나 손잡이를 풀 때까지 안 뜬다
@@ -211,7 +228,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			continue
 		}
 		n, _, ft := freeFor(w.Can)
-		if n == 0 {
+		if n == 0 && st == 0 { // 단계에 든 줄은 빈 자리가 없어도 낸다 — 오래 선 것 자체를 알린다
 			continue
 		}
 		sure, gain := SureJudge, ""
@@ -232,11 +249,15 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		if w.Solo {
 			next, sure = nil, SureHuman
 		}
-		add(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
+		room, idle := fmt.Sprintf("빈 자리 %d(%s)", n, ft), "자리가 논다"
+		if n == 0 { // 단계에 든 줄만 여기 온다(오래 섬 — 감사 atpbniy 낮음 3)
+			room, idle = "빈 자리 없음", "이 줄이 선다"
+		}
+		add(staged(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
 			What:     fmt.Sprintf("풀 수 있는 대기: %s(%s %s)", w.Lane, why, w.Front),
-			Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", n, ft, w.Lane, age(w.AgeS), why, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
-			Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: " + gain,
-			Next:     next, Sure: sure})
+			Evidence: fmt.Sprintf("%s · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", room, w.Lane, age(w.AgeS), why, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
+			Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 " + idle + " · 풀면: " + gain,
+			Next:     next, Sure: sure, Project: w.Project}, w.Lane, st, 2, w.WhyS))
 	}
 
 	o = append(o, pinnedItems(s, f, th, free, freeFor)...) // 묶인 기계(advise_pinned.go)
@@ -264,7 +285,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		look := func(kind, what, cost string, extra ...string) {
 			it := Item{Key: kind + ":" + l.Name, Kind: kind, What: what + ": " + l.Name,
 				Evidence: fmt.Sprintf("%s · %s째 · 마지막 %s · 기계 %s", l.Stage, age(l.StageAgeS), or(l.LastEvent, "없음"), or(l.Machine, "-")),
-				Cost:     cost, Sure: SureJudge}
+				Cost:     cost, Sure: SureJudge, Project: l.Project}
 			if addr == "" {
 				it.Sure = SureHuman
 				it.Evidence += " · 터미널 주소 모름"
@@ -281,12 +302,19 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 		case strings.HasPrefix(l.Stage, "작업 중(blocked"):
 			look("lane-blocked", "멈춘 레인(터미널이 답을 기다림)", "물음·권한 창에 답할 때까지 자리를 잡는다")
 		case strings.HasPrefix(l.Stage, "작업 중(done"):
+			st, nd := doneStage(l, f.Nudged, th.Age.Done) // 1 대기열이 먼저 깨움 · 2 깨운 뒤에도 그대로(advise_age.go)
+			if st < 0 {
+				continue
+			}
 			look("lane-done", "끝났는데 보고 없음", "완료 보고가 없으면 감사·착지가 시작되지 않는다")
+			o[len(o)-1] = staged(o[len(o)-1], l.Name, st, 0, nd)
 		case strings.HasPrefix(l.Stage, "막힘"):
 			if f.Moving[l.Name] != "" {
 				continue
 			}
 			look("lane-escalated", "막힌 레인(지휘로 넘어옴)", "지휘가 정할 때까지 그 레인과 그 뒤 선행 사슬이 선다")
+			// 받고도 안 풀린 막힘: 2단계 주인에게 다시 · 3단계 프로젝트 대표에게도(1단계는 지금 열쇠 그대로 — 바로 한 번)
+			o[len(o)-1] = staged(o[len(o)-1], l.Name, ageStage(l.StageAgeS, 0, th.Age.Blocked2, th.Age.Blocked3), 3, l.StageAgeS)
 		default:
 			if m := auditWaitRe.FindStringSubmatch(l.Stage); m != nil && th.WaitMin > 0 {
 				if k, _ := strconv.Atoi(m[1]); k >= th.WaitMin {
@@ -318,6 +346,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 	busy := false
 	for _, m := range s.Merge {
 		busy = busy || m.Length == nil || *m.Length > 0
+		from := len(o)
 		switch {
 		case m.Merger == "unknown":
 			add(unknown("merger:"+m.Project, fmt.Sprintf("병합기 %s 살아 있는지(줄 %s)", m.Project, ival(m.Length)), or(m.Why, "병합기 살아 있음 기록 모름")))
@@ -333,6 +362,12 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			for _, it := range mergeLineItems(m, th) {
 				add(it)
 			}
+			if it, ok := mergeAgeItem(m, th.Age); ok { // 제출 뒤 착지 못 함이 오래(advise_age.go)
+				add(it)
+			}
+		}
+		for i := from; i < len(o); i++ { // 병합 줄 항목은 그 프로젝트 대표에게 가게(hc-fill이 사건 저장소 칸으로)
+			o[i].Project = m.Project
 		}
 	}
 

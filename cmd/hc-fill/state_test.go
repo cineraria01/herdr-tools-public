@@ -24,6 +24,7 @@ func stFx(t *testing.T, machineLS string) {
 	HOME = t.TempDir()
 	Q, AT, LOCAL, dry = DATA+"/queue.tsv", DATA+"/audit.tsv", "m", false
 	confLines = []string{"local m", "machine m 3 2 -", "machine w 3 - -", "machine x 2 - -"}
+	ageOff()
 	knobOnce, knobES = sync.Once{}, nil
 	t.Setenv(journal.Env, DATA+"/journal.jsonl")
 	wr := func(f, s string) {

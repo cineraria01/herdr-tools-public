@@ -34,7 +34,7 @@ func alreadyIn(s string) bool {
 }
 
 // LandedOn: 병합기 일지 줄(hc-merger result.go jrec의 12칸 — 3칸 레인·9칸 끝 시각·10칸 결과, MergeJournal과 같은 셈으로 「이미 … 에 있음」
-// 정리는 뺌)과 다른 기록의 착지(more — 착지 장부·last.tsv)에서 day(이 기계 날짜)에 착지한 레인, 레인마다 마지막 것 하나를 이른 차례로.
+// 정리는 뺌)과 다른 기록의 착지(more — 착지 장부)에서 day(이 기계 날짜)에 착지한 레인, 레인마다 마지막 것 하나를 이른 차례로.
 // proj는 레인 → 프로젝트(more의 프로젝트가 빈 값일 때도)
 func LandedOn(lines []string, more []Landed, proj func(string) string, day time.Time) []Landed {
 	y, m, d := day.Date()

@@ -3,40 +3,15 @@
 package main
 
 import (
-	"net/url"
 	"os"
-	"strings"
+
+	"herdr-tools/internal/gitx"
 )
 
-// repoID: origin 주소 → 「호스트/경로」(소문자, 사용자·포트·끝 .git·/ 뗌). scp 꼴(git@h:o/r.git)·ssh://·https:// 모두 같은 값.
-// 로컬 경로·file:·빈 값·이상한 글자·200바이트 넘음은 ""(모름 — 받는 지휘를 좁히지 않는다)
-func repoID(u string) string {
-	u = strings.TrimSpace(u)
-	host, path := "", ""
-	if strings.Contains(u, "://") {
-		p, err := url.Parse(u)
-		if err != nil || p.Scheme == "file" {
-			return ""
-		}
-		host, path = p.Hostname(), p.Path
-	} else if h, p, ok := strings.Cut(u, ":"); ok && !strings.Contains(h, "/") && len(h) > 1 { // 한 글자는 드라이브 문자(C:/…)
-		if i := strings.LastIndex(h, "@"); i >= 0 {
-			h = h[i+1:]
-		}
-		host, path = h, p
-	}
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	id := strings.ToLower(host + "/" + strings.Trim(path, "/"))
-	if host == "" || path == "" || !repoIDok(id) {
-		return ""
-	}
-	return id
-}
+// repoID·repoIDok: gitx.RepoID·RepoIDOk(hc-fill도 같은 값을 싣는다 — 정규화 규칙은 그 파일)
+func repoID(u string) string { return gitx.RepoID(u) }
 
-// repoIDok: 사건 칸·파일 줄에 실을 수 있는 식별자 꼴인가(옛 판·손으로 쓴 줄의 13칸도 이것으로 거른다)
-func repoIDok(s string) bool {
-	return s != "" && s != "-" && len(s) <= 200 && strings.Contains(s, "/") && onlyChars(s, "abcdefghijklmnopqrstuvwxyz0123456789._~+/-")
-}
+func repoIDok(s string) bool { return gitx.RepoIDOk(s) }
 
 // repoHere: 지금 폴더 저장소의 식별자 — insteadOf를 풀지 않은 origin 원문(git config, 기계마다 다른 insteadOf가 끼지 않게). 실패·없음은 ""
 func repoHere() string {

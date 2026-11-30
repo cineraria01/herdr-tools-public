@@ -291,6 +291,12 @@ const (
 	tnRID   = 2
 	tnEarly = 3
 
+	// 까닭 나이 whysince.tsv 「레인 줄ID 까닭종류 처음 본 초」(turn.go — ht-wait-age-escalate)
+	wsLane  = 1
+	wsRID   = 2
+	wsKind  = 3
+	wsSince = 4
+
 	// 기계 닿지 않음 reach.tsv(reachRow 칸 차례)
 	rcMach    = 1
 	rcState   = 2

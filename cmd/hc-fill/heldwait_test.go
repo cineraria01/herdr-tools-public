@@ -21,6 +21,7 @@ import (
 func hwSetup(t *testing.T, status string) *stT {
 	t.Helper()
 	s := stSetup(t, status)
+	ageOff() // 막힘 100분이 오래 선 것 2단계 열쇠로 바뀌지 않게(ht-wait-age-escalate — 문턱 0이면 지금과 같다)
 	s.ev("완료", "abababab")
 	q := qrow("w1").Set(qAfter, "p2")
 	p2 := []string{"p2", "app", "b2", "-", "-", "wait", "-", "-", "-", "t", "-", "c/coord", "normal", "-", "auto", "-", "r2"}

@@ -135,12 +135,17 @@ func MachineUnknown(name, why string) Machine { return Machine{Name: name, Reach
 type Queue struct {
 	Counts map[string]int `json:"counts"`
 	Oldest *Waiting       `json:"oldest"`
+	// Waits: 까닭 나이가 기록된 대기 줄(whysince.tsv — 바퀴가 적음, ht-wait-age-escalate). 기록이 없으면 칸 없음
+	Waits []Waiting `json:"waits,omitempty"`
 }
 
 type Waiting struct {
 	Lane string `json:"lane"`
 	AgeS int    `json:"age_s"`
 	Why  string `json:"why"`
+	// WhyKind·WhyS: 나이를 세는 까닭 종류(Wait.AgeKind)와 그 종류가 이어진 초 — 앞 레인이 바뀌어도 종류가 같으면 이어 센다. 기록 없으면 칸 없음
+	WhyKind string `json:"why_kind,omitempty"`
+	WhyS    *int   `json:"why_s,omitempty"`
 }
 
 type Lane struct {
@@ -261,6 +266,7 @@ type Thresholds struct {
 	WaitMin        int     // 감사 자리 없음·병합 줄 안 움직임이 이만큼(분) 넘으면(손잡이 advise_wait)
 	SlowMin        int     // 병합기의 지금 착지가 이만큼(분) 넘으면 병합 줄이 느림(손잡이 advise_merge_slow)
 	PinMin         int     // --only로 묶인 기계가 모두 상한이라 이만큼(분) 못 뜬 대기 줄(손잡이 advise_pinned, 0이면 끔)
+	Age            AgeTh   // 오래 선 것 단계 문턱(advise_age.go, 손잡이 age_*) — 모두 0이면 지금과 같은 출력
 }
 
 // minutesRe: 단계 글의 경과 분(「감사 대기(자리 없음 N분)」) — 차수(「N번째」)·sha는 판단 칸이라 남긴다(감사 atozipa 중간 1)
@@ -471,6 +477,9 @@ func Human(w io.Writer, s State) error {
 		old = fmt.Sprintf("%s %s(%s)", o.Lane, dur(o.AgeS), o.Why)
 	}
 	p("\n대기열 %s · 가장 오래 기다린 줄 %s", or(strings.Join(qc, " · "), "없음"), old)
+	for _, w := range s.Queue.Waits {
+		p("  대기 %s — %s(%s) 이 까닭으로 %s째", w.Lane, w.WhyKind, w.Why, age(w.WhyS))
+	}
 
 	sec := func(title string, n int) {
 		p("\n%s", title)

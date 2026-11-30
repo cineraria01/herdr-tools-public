@@ -104,7 +104,10 @@ func stateThresholds() opsstate.Thresholds {
 	return opsstate.Thresholds{StageMin: knobInt("state_stage"),
 		SkewHi: float64(knobInt("state_hot")) / 100, SkewLo: float64(knobInt("state_cool")) / 100,
 		IdleMin: knobInt("idle"), WaitMin: knobInt("advise_wait"), SlowMin: knobInt("advise_merge_slow"),
-		PinMin: knobInt("advise_pinned")}
+		PinMin: knobInt("advise_pinned"),
+		Age: opsstate.AgeTh{Overlap1: knobInt("age_overlap1"), Overlap2: knobInt("age_overlap2"), Early: knobInt("age_early"),
+			Seat: knobInt("age_seat"), Merge1: knobInt("age_merge1"), Merge2: knobInt("age_merge2"),
+			Blocked2: knobInt("age_blocked2"), Blocked3: knobInt("age_blocked3"), Done: knobInt("age_done")}}
 }
 
 // stateUpLane: 떠 있는(up) 대기열 줄 하나 → 상태 한 장의 레인(stateCollectF의 한 단계). x는 last.tsv 줄(없으면 nil), live는 stLive,
@@ -161,7 +164,7 @@ func stateCollect(now time.Time) opsstate.State {
 // stateCollectF: stateCollect와 손댈 것 재료(대기 줄마다 까닭·레인 주소·멈춘 기계·상주 판 점검) — 같은 읽기에서
 func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{}, Moving: map[string]string{},
-		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now)}
+		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Nudged: nudgeAges(now)}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
 		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},
@@ -230,7 +233,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 				if a, ok := stateAddedAge(r.F(qAdded), now); ok && (oldest == nil || a > oldest.AgeS) {
 					oldest = &opsstate.Waiting{Lane: name, AgeS: a, Why: stateWaitWhy(r)}
 				}
-				f.Waits = append(f.Waits, adviseWait(r, now))
+				w := adviseWait(r, now)
+				f.Waits, s.Queue.Waits = append(f.Waits, w), waitAge(s.Queue.Waits, r, w) // 대기 줄마다 「이 까닭으로 n분째」(turn.go)
 			}
 			predQueued(f.Pred, predWaitLane(r, now), r.F(qProj), false)
 			continue
@@ -347,7 +351,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	jr := stateJournal(&s, &f, now)
 	s.Events = stateEvents(last)
 	var ld opsstate.Source
-	s.LandedToday, ld = stateLandedToday(rows, last, now)
+	s.LandedToday, ld = stateLandedToday(rows, now)
 	dep := stateDeploy(&s, now)
 	f.DeployHold = deployHoldIf(s.Deploy, now)
 	s.Sources = []opsstate.Source{tick, hc, dep, jr, ld}
@@ -355,10 +359,10 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 }
 
 // stateLandedToday: 오늘 착지한 레인과 재료 landed — 바퀴가 사건에서 적은 착지 장부(landedrec.go — 병합기가 어느 기계든, 한 번 적히면
-// 그날 안 빠짐)가 정본이고 last.tsv의 착지 사건(9칸 시각)을 더한다. 이 기계 병합기 일지는 읽지 않는다(ht-merger-record-one — 병합기가
-// 다른 기계면 묵은 몫이었고, 같은 기계면 장부와 같은 사실이다). 프로젝트는 대기열 줄로.
-// 장부가 없거나 마지막 바퀴가 착지 사건을 다 못 읽었으면 재료 why에 까닭(수는 아는 만큼 — 화면은 「모름」)
-func stateLandedToday(rows []Row, last map[string]Row, now time.Time) ([]opsstate.Landed, opsstate.Source) {
+// 그날 안 빠짐) 하나만 센다. last.tsv는 더하지 않는다(ht-landed-one-source — 마지막 사건이라 바뀌면 빠지고, 병합기의 「이미 … 에 있음」
+// 착지 사건까지 착지로 적어 장부에 없는 레인이 셌다가 빠졌다: 119 → 118). 이 기계 병합기 일지도 읽지 않는다(ht-merger-record-one).
+// 프로젝트는 대기열 줄로. 장부가 없거나 마지막 바퀴가 착지 사건을 다 못 읽었으면 재료 why에 까닭(수는 아는 만큼 — 화면은 「모름」)
+func stateLandedToday(rows []Row, now time.Time) ([]opsstate.Landed, opsstate.Source) {
 	proj := map[string]string{}
 	for _, r := range rows {
 		proj[r.F(qName)] = r.F(qProj)
@@ -375,11 +379,6 @@ func stateLandedToday(rows []Row, last map[string]Row, now time.Time) ([]opsstat
 		src.Why = why
 		if !at.IsZero() {
 			src.AgeS = ptrI(max(0, int(now.Sub(at).Seconds())))
-		}
-	}
-	for n, x := range last {
-		if at := x.F(lsAt); x.F(lsState) == "착지" && isDigits(at) {
-			more = append(more, opsstate.Landed{Lane: n, Project: proj[n], At: time.Unix(int64(atoi10(at)), 0)})
 		}
 	}
 	return opsstate.LandedOn(nil, more, func(l string) string { return proj[l] }, now), src
