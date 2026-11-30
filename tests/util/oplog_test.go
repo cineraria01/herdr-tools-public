@@ -86,7 +86,8 @@ func TestOpLogHcFillExit(t *testing.T) {
 	q := T + "/h/.local/share/hc-fill/queue.tsv"
 	mkdirs(t, q) // 대기열이 폴더 — 있는데 못 읽는다
 	ops := T + "/ops.tsv"
-	so, se, rc := run2(T, isolated(T).With("HOME="+T+"/h", "HERDR_TOOLS_CONFIG="+T+"/conf", "HERDR_TOOLS_OPLOG="+ops),
+	// HC_LANE_MACHINE=here: 이 틀은 제어 기계 한 대(예시 설정 local here) — 가짜 HOME이라 hc machine ls를 못 읽어도 local = 이 기계 이름(ctlRule)
+	so, se, rc := run2(T, isolated(T).With("HOME="+T+"/h", "HERDR_TOOLS_CONFIG="+T+"/conf", "HERDR_TOOLS_OPLOG="+ops, "HC_LANE_MACHINE=here"),
 		tool(t, "hc-fill"), "rm", "nope")
 	if rc != 1 || so != "" || se != "hc-fill: 대기열을 읽지 못해 고치지 않는다: "+q+"\n" {
 		t.Fatalf("표준 오류·종료 코드 그대로여야: rc=%d out=%q err=%q", rc, so, se)

@@ -34,6 +34,7 @@ func onlandReal(t *testing.T, repo, cmdline string) (rec string) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("HERDR_TOOLS_CONFIG", cfg)
 	t.Setenv("HC_FILL_DATA", DATA)
+	t.Setenv("HC_LANE_MACHINE", LOCAL) // 가짜 HOME이라 코어에 못 닿고 대기열도 없다 — 띄운 _onland가 제어 기계로 보게(client.go 판정)
 	SELF = clitest.Bin(t, "hc-fill")
 	return rec
 }

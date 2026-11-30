@@ -27,7 +27,8 @@ func TestMergerStatusAll(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	env := []string{"HOME=" + T, "PATH=" + bd + ":" + os.Getenv("PATH"), "HERDR_TOOLS_CONFIG=" + cfg, "HC_FILL_DATA=" + data, "XDG_STATE_HOME=" + T + "/st"}
+	// HC_LANE_MACHINE=here: 이 틀은 제어 기계 한 대(local here) — hc machine ls를 못 읽어도 local = 이 기계 이름이라 hc-fill이 여기서 돈다(ctlRule)
+	env := []string{"HOME=" + T, "PATH=" + bd + ":" + os.Getenv("PATH"), "HERDR_TOOLS_CONFIG=" + cfg, "HC_FILL_DATA=" + data, "XDG_STATE_HOME=" + T + "/st", "HC_LANE_MACHINE=here"}
 	run := func(args ...string) clitest.Res {
 		return clitest.Cmd{Env: env}.Run(filepath.Join(bd, "hc-merger"), args...)
 	}

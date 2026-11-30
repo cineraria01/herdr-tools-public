@@ -40,7 +40,8 @@ func TestRunBusyNotInOpLog(t *testing.T) {
 	}
 	defer f.Close()
 	c := exec.Command(bin, "run")
-	c.Env = append(os.Environ(), "HOME="+d, "HERDR_TOOLS_CONFIG="+d+"/conf", "HC_FILL_DATA="+data, "HERDR_TOOLS_OPLOG="+ops)
+	// HC_LANE_MACHINE: 가짜 HOME이라 코어에 못 닿고 대기열도 없다 — 이 기계가 제어 기계(local here)임을 알린다(client.go 판정)
+	c.Env = append(os.Environ(), "HOME="+d, "HERDR_TOOLS_CONFIG="+d+"/conf", "HC_FILL_DATA="+data, "HERDR_TOOLS_OPLOG="+ops, "HC_LANE_MACHINE=here")
 	var se strings.Builder
 	c.Stderr = &se
 	err = c.Run()

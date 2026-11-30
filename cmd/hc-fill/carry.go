@@ -142,7 +142,10 @@ func carryReplace(body, old, nw string) string {
 // carryPrep <레인> <프로젝트> <지시문 글> <이미 쓴 이름> <add 때>: 경고를 찍고 바꿔 쓴 글과 실을 저장소 밖 파일(이 기계 경로 → carry/<레인>/ 안 이름).
 // taken: 데이터 폴더에 이미 있는 사본 이름(--then·띄울 때 — 같은 내용이면 그 이름을 다시 쓴다). 없는 .qa 경고는 add 때만(띄울 때는 carryTar가 알림)
 func carryPrep(lane, prj string, b []byte, taken map[string]bool, atAdd bool) ([]byte, map[string]string) {
-	repo := strings.TrimRight(repoOf(prj, LOCAL), "/")
+	if carryIn != "" { // 클라이언트가 이미 바꿔 쓰고 경고를 찍었다(client.go) — 제어 기계 경로로 다시 읽지 않는다
+		return b, map[string]string{}
+	}
+	repo := carryRepo(prj)
 	body := string(b)
 	ext := map[string]string{}
 	mine := map[string]string{} // 이번에 붙인 이름 → 이 기계 경로
@@ -220,6 +223,18 @@ func carryPrep(lane, prj string, b []byte, taken map[string]bool, atAdd bool) ([
 	return []byte(body), ext
 }
 
+// carryRepo <프로젝트>: .qa 자료를 찾는 저장소 — 제어 기계 _in이면 넘겨받은 묶음 폴더, 아니면 carryAt(클라이언트는 이 기계, 기본 local)의 repo 줄
+func carryRepo(prj string) string {
+	if carryIn != "" {
+		return carryIn
+	}
+	m := carryAt
+	if m == "" {
+		m = LOCAL
+	}
+	return strings.TrimRight(repoOf(prj, m), "/")
+}
+
 // carrySame: 그 사본이 data와 같은가(띄울 때마다 같은 파일에 새 이름을 붙이지 않게)
 func carrySame(p string, data []byte) bool {
 	b, err := os.ReadFile(p)
@@ -232,6 +247,7 @@ func carryKeep(lane string, ext map[string]string, fresh bool) {
 	if fresh {
 		os.RemoveAll(d)
 	}
+	carryInKeep(lane)
 	if len(ext) == 0 {
 		return
 	}
@@ -281,7 +297,7 @@ type carryGroup struct {
 // 넣을 때(carryCheck)와 띄울 때(carryTar)가 이 한 셈을 쓴다 — 두 판정이 어긋나지 않게(2026-11-28 ht-carry-add-check).
 // pend: 아직 데이터 폴더에 두지 않은 사본(이름 → 이 기계 경로, add·edit·--then 때). fresh: 데이터 폴더 옛 사본을 보지 않음(add·edit는 새로 비운다)
 func carrySet(lane, prj, body string, pend map[string]string, fresh bool) (map[string]string, int64, []carryGroup, []string) {
-	repo := strings.TrimRight(repoOf(prj, LOCAL), "/")
+	repo := carryRepo(prj)
 	files := map[string]string{}
 	var gs []carryGroup
 	var miss []string
@@ -298,6 +314,8 @@ func carrySet(lane, prj, body string, pend map[string]string, fresh bool) (map[s
 				src, label = pend[nm], pend[nm]
 			} else if isc && !fresh && lcE(k) {
 				src = k
+			} else if in := DATA + "/carry/" + lane + "/" + rel; !fresh && lcE(in) { // 클라이언트가 보낸 자료(carryInKeep)
+				src = in
 			} else if repo != "" && lcE(repo+"/"+rel) {
 				src = repo + "/" + rel
 			}

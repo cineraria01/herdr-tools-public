@@ -6,7 +6,9 @@
 # (기계별 자리·멈춤은 hc-fill machine <기계> --seats|--pause — 손잡이 seats@<기계>·pause@<기계>)
 #
 # local    이 기계(hc --on 없이 띄우는 기계)의 이름. machine·repo 줄에서 이 이름을 쓴다. herdr-sync도 이 기계를 이 이름으로 적는다
-#          (없으면 「맥」 — 망·hc 이름과 같게 두면 기계마다 한 이름, docs/herdr-sync/local-name.md)
+#          (없으면 「맥」 — 망·hc 이름과 같게 두면 기계마다 한 이름, docs/herdr-sync/local-name.md).
+#          곧 제어 기계(대기열이 도는 기계)다 — 이 이름이 hc machine ls의 원격 기계면 그 기계에서 hc-fill을 부른 것으로 넘기고
+#          watch·run·web은 거절한다(docs/ops/control-host.md). 기계 하나면 이 기계 이름 그대로
 # agent    셀 에이전트 종류(hc ls --json 의 agent 값)
 # coord    지휘 터미널 주소. 주인 없는 대기열 줄을 이 기계에 띄울 때 herdr-balance --main <주소> --add 로 붙인다(주인 지휘가
 #          있으면 그 옆). 빼면 붙이지 않는다. 감시(hc-lane watch)·알림 대상은 이 값이 아니라 대기열 줄의 주인 지휘(hc-fill add를

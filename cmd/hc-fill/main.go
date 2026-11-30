@@ -97,6 +97,7 @@ func main() {
 	if len(os.Args) > 1 {
 		cmd, args = os.Args[1], os.Args[2:]
 	}
+	ctlGate(cmd, args) // 제어 기계(local)가 아니면 넘기거나 거절·75로 끝 — 사용법은 판정보다 먼저 여기서(client.go ctlRule)
 	run, ok := cmds[cmd]
 	if !ok {
 		usage()

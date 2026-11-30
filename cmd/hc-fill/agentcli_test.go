@@ -107,7 +107,8 @@ func newFillKit(t *testing.T) fillKit {
 	put(k.home+"/conf/hc-fill.tsv", "local here\nmachine here 2 - -\nmachine box 1 - -\nrepo app here /nowhere/app\n", 0o644)
 	put(k.data+"/queue.tsv", "lane-a\tapp\t/nowhere/b.md\tlane-z\t-\twait\t-\t-\t-\t1\t-\t-\thigh\t-\tno-audit\t-\n", 0o644)
 	k.env = append(os.Environ(), "HOME="+k.home, "HERDR_TOOLS_CONFIG="+k.home+"/conf", "HC_FILL_DATA="+k.data,
-		"HERDR_TOOLS_OPLOG="+d+"/ops.tsv", "PATH="+d+"/bin:/usr/bin:/bin", "HC_TERMINAL_ID=")
+		"HERDR_TOOLS_OPLOG="+d+"/ops.tsv", "PATH="+d+"/bin:/usr/bin:/bin", "HC_TERMINAL_ID=",
+		"HC_LANE_MACHINE=here") // 제어 기계 한 대(local here) — 가짜 hc는 machine ls를 모른다, local = 이 기계 이름(client.go ctlRule)
 	return k
 }
 

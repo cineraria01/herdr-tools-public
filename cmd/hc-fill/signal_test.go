@@ -51,7 +51,8 @@ func TestRunSignalNoRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := exec.Command(bin, "run")
-	c.Env = append(os.Environ(), "HOME="+d, "HERDR_TOOLS_CONFIG="+cfg, "HC_FILL_DATA="+data, "HC_FILL_SELF="+bin)
+	// HC_LANE_MACHINE: 가짜 HOME이라 코어에 못 닿고 대기열도 없다 — 이 기계가 제어 기계(local here)임을 알린다(client.go 판정)
+	c.Env = append(os.Environ(), "HOME="+d, "HERDR_TOOLS_CONFIG="+cfg, "HC_FILL_DATA="+data, "HC_FILL_SELF="+bin, "HC_LANE_MACHINE=here")
 	var out, errb bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errb
 	if err := c.Start(); err != nil {

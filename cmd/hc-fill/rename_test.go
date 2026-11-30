@@ -94,7 +94,8 @@ func rnSetup(t *testing.T, bin string) *rnK {
 		}
 	}
 	k.env = append(os.Environ(), "HOME="+k.home, "HERDR_TOOLS_CONFIG="+d+"/conf", "HC_FILL_DATA="+k.data, "HERDR_TOOLS_OPLOG="+d+"/ops.tsv",
-		"HERDR_TOOLS_JOURNAL="+d+"/journal.jsonl", "HC_TERMINAL_ID=", "GIT_CONFIG_GLOBAL=/dev/null", "HC_FILL_THEN_WAIT=0")
+		"HERDR_TOOLS_JOURNAL="+d+"/journal.jsonl", "HC_TERMINAL_ID=", "GIT_CONFIG_GLOBAL=/dev/null", "HC_FILL_THEN_WAIT=0",
+		"HC_LANE_MACHINE=here") // 제어 기계 한 대(local here) — 가짜 hc가 machine ls를 못 줘도 local = 이 기계 이름(client.go ctlRule)
 	return k
 }
 
