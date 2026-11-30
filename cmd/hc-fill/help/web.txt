@@ -1,4 +1,5 @@
         hc-fill web [--port <n>]
-  web     웹 상황판(docs/ops/web.md) — 기계마다 지금 하는 일·가동 시간·CPU·메모리·SSD와 레인·병합·배포·NAS를 브라우저로. 읽기만(GET만, 그 밖 405).
+  web     웹 상황판(docs/ops/web.md) — 기계마다 지금 하는 일·가동 시간·CPU·메모리·SSD와 레인·병합·배포·NAS를 브라우저로. 읽기는 GET만(그 밖 405),
+         바꾸기는 기계 조정 하나(POST /api/machine = hc-fill machine — 127.0.0.1 또는 손잡이 web_write 기계만).
          127.0.0.1과 이 기계 Tailscale IPv4에서 손잡이 web_port(기본 8780, --port가 앞섬)로 듣는다. /api/state는 hc-fill state --json 그대로.
          손잡이 web_deny 기계·누군지 모르는(tailscale whois 실패) 요청은 403. 대기열 바퀴가 지킴이로 터미널 hc-fill-web에 늘 띄운다(web_port 0이면 안 띄움)

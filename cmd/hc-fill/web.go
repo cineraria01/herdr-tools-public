@@ -35,25 +35,35 @@ func init() { register("web", webCmd) }
 // webTerm: 지킴이가 띄우는 터미널 이름
 const webTerm = "hc-fill-web"
 
-// webConf: 화면이 쓰는 손잡이(주의 문턱은 화면에, 막을 기계는 서버만)
+// webConf: 화면이 쓰는 손잡이(주의 문턱은 화면에, 막을·쓸 기계 목록은 서버만). CanWrite·WriteWhy는 GET / 때 요청한 기기 기준(webwrite.go)
 type webConf struct {
 	SSDCritPct int      `json:"ssd_crit_pct"`
 	SSDCritGB  int      `json:"ssd_crit_gb"`
 	SSDWarnPct int      `json:"ssd_warn_pct"`
 	MemWarnPct int      `json:"mem_warn_pct"`
 	CPUWarnPct int      `json:"cpu_warn_pct"`
-	Deny       []string `json:"deny"`
+	TierDef    int      `json:"tier_def"`
+	Deny       []string `json:"deny,omitempty"`
+	Write      []string `json:"write,omitempty"`
+	CanWrite   bool     `json:"can_write"`
+	WriteWhy   string   `json:"write_why"`
 }
 
 func webConfNow() webConf {
-	c := webConf{SSDCritPct: knobInt("web_ssd_crit_pct"), SSDCritGB: knobInt("web_ssd_crit_gb"), SSDWarnPct: knobInt("web_ssd_warn_pct"),
-		MemWarnPct: knobInt("web_mem_warn_pct"), CPUWarnPct: knobInt("web_cpu_warn_pct"), Deny: []string{}}
-	for _, d := range strings.Split(conf("web_deny"), ",") {
+	return webConf{SSDCritPct: knobInt("web_ssd_crit_pct"), SSDCritGB: knobInt("web_ssd_crit_gb"), SSDWarnPct: knobInt("web_ssd_warn_pct"),
+		MemWarnPct: knobInt("web_mem_warn_pct"), CPUWarnPct: knobInt("web_cpu_warn_pct"), TierDef: tierDef,
+		Deny: knobList("web_deny"), Write: knobList("web_write")}
+}
+
+// knobList: 쉼표 목록 손잡이(- = 없음)
+func knobList(k string) []string {
+	var o []string
+	for _, d := range strings.Split(conf(k), ",") {
 		if d = strings.TrimSpace(d); d != "" && d != "-" {
-			c.Deny = append(c.Deny, d)
+			o = append(o, d)
 		}
 	}
-	return c
+	return o
 }
 
 // webCmd: web [--port <n>] — 서버. web --conf는 화면 손잡이 json 한 줄(서버가 손잡이를 새로 읽으려 부르는 속 명령)
@@ -92,6 +102,7 @@ func webCmd(args []string) {
 	} else {
 		say("%s Tailscale IPv4를 모름 — 127.0.0.1에서만 듣는다", stampLog())
 	}
+	w.hosts = webHosts(append(hosts, "localhost"), port)
 	errc := make(chan error, len(hosts))
 	for _, h := range hosts {
 		ln, err := net.Listen("tcp", net.JoinHostPort(h, strconv.Itoa(port)))
@@ -110,6 +121,8 @@ type webSrv struct {
 	state func() ([]byte, error)
 	conf  func() (webConf, error)
 	whois func(addr string) (string, error)
+	act   func(by string, args []string) ([]byte, error) // hc-fill machine <args> — 누가는 by(webwrite.go)
+	hosts map[string]bool                                // 쓰기가 받는 Host 머리말(듣는 주소:포트 — DNS 되묶기 막기)
 
 	mu     sync.Mutex
 	st     []byte // 마지막 상태 한 장 — 보는 사람이 여럿이어도 stateFresh 안에서는 한 번만 모은다
@@ -117,6 +130,8 @@ type webSrv struct {
 	cf     webConf
 	cfAt   time.Time
 	cfGood bool
+	lg     *webLog // 마지막 「최근 바꾼 것」(logFresh 안에서는 일지를 한 번만 읽는다)
+	lgAt   time.Time
 }
 
 const (
@@ -134,7 +149,7 @@ func newWebSrv() *webSrv {
 			}
 			return c, err
 		},
-		whois: tsWhois}
+		whois: tsWhois, act: webMachineCmd}
 }
 
 // selfOut: 이 실행 파일을 새로 띄워 표준 출력(손잡이·설정을 그때 읽는다 — 이 프로세스는 처음 한 번만 읽는다), 상한 1분
@@ -162,36 +177,46 @@ func (w *webSrv) confNow() (webConf, error) {
 	return c, nil
 }
 
-// denied: 막을 까닭(빈 값 = 통과). 127.0.0.1은 통과, 그 밖은 whois 기계 이름이 web_deny면, whois·손잡이를 못 읽으면 막는다(모름은 막음)
-func (w *webSrv) denied(r *http.Request) string {
+// access: 보는 기기(빈 값 = 127.0.0.1 — 이 기계)와 막을 까닭(빈 값 = 통과). 127.0.0.1은 통과, 그 밖은 whois 기계 이름이 web_deny면,
+// whois·손잡이를 못 읽으면 막는다(모름은 막음)
+func (w *webSrv) access(r *http.Request) (who, why string) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if ip := net.ParseIP(host); err == nil && ip != nil && ip.IsLoopback() {
-		return ""
+		return "", ""
 	}
 	name, err := w.whois(r.RemoteAddr)
 	if err != nil || name == "" {
-		return "누가 보는지 모름(tailscale whois 실패) — 막음"
+		return "", "누가 보는지 모름(tailscale whois 실패) — 막음"
 	}
 	c, err := w.confNow()
 	if err != nil {
-		return "손잡이를 못 읽음 — 막음"
+		return name, "손잡이를 못 읽음 — 막음"
 	}
 	for _, d := range c.Deny {
 		if strings.EqualFold(d, name) {
-			return "이 기계(" + name + ")는 막혀 있음(손잡이 web_deny)"
+			return name, "이 기계(" + name + ")는 막혀 있음(손잡이 web_deny)"
 		}
 	}
-	return ""
+	return name, ""
 }
 
 func (w *webSrv) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	if why := w.denied(r); why != "" {
+	who, why := w.access(r)
+	switch {
+	case why != "" && r.URL.Path == webActPath: // 쓰기 길의 답은 늘 JSON(화면 카드가 까닭을 그대로 보인다)
+		webErr(rw, http.StatusForbidden, why)
+		return
+	case why != "":
 		http.Error(rw, why, http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == webActPath { // 쓰기 길 하나 — POST만(webwrite.go)
+		w.serveAct(rw, r, who)
 		return
 	}
 	if r.Method != http.MethodGet {
 		rw.Header().Set("Allow", http.MethodGet)
-		http.Error(rw, "읽기만 — GET만 받는다", http.StatusMethodNotAllowed)
+		http.Error(rw, "읽기만 — GET만 받는다(바꾸기는 POST "+webActPath+" 하나)", http.StatusMethodNotAllowed)
 		return
 	}
 	rw.Header().Set("Cache-Control", "no-store")
@@ -202,7 +227,8 @@ func (w *webSrv) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			http.Error(rw, "손잡이를 못 읽음: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		c.Deny = nil // 화면에는 문턱만
+		c.CanWrite, c.WriteWhy = w.canWrite(r, who, c)
+		c.Deny, c.Write = nil, nil // 화면에는 문턱과 이 기기의 쓰기 됨·안 됨만
 		j, _ := json.Marshal(c)
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(rw, strings.Replace(webPage, "/*WEBCONF*/null", string(j), 1))
@@ -214,6 +240,8 @@ func (w *webSrv) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		rw.Header().Set("Content-Type", "application/json; charset=utf-8")
 		rw.Write(b)
+	case webLogPath:
+		webJSON(rw, http.StatusOK, w.machLogNow())
 	default:
 		http.NotFound(rw, r)
 	}

@@ -170,6 +170,29 @@ footer { font-size: 12px; color: var(--faint); }
 .acts p { margin: 0; padding: 0 12px 6px 24px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .acts code { font-family: var(--mono); color: var(--ink); }
 
+/* 기계 조정(ht-web-machine-ctl) — 펼친 줄 맨 위. 단추는 명령줄 hc-fill machine과 같은 길(POST /api/machine). 손가락 크기 44px, 좁으면 줄바꿈 */
+.ctl { grid-column: 1 / -1; display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed var(--line); min-width: 0; }
+.ctl .cr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ctl .cr > * { min-width: 0; }
+.ctl .grp { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ctl .ck { font-size: 11px; color: var(--faint); font-weight: 600; min-width: 2.6em; }
+.ctl button, .ctl select, .ctl input { min-height: 44px; min-width: 44px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; padding: 0 12px; }
+.ctl button { cursor: pointer; }
+.ctl button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 700; }
+.ctl button.out[aria-pressed="true"] { background: var(--crit); border-color: var(--crit); color: #fff; }
+.ctl button:disabled, .ctl select:disabled, .ctl input:disabled { opacity: 0.45; cursor: not-allowed; }
+.ctl select:focus-visible, .ctl input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ctl input { flex: 1 1 9em; width: 9em; }
+.ctl .n { font-family: var(--mono); min-width: 2ch; text-align: center; font-weight: 700; }
+.ctl p { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.ctl .msg { color: var(--accent); font-weight: 600; }
+.ctl .msg.err { color: var(--crit); }
+.ctl .off, .ctl .sub { color: var(--muted); }
+.ctl .hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ctl .hist li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12.5px; min-width: 0; }
+.ctl .hist li > span { min-width: 0; overflow-wrap: anywhere; }
+.ctl .hist button { min-height: 44px; font-size: 12px; padding: 0 10px; }
+
 @media (max-width: 1020px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   .thead { display: none; }
@@ -241,7 +264,7 @@ footer { font-size: 12px; color: var(--faint); }
 <script>
 // 5초마다 /api/state(= hc-fill state --json)를 받아 그린다. 모름(null)은 「모름」으로 — 0으로 적지 않는다. 문턱은 서버가 손잡이 값을 박아 넣는다.
 // 단계는 상태 한 장의 lanes[].kind로 가른다(글의 낱말로 가르지 않는다). 펼친 줄·거르기·정렬·단계·끝난 줄 펼침은 갱신 때 그대로
-const C = /*WEBCONF*/null || { ssd_crit_pct: 10, ssd_crit_gb: 25, ssd_warn_pct: 15, mem_warn_pct: 8, cpu_warn_pct: 85 };
+const C = /*WEBCONF*/null || { ssd_crit_pct: 10, ssd_crit_gb: 25, ssd_warn_pct: 15, mem_warn_pct: 8, cpu_warn_pct: 85, tier_def: 5, can_write: false, write_why: "설정을 못 받음 — 보기만" };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const has = (v) => v !== null && v !== undefined;
@@ -266,7 +289,9 @@ const LV = { crit:"위험", warn:"주의", unk:"모름" };
 const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
 
 let S = null, okAt = 0, failAt = 0;
-const V = { filt: get("hb.filt", "all"), sort: get("hb.sort", "attn"), open: new Set(), stage: null, ended: false, acts: new Set() };
+const V = { filt: get("hb.filt", "all"), sort: get("hb.sort", "attn"), open: new Set(), stage: null, ended: false, acts: new Set(),
+  draft: {}, busy: new Set(), note: {} }; // 기계 조정: 기계마다 기간·까닭 적던 것, 보내는 중, 마지막 결과 글
+let LOG = { machines: {}, why: "" }; // 「최근 바꾼 것」(/api/machine-log — 일지의 기계 조정 줄)
 // 펼친 최근 조치 줄은 갱신 때 그대로(details 토글은 거품이 없어 잡기 단계로)
 document.addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) e.target.open ? V.acts.add(k) : V.acts.delete(k); }, true);
 
@@ -302,6 +327,81 @@ function chips(x) {
   if (!tags.includes("병합 검증 전용") && (x.merge_verifies > 0 || (x.work || []).some((w) => w.kind === "merge"))) c.push(["병합 검증", "병합기 검증이 이 기계에서 도는 중"]);
   return c;
 }
+// 기계 조정 줄(펼친 줄 맨 위). 지금 값은 상태 한 장 그대로(받기 accept·자리 seats·조정 낱말 steer_tags의 「등급 n」·「지목만») — 화면이 따로 판정하지 않는다.
+// 못 바꾸는 곳은 단추를 끄고 까닭: 이 기기 쓰기 안 됨(서버가 박은 can_write) · 대기열 기계 아님 · 받기 상태를 설정 파일이 정함
+const ACC = [["resume", "받는 중", "받는 중", ""], ["pause", "이번 일까지만", "이번 일까지만", ""], ["out", "지금 빼기", "뺌", "out"]];
+const DUR = [["0", "계속"], ["30", "30분"], ["60", "1시간"], ["180", "3시간"]];
+const tierOf = (x) => { const t = (x.steer_tags || []).map((s) => /^등급 (\d)$/.exec(s)).find(Boolean); return t ? +t[1] : C.tier_def; };
+const timed = (act, v) => !(act === "resume" || act === "all-lanes" || v === "-"); // 기간을 붙이는 조정(받기·풀기는 기한이 없다)
+function ctl(x) {
+  const n = x.name, d = V.draft[n] || (V.draft[n] = { for: "0", why: "" }), busy = V.busy.has(n);
+  const off = !C.can_write ? C.write_why || "이 기기에서는 보기만" : x.no_queue ? "레인 없음 — 대기열 기계가 아니라 조정할 것이 없습니다" : "";
+  const fileAcc = x.accept_from === "설정 파일";
+  const dis = (more) => off || busy || more ? "disabled" : "";
+  const fid = (k) => `data-fid="${esc(n + "|" + k)}"`;
+  const tier = tierOf(x), pin = (x.steer_tags || []).includes("지목만"), seats = x.seats;
+  const acc = x.no_queue ? "" : `<div class="cr"><span class="ck">받기</span><span class="grp" role="group" aria-label="받기 상태">${ACC.map(([a, t, w, cls]) =>
+    `<button class="${cls}" data-a="${a}" ${fid(a)} aria-pressed="${x.accept === w}" ${dis(fileAcc)}>${t}</button>`).join("")}</span>
+    ${fileAcc ? `<span class="off">설정 파일에서 정함(knobs.tsv) — 실행 중 조정으로 못 바꿉니다</span>` : ""}</div>`;
+  const row2 = x.no_queue ? "" : `<div class="cr"><span class="ck">자리</span><span class="grp">
+      <button data-a="seats" data-v="${has(seats) ? seats - 1 : ""}" ${fid("s-")} aria-label="자리 하나 줄이기" ${dis(!has(seats) || seats <= 0)}>−</button>
+      <span class="n" aria-live="polite">${has(seats) ? seats : "?"}</span>
+      <button data-a="seats" data-v="${has(seats) ? seats + 1 : ""}" ${fid("s+")} aria-label="자리 하나 늘리기" ${dis(!has(seats) || seats >= 99)}>+</button></span>
+    <span class="ck">순위</span><select data-t ${fid("t")} aria-label="순위(작을수록 먼저)" ${dis()}>${[...Array(10).keys()].map((i) =>
+      `<option value="${i}" ${i === tier ? "selected" : ""}>${i}${i === C.tier_def ? " (기본)" : ""}</option>`).join("")}</select>
+    <button data-a="${pin ? "all-lanes" : "pinned-only"}" ${fid("p")} aria-pressed="${pin}" ${dis()}>지목한 일만</button></div>
+    <div class="cr"><span class="ck">기간</span><select data-d ${fid("d")} aria-label="기간" ${dis()}>${DUR.map(([v, t]) => `<option value="${v}" ${d.for === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <span class="ck">까닭</span><input data-w ${fid("w")} aria-label="까닭(비우면 웹 상황판)" placeholder="비우면 「웹 상황판」" maxlength="200" value="${esc(d.why)}" ${dis()}></div>`;
+  const nt = V.note[n], note = nt && (nt.err || busy || Date.now() - nt.at < 90000) ? `<p class="msg ${nt.err ? "err" : ""}" role="status">${nt.err ? "" : "→ "}${esc(nt.t)}</p>` : "";
+  const until = x.accept_until > 0 ? " · " + hm(new Date(x.accept_until * 1000)) + "까지" : "";
+  const recv = x.no_queue ? "" : `<p class="sub">새로 받는 것: ${x.accept === "받는 중" ? `레인 ${pin ? "지목한 일만" : has(x.free) ? "빈 자리 " + x.free : "받음"} · 병합 검증 받음`
+    : x.accept === "이번 일까지만" ? "레인 0 · 병합 검증 받음" : x.accept === "뺌" ? "레인 0 · 병합 검증 0" + (x.out_pending ? " (병합기에 아직 안 닿음)" : "") : "모름"}${esc(until)}${x.accept_from ? " · " + esc(x.accept_from) : ""}</p>`;
+  const hs = (LOG.machines || {})[n] || [];
+  const hist = x.no_queue ? "" : `<div><span class="ck">최근 바꾼 것</span>${LOG.why ? `<p class="off">${esc(LOG.why)}</p>` : hs.length ? `<ul class="hist">${hs.map((h, i) =>
+    `<li><span class="el">${esc(hm(new Date(h.at)))}</span><span>${esc(h.what)}${h.until ? " (" + esc(h.until) + ")" : ""} · <span class="mono">${esc(h.by)}</span></span>${h.undo
+      ? `<button data-u="${i}" ${fid("u" + i)} title="${esc(h.why || "")}" ${dis(fileAcc && ["resume", "pause", "out"].includes(h.undo.act))}>되돌리기</button>` : ""}</li>`).join("")}</ul>`
+    : `<p class="off">아직 바꾼 것이 없습니다.</p>`}</div>`;
+  return `<section class="ctl" data-m="${esc(n)}" aria-label="${esc(n)} 조정" ${busy ? 'aria-busy="true"' : ""}>${off ? `<p class="off">${esc(off)}</p>` : ""}${acc}${row2}${note}${recv}${hist}</section>`;
+}
+async function send(n, body) {
+  V.busy.add(n); V.note[n] = { t: "보내는 중…", at: Date.now() }; render();
+  let t = "", ok = false;
+  try {
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 70000);
+    const r = await fetch("/api/machine", { method: "POST", cache: "no-store", signal: ac.signal,
+      headers: { "Content-Type": "application/json", "X-HC-Fill": "1" }, body: JSON.stringify(Object.assign({ machine: n }, body)) });
+    clearTimeout(tm);
+    const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    ok = r.ok && !!j;
+    t = ok ? "다음 바퀴에 적용 (1분 안)" : j && j.error ? j.error : `${r.status} ${txt.trim().slice(0, 200)} — 화면을 새로 고침해 보세요`;
+  } catch (e) { t = (e.name === "AbortError" ? "시간 넘김" : "연결 끊김") + " — 바뀌었는지 「최근 바꾼 것」을 보세요"; }
+  V.busy.delete(n); V.note[n] = { t, err: !ok, at: Date.now() };
+  render();
+  if (ok) { pull(); pullLog(); }
+}
+function ctlClick(t) {
+  const box = t.closest(".ctl"), n = box && box.dataset.m, x = S && (S.machines || []).find((m) => m.name === n);
+  if (!x || t.disabled) return;
+  const d = V.draft[n] || { for: "0", why: "" };
+  const go = (act, value) => send(n, { act, value: value || "", for: timed(act, value) ? +d.for : 0, why: d.why });
+  if (t.dataset.a) return go(t.dataset.a, t.dataset.v);
+  if (t.dataset.u !== undefined) { const h = ((LOG.machines || {})[n] || [])[+t.dataset.u]; if (h && h.undo) send(n, { act: h.undo.act, value: h.undo.value || "", for: 0, why: "되돌리기(웹 상황판)" }); }
+}
+document.addEventListener("input", (e) => { const t = e.target, b = t.closest && t.closest(".ctl"); if (b && t.dataset.w !== undefined) (V.draft[b.dataset.m] = V.draft[b.dataset.m] || { for: "0", why: "" }).why = t.value; });
+document.addEventListener("change", (e) => {
+  const t = e.target, b = t.closest && t.closest(".ctl"); if (!b) return;
+  const n = b.dataset.m, d = V.draft[n] = V.draft[n] || { for: "0", why: "" };
+  if (t.dataset.d !== undefined) d.for = t.value;
+  else if (t.dataset.t !== undefined) send(n, { act: "tier", value: t.value, for: timed("tier", t.value) ? +d.for : 0, why: d.why });
+});
+// 적는 칸·고르는 칸에 포커스가 있는 동안은 기계 표를 다시 그리지 않는다(5초 갱신이 적던 글·열린 목록을 지우지 않게) — 나가면 그린다
+document.addEventListener("focusout", (e) => { if (e.target.closest && e.target.closest(".ctl") && /^(INPUT|SELECT)$/.test(e.target.tagName)) setTimeout(render, 0); });
+async function pullLog() {
+  try { const r = await fetch("/api/machine-log", { cache: "no-store" }); if (!r.ok) throw new Error(r.status); LOG = await r.json(); }
+  catch (e) { LOG = { machines: LOG.machines || {}, why: "최근 바꾼 것을 못 읽음(" + e.message + ")" }; }
+  render();
+}
+
 function gauge(label, v, cls, text) { return `<span class="g ${cls}" data-l="${label}"><i style="--v:${Math.min(1, Math.max(0, v || 0)).toFixed(3)}"></i><b title="${text}">${text}</b></span>`; }
 function machine(x) {
   const open = V.open.has(x.name), off = x.reach !== "ok", ws = x.work || [], w = ws[0];
@@ -323,7 +423,7 @@ function machine(x) {
   const spec = [has(x.cores) ? x.cores + "코어" : "", has(x.mem_total) ? gib(x.mem_total) : ""].filter(Boolean).join(" · ") || "모름";
   const why = cs.filter(([t, full]) => full && full !== t).map(([t, full]) => `${t}: ${full}`).filter((v, i, a) => a.indexOf(v) === i)
     .map((v) => `<p class="why">${esc(v)}</p>`).join("") + (x.skip_why ? `<p class="why">안 띄운 까닭: ${esc(x.skip_why)}</p>` : "");
-  const detail = off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${why}` : `
+  const detail = ctl(x) + (off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${why}` : `
     <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
     <div><h3>자원</h3><ul>
       <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름"}${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}</span></li>
@@ -334,7 +434,7 @@ function machine(x) {
       <li><span class="k">가동</span><span class="num">${dur(x.uptime_s)}</span></li>
       <li><span class="k">레인 자리</span><span class="num">${x.no_queue ? "자리 · 레인 없음(대기열 기계 아님)" : has(x.seats) ? (has(x.live) ? x.live : "?") + " / " + x.seats : "모름"}</span></li>
       <li><span class="k">잰 때</span><span>${has(x.measured_at) ? dur(ago(x.measured_at)) + " 전에 잼" : esc(x.sys_why || "수치 모름")}</span></li></ul>
-      ${why}</div>`;
+      ${why}</div>`);
   return `<div class="mach ${x.busy || x.lvl !== "ok" ? "" : "idle"}" id="m-${esc(x.name)}">
     <button class="row" data-n="${esc(x.name)}" aria-expanded="${open}"><span class="led ${led}" aria-hidden="true"></span><span class="who"><span class="nm">${esc(x.name)}</span><span class="role">${esc(role)}</span>${lv}${tags}</span><span class="doing">${doing}</span>${el}<span class="gs">${gs}</span><span class="up" title="${off ? "" : esc(dur(x.uptime_s))}">${off ? "" : dur(x.uptime_s)}</span><span class="chev" aria-hidden="true">▸</span></button>
     <div class="detail" ${open ? "" : "hidden"}>${detail}</div></div>`;
@@ -385,7 +485,12 @@ function render() {
     ssd:(a, b) => (has(a.disk_free) ? a.disk_free : big) - (has(b.disk_free) ? b.disk_free : big) || a.i - b.i,
     mem:(a, b) => (has(a.mem_free) ? a.mem_free : big) - (has(b.mem_free) ? b.mem_free : big) || a.i - b.i }[V.sort] || ((a, b) => a.i - b.i);
   const rows = M.filter(keep).sort(by);
-  $("#rows").innerHTML = rows.length ? rows.map(machine).join("") : `<p class="empty">여기에 해당하는 기계가 없습니다.</p>`;
+  const fa = document.activeElement, fid = fa && fa.closest && fa.closest("#rows") && fa.dataset.fid;
+  if (!(fid && /^(INPUT|SELECT)$/.test(fa.tagName))) { // 적는 중이면 표는 그대로(focusout에 다시 그림)
+    $("#rows").innerHTML = rows.length ? rows.map(machine).join("") : `<p class="empty">여기에 해당하는 기계가 없습니다.</p>`;
+    const back = fid && [...document.querySelectorAll("#rows [data-fid]")].find((el) => el.dataset.fid === fid); // 누른 단추에 포커스를 돌려줌(키보드)
+    if (back && !back.disabled) back.focus({ preventScroll: true });
+  }
 
   const n = (k) => k === "done" ? D.length : flow.filter((l) => stageOf(l) === k).length + (k === "wait" ? qWait : 0);
   $("#stages").innerHTML = ["wait","work","audit","merge","done"].map((k) => `<button class="st ${k}" data-k="${k}" aria-pressed="${V.stage === k}"><b>${n(k)}</b><span>${KIND[k]}</span></button>`).join("");
@@ -429,9 +534,10 @@ function render() {
     : `<p class="sub">모름 — ${esc(nas.why || "까닭 모름")}</p>`;
 }
 
-$("#foot").textContent = `봐야 할 것 = hc-fill advise의 손댈 것 + 기계 항목(SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않음 · 수치 모름). 줄 끝 꼬리는 처리 상태(기록에 있는 것만): SSD는 그 기계 hc-sweep이 정리, 메모리 낮은 기계에는 대기열이 새 레인을 안 보냄, 나머지는 운영 에이전트나 사람. CPU는 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 막대 색으로만 보입니다(${C.cpu_warn_pct}% 넘음). 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 읽기만 하는 화면 — 손잡이는 hc-fill knob.`;
+$("#foot").textContent = `봐야 할 것 = hc-fill advise의 손댈 것 + 기계 항목(SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않음 · 수치 모름). 줄 끝 꼬리는 처리 상태(기록에 있는 것만): SSD는 그 기계 hc-sweep이 정리, 메모리 낮은 기계에는 대기열이 새 레인을 안 보냄, 나머지는 운영 에이전트나 사람. CPU는 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 막대 색으로만 보입니다(${C.cpu_warn_pct}% 넘음). 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 기계 조정(받기·자리·순위·지목만)은 줄을 펴서 — 명령줄 hc-fill machine과 같은 길이고 일지에 남습니다${C.can_write ? "" : "(이 기기에서는 보기만)"}. 그 밖의 손잡이는 hc-fill knob.`;
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button"); if (!t) return;
+  if (t.closest(".ctl")) { ctlClick(t); return; }
   if (t.dataset.f) { V.filt = t.dataset.f; put("hb.filt", V.filt); }
   else if (t.dataset.s) { V.sort = t.dataset.s; put("hb.sort", V.sort); }
   else if (t.dataset.n) { V.open.has(t.dataset.n) ? V.open.delete(t.dataset.n) : V.open.add(t.dataset.n); }
@@ -465,7 +571,9 @@ async function pull() {
   live();
 }
 pull();
+pullLog();
 setInterval(pull, 5000);
+setInterval(pullLog, 30000);
 setInterval(live, 1000);
 </script>
 </body>

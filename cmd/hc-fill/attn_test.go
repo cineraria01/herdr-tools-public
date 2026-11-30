@@ -102,9 +102,13 @@ func TestWebPageAttention(t *testing.T) {
 			t.Errorf("화면에 %q 없음", want)
 		}
 	}
-	for _, bad := range []string{"C.ssd_crit_gb * 1e9", "x.notes", "S.notable", `method: "POST"`, "<form"} {
+	for _, bad := range []string{"C.ssd_crit_gb * 1e9", "x.notes", "S.notable", "<form"} {
 		if strings.Contains(webPage, bad) {
 			t.Errorf("화면이 따로 판정하거나 조치함: %q", bad)
 		}
+	}
+	// 바꾸는 요청은 기계 조정 하나(POST /api/machine — ht-web-machine-ctl, 명령줄 hc-fill machine과 같은 길)뿐
+	if n := strings.Count(webPage, `method: "POST"`); n != 1 || !strings.Contains(webPage, `fetch("/api/machine", { method: "POST"`) {
+		t.Errorf("POST가 기계 조정 말고도 있음: %d", n)
 	}
 }

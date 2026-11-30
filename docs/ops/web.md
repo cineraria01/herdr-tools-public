@@ -79,11 +79,33 @@
 - 새 판이 깔리면 [selfexec](../go/selfexec.md)로 스스로 넘어간다(1분마다 확인 — 상주 표 `hc-fill web`).
 - 듣는 곳: `127.0.0.1`과 이 기계 Tailscale IPv4(`tailscale ip -4`). Tailscale을 모르면 127.0.0.1에서만 듣는다(기록 한 줄).
 
+## 기계 조정 (화면에서 받기·자리·순위·지목만)
+
+- 2026-12-01 ht-web-machine-ctl — 사용자 「http://127.0.0.1:8780/ 에서 바로 내가 자리 수나, 이런것 지정하면 바로바로 실시간으로 지정 되도록」 「바로 사용함 사용안함, 그리고 자리수, 순위 등등을 조정 가능하도록」 「급하게 그 컴퓨터를 워커 순위에서 빼거나, 워커로 이번 일까지만 하고 다음 일부터는 안하게」, 한 쪽 설계 승인 「새 일만 막기 (추천)」.
+- 기계 줄을 펴면 맨 위에 조정 줄: 받기 `[받는 중] [이번 일까지만] [지금 빼기]` · 자리 `[−] n [+]` · 순위 `0~9`(「(기본)」 칸도 그 숫자를 둔다 — `--tier 5`와 같음. 풀기 `-`는 설정 파일의 `tier@` 값으로 돌아가니 칸으로 두지 않는다, 감사 atpc4we 중간 1) · `[지목한 일만]` · 기간(계속·30분·1시간·3시간) · 까닭(비면 「웹 상황판」).
+  아래에 「새로 받는 것: 레인 … · 병합 검증 …」(받기 상태·기한·출처)과 「최근 바꾼 것」.
+- **화면 단추는 명령줄과 같은 길이다**: `POST /api/machine` 하나가 검사 뒤 이 실행 파일의 `hc-fill machine <기계> --<동작> [값] [--for n] --why <까닭>`을 새로 띄운다(본체 `machineAct` — [받기 상태](../hc-fill/load-steer.md)).
+  손잡이 파일·일지(`knob set`·`knob unset` 줄, 전 값)·조정 기록(`machine.log`)이 명령줄로 친 것과 같고 누가만 「web:<Tailscale 기계 이름>」·「web:이 기계」다(시험 `TestWebWriteSameAsCLI` — 진짜 실행 파일로 둘을 견줌). 새 저장소·새 판정 없음, 상주 서버의 손잡이 캐시를 건드리지 않는다.
+- 동작 낱말은 `machine` 인자 그대로: `resume`(받는 중)·`pause`(이번 일까지만)·`out`(지금 빼기)·`seats`·`tier`(값 n 또는 `-`)·`pinned-only`·`all-lanes`(지목만 켬·끔). 레인 넣기·빼기, 병합기 손잡이, 그 밖의 손잡이는 이 길로 못 바꾼다.
+- 누른 뒤 카드에 「→ 다음 바퀴에 적용 (1분 안)」, 상태 한 장을 곧바로 다시 받아 칩·눌린 단추가 바뀐다. 실패하면 서버 까닭 그대로(빨강). 응답이 JSON이 아니면(서버가 다른 판) 「화면을 새로 고침해 보세요」, 시간 넘김·끊김이면 「최근 바꾼 것」을 보라고.
+- 「최근 바꾼 것」(`GET /api/machine-log`): 일지의 기계 조정 손잡이 줄(`pause@`·`seats@`·`tier@`·`pinned_only@` — 명령줄 `knob set`으로 바꾼 것도), 기계마다 마지막 10줄(10초 안에는 일지를 한 번만 읽음, 화면은 30초마다·바꾼 뒤 받음).
+  「되돌리기」는 손잡이마다 마지막 줄에만 — 일지의 전 값으로 같은 POST 길: 받기 상태·지목만은 전 값 그대로(전 값 없음·0은 받는 중·끔), 자리·순위는 전 값이 손잡이 값이면 그 값, 아니면 풀기(`-` — 설정 값으로). 상태 글을 못 읽는 줄은 되돌리기 없음.
+- 기간이 끝나면 손잡이가 저절로 안 먹어 전 상태로 돌아간다(손잡이 기한 — 새 장치 없음).
+- 못 바꾸는 곳은 단추를 끄고 까닭을 보인다: 대기열 기계가 아닌 줄(「레인 없음」) · 받기 상태를 설정 파일(`knobs.tsv`)이 정한 기계(「설정 파일에서 정함」 — 받기 세 단추만, 서버도 400) · 이 기기에 쓰기 허락이 없을 때(「이 기기에서는 보기만」 — GET `/`에 박아 넣는 `can_write`·`write_why`).
+- 5초 갱신은 적는 칸·고르는 칸에 포커스가 있는 동안 기계 표를 다시 그리지 않고(나가면 그림), 누른 단추에는 포커스를 돌려준다. 적던 기간·까닭은 갱신에도 남는다.
+- 단추는 `<button>`(받기·지목만은 `aria-pressed`), 손가락 크기 44px, 좁은 폭에서는 줄바꿈(칸마다 `min-width: 0`). `confirm()`·`alert()` 없음.
+
 ## 막는 법
 
-- 읽기만 한다 — `GET` 말고는 405. 바꾸는 명령은 없다.
+- 읽기 길은 `GET`만(그 밖은 405). 쓰기 길은 `POST /api/machine` 하나(그 길의 `GET`도 405).
 - 127.0.0.1은 통과. 그 밖은 `tailscale whois`로 기계 이름(ComputedName)을 보고 손잡이 `web_deny`(쉼표 목록)에 있으면 403. whois를 못 하면 403(모름은 막음). 막을 개인 기계 이름은 개인 `knobs.tsv`에 지휘가 넣는다.
-- 비밀(토큰·계정)은 상태 한 장에 없다 — 화면도 없다.
+- 쓰기 요청마다(하나라도 어긋나면 거절하고 아무것도 안 바꿈):
+  1. 누가: 127.0.0.1은 허락(whois를 부르지 않는다 — tailscale이 없거나 느려도 그대로). 그 밖은 whois 기계 이름이 손잡이 `web_write`(쉼표, 기본 `-` = 이 기계에서만)에 있을 때만, `web_deny`가 이긴다 — 403.
+  2. 다른 사이트가 몰래 보내는 요청: `Host`가 듣는 주소(`127.0.0.1`·`localhost`·이 기계 Tailscale IPv4 + 포트 — DNS 되묶기 막기), `Origin`이 있으면 `http://<Host>`, `Sec-Fetch-Site`가 있으면 `same-origin`, `Content-Type: application/json`과 머리말 `X-HC-Fill: 1`(브라우저가 다른 곳에서는 사전 요청을 보내게 — 서버는 CORS 허락 머리말을 어디에도 내지 않는다) — 403. 본문 4KB 넘으면 413.
+     MagicDNS 이름 등 다른 주소로 연 화면은 보기만(「이 주소로는 보기만 — 127.0.0.1이나 Tailscale IP 주소로 열면」).
+  3. 무엇을: 동작은 위 일곱 낱말, 기계는 상태 한 장의 설정 `machine` 줄 기계(대기열 밖 기계는 거절), 값은 손잡이 검사(자리 0~99·순위 0~9 또는 `-`), 기간은 0(계속)·1~1440분(받기·풀기에는 기간 없음), 까닭 200자, 모르는 칸 — 400. 띄운 `machine`이 거절하면(고정 손잡이 등) 409와 그 까닭.
+  4. 일지의 누가 = `web:<Tailscale 기계 이름>` 또는 `web:이 기계`(자식의 `HC_TERMINAL_ID` — 운영 에이전트 표식은 넘기지 않는다).
+- 비밀(토큰·계정)은 상태 한 장에 없다 — 화면도 없다. `web_deny`·`web_write` 목록(개인 기계 이름)은 화면에 싣지 않는다.
 
 ## 손잡이
 
@@ -91,6 +113,7 @@
 |---|---|---|
 | `web_port` | 8780 | 듣는 포트. 0이면 바퀴가 안 띄운다(떠 있는 것은 그대로 — 끄려면 아래) |
 | `web_deny` | `-` | 막을 Tailscale 기계 이름(쉼표) |
+| `web_write` | `-` | 화면에서 기계 조정을 할 수 있는 Tailscale 기계 이름(쉼표, `-` = 127.0.0.1(이 기계)에서만). 개인 기계 이름은 개인 `knobs.tsv`에 |
 | `web_ssd_crit_pct` · `web_ssd_crit_gb` | 10 · 25 | SSD 남은 공간이 이 % 아래거나 이 GB 아래면 빨강(위험) — 화면·`attention[]`·그 기계 hc-sweep(정리 뒤에도 위험이면 `hc-disk-low`)이 같은 값 |
 | `web_ssd_warn_pct` | 15 | SSD 남은 공간이 이 % 아래면 노랑(주의) — 주의·위험이면 그 기계 hc-sweep이 있는 정리를 차례로 |
 | `web_mem_warn_pct` | 8 | 메모리 남은 것이 이 % 아래면 노랑 — 대기열이 그 기계에 새 레인·감사를 안 띄움(0이면 끔) |
@@ -111,6 +134,9 @@
   착지 장부(ht-landed-count): `cmd/hc-fill/state_landed_test.go`(착지 → 정리됨 뒤에도 남음·이 기계 병합기 일지 없이 셈·장부 없음과 병합기 사건 못 읽음은 `landed` 모름·`landed` 모름은 다른 항목을 안 붙잡음·화면 「모름」·dry-run 안 씀), `internal/opsstate/landed_test.go`(사건에서 착지 뽑기·장부 왕복과 이틀 정리·반송 뒤 다시 착지는 한 번 마지막 시각·자정).
   자동 처리(ht-auto-handle): `cmd/hc-fill/attn_test.go`(`attention[]` = advise + 기계 항목·hc-sweep 한 줄·화면이 따로 안 잼) — 나머지는 [자동 처리](auto-handle.md) 「시험」.
   대기열 밖 기계(`TestSysMeasureNoQueue` — sh 조각·sh 없음이면 PowerShell(CRLF 출력 여섯 값)·PowerShell 실패는 모름 + 까닭·그 밖 실패는 PowerShell 안 부름·인코딩 왕복, `TestStateNoQueueMachines` — 설정에 없는 hc 기계 카드·수치·끊김·Windows 까닭·지문과 advise 밖·시도 간격), 짧은 칩(`TestMachAdjTagsShort`).
+- `cmd/hc-fill/webwrite_test.go`(기계 조정): 거절 표(`TestWebWriteGate` — 누가·Host·Origin·Sec-Fetch-Site·머리말·Content-Type 403, 모르는 기계·대기열 밖·설정 파일 받기 상태·동작·범위·기간·칸 400, 본문 413, 405, 실패 409 — 모두 machine을 안 부름),
+  127.0.0.1은 whois 안 부름(`TestWebWriteNoWhoisLocal`), 화면 쓰기 됨·안 됨(`TestWebPageCanWrite`), 화면 꼴(`TestWebPageCtl`), 「최근 바꾼 것」·되돌리기 값·긴 일지(`TestMachLog`),
+  진짜 실행 파일로 명령줄과 같은 손잡이·일지·조정 기록, 같은 단추 두 번, 되돌리기, 기한(`TestWebWriteSameAsCLI`).
 - `internal/hcjson/nosh_test.go`: sh 없음 판정(herdr-sync와 같이 쓴다).
 - `cmd/hc-sweep/nasusage_test.go`: NAS 사용량 한 장(할당량 지킴 뒤 크기·지움·올림), 목록 실패·미리 보기는 안 씀.
 - `internal/opsstate/state_test.go` ⑤: json 칸이 [상태 한 장](state.md) 표와 맞음.

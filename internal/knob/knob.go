@@ -84,6 +84,8 @@ var Defs = []Def{
 	// (추천)」·「Tailscale 안 기기도 (휴대폰 포함)」, 「현재 무슨일들을 하고 있는지 … cpu 사용량, 메모리 남은것, ssd 용량 등을 데시보드에서」). 주의 문턱 기본은 승인된 시안 값
 	{Name: "web_port", Tool: "hc-fill", Default: "8780", Min: 0, Max: 65535, Unit: "포트", Desc: "hc-fill web 포트 — 127.0.0.1과 이 기계 Tailscale IPv4에서 듣는다. 대기열 바퀴가 지킴이로 늘 띄운다(0이면 안 띄움)"},
 	{Name: "web_deny", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web을 못 보게 막을 Tailscale 기계 이름(쉼표, - = 없음 — tailscale whois로 보고 403, whois를 못 하면 127.0.0.1 밖은 모두 403)"},
+	// 웹 화면에서 기계 조정(2026-12-01 ht-web-machine-ctl — 사용자 「http://127.0.0.1:8780/ 에서 바로 내가 자리 수나, 이런것 지정하면 바로바로 실시간으로」)
+	{Name: "web_write", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web 화면에서 기계 조정(받기·이번 일까지만·빼기·자리·순위·지목만)을 할 수 있는 Tailscale 기계 이름(쉼표, - = 없음 — 127.0.0.1(이 기계)에서만. whois를 못 하면 막음, web_deny가 이김)"},
 	{Name: "host_only", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "바탕 운영체제만 있는 기계 — 상황판에 안 보이고 수치도 재지 않는다(쉼표, - = 없음). 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」"},
 	// SSD·메모리 문턱은 화면·hc-sweep SSD 정리·대기열 메모리 낮음이 함께 쓰는 정본 하나(2026-11-30 ht-auto-handle, docs/ops/auto-handle.md) —
 	// SSD 셋은 기계마다 hc-sweep이 읽어 원격 참조에도 싣는다(Remote). 모두 0이면 SSD 낮음 판정·자동 정리가 꺼진다
