@@ -65,6 +65,7 @@
   옛 표식 파일 `<hc-fill 상태 폴더>/merger_dead`·`merger_unknown`·`merger_restart`는 손잡이가 없을 때 그대로 먹고, `knob ls`에 출처 `설정`으로 보인다.
 - 목록 손잡이 `auto_submit`(프로젝트 이름을 쉼표로, `-` = 끔)과 그 시간 상한 `auto_submit_max`(초) — [자동 감사](../hc-fill/audit.md) 「대기열이 제출」.
 - 목록 손잡이 `stack`(쌓아 띄움을 켤 프로젝트, `-` = 끔)과 사슬 깊이 `stack_depth`(겹, 1~5, 기본 2) — [쌓아 띄움](../hc-fill/stack.md).
+  겹침 대기도 쌓을 프로젝트 `stack_overlap`(목록, 기본 `-` 끔, `stack`이 켜진 프로젝트에서만 뜻 — 2026-12-01 사용자 「좀더 빠르게」 → 「가 진행」: 같은 파일 앞 레인을 착지까지 기다린 줄이 대기의 대부분이었다), [쌓아 띄움](../hc-fill/stack.md) 「언제 쌓나」 겹침 길.
 - 목록 손잡이 `pr`(PR 거울을 켤 프로젝트, `-` = 끔)과 `pr_max`(바퀴당 gh 호출)·`pr_fail`(바퀴)·`pr_timeout`(초)·`pr_inbox`(완료 없는 레인의 PR, 0·1), 사람 리뷰의 `pr_human`(읽을 작성자 목록, `me` = gh 로그인, `-` = 끔)·`pr_human_block`(착지를 막는 글 종류)·`pr_human_approve`(재승인 기다림, 0·1) — [PR 거울](../hc-fill/pr.md).
 - 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 아래 「지휘 쪽 손잡이」의 차례로 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
 - 레인 우선순위 `lane_nice`(0~19, 기본 0 = 끔)와 기계 줄 `lane_nice@<기계>`(공통을 덮음) — 읽는 도구 hc-lane(띄울 때마다), 0보다 크면 그 기계 레인·감사를 `nice -n <값>`으로(2026-11-30 ht-lane-nice — 지휘 맥 과부하 세 번째, 「cpu 가 왜 이렇게 많이 들어가지?」), [레인 띄우기](../hc-lane/launch.md) 「낮은 우선순위로 띄우기」.

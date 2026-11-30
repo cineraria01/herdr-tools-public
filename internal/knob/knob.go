@@ -49,6 +49,8 @@ var Defs = []Def{
 	{Name: "early_wait", Tool: "hc-fill", Default: "5", Min: 1, Max: 48, Unit: "시간", Desc: "먼저 띄운 레인이 선행을 기다리는 기한"},
 	{Name: "auto_submit", Tool: "hc-fill", Default: "-", List: true, Unit: "프로젝트", Desc: "감사 통과 뒤 쉬는 레인 대신 대기열이 제출할 프로젝트(쉼표, - = 끔)"},
 	{Name: "stack", Tool: "hc-fill", Default: "-", List: true, Unit: "프로젝트", Desc: "쌓아 띄움 — 선행이 감사 통과로 제출되면 착지를 기다리지 않고 그 커밋 위에서 뒤 레인을 띄울 프로젝트(쉼표, - = 끔 — docs/hc-fill/stack.md)"},
+	// 2026-12-01 사용자 「좀더 빠르게 진행 될수 있도록」 → 「가 진행」: 대기 줄 14개가 모두 앞 레인 기다림이었고 한 줄은 같은 파일 앞 레인을 5시간 40분 기다렸다
+	{Name: "stack_overlap", Tool: "hc-fill", Default: "-", List: true, Unit: "프로젝트", Desc: "겹침 대기도 쌓아 띄움 — 같은 파일 때문에 기다리는 줄을, 앞 레인이 감사 통과로 제출되면 그 커밋 위에서 띄울 프로젝트(stack이 켜진 곳만 뜻, 쉼표, - = 끔 — docs/hc-fill/stack.md)"},
 	{Name: "stack_depth", Tool: "hc-fill", Default: "2", Min: 1, Max: 5, Unit: "겹", Desc: "쌓아 띄움 사슬 깊이 — 아직 안 든 조상 수 상한(병합기 묶음 기본 3이 앞·뒤·그 뒤 한 묶음)"},
 	{Name: "auto_submit_max", Tool: "hc-fill", Default: "120", Min: 10, Max: 600, Unit: "초", Desc: "대기열 제출 한 번의 시간 상한(넘으면 에이전트에 넘김)"},
 	{Name: "pr", Tool: "hc-fill", Default: "-", List: true, Unit: "프로젝트", Desc: "PR 거울을 켤 프로젝트(쉼표, - = 끔 — docs/hc-fill/pr.md)"},

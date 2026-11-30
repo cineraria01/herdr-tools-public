@@ -348,6 +348,9 @@ func ovlCheck(name, p, brief, after, ak, ovk, only string) bool {
 		return pass()
 	}
 	if OVM == "block" {
+		// 앞 레인이 감사 통과로 제출됐으면 그 위에 쌓고 그 사슬 겹침은 뺀다(stack.go). nost: 못 쌓은 까닭 — 손잡이 끔이면 빈 값(overlap.tsv 줄은 오늘 꼴)
+		var nost string
+		ov, nost = stackOverlap(name, p, ov)
 		for _, r := range ov {
 			if r.F(ovGrade) == "예약" || r.F(ovGrade) == "실제" {
 				why := r.F(ovKeys) // 예약은 예전 꼴 그대로(시험·지휘가 읽는 줄), 실제 변경만 「실제 」를 붙인다
@@ -359,7 +362,11 @@ func ovlCheck(name, p, brief, after, ak, ovk, only string) bool {
 				} else {
 					say("겹침 대기 %s: %s (%s) — 앞 레인이 착지하면 뜬다", name, r.F(ovLane), why)
 				}
-				OVWAIT = append(OVWAIT, Row{name, r.F(ovLane), r.F(ovKeys), dash(only), p})
+				w := Row{name, r.F(ovLane), r.F(ovKeys), dash(only), p}
+				if nost != "" {
+					w = append(w, "-", nost) // wtQueue 빈 자리 · wtStack 「쌓지 않음」 까닭(ovWaitNote·상태 한 장)
+				}
+				OVWAIT = append(OVWAIT, w)
 				var by []string
 				for _, x := range ov {
 					if x.F(ovGrade) != "언급" {

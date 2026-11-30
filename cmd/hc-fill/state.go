@@ -539,7 +539,7 @@ func stateWaitWhy(r Row) string {
 		if x.F(wtQueue) == "줄" { // 앞선 대기 줄 뒤(overlap_fair.go)
 			return "겹침 앞선 대기 줄 " + x.F(wtFront)
 		}
-		return "겹침 " + x.F(wtFront)
+		return "겹침 " + x.F(wtFront) + stackNot(x)
 	}
 	if x := lsFirst(DATA+"/need.tsv", name); x != nil {
 		return "필요 " + x.F(ndNeed)

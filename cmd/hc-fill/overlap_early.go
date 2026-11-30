@@ -12,8 +12,11 @@ import (
 
 // OVONPRED: 지금 ovlCheck가 판정하는 띄움이 선행 결과 위에서 시작한다 — 먼저 띄움(earlyRows)·쌓아 띄움(waitRow, stackPick 통과)이
 // 켜는 한 판정(docs/hc-fill/stack.md 「자기 선행은 막지 않는다」). OVCHAIN: 그 판정에서 세지 않은 선행 사슬 겹침 「앞레인 실제|예약 키」
+// OVSTACK: 지금 ovlCheck가 판정하는 띄움이 대기 줄 띄우기(waitRow)다 — 아직 안 든 선행이 없거나 다 쌓기로 했다. 이때만 겹침 길
+// 쌓아 띄움(stackOverlap)을 본다(먼저 띄움은 선행이 제출 전이라 겹침 앞 레인 위에 쌓으면 선행을 건너뛴다)
 var (
 	OVONPRED bool
+	OVSTACK  bool
 	OVCHAIN  []Row
 )
 

@@ -126,7 +126,7 @@ func ovWaitNote(n string, ws []Row) string {
 			if w.F(wtQueue) == "줄" {
 				pre = "앞선 대기 줄 "
 			}
-			o = append(o, "겹침 대기("+pre+w.F(wtFront)+": "+w.F(wtKey)+")")
+			o = append(o, "겹침 대기("+pre+w.F(wtFront)+": "+w.F(wtKey)+stackNot(w)+")")
 		case w.F(wtFront) == n && w.F(wtQueue) == "줄":
 			back++
 		}

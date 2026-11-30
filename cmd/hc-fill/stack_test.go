@@ -231,9 +231,10 @@ func TestStackPickChainAndShape(t *testing.T) {
 	if !s.pick("C") || STACK != "B@"+b {
 		t.Fatalf("깊이 3이면 쌓아야 함: %q", STACK)
 	}
+	// 아직 안 든 선행 둘이 서로 한 줄로 쌓였으면(B가 A 위) 맨 뒤 B 위로 — 겹침 길과 같은 판정(stackJudge, 2026-12-01 ht-stack-overlap)
 	s.row("E", "A,B", "wait", "-")
-	if s.pick("E") {
-		t.Fatal("아직 안 든 선행 둘(이어진 사슬이어도 — 설계는 선행 하나만)에 쌓음")
+	if !s.pick("E") || STACK != "B@"+b {
+		t.Fatalf("이어진 선행 둘(A ← B)이면 맨 뒤 B 위로 쌓아야: %q", STACK)
 	}
 	s.row("F", "A@other", "wait", "-")
 	FETCHED, FETCHBAD = "", ""

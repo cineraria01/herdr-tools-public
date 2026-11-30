@@ -192,6 +192,7 @@ const (
 	wtOnly  = 4
 	wtProj  = 5
 	wtQueue = 6 // 「줄」: 앞선 대기 줄 뒤(overlap_fair.go), 없으면 쓰기 소유 레인과 겹침
+	wtStack = 7 // 겹침 길 쌓아 띄움을 못 한 까닭(손잡이 stack_overlap을 켠 프로젝트만 — stack.go stackOverlap), 없으면 칸 없음
 
 	ndLane = 1
 	ndNeed = 2

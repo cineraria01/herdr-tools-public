@@ -373,12 +373,15 @@ func waitRow(r Row) {
 		say("실패 %s: 지시문을 읽지 못함(%s): %s", name, why, brief)
 		return
 	}
-	OVONPRED = STACK != "" // 쌓아 띄움도 선행 제출 커밋 위에서 시작한다 — 자기 선행 사슬 겹침은 먼저 띄움과 같이 막지 않는다
+	// 쌓아 띄움도 선행 제출 커밋 위에서 시작한다 — 자기 선행 사슬 겹침은 먼저 띄움과 같이 막지 않는다. 겹침으로 막는 앞 레인도 같은 판정으로
+	// 쌓을 수 있으면 그 위에(OVSTACK — stack.go stackOverlap)
+	OVONPRED, OVSTACK = STACK != "", true
 	ok := snap(name, brief) && ovlCheck(name, prj, SB, after, dash(ak), dash(ovk), only)
-	OVONPRED = false
+	OVONPRED, OVSTACK = false, false
 	if !ok {
 		return
 	}
+	after = stackAfter(after) // 겹침으로 쌓은 앞 레인은 선행 자리에(쓰기 소유 기록 PAFT·대기열 4칸 — stackSave)
 	if curRid(name) != rid {
 		say("건너뜀 %s: 대기열 줄이 바뀌었다(rm·다시 add) — 다음 바퀴에", name)
 		return
