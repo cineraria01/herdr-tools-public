@@ -332,13 +332,14 @@ func (e *ev) laneOwnerNow(term string) string {
 	return e.owner(term)
 }
 
-// laneRepos: 사건들에서 레인 이름 → 13칸 저장소(둘 이상이면 "" — 모름)
+// laneRepos: 사건들에서 레인 이름 → 13칸 저장소(둘 이상이면 "" — 모름). 진짜 레인 사건만 — 운영 사건은 이름이 도구 이름(손댈 것은 모두
+// hc-fill-advise)이라 한 사건의 저장소를 칸 없는 다른 운영 사건이 물려받아 엉뚱한 대표에게 갔다(ht-age-alert-route 1-다). 운영 사건은 자기 13칸만
 func laneRepos(ls []string) map[string]string {
 	m := map[string]string{}
 	for _, l := range ls {
 		x := events.Cols(l)
 		ln, r := x.Lane, x.Repo
-		if ln == "" || ln == "-" || !repoIDok(r) {
+		if ln == "" || ln == "-" || !repoIDok(r) || x.KindOf() == events.KindOps {
 			continue
 		}
 		if p, ok := m[ln]; ok && p != r {

@@ -18,32 +18,18 @@ type Hidden struct {
 // DeployNotTarget: 배포 기록에 건너뜀만 있는 기계의 까닭(대상 아님)
 const DeployNotTarget = "대상 아님(배포에서 건너뜀만)"
 
-// Finished: 끝난 레인 — 더 할 일이 없다고 모으는 쪽이 정했거나(Done: 단계 글이 「감사 통과 받음」으로 남아도, stale-resident-check
-// 지휘 지시 — 착지·정리까지 끝난 레인 179줄이 기본 출력에 남았다), 단계 글이 착지·끝남(뒤에 「· 대기열이 제출함」이 붙어도).
-// 터미널이 살아 있으면(Open) 끝난 레인이 아니다
+// Finished: 끝난 레인 — 끝났고(Ended) 터미널이 살아 있지 않다(Open이면 정리 중). 단계 글·마지막 사건으로 짐작하지 않는다
 func Finished(l Lane) bool {
-	return !l.Open && (l.Done || Ended(l))
+	return !l.Open && Ended(l)
 }
 
-// Ended: 대기열에서 끝난 줄 — 마지막 보고가 착지·정리됨이거나 단계 글이 착지·끝남. 터미널이 살아 있는지(또는 끊긴 기계라 모르는지)는 보지
-// 않는다. 「같은 단계에 오래」는 이 줄을 안 낸다 — 터미널이 아직 열려 있거나 기계가 끊겨 Open인 끝난 줄이 「같은 단계에 713분」·끊긴 기계
-// 옛 줄 175건으로 나왔다(ht-advise-noise, 2026-11-28). Finished와 한 정의
+// Ended: 대기열에서 끝난 줄 — 모으는 쪽(hc-fill state)이 대기열 줄의 끝 칸(hc-fill rowend.go — run 바퀴가 끝을 안 자리에서 한 번 적는다)으로
+// 정한 Done 하나(2026-12-01 ht-row-end-state: 단계 글·마지막 사건·착지 표식으로 화면마다 따로 짐작해 같은 레인이 화면마다 달랐다 — 이 자리를
+// 다섯 번 넘게 고쳤다). 터미널이 살아 있는지(또는 끊긴 기계라 모르는지)는 보지 않는다 — 「같은 단계에 오래」는 이 줄을 안 낸다
+// (ht-advise-noise, 2026-11-28). Finished와 한 정의
 func Ended(l Lane) bool {
-	ev, _, _ := strings.Cut(l.LastEvent, " ")
-	if ev == "착지" || ev == "정리됨" || strings.HasPrefix(l.Stage, "착지") || strings.HasPrefix(l.Stage, "끝남") {
-		return true
-	}
-	for _, p := range bounceEnds {
-		if strings.HasPrefix(l.Stage, p) {
-			return true
-		}
-	}
-	return false
+	return l.Done
 }
-
-// bounceEnds: 반송 뒤 끝난 줄의 단계 글(hc-fill status_done.go stBounce — 장부가 말한 다른 줄이 이어 받음·이미 main). 대기 줄의
-// 「반송됨 — 다시 띄움 대기」와 장부에 줄이 없는 「반송됨(이어 받은 줄 기록 없음)」은 끝이 아니다
-var bounceEnds = []string{"반송됨 →", "반송됨 — 이미 main"}
 
 // Trim: 기본 출력. 끝난 레인은 마지막 사건이 doneMin분 안이면 남기고(나이 모름도 남김 — 오래됐다고 말할 수 없다), 안 도는 감시와
 // 배포 대상 아닌 기계는 센다. s는 바꾸지 않는다

@@ -31,7 +31,7 @@ func big() (State, []string) {
 		if i%2 == 0 {
 			st = "착지 abcd1234"
 		}
-		s.Lanes = append(s.Lanes, Lane{Name: fmt.Sprintf("old-%03d", i), Machine: "m0", Stage: st, StageAgeS: ip(2 * 3600), LastEvent: "정리됨"})
+		s.Lanes = append(s.Lanes, Lane{Name: fmt.Sprintf("old-%03d", i), Machine: "m0", Stage: st, StageAgeS: ip(2 * 3600), LastEvent: "정리됨", Done: true})
 	}
 	for i, st := range active {
 		n := fmt.Sprintf("live-%02d", i)
@@ -118,19 +118,21 @@ func TestTrimKeepsOldBlocked(t *testing.T) {
 		{Name: "unk", Stage: "모름(연결 안 됨)", StageAgeS: ip(20 * 3600)},
 		{Name: "rej", Stage: "대기(띄우기 거절)", StageAgeS: ip(20 * 3600)},
 		{Name: "aud", Stage: "감사 대기(자리 없음 300분)", StageAgeS: ip(20 * 3600)},
-		{Name: "fresh", Stage: "착지 abcd1234", StageAgeS: ip(30 * 60)},
-		{Name: "noage", Stage: "끝남"},
-		{Name: "old", Stage: "착지 abcd1234 · 대기열이 제출함", StageAgeS: ip(3 * 3600)},
+		{Name: "fresh", Stage: "착지 abcd1234", StageAgeS: ip(30 * 60), Done: true},
+		{Name: "noage", Stage: "끝남", Done: true},
+		{Name: "old", Stage: "착지 abcd1234 · 대기열이 제출함", StageAgeS: ip(3 * 3600), Done: true},
+		// 끝 칸 없이 단계 글만 착지·끝남인 줄은 끝난 줄이 아니다(hc-fill rowend.go — 끝은 끝 칸 하나로)
+		{Name: "textonly", Stage: "착지 abcd1234", StageAgeS: ip(3 * 3600), LastEvent: "정리됨"},
 	}
 	tr := Trim(s, doneMin)
 	var got []string
 	for _, l := range tr.Lanes {
 		got = append(got, l.Name)
 	}
-	if strings.Join(got, ",") != "blk,unk,rej,aud,fresh,noage" || tr.Hidden == nil || tr.Hidden.Lanes != 1 {
+	if strings.Join(got, ",") != "blk,unk,rej,aud,fresh,noage,textonly" || tr.Hidden == nil || tr.Hidden.Lanes != 1 {
 		t.Errorf("남은 줄 %v 숨김 %+v", got, tr.Hidden)
 	}
-	if !Finished(s.Lanes[6]) || Finished(s.Lanes[0]) || !Finished(s.Lanes[5]) {
+	if !Finished(s.Lanes[6]) || Finished(s.Lanes[0]) || !Finished(s.Lanes[5]) || Finished(s.Lanes[7]) {
 		t.Errorf("Finished")
 	}
 }
@@ -138,14 +140,14 @@ func TestTrimKeepsOldBlocked(t *testing.T) {
 // ④ 지문은 추린 것 기준 — 숨긴 줄이 늘거나 빠지고, 끝난 줄이 창 밖으로 나가도(나이만 변함) 그대로. 숨긴 수는 지문에 없다
 func TestTrimFingerprintStable(t *testing.T) {
 	a, _ := big()
-	a.Lanes = append(a.Lanes, Lane{Name: "just-landed", Machine: "m1", Stage: "착지 eeee1111", StageAgeS: ip(50 * 60), LastEvent: "착지 eeee1111"})
+	a.Lanes = append(a.Lanes, Lane{Name: "just-landed", Machine: "m1", Stage: "착지 eeee1111", StageAgeS: ip(50 * 60), LastEvent: "착지 eeee1111", Done: true})
 	fpOf := func(s State) string {
 		tr := Trim(s, doneMin)
 		tr.Notable = Notable(tr, th)
 		return Fingerprint(tr)
 	}
 	b, _ := big()
-	b.Lanes = append(b.Lanes, Lane{Name: "just-landed", Machine: "m1", Stage: "착지 eeee1111", StageAgeS: ip(70 * 60), LastEvent: "착지 eeee1111"})
+	b.Lanes = append(b.Lanes, Lane{Name: "just-landed", Machine: "m1", Stage: "착지 eeee1111", StageAgeS: ip(70 * 60), LastEvent: "착지 eeee1111", Done: true})
 	b.Lanes = b.Lanes[5:] // 숨긴 끝난 줄 다섯이 대기열에서 빠짐
 	for i := range b.Lanes {
 		if Finished(b.Lanes[i]) && b.Lanes[i].Name != "just-landed" {

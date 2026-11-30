@@ -322,7 +322,7 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 // 재료 deploy는 배포 항목만(이 기계에서 배포한 적 없으면 늘 모름이라 전부를 붙들면 아무것도 못 잊는다), 다른 재료(hc 등)는 전부,
 // 병합기 P는 merger·merge-*:P, 상주는 resident:*, 기계 M은 machine:M과 skew, 배포·감시는 같은 열쇠. 모르는 종류는 전부(모름은 지킨다)
 func oaHidden(unk []string, key string) bool {
-	kind, name, _ := strings.Cut(key, ":")
+	kind, _, _ := strings.Cut(key, ":")
 	for _, u := range unk {
 		uk, un, _ := strings.Cut(u, ":")
 		switch uk {
@@ -331,7 +331,7 @@ func oaHidden(unk []string, key string) bool {
 				return true
 			}
 		case "merger":
-			if strings.HasPrefix(kind, "merge") && name == un {
+			if mergeOf(key, un) {
 				return true
 			}
 		case "resident":
@@ -441,7 +441,8 @@ func oaScoped(items []opsstate.Item) []opsstate.Item {
 	scope := conf("ops_agent_scope")
 	var o []opsstate.Item
 	for _, it := range items {
-		// 거둘 수 있음은 주인 지휘가 정한다(운영 에이전트는 거두지 않는다). 대기열이 스스로 깨우는 항목(QueueAct)도 맡기지 않는다
+		// 거둘 수 있음은 주인 지휘가 정한다(운영 에이전트는 거두지 않는다). 대기열이 스스로 깨우는 항목(QueueAct — 틱이 꺼졌으면 단계가
+		// 없어 여기 안 걸린다, adviseDoneMin)도 맡기지 않는다
 		if it.Kind == "unknown" || it.Kind == "withdraw" || it.QueueAct() {
 			continue
 		}
@@ -566,7 +567,7 @@ func oaFinish(st *oaState, now time.Time) {
 		hcLaneReport("막힘", "사람이 정한다: 운영 에이전트 실행("+r.ID+") 중에 띄울 명령("+oaLaunchK+")이나 틀("+oaTmpl+")이 바뀌었다 — ops_agent를 끔으로 둠. 권함: 바뀐 것을 보고 맞으면 hc-fill knob unset ops_agent 뒤 다시 켠다", "hc-fill-agent", "", "")
 	}
 	msg := oaFlat(fmt.Sprintf("운영 에이전트 끝: %s (%s, %s, 손댈 것 %d개, 일지 hc-fill journal --by %s)", summary, kind, r.Mode, len(r.Keys), oaJournalBy(r)))
-	if hcLaneReport("중간", msg, "hc-fill-agent", alertOwner(summary), "") != 0 {
+	if !oaEndReport(r, msg) { // 맡은 항목의 주인마다(opsagent_end.go) — 요약 글에서 이름을 찾지 않는다
 		say("운영 에이전트: 끝 사건을 보내지 못했다(hc-lane report)")
 	}
 	jotBy("hc-fill 스스로", "agent 끝", r.ID, "", kind, "-", summary)

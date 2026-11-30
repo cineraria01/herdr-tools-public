@@ -113,7 +113,7 @@ func jobSweep(root string, gone func(addr, name string, at int64) bool, grace ti
 		addr, name, at, ok := jobtmp.Owner(p)
 		switch {
 		case !ok:
-			if dry {
+			if form, _ := jobtmp.DirName(e.Name()); dry && !form { // 작업 폴더 꼴이면 jobUnmarked가 본다
 				fmt.Println("작업 임시 남김(표식 못 읽음):", p)
 			}
 			continue
@@ -125,12 +125,93 @@ func jobSweep(root string, gone func(addr, name string, at int64) bool, grace ti
 		}
 		if dry {
 			fmt.Printf("지울 작업 임시(%s): %s %s %s\n", why, p, addr, name)
-		} else if err := removeTree(p); err != nil {
+		} else if err := dropJobDir(p); err != nil {
 			fmt.Printf("작업 임시 못 지움: %s %v\n", p, err)
 			continue
 		} else {
 			fmt.Printf("지운 작업 임시(%s): %s %s %s\n", why, p, addr, name)
 			record(addr, name, "작업 임시 폴더 지움("+why+")", p, "-", "-")
+		}
+		n++
+	}
+	return n
+}
+
+// dropJobDir: 작업 폴더를 지운다 — 먼저 <폴더>.rm으로 이름을 바꿔(감싸개 run 꼴과 같게) 도중에 끊겨도 표식 없는 <6글자> 폴더가 남지 않게.
+// 이름을 못 바꾸면 그 자리에서 지운다
+func dropJobDir(p string) error {
+	if q := p + jobtmp.DyingSuffix; !strings.HasSuffix(p, jobtmp.DyingSuffix) && os.Rename(p, q) == nil {
+		p = q
+	}
+	return removeTree(p)
+}
+
+// jobUnmarked: 표식 없는 작업 폴더 고아 지우기(ht-recheck-smalls-b — 지우다 끊겨 표식만 사라진 폴더를 「모름」으로 영영 남겼다). 뿌리 아래
+// 작업 폴더 이름 꼴(jobtmp.DirName — <6글자>)에 표식이 없거나 지우는 중 꼴(<6글자>.rm)이고, 안쪽 모두가 hours시간(sweep.tmp_hours — 임시
+// 찌꺼기 쓸기와 같은 손잡이, 0이면 끔) 넘게 그대로이며, lsof(한 번, 상한 limit)로 그 안을 쓰는(연 파일·cwd) 내 프로세스가 없는 것.
+// lsof를 못 읽으면 하나도 안 지운다. 꼴 아닌 이름(사람이 만든 폴더)은 보지 않는다. 지운(dry면 지울) 개수
+func jobUnmarked(root string, hours float64, limit time.Duration, dry bool, r runner) int {
+	if hours <= 0 {
+		return 0
+	}
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	root = realpath(root)
+	cutoff := time.Now().Add(-time.Duration(hours * float64(time.Hour)))
+	type cand struct {
+		p    string
+		size int64
+	}
+	var cands []cand
+	for _, e := range ents {
+		p := filepath.Join(root, e.Name())
+		form, dying := jobtmp.DirName(e.Name())
+		st, err := os.Lstat(p)
+		if !form || err != nil || !st.IsDir() || !mine(st) {
+			continue
+		}
+		if _, _, _, ok := jobtmp.Owner(p); ok && !dying {
+			continue // 표식 있음 — 닫는 길·주인 없는 길(jobSweep)이 본다
+		}
+		if size, aged, err := scan(p, cutoff); err == nil && aged {
+			cands = append(cands, cand{p, size})
+		} else if dry {
+			fmt.Printf("작업 임시 남김(표식 없음·%s시간 안에 바뀜): %s\n", pyFloat(hours), p)
+		}
+	}
+	if len(cands) == 0 {
+		return 0
+	}
+	held := openPaths(r, limit)
+	if held == nil {
+		fmt.Printf("작업 임시 폴더: lsof 실패 — 표식 없는 것 %d개 지우지 않음(상한 %.0f초 sweep.lsof_secs)\n", len(cands), limit.Seconds())
+		return 0
+	}
+	n := 0
+	for _, c := range cands {
+		busy := false
+		for h := range held {
+			if under(h, c.p) {
+				busy = true
+				break
+			}
+		}
+		why := fmt.Sprintf("표식 없는 고아 — %s시간 그대로·쓰는 프로세스 없음", pyFloat(hours))
+		switch {
+		case busy:
+			fmt.Println("작업 임시 남김(표식 없음·쓰는 프로세스 있음):", c.p)
+			continue
+		case dry:
+			fmt.Printf("지울 작업 임시(%s): %s %s\n", why, c.p, human(c.size))
+		default:
+			if err := dropJobDir(c.p); err != nil {
+				fmt.Printf("작업 임시 못 지움: %s %v\n", c.p, err)
+				continue
+			}
+			fmt.Printf("지운 작업 임시(%s): %s %s\n", why, c.p, human(c.size))
+			record("임시:"+c.p, "-", "작업 임시 폴더 지움("+why+")", c.p, "-", human(c.size))
 		}
 		n++
 	}
@@ -355,6 +436,12 @@ func human(b int64) string {
 func jobOrphans(ls map[string]any, dry bool) {
 	if jobRootDir == "" || !lexists(jobRootDir) {
 		return
+	}
+	// 표식 없는 것(hc ls와 상관없음 — 주인을 표식으로 못 읽으니 lsof와 시간으로): 임시 찌꺼기 쓸기와 같은 손잡이 sweep.tmp_hours·sweep.lsof_secs
+	if v, ok := conf("sweep.tmp_hours", "3"); ok {
+		if h, err := strconv.ParseFloat(v, 64); err == nil {
+			jobUnmarked(jobRootDir, h, lsofLimit(conf("sweep.lsof_secs", "60")), dry, run)
+		}
 	}
 	live, why := liveOwners(ls)
 	if why != "" {

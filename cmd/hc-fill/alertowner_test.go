@@ -44,7 +44,8 @@ func agentAsk(t *testing.T, res string) []string {
 	return o
 }
 
-// ③ 「사람이 정한다」에 레인 이름 → 그 레인 주인만(--to). ⑨ all이면 오늘과 같은 인자
+// ③ 「사람이 정한다」에 레인 이름 → 그 레인 주인만(--to). ⑨ all이면 오늘과 같은 인자. 「끝」 사건은 글이 아니라 맡은 항목의 주인마다라
+// (opsagent_end.go — ht-age-alert-route) 여기서는 「사람이 정한다」(막힘) 줄만 본다
 func TestAlertOwnerAgentAsk(t *testing.T) {
 	res := "요약 한 줄\n사람이 정한다: lane-b 선행 — 산출물이 필요한지 모름\n사람이 정한다: 병합기 표시 — 레인 이름 없음\n"
 	oaFx(t, "ops_agent 조치")
@@ -56,14 +57,20 @@ func TestAlertOwnerAgentAsk(t *testing.T) {
 	if len(all) != 3 || len(one) != 3 {
 		t.Fatalf("사건 수 all %d one %d: %q %q", len(all), len(one), all, one)
 	}
+	ask := func(l string) bool { return strings.Contains(l, "막힘 - 사람이 정한다:") }
 	for _, l := range all {
-		if strings.Contains(l, "--to") {
+		if ask(l) && strings.Contains(l, "--to") {
 			t.Errorf("⑨ all: --to가 붙었다: %q", l)
 		}
 	}
 	got := map[string]bool{}
 	for _, l := range one {
-		got[l] = strings.Contains(l, "--to m/t1")
+		if ask(l) {
+			got[l] = strings.Contains(l, "--to m/t1")
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("「사람이 정한다」 두 줄이어야: %q", one)
 	}
 	for l, to := range got {
 		want := strings.Contains(l, "lane-b")

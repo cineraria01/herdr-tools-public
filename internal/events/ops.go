@@ -46,6 +46,9 @@ const (
 	AdviseAgentKey = "hf:advise:agent:"
 	// AdviseRefKey: 레인 주인 지휘에게만 보낸 손댈 것을 다른 지휘에게 참고로 알리는 hc-fill-advise 사건의 키 머리(뒤에 초) — 묶음으로(ht-advise-claim)
 	AdviseRefKey = "hf:advise:ref:"
+	// AdviseRepKey: 프로젝트 대표에게 보낸 손댈 것 사건의 키 머리(뒤에 「초:프로젝트」) — 운영 에이전트가 맡지 않을 때도 늘 단다. 키가 없으면
+	// watch의 뜻 열쇠가 같은 초·같은 글의 주인 사건과 같아 대표 몫이 버려졌다(ht-age-alert-route). 문 표에서는 머리 없이 「운영 알림」
+	AdviseRepKey = "hf:advise:rep:"
 )
 
 // Op: 운영 사건 하나 — Name은 문서 제목 꼴(merger-<프로젝트>), Next는 받으면 가장 흔한 다음 명령(watch가 글 끝에 「→ <Next>」로 붙인다)

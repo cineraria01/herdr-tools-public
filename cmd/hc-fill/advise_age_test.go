@@ -192,7 +192,8 @@ func TestAgeTickDoneNudge(t *testing.T) {
 	now := time.Now()
 	adviseTick(now)
 	nd, _ := os.ReadFile(DATA + "/self.log")
-	if !strings.HasPrefix(string(nd), "nudge lane-a --why") || grepN(reports(t), "끝났는데 보고 없음: lane-a") != 0 {
+	// 깨우는 글은 「완료 보고가 없다」(nudge 기본 글 「일시 오류로 턴이 끊겼다」가 아니다 — ht-age-alert-route 1-사)
+	if !strings.HasPrefix(string(nd), "nudge lane-a "+nudgeDoneMsg+" --why") || grepN(reports(t), "끝났는데 보고 없음: lane-a") != 0 {
 		t.Fatalf("깨움: %q 사건 %q", nd, reports(t))
 	}
 	adviseTick(now.Add(6 * time.Minute))
@@ -242,5 +243,217 @@ func TestAgeProjectItemRepo(t *testing.T) {
 	r := reports(t)
 	if len(k) != 2 || len(r) != 2 || !strings.HasSuffix(r[0], "repo=github.com/o/sel") || !strings.HasSuffix(r[1], "repo=") {
 		t.Fatalf("사건 %q 열쇠 %q", r, k)
+	}
+}
+
+// ht-age-alert-route(2026-12-01 재감사): 올린 단계 알림이 받는 쪽에 맞게 가도록. 재감사의 재현 시험(recheck)을 이름을 고쳐 넣었다
+
+// agentFx: ageFx + 운영 에이전트 「조치」(실제 설정). 가짜 hc-lane은 같은 --key를 실제 hc-lane report처럼 「<이름> <상태>: 이미 있음(키 …)」·종료 0
+func agentFx(t *testing.T) {
+	t.Helper()
+	ageFx(t)
+	oc := CONF
+	t.Cleanup(func() { CONF = oc })
+	if err := os.MkdirAll(DATA+"/conf", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	CONF = DATA + "/conf/hc-fill.tsv"
+	akWrite(t, "conf/ops-agent.md", "# 운영 에이전트 틀\n")
+	confLines = append(confLines, "ops_agent 조치", "ops_agent_launch true")
+	akWrite(t, "hc-lane", "#!/bin/sh\nk=; p=; for a in \"$@\"; do [ \"$p\" = --key ] && k=$a; p=$a; done\n"+
+		"[ -n \"$k\" ] && grep -qF -- \"--key $k \" '"+DATA+"/report.log' 2>/dev/null && { echo \"hc-fill-advise 중간: 이미 있음(키 $k)\"; exit 0; }\n"+
+		"printf '%s repo=%s\\n' \"$*\" \"$HC_LANE_REPO_ID\" >>'"+DATA+"/report.log'\n")
+}
+
+// twoOwners: lane-c(주인 m/t1)와 lane-d(주인 m/t2)가 같은 프로젝트 app에서 겹침으로 2시간 31분 — 둘 다 올린 단계(2단계)
+func twoOwners(t *testing.T, now time.Time) {
+	t.Helper()
+	add := now.Add(-3 * time.Hour).Format("2006-01-02T15:04")
+	q, _ := os.ReadFile(DATA + "/queue.tsv")
+	akWrite(t, "queue.tsv", string(q)+strings.Join([]string{"lane-d", "app", DATA + "/briefs/added/lane-d.md", "-", "-", "wait", "-", "-", "-", add, "-", "m/t2", "normal", "-", "-", "-", "r4"}, "\t")+"\n")
+	akWrite(t, "overlap.tsv", "lane-c\tlane-a\tdocs/x.md\t-\tapp\nlane-d\tlane-a\tdocs/x.md\t-\tapp\n")
+	at := strconv.FormatInt(now.Add(-151*time.Minute).Unix(), 10)
+	akWrite(t, "whysince.tsv", "lane-c\tr3\t겹침\t"+at+"\nlane-d\tr4\t겹침\t"+at+"\n")
+}
+
+// 1-나: 한 바퀴에 같은 프로젝트의 올린 단계가 주인 둘에서 나오면 대표 사건은 프로젝트마다 하나(둘 다 담음) — 주인마다 부르면 둘째가
+// 같은 키로 버려지고 열쇠는 보낸 것으로 남았다. 같은 키가 「이미 있음」으로 버려지면 그 열쇠를 남기지 않는다
+func TestAgeRepOnePerProject(t *testing.T) {
+	agentFx(t)
+	now := time.Now()
+	twoOwners(t, now)
+	adviseTick(now)
+	r := reports(t)
+	var rep []string
+	for _, l := range r {
+		t.Logf("사건: %s", l)
+		if !strings.Contains(l, "--to") {
+			rep = append(rep, l)
+		}
+	}
+	if grepN(r, "--to m/t1") != 1 || grepN(r, "--to m/t2") != 1 || len(rep) != 1 || !strings.Contains(rep[0], "외 1") ||
+		!has(akKeys(t), "free-wait@2:lane-c") || !has(akKeys(t), "free-wait@2:lane-d") {
+		t.Fatalf("주인 둘 + 프로젝트 대표 하나(둘 다 담음): 대표 %q 열쇠 %q", rep, akKeys(t))
+	}
+	// 같은 초·같은 프로젝트를 또 보내면 hc-lane이 「이미 있음」으로 버린다 — 보낸 것으로 치지 않는다(다음 바퀴에 다시)
+	it := []opsstate.Item{{Key: "merge-slow:app", Kind: "merge-slow", What: "병합 줄이 느림: app", Project: "app"}}
+	if k := adviseToReps(it, now.Add(time.Minute)); len(k) != 1 {
+		t.Fatalf("첫 보냄 열쇠: %q", k)
+	}
+	if k := adviseToReps(it, now.Add(time.Minute)); len(k) != 0 {
+		t.Fatalf("「이미 있음」으로 버려졌는데 보낸 것으로 남김: %q", k)
+	}
+}
+
+// 1-가: 운영 에이전트가 끔이어도 대표 사건에는 늘 키(주인 사건과 다름) — 키가 없으면 watch의 뜻 열쇠가 같은 초의 주인 사건과 같아 대표 몫이 버려졌다
+func TestAgeRepAlwaysKeyed(t *testing.T) {
+	ageFx(t)
+	now := time.Now()
+	ageSince(t, "겹침", now.Add(-151*time.Minute))
+	adviseTick(now)
+	r := ageLaneC(t)
+	for _, l := range r {
+		t.Logf("사건: %s", l)
+	}
+	if len(r) != 2 || strings.Contains(r[0], "--key") || strings.Contains(r[1], "--to") || !strings.Contains(r[1], "--key hf:advise:rep:") {
+		t.Fatalf("주인 사건(키 없음)·대표 사건(키 hf:advise:rep:): %q", r)
+	}
+}
+
+// laneAItems: 손댈 것(oa면 운영 에이전트가 맡을 것만) 가운데 lane-a 열쇠
+func laneAItems(oa bool) []string {
+	its := adviseNow(time.Now()).Items
+	if oa {
+		its = oaScoped(its)
+	}
+	var o []string
+	for _, it := range its {
+		if strings.HasSuffix(it.Key, ":lane-a") {
+			o = append(o, it.Key)
+		}
+	}
+	return o
+}
+
+// 1-마: advise_every 0(사건 끔)이면 대기열이 깨우는 틱이 안 돈다 — 대기열 몫(1단계)이 없고 단계 없는 항목으로 운영 에이전트가 맡는다.
+// 상황판 처리 칸도 「hc-fill 대기열이 nudge로 깨움」이라고 하지 않는다
+func TestAgeDoneEveryZeroAgentTakes(t *testing.T) {
+	ageFx(t) // age_done 기본 10
+	confLines = append([]string{"advise_every 0"}, confLines...)
+	akLs(t, false, "w/t5", "lane-a", "done", "t2", watchName("m/t1"), "idle")
+	a := laneAItems(true)
+	t.Logf("advise_every 0 · age_done 10 — 운영 에이전트가 맡을 lane-a 항목: %q", a)
+	if len(a) != 1 || a[0] != "lane-done:lane-a" {
+		t.Fatalf("끝났는데 보고 없는 레인을 아무도 안 본다: %q", a)
+	}
+	now := time.Now()
+	s, f := stateCollectF(now)
+	tr := opsstate.Trim(s, knobInt("state_done"))
+	stateAttn(&tr, f, stateThresholds(), stateHandle(f))
+	seen := false
+	for _, x := range tr.Attention {
+		if x.Key == "lane-done:lane-a" {
+			seen = true
+			t.Logf("상황판 처리 칸: %+v", x.Handling)
+			if x.Handling.By == "hc-fill 대기열" {
+				t.Fatalf("틱이 꺼졌는데 상황판은 대기열이 깨운다고: %+v", x.Handling)
+			}
+		}
+	}
+	if !seen {
+		t.Fatalf("상황판에 lane-done:lane-a 없음: %+v", tr.Attention)
+	}
+	confLines = confLines[1:] // 대조: 틱이 돌면(advise_every 기본) 대기열 몫 — 운영 에이전트 목록에서 빠진다
+	if a := laneAItems(true); len(a) != 0 || len(laneAItems(false)) != 1 {
+		t.Fatalf("틱이 도는데 운영 에이전트에게도: %q", a)
+	}
+}
+
+// 대조: age_done 0(옛 동작)이면 같은 설정에서 운영 에이전트가 단계 없는 항목을 맡는다
+func TestAgeDoneOffAgentTakes(t *testing.T) {
+	ageFx(t)
+	confLines = append([]string{"advise_every 0", "age_done 0"}, confLines...)
+	akLs(t, false, "w/t5", "lane-a", "done", "t2", watchName("m/t1"), "idle")
+	if a := laneAItems(true); len(a) != 1 || a[0] != "lane-done:lane-a" {
+		t.Fatalf("대조: %q", a)
+	}
+}
+
+// 1-바: 병합기 모름 바퀴에는 그 프로젝트의 병합 줄 항목 열쇠를 모두 붙든다 — merge-wait는 이름이 레인이라 프로젝트(대기열 줄)로 본다
+func TestAgeMergeWaitHeld(t *testing.T) {
+	ageFx(t)
+	held := adviseHeld([]opsstate.Item{{Key: "unknown:merger:app", Kind: "unknown"}})
+	got := map[string]bool{}
+	for _, k := range []string{"merge-slow:app", "merge-stall:app", "merge-wait@1:lane-c", "merge-wait@1:lane-zz", "lane-error:lane-c"} {
+		got[k] = held(k)
+		got["oa "+k] = oaHidden([]string{"merger:app"}, k)
+	}
+	t.Logf("붙듦: %v", got)
+	if !got["merge-slow:app"] || !got["merge-stall:app"] || !got["merge-wait@1:lane-c"] || !got["oa merge-wait@1:lane-c"] || !got["oa merge-slow:app"] ||
+		got["merge-wait@1:lane-zz"] || got["lane-error:lane-c"] || got["oa lane-error:lane-c"] {
+		t.Fatalf("병합기 모름 바퀴의 붙듦: %v", got)
+	}
+}
+
+// 지휘 범위 추가(대기열 재감사 M4): 까닭 「줄」(앞선 겹침 대기 줄 뒤)은 「겹침」과 한 종류로 나이를 센다 — 겹침 60분 → 줄 60분 → 겹침 40분
+// = 160분째. 겹침 → 줄 → 겹침마다 0부터 세어 40분째로 나왔다. 차례 규칙(줄인 동안 항목 없음)은 그대로
+func TestAgeQueueBehindKeepsOverlapAge(t *testing.T) {
+	ageFx(t)
+	t0 := time.Now().Add(-160 * time.Minute)
+	kind := func() (string, string) {
+		for _, r := range readRows(DATA + "/whysince.tsv") {
+			if r.F(wsLane) == "lane-c" {
+				return r.F(wsKind), r.F(wsSince)
+			}
+		}
+		return "", ""
+	}
+	whySave(t0) // 겹침(앞 lane-a 떠 있음)
+	akWrite(t, "overlap.tsv", "lane-c\tlane-x\tdocs/x.md\t-\tapp\t줄\n")
+	whySave(t0.Add(60 * time.Minute)) // 줄(앞선 겹침 대기 줄 lane-x 뒤)
+	k1, s1 := kind()
+	behind := adviseWait(qrowW("lane-c"), t0.Add(90*time.Minute))
+	akWrite(t, "overlap.tsv", "lane-c\tlane-a\tdocs/x.md\t-\tapp\n")
+	whySave(t0.Add(120 * time.Minute)) // 다시 겹침
+	k2, s2 := kind()
+	now := t0.Add(160 * time.Minute)
+	w := adviseWait(qrowW("lane-c"), now)
+	var keys []string
+	for _, it := range adviseNow(now).Items {
+		if strings.HasSuffix(it.Key, ":lane-c") {
+			keys = append(keys, it.Key+" — "+it.What)
+		}
+	}
+	t.Logf("줄일 때 종류 %s(까닭 %s) 처음 본 초 %s · 다시 겹침 %s %s · 나이 %v · 항목 %q", k1, behind.Why(), s1, k2, s2, *w.WhyS/60, keys)
+	at := strconv.FormatInt(t0.Unix(), 10)
+	if behind.Why() != "줄" || k1 != "겹침" || s1 != at || k2 != "겹침" || s2 != at || w.WhyS == nil || *w.WhyS/60 != 160 ||
+		len(keys) != 1 || !strings.HasPrefix(keys[0], "free-wait@2:lane-c") || !strings.Contains(keys[0], "2시간40분째") {
+		t.Fatalf("줄을 지나도 겹침 나이를 잇고 문턱대로 단계(age_overlap2 150분 → 2단계): %q", keys)
+	}
+}
+
+// 1-라: 바퀴가 일부러 세운 줄(반송됨 대기 — 다시 낸 제출이 병합 줄에, 선행 없는 주차)은 까닭 종류 「반송」·「주차」 — 「자리 없어 오래 선 줄」로 안 나간다
+func TestAgeHeldRowsNotSeatWait(t *testing.T) {
+	ageFx(t)
+	now := time.Now()
+	add := now.Add(-3 * time.Hour).Format("2006-01-02T15:04")
+	q, _ := os.ReadFile(DATA + "/queue.tsv")
+	for _, m := range []string{"bounced", "parked"} {
+		q = append(q, []byte(strings.Join([]string{"lane-" + m, "app", DATA + "/briefs/added/x.md", "-", "-", "wait", "-", "-", "-", add, "-", "m/t1", "normal", m, "-", "-", "r-" + m}, "\t")+"\n")...)
+	}
+	akWrite(t, "queue.tsv", string(q))
+	whySave(now.Add(-61 * time.Minute)) // 바퀴가 61분 전에 처음 봄
+	kinds := map[string]string{}
+	for _, r := range readRows(DATA + "/whysince.tsv") {
+		kinds[r.F(wsLane)] = r.F(wsKind)
+	}
+	t.Logf("whysince 종류: %v", kinds)
+	for _, it := range adviseNow(now).Items {
+		if strings.Contains(it.Key, "lane-bounced") || strings.Contains(it.Key, "lane-parked") {
+			t.Errorf("일부러 세워 둔 줄이 손댈 것으로: %s — %s", it.Key, it.What)
+		}
+	}
+	if kinds["lane-bounced"] != "반송" || kinds["lane-parked"] != "주차" {
+		t.Fatalf("까닭 종류: %v", kinds)
 	}
 }

@@ -103,6 +103,12 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	if why, since := pinOf(name, r.F(qRID)); why != "" && since > 0 {
 		w.Pin, w.PinS = why, ptrI(int(max(0, now.Unix()-since)))
 	}
+	switch rowMode(r) { // 바퀴가 일부러 세운 줄(bounce.go bounceHold·주차) — 까닭 나이 종류 「반송」·「주차」라 자리 대기로 안 센다
+	case mBounced:
+		w.Hold = "반송"
+	case mParked:
+		w.Hold = "주차"
+	}
 	w.WhyS = whyAge(name, r.F(qRID), w.AgeKind(), now) // 까닭 나이(turn.go whysince.tsv) — 지금 종류와 같은 기록만
 	return w
 }
@@ -210,7 +216,7 @@ func adviseFlap(gone, now int64) bool {
 // hc·바퀴 기록·기계 연결 모름은 자리·레인 판정 모두가 기대므로 전부, 모르는 꼴도 전부(모름은 모름). 일지(journal)는 손댈 것의 재료가 아니다
 func adviseHeld(items []opsstate.Item) func(string) bool {
 	all := false
-	var exact, pre []string
+	var exact, pre, mp []string // mp: 병합기 모름 프로젝트 — 그 프로젝트의 병합 줄 항목(mergeOf)을 붙든다
 	for _, it := range items {
 		if it.Kind != "unknown" {
 			continue
@@ -226,7 +232,7 @@ func adviseHeld(items []opsstate.Item) func(string) bool {
 		case kind == "deploy" || kind == "watch":
 			exact = append(exact, k)
 		case kind == "merger":
-			exact = append(exact, k, "merge-stall:"+name, "merge-slow:"+name)
+			mp = append(mp, name)
 		default:
 			all = true
 		}
@@ -235,6 +241,11 @@ func adviseHeld(items []opsstate.Item) func(string) bool {
 		if all || has(exact, key) {
 			return true
 		}
+		for _, p := range mp {
+			if mergeOf(key, p) {
+				return true
+			}
+		}
 		for _, p := range pre {
 			if strings.HasPrefix(key, p) {
 				return true
@@ -242,6 +253,14 @@ func adviseHeld(items []opsstate.Item) func(string) bool {
 		}
 		return false
 	}
+}
+
+// mergeOf <열쇠> <프로젝트>: 병합기 기록으로 찾는 그 프로젝트의 항목인가 — 종류가 merge로 시작하고(merger·merge-stall·merge-slow·
+// merge-wait@n) 이름이 그 프로젝트이거나 그 프로젝트의 대기열 레인(oaProject — merge-wait는 이름이 레인이다, ht-age-alert-route 1-바).
+// adviseHeld·oaHidden이 함께 쓴다
+func mergeOf(key, p string) bool {
+	kind, name, _ := strings.Cut(key, ":")
+	return strings.HasPrefix(kind, "merge") && (name == p || oaProject(opsstate.Item{Key: key}) == p)
 }
 
 // adviseMsg <새 항목>: 사건 글 「손댈 것: <첫 요약> · 조치함: <…> 외 N」 — 첫 항목 말고 조치함이 있으면 그 수. 사건 줄은 탭 구분이라 탭·줄바꿈을 없앤다
@@ -295,20 +314,54 @@ func adviseRoute(fresh []opsstate.Item) (owners []string, byOwner map[string][]o
 
 // adviseKey <한 사건의 항목>: 조치 방식 운영 에이전트가 다 맡을 항목이면 키(지휘에는 묶음 — coord-digest, 지휘 watch의 digest.go가
 // 이 키 머리로 가른다), 아니면 빈 값. 사건마다 따로 본다(주인 사건·모두에게 사건 — 감사 atp2vpf 낮음 1). 키 끝에 받는 쪽(주인 주소·
-// 「rep-<프로젝트>」)을 붙인다 — hc-lane report는 같은 키를 「이미 있음」으로 버리고 종료 0이라, 한 바퀴의 주인 둘·주인과 대표·프로젝트 둘이
-// 같은 초 키를 달면 둘째부터 사라졌다(감사 atpbniy 중간 1). watch는 머리만 본다
+// 「rep-<프로젝트>」)을 붙인다 — hc-lane report는 같은 키를 「이미 있음」으로 버리고 종료 0이라, 한 바퀴의 주인 둘·주인과 대표가 같은 초
+// 키를 달면 둘째부터 사라졌다(감사 atpbniy 중간 1). 대표 사건은 바퀴에 프로젝트마다 한 번(adviseTick). watch는 머리만 본다
 func adviseKey(its []opsstate.Item, now time.Time, to string) string {
 	if !adviseAgentTakes(its) {
 		return ""
 	}
-	tail := strings.Map(func(r rune) rune { // 키 글자(A-Za-z0-9_.:/-) 밖은 _
+	return events.AdviseAgentKey + strconv.FormatInt(now.Unix(), 10) + ":" + keyTail(to)
+}
+
+// adviseRepKey <항목> <지금> <프로젝트>: 대표 사건의 키 — 운영 에이전트 몫이면 adviseKey(묶음), 아니어도 늘 AdviseRepKey 머리의 키.
+// 주인 사건과 늘 다른 키라 watch의 뜻 열쇠(semKey)가 같은 초·같은 글의 둘을 한 사건으로 보지 않는다(ht-age-alert-route 1-가)
+func adviseRepKey(its []opsstate.Item, now time.Time, p string) string {
+	if k := adviseKey(its, now, "rep-"+p); k != "" {
+		return k
+	}
+	return events.AdviseRepKey + strconv.FormatInt(now.Unix(), 10) + ":" + keyTail(dash(p))
+}
+
+// keyTail: 키 글자(A-Za-z0-9_.:/-) 밖은 _
+func keyTail(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.:/-", r)) {
 			return r
 		}
 		return '_'
-	}, to)
-	return events.AdviseAgentKey + strconv.FormatInt(now.Unix(), 10) + ":" + tail
+	}, s)
 }
+
+// adviseSend <글> <받는 주인> <키> <13칸 저장소>: 손댈 것 사건 하나 — 적혔으면 참. 실패와 같은 키가 이미 있어 버려진 것(hc-lane report
+// 「이미 있음」·종료 0)은 거짓 — 그 항목 열쇠를 보낸 것으로 남기지 않아 다음 바퀴에 다시(ht-age-alert-route 1-나)
+func adviseSend(msg, to, key, repo string) bool {
+	// 이름은 events.OpsAdvise — 이름 표 시험(internal/events ops_test)이 글자로 찾는다
+	out, rc := hcLaneReportRepo("중간", msg, "hc-fill-advise", to, key, repo)
+	return rc == 0 && (key == "" || !reportHad(out, key))
+}
+
+// adviseDoneMin: 끝났는데 보고 없음의 단계 문턱(손잡이 age_done) — 대기열이 깨우는 자리(adviseNudge)가 사건 틱 안이라 advise_every 0
+// (틱 끔)이면 0: 대기열 몫(1단계, Item.QueueAct)이 없고 단계 없는 항목으로 운영 에이전트·상황판이 본다(ht-age-alert-route 1-마: 1단계를
+// 대기열도·운영 에이전트도·지휘도 안 봤다). 문턱을 정하는 한 곳(stateThresholds)에서 — 목록·운영 에이전트·상황판 처리 칸이 같은 판정
+func adviseDoneMin() int {
+	if knobInt("advise_every") == 0 {
+		return 0
+	}
+	return knobInt("age_done")
+}
+
+// nudgeDoneMsg: 끝났는데 보고 없는 레인을 대기열이 깨울 때의 글 — 오류가 아니라 보고를 안 한 레인이다(nudge 기본 글은 일시 오류용)
+const nudgeDoneMsg = "완료 보고가 없다 — 일이 끝났으면 지시문대로 hc-lane report로 보고하고, 아직이면 남은 단계부터 이어서"
 
 // adviseNudge <새 항목> <남길 열쇠>: 대기열 몫(끝났는데 보고 없음 1단계, Item.QueueAct)은 지휘에 안 보내고 hc-fill nudge 한 번 —
 // 보냈으면 열쇠만 남기고(age_done분 뒤에도 그대로면 2단계가 주인에게), 못 보냈으면(받는 쪽 막힘·간격·모름) 지금처럼 주인에게
@@ -316,7 +369,7 @@ func adviseNudge(fresh []opsstate.Item, keep []string) ([]opsstate.Item, []strin
 	var o []opsstate.Item
 	for _, it := range fresh {
 		if it.QueueAct() {
-			if _, rc := (Cmd{Name: SELF, Args: []string{"nudge", it.Lane(), "--why", "끝났는데 보고 없음 — 대기열이 먼저 깨움(hc-fill advise)"}}).Run(); rc == 0 {
+			if _, rc := (Cmd{Name: SELF, Args: []string{"nudge", it.Lane(), nudgeDoneMsg, "--why", "끝났는데 보고 없음 — 대기열이 먼저 깨움(hc-fill advise)"}}).Run(); rc == 0 {
 				keep = append(keep, it.Key)
 				continue
 			}
@@ -328,7 +381,8 @@ func adviseNudge(fresh []opsstate.Item, keep []string) ([]opsstate.Item, []strin
 }
 
 // adviseToReps <항목> <지금>: 프로젝트마다 한 사건, 받는 쪽은 watch가 고른다(13칸 저장소 → alert_coord@<프로젝트>, 저장소 모름이면 전역 대표).
-// 보낸 항목의 열쇠를 돌려준다(실패한 묶음은 다음에 다시)
+// 보낸 항목의 열쇠를 돌려준다(실패·이미 있음으로 버려진 묶음은 다음에 다시). 한 바퀴에 한 번만 부른다 — 키가 「초:프로젝트」라 두 번 부르면
+// 같은 프로젝트 둘째 사건이 같은 키로 버려진다(adviseTick이 주인들의 올린 단계와 주인 없는 항목을 모아 한 번)
 func adviseToReps(its []opsstate.Item, now time.Time) []string {
 	var ps []string
 	by := map[string][]opsstate.Item{}
@@ -341,8 +395,7 @@ func adviseToReps(its []opsstate.Item, now time.Time) []string {
 	var keep []string
 	for _, p := range ps {
 		g := by[p]
-		// 이름은 events.OpsAdvise — 이름 표 시험(internal/events ops_test)이 글자로 찾는다
-		if _, rc := hcLaneReportRepo("중간", adviseMsg(g), "hc-fill-advise", "", adviseKey(g, now, "rep-"+p), projRepoID(p)); rc != 0 {
+		if !adviseSend(adviseMsg(g), "", adviseRepKey(g, now, p), projRepoID(p)) {
 			say("손댈 것 알림 실패(hc-lane report, 프로젝트 %s) — 다음에 다시", dash(p))
 			continue
 		}
@@ -430,13 +483,13 @@ func adviseTick(now time.Time) {
 	owners, byOwner, rest := adviseRoute(fresh)
 	// 다른 지휘에게 가던 참고 사본(hf:advise:ref:)은 적지 않는다 — 문이 밀어 넣지 않는데 사건 파일·판정 창만 먹었다(ht-alert-sources,
 	// 7일 137건). 전체를 보려면 hc-fill advise
+	var up []opsstate.Item // 주인에게 간 올린 단계 — 그 프로젝트 대표에게도(받는 쪽은 watch가 13칸 저장소로 고른다 — 주인과 같으면 그 지휘가 두 번 본다)
 	for _, o := range owners {
 		its := byOwner[o]
-		if hcLaneReport("중간", adviseMsg(its), "hc-fill-advise", o, adviseKey(its, now, o)) != 0 {
+		if !adviseSend(adviseMsg(its), o, adviseKey(its, now, o), "") {
 			say("손댈 것 알림 실패(hc-lane report --to %s) — 다음에 다시", o)
 			continue
 		}
-		var up []opsstate.Item // 올린 단계는 그 프로젝트 대표에게도(받는 쪽은 watch가 13칸 저장소로 고른다 — 주인과 같으면 그 지휘가 두 번 본다)
 		for _, it := range its {
 			if it.Up {
 				up = append(up, it)
@@ -444,11 +497,11 @@ func adviseTick(now time.Time) {
 				keep = append(keep, it.Key)
 			}
 		}
-		// 대표 사건이 실패한 올린 단계는 열쇠를 안 남긴다 — 다음 바퀴에 주인·대표 둘 다 다시(감사 atpbniy 낮음 5)
-		keep = append(keep, adviseToReps(up, now)...)
 	}
-	// 주인 없는 항목: 프로젝트마다 한 사건(13칸 저장소) — 레인 없는 프로젝트 항목(병합 줄이 느림 등)이 전역 대표로 갔다
-	keep = append(keep, adviseToReps(rest, now)...)
+	// 프로젝트 대표 몫은 여기 한 곳에서 프로젝트마다 한 사건 — 주인들의 올린 단계 + 주인 없는 항목(병합 줄이 느림 등, 레인 없는 프로젝트
+	// 항목이 전역 대표로 갔다). 주인마다 부르면 같은 프로젝트 둘째 사건이 같은 키로 버려졌다(ht-age-alert-route 1-나). 대표 사건이 실패한
+	// 올린 단계는 열쇠를 안 남긴다 — 다음 바퀴에 주인·대표 둘 다 다시(감사 atpbniy 낮음 5)
+	keep = append(keep, adviseToReps(append(up, rest...), now)...)
 	if err := writeAtomic(p, strings.Join(append([]string{strconv.FormatInt(now.Unix(), 10)}, keep...), "\n")+"\n"); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 	}

@@ -17,11 +17,28 @@ const (
 	MaxDir  = MaxRoot + 1 + 6                            // 48(작업 폴더, macOS TMPDIR 값은 끝 「/」 더해 49)
 	SockMax = 104                                        // macOS sun_path(NUL 포함)
 	Longest = "com.google.Chrome.XXXXXX/SingletonSocket" // 알려진 가장 긴 소켓 꼴(화면 점검의 Chrome)
+	// DyingSuffix: 지우는 중인 작업 폴더 이름 꼬리 — 감싸개(run 꼴)와 hc-sweep은 이름을 <폴더>.rm으로 바꾼 뒤 지운다
+	DyingSuffix = ".rm"
 )
+
+// DirName: 작업 폴더 이름 꼴인가 — mktemp XXXXXX(영문·숫자 6글자). dying이면 지우는 중 꼴(<6글자>.rm)
+func DirName(n string) (ok, dying bool) {
+	base, dying := strings.CutSuffix(n, DyingSuffix)
+	if len(base) != 6 {
+		return false, false
+	}
+	for _, c := range base {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false, false
+		}
+	}
+	return true, dying
+}
 
 // script: sh -c <script> jobtmp <뿌리> <이름> <exec|run> <명령…>. hc 터미널 안($HC_TERMINAL_ID)에서만 폴더를 만든다 — 주인을 모르는
 // 폴더는 만들지 않는다. 못 만들면 한 줄 알리고 기본 TMPDIR로 돈다(작업은 막지 않는다). run 꼴은 명령이 끝나거나 HUP·TERM·INT를
-// 받으면 폴더를 지운다(병합기 일꾼 — --rm 터미널). exec 꼴은 명령이 그대로 터미널의 프로그램(에이전트 판정이 바뀌지 않게)이고 hc-sweep이 지운다.
+// 받으면 폴더를 지운다(병합기 일꾼 — --rm 터미널) — 먼저 <폴더>.rm으로 이름을 바꾼 뒤 지워, 도중에 끊기거나 일부를 못 지워도 표식 없는
+// <6글자> 폴더가 남지 않는다(남으면 이름이 DyingSuffix — hc-sweep이 지운다, ht-recheck-smalls-b). exec 꼴은 명령이 그대로 터미널의 프로그램(에이전트 판정이 바뀌지 않게)이고 hc-sweep이 지운다.
 // 한 줄로 붙여 넘기고 역슬래시를 쓰지 않는다(scriptSrc의 줄은 모두 ;·then·else·&&로 끝난다) — hc run 인자를 한 줄로 적고 읽는 기록·
 // 시험 대역이 깨지지 않게(macOS /bin/sh의 echo는 \t·\n을 풀어 줄을 끊는다)
 // (빈칸 여럿도 하나로 — 따옴표 안 글에 겹친 빈칸이 없다)
@@ -44,8 +61,9 @@ if [ -n "${HC_TERMINAL_ID-}" ] && [ "$r" != off ]; then
   fi;
 fi;
 if [ "$m" = run ] && [ -n "$d" ]; then
-  trap 'rm -rf "$d"; exit 129' HUP TERM INT;
-  "$@"; s=$?; rm -rf "$d"; exit $s;
+  z() { mv -f "$d" "$d.rm" 2>/dev/null && d=$d.rm; rm -rf "$d"; };
+  trap 'z; exit 129' HUP TERM INT;
+  "$@"; s=$?; z; exit $s;
 fi;
 exec "$@"`
 

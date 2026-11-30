@@ -19,23 +19,22 @@ import (
 
 // stIn: 한 줄의 단계를 정하는 재료
 type stIn struct {
-	State  string  // 대기열 6칸(wait|up|sent)
-	Mode   relMode // 14칸(rowMode)
-	Lane   string  // 레인 이름(쌓아 띄움 덧말 — stack.go)
-	Live   string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
-	Last   Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
-	Aud    string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
-	Pos    int     // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
-	BySub  bool    // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
-	Batch  string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
-	Pin    string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
-	Ovl    string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
-	Bg     bool    // 살아 있는 배경 셸을 기다림(hangBgWait)
-	Land   string  // 착지(stEnd — 「<sha 8> <월-일 시:분>」, status_done.go), 아니면 빈 값
-	Bnc    string  // 반송 뒤 글(stBounce — 「반송됨 → <줄>」 등, status_done.go), 아니면 빈 값
-	BncEnd bool    // 그 반송이 끝난 줄(stBounce 셋째 값)
-	Rev    string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
-	VWait  string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
+	State string  // 대기열 6칸(wait|up|sent)
+	Mode  relMode // 14칸(rowMode)
+	Lane  string  // 레인 이름(쌓아 띄움 덧말 — stack.go)
+	Live  string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
+	Last  Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
+	Aud   string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
+	Pos   int     // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
+	BySub bool    // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
+	Batch string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
+	Pin   string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
+	Ovl   string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
+	Bg    bool    // 살아 있는 배경 셸을 기다림(hangBgWait)
+	End   rowEndV // 줄의 끝 칸(rowEnd — rowend.go, 화면이 끝을 아는 유일한 곳), 없으면 빈 값
+	Bnc   string  // 아직 열린 반송의 글(stBounce가 끝 아님으로 낸 글 — 「반송됨 — <줄> 가 다시 맞춤 중」 등, status_done.go), 아니면 빈 값
+	Rev   string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
+	VWait string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
@@ -88,14 +87,12 @@ func stStep(in stIn) (string, string) {
 		return "제출됨(병합기 줄 맨 앞" + bat + ")", kMerge
 	case in.Pos > 1:
 		return fmt.Sprintf("제출됨(병합기 줄 %d번째%s)", in.Pos, bat), kMerge
-	case in.Land != "": // 착지 표식이 사건보다 앞선다 — 대기열이 제출한 레인엔 착지 사건이 오지 않는다
-		return "착지 " + in.Land, kDone
-	case in.Bnc != "" && in.BncEnd:
-		return in.Bnc, kDone
+	case in.End.Kind != "": // 줄의 끝 칸이 마지막 사건·터미널·연결보다 앞선다(rowend.go)
+		return in.End.stage(in.Lane)
 	case in.Bnc != "":
 		return in.Bnc, kWait
-	case ls == "착지":
-		return "착지 " + sha, kDone
+	case ls == "착지": // 끝 칸이 아직 없다 — 바퀴가 이 줄 것인지(같은 이름 앞 줄의 착지일 수 있다) 판정하기 전이라 끝이 아니다
+		return "착지 보고 " + sha + "(끝 확인 전)", kUnknown
 	case strings.HasPrefix(in.Rev, "꺼져 죽음"): // 터미널이 없어졌는데 끝 보고가 없다 — 「끝남」·마지막 보고로 묻히지 않게(revive.go)
 		return in.Rev, kBlocked
 	case ls == "막힘":
@@ -117,8 +114,12 @@ func stStep(in stIn) (string, string) {
 	case in.Live != "":
 		return "작업 중(" + in.Live + ")", kWork
 	}
-	return "끝남", kDone
+	// 터미널이 없는데 끝 칸이 없다 — 「끝남」은 끝 칸(rowend.go)만 말한다. 모름은 끝이 아니다(바퀴가 끝을 알면 끝 칸이 적혀 위 갈래로)
+	return stNoTerm, kUnknown
 }
+
+// stNoTerm: 떠 있음 줄의 터미널이 없고 끝 칸도 없을 때의 글(status·state·ls가 같은 글)
+const stNoTerm = "터미널 없음(끝 모름)"
 
 var mqNameRe = regexp.MustCompile(`^refs/merge-queue/([0-9]{10})-(.+)$`)
 var landedRe = regexp.MustCompile(`^refs/hc-landed/[^/]+/([0-9]+)$`)
@@ -300,7 +301,7 @@ func statusCmd(args []string) {
 	}
 	var rows []Row
 	for _, l := range readLines(Q) {
-		f := Row(lsSplit(l, qNF))
+		f := splitRow(l) // 빈 칸을 건너뛰지 않는다(rowEndSet)
 		if strings.HasPrefix(f.F(qAudit), "audit=") || (owner != "" && f.F(qOwner) != owner) {
 			continue // 감사 줄은 그 레인 줄의 단계로 보인다
 		}
@@ -367,18 +368,17 @@ func statusCmd(args []string) {
 		}
 	}
 	now := time.Now()
-	led := stLedTimes()
 	doneMin, hidden := knobInt("state_done"), 0
-	// show: 끝난 줄(end 초 — 0은 모름)은 넣은 뒤를 끝난 때까지, 오래 끝났으면 기본 표에서 뺀다(살아 있거나 모르는 터미널은 안 뺌 —
-	// opsstate.Finished와 같다)
-	show := func(r Row, done bool, end int64, live, stage, est string) {
-		if done && !all && live == "" && stOld(end, r.F(qAdded), doneMin, now) {
+	// show: 끝 칸이 적힌 줄(rowEnd — 끝난 줄은 넣은 뒤를 끝난 때까지)이 끝난 지 state_done분 넘었으면 기본 표에서 뺀다. 터미널이 살아 있으면
+	// (정리 중) 안 빼고, 연결을 모르는 것은 끝 칸이 이기니 뺀다(opsstate.Finished와 같다)
+	show := func(r Row, e rowEndV, live, stage, est string) {
+		if e.Done() && !all && (live == "" || strings.HasPrefix(live, "?")) && stOld(e.At, r.F(qAdded), doneMin, now) {
 			hidden++
 			return
 		}
 		t := now
-		if end > 0 {
-			t = time.Unix(end, 0)
+		if e.Done() && e.At > 0 {
+			t = time.Unix(e.At, 0)
 		}
 		fmt.Println(stLine(r.F(qName), dash(r.F(qMach)), stAge(r.F(qAdded), t), stage, est))
 	}
@@ -386,6 +386,7 @@ func statusCmd(args []string) {
 	for _, r := range rows {
 		name, addr := r.F(qName), r.F(qAddr)
 		in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: lsFirst(DATA+"/last.tsv", name)}
+		in.End, _ = rowEnd(r)
 		if in.State == "wait" {
 			in.Pin, _ = pinOf(name, r.F(qRID))
 			in.Ovl = ovWaitNote(name, ovs)
@@ -407,15 +408,12 @@ func statusCmd(args []string) {
 					break
 				}
 			}
-			var end int64
-			done := false
-			if in.Land, end = stEnd(r, in.Pos, x.marks); in.Land != "" {
-				done = true
-			} else {
-				in.Bnc, end, done = stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live, stSee{Marks: x.marks, Alive: func(a, n string) string {
+			if in.End.Kind == "" { // 아직 열린 반송의 글만 — 반송의 끝은 바퀴가 끝 칸에 적는다(rowEndJudge)
+				if t, _, end := stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live, stSee{Marks: x.marks, Alive: func(a, n string) string {
 					return stLive(terms, termsOK, conn, connKnown, a, n)
-				}})
-				in.BncEnd = done
+				}}); !end {
+					in.Bnc = t
+				}
 			}
 			in.Rev = rvNote(rvl, r, in.Live)
 			stage := stStage(in)
@@ -428,7 +426,7 @@ func statusCmd(args []string) {
 			if h := prHumanNote(name); h != "" { // 사람 리뷰(prhuman.go) — 꺼져 있으면 줄이 전과 같다
 				stage += " · " + h
 			}
-			show(r, done, end, in.Live, stage, stEstimate(in.Pos, x.runs, x.ran, x.estWhy))
+			show(r, in.End, in.Live, stage, stEstimate(in.Pos, x.runs, x.ran, x.estWhy))
 			continue
 		}
 		stage := stStage(in)
@@ -438,11 +436,7 @@ func statusCmd(args []string) {
 		if l, why := laneWeight(r); in.State == "wait" && (l || r.F(qWeight) == "normal") { // 무게(weight.go) — 추정 보통은 지금 줄 그대로
 			stage += " · " + why
 		}
-		var end int64
-		if in.State == "sent" {
-			end = stSentAt(r, led)
-		}
-		show(r, in.State == "sent", end, "", stage, "")
+		show(r, in.End, "", stage, "")
 	}
 	if hidden > 0 {
 		fmt.Printf("끝난 레인 %d개 숨김(--all로 모두)\n", hidden)

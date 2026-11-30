@@ -41,7 +41,7 @@ func noiseFx(t *testing.T, n int, mls string) {
 			c, rid = c[:16], ""
 		}
 		qb.WriteString(strings.Join(c, "\t") + "\n")
-		lb.WriteString(strings.Join([]string{name, ev, "abcd1234", now.Add(-3 * time.Hour).Format("15:04"), "끝", "-", "old", rid}, "\t") + "\n")
+		lb.WriteString(strings.Join([]string{name, ev, "abcd1234", now.Add(-3 * time.Hour).Format("15:04"), "끝", "-", "old", rid, itoa(now.Add(-3 * time.Hour).Unix())}, "\t") + "\n")
 	}
 	qb.WriteString(strings.Join([]string{"live-x", "app", "b", "-", "-", "up", "x", "x/t9", "-", add, "-", "-", "normal", "-", "-", "-", "rlx"}, "\t") + "\n")
 	lb.WriteString(strings.Join([]string{"live-x", "중간", "-", now.Add(-4 * time.Hour).Format("15:04"), "반쯤", "-", "old", "rlx"}, "\t") + "\n")
@@ -51,6 +51,7 @@ func noiseFx(t *testing.T, n int, mls string) {
 	os.WriteFile(DATA+"/lsjson", []byte(`{"terminals":[{"address":"w/t5","name":"lane-a","status":"working"},`+
 		`{"address":"win/t1","name":"win-job","status":"idle","cwd":"C:\\Users\\u\\repo"},`+
 		`{"address":"t2","name":"`+watchName("m/t1")+`","status":"idle"}]}`), 0o644)
+	rowEndRun(t) // run 바퀴가 끝난 옛 줄에 끝 칸을 적은 뒤(rowend.go)
 }
 
 const downMLS = `{"machines":[{"name":"w","state":"connected"},{"name":"x","state":"disconnected"}]}`

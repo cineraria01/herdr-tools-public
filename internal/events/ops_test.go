@@ -88,8 +88,8 @@ func TestOpsDoc(t *testing.T) {
 // 새 운영 사건을 더하면 표·문서·이 시험이 함께 바뀐다. 변수 이름(진짜 레인)은 잡지 않는다
 func TestOpsNamesInCode(t *testing.T) {
 	res := []*regexp.Regexp{
-		regexp.MustCompile(`"report",[^\n]*"--name", "([a-z][a-z-]*)"`), // hc run --name(터미널 이름)은 아님
-		regexp.MustCompile(`hcLaneReport\([^,]+, [^,]+, "([a-z][a-z-]*)"(\+\w+)?,`),
+		regexp.MustCompile(`"report",[^\n]*"--name", "([a-z][a-z-]*)"`),                          // hc run --name(터미널 이름)은 아님
+		regexp.MustCompile(`hcLaneReport(?:Out|Repo)?\([^,]+, [^,]+, "([a-z][a-z-]*)"(\+\w+)?,`), // hc-fill hcx.go의 세 꼴
 		regexp.MustCompile(`aesc\("([a-z][a-z-]*)"(\+\w+)?,`),
 		regexp.MustCompile(`laneReport\(r, lane, "([a-z][a-z-]*)"`),
 		regexp.MustCompile(`streakAlert\([^\n]*, "([a-z][a-z-]*)", "`), // hc-sweep 연속 실패 알림(이름 다음 칸은 화면 줄 머리)

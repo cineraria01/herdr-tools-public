@@ -18,7 +18,7 @@ func downState(n int) State {
 		if i%2 == 0 {
 			ev = fmt.Sprintf("착지 abc%05d 넣음", i)
 		}
-		s.Lanes = append(s.Lanes, Lane{Name: fmt.Sprintf("old-%d", i), Machine: "x", Stage: "모름(연결 안 됨)", StageAgeS: ip(7 * 24 * 3600), LastEvent: ev, Open: true})
+		s.Lanes = append(s.Lanes, Lane{Name: fmt.Sprintf("old-%d", i), Machine: "x", Stage: "모름(연결 안 됨)", StageAgeS: ip(7 * 24 * 3600), LastEvent: ev, Open: true, Done: true})
 	}
 	s.Lanes = append(s.Lanes, Lane{Name: "alive-x", Machine: "x", Stage: "모름(연결 안 됨)", StageAgeS: ip(300 * 60), LastEvent: "중간 - 반쯤", Open: true})
 	return s
@@ -74,9 +74,9 @@ func TestAdviseNoiseReachableStillLong(t *testing.T) {
 func TestAdviseNoiseEndedNeverLong(t *testing.T) {
 	s := aBase()
 	s.Lanes = append(s.Lanes,
-		Lane{Name: "cleaned", Machine: "a", Stage: "감사 통과 받음", StageAgeS: ip(713 * 60), LastEvent: "정리됨 - 워크트리 정리", Open: true},
-		Lane{Name: "landed", Machine: "a", Stage: "착지 abcd1234", StageAgeS: ip(500 * 60), LastEvent: "착지 abcd1234 넣음", Open: true},
-		Lane{Name: "ended", Machine: "a", Stage: "끝남", StageAgeS: ip(500 * 60), Open: true})
+		Lane{Name: "cleaned", Machine: "a", Stage: "감사 통과 받음", StageAgeS: ip(713 * 60), LastEvent: "정리됨 - 워크트리 정리", Open: true, Done: true},
+		Lane{Name: "landed", Machine: "a", Stage: "착지 abcd1234", StageAgeS: ip(500 * 60), LastEvent: "착지 abcd1234 넣음", Open: true, Done: true},
+		Lane{Name: "ended", Machine: "a", Stage: "끝남", StageAgeS: ip(500 * 60), Open: true, Done: true})
 	for _, th := range []Thresholds{ath, {StageMin: 1}} {
 		for _, it := range kinds(Advise(s, Facts{}, th), "lane-long") {
 			if it.Key != "lane-long:lane-front" { // 일하는 앞 레인은 문턱 1분이면 나오는 것이 맞다
@@ -133,7 +133,7 @@ func TestAdviseNoiseUnknownConnNotDown(t *testing.T) {
 func TestAdviseNoiseRenamedMachine(t *testing.T) {
 	s := aBase()
 	s.Lanes = append(s.Lanes,
-		Lane{Name: "old-renamed", Machine: "old-name", Stage: "모름(연결 안 됨)", StageAgeS: ip(7 * 24 * 3600), LastEvent: "착지 abcd1234 넣음", Open: true},
+		Lane{Name: "old-renamed", Machine: "old-name", Stage: "모름(연결 안 됨)", StageAgeS: ip(7 * 24 * 3600), LastEvent: "착지 abcd1234 넣음", Open: true, Done: true},
 		Lane{Name: "live-renamed", Machine: "old-name", Stage: "모름(연결 안 됨)", StageAgeS: ip(200 * 60), LastEvent: "중간 - 반쯤", Open: true})
 	l := kinds(Advise(s, Facts{}, ath), "lane-long")
 	if len(l) != 1 || l[0].Key != "lane-long:live-renamed" {

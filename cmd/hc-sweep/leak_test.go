@@ -104,7 +104,7 @@ func TestLeakKillsOnlyThatPid(t *testing.T) {
 	if fmt.Sprint(o.killed) != "[501]" {
 		t.Fatalf("그 pid 하나에만 TERM이어야: %v %v", o.killed, o.lines)
 	}
-	if len(o.sent) != 1 || !strings.Contains(o.sent[0], "ExampleDecoderXPC pid 501 45.00GB 끔 — 스왑 18100.00M") {
+	if len(o.sent) != 1 || !strings.Contains(o.sent[0], "ExampleDecoderXPC pid 501 48.32GB 끔 — 스왑 18100.00M") {
 		t.Fatalf("사건: %v", o.sent)
 	}
 	b, err := os.ReadFile(filepath.Join(tasksDir, "closed.log"))
@@ -132,7 +132,7 @@ func TestLeakNoKill(t *testing.T) {
 		{"목록에 없는 큰 것만", &fakeLeak{ps: leakPS(), top: leakTop(), idle: idle0}, []string{"Nope"}},
 		{"부분 일치 아님", &fakeLeak{ps: leakPS(), top: leakTop(), idle: idle0}, []string{"DecoderXPC"}},
 		{"다른 사용자 것", &fakeLeak{ps: fmt.Sprintf("  504 %d /usr/libexec/ExampleDecoderXPC\n", me+1), top: leakTop(), idle: idle0}, nil},
-		{"문턱 아래", &fakeLeak{ps: leakPS(), top: map[int]string{501: "7.9G", 502: "300M"}, idle: idle0}, nil},
+		{"문턱 아래", &fakeLeak{ps: leakPS(), top: map[int]string{501: "7.4G", 502: "300M"}, idle: idle0}, nil}, // top G는 2^30 — 7.4G = 7.95GB(10^9) < 8
 		{"못 잼(top 실패)", &fakeLeak{ps: leakPS(), top: leakTop(), idle: idle0, topFails: true}, nil},
 		{"못 잼(꼴 모름)", &fakeLeak{ps: leakPS(), top: map[int]string{501: "45Q"}, idle: idle0}, nil},
 		{"pid의 이름이 바뀜", &fakeLeak{ps: leakPS(), top: leakTop(), idle: idle0, again: map[int]string{501: fmt.Sprintf("501 %d /bin/other\n", me)}}, nil},
@@ -189,15 +189,67 @@ func TestLeakKnobs(t *testing.T) {
 		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "-"}, "[]", 8},
 		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-2": "-"}, "[X]", 8},
 		{map[string]string{"sweep_leak_procs@box-1": "Y,Z"}, "[Y Z]", 8},
-		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "a b"}, "[X]", 8}, // 기계 줄 범위 밖 = 없는 것
 		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "0.01"}, "[X]", 0.01},
 		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "0"}, "[X]", 8},
 		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "-3"}, "[X]", 8},
 	} {
-		n, g := leakKnobs(c.kv, "box-1")
-		if fmt.Sprint(n) != c.names || g != c.gb {
-			t.Errorf("%v → %v %g, 바람 %s %g", c.kv, n, g, c.names, c.gb)
+		n, g, bad := leakKnobs(c.kv, "box-1", "")
+		if fmt.Sprint(n) != c.names || g != c.gb || bad != "" {
+			t.Errorf("%v → %v %g %q, 바람 %s %g", c.kv, n, g, bad, c.names, c.gb)
 		}
+	}
+}
+
+// 이 기계 줄이 있는데 못 읽으면(값 꼴 틀림·대소문자 다른 기계 이름·이 기계 이름 모름) 공통 값으로 떨어지지 않고 그 기계는 끄지 않는다 + 까닭
+// (ht-recheck-smalls-b — 빼려던 기계에서 끄기가 돌았다). 설정 파일은 꼴 틀린 줄을 읽을 때 버리니(knob.ParseConf) 그 글을 따로 본다
+func TestLeakKnobsBadMachineLine(t *testing.T) {
+	for _, c := range []struct {
+		kv      map[string]string
+		conf    string
+		machine string
+		bad     string // 까닭 글 조각("" = 못 읽은 줄 없음)
+		names   string
+	}{
+		// 저장 파일·참조의 꼴 틀린 값
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "a b"}, "", "box-1", "sweep_leak_procs@box-1", "[]"},
+		// 설정 파일이 버린 줄
+		{map[string]string{"sweep_leak_procs": "X"}, "sweep_leak_procs X\nsweep_leak_procs@box-1 끔\n", "box-1", "끔", "[]"},
+		// 대소문자 다른 기계 이름
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@BOX-1": "-"}, "", "box-1", "sweep_leak_procs@BOX-1", "[]"},
+		// 설정 파일의 대소문자 다른 이름
+		{map[string]string{"sweep_leak_procs": "X"}, "sweep_leak_procs@Box-1\t-\t# 빼기\n", "box-1", "sweep_leak_procs@Box-1", "[]"},
+		// 이 기계 이름 모름 + 기계 줄 있음
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-2": "-"}, "", "", "이 기계 이름", "[]"},
+		// 이름 모름이어도 기계 줄이 없으면 공통
+		{map[string]string{"sweep_leak_procs": "X"}, "", "", "", "[X]"},
+		// 다른 기계의 틀린 줄은 이 기계와 무관
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-2": "끔"}, "sweep_leak_procs@box-22 끔\n", "box-1", "", "[X]"},
+		// 살아 있는 맞는 줄이 이긴다
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "-"}, "sweep_leak_procs@box-1 끔\n", "box-1", "", "[]"},
+	} {
+		n, _, bad := leakKnobs(c.kv, c.machine, c.conf)
+		if fmt.Sprint(n) != c.names || (c.bad == "") != (bad == "") || !strings.Contains(bad, c.bad) {
+			t.Errorf("%v %q @%q → %v %q, 바람 %s %q", c.kv, c.conf, c.machine, n, bad, c.names, c.bad)
+		}
+	}
+}
+
+// 끝에서 끝: 설정 파일만 있는 워커에 「sweep_leak_procs@<이 기계> 끔」 → ps도 안 부르고(끄기 안 돎) 하루 한 번 키로 알림 한 줄
+func TestLeakBadMachineLineNoKillAlerts(t *testing.T) {
+	oh, ob, otd := home, binDir, tasksDir
+	t.Cleanup(func() { home, binDir, tasksDir = oh, ob, otd })
+	home, binDir, tasksDir = t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HC_LANE_MACHINE", "box-1")
+	cd := t.TempDir()
+	t.Setenv("HERDR_TOOLS_CONFIG", cd)
+	if err := os.WriteFile(filepath.Join(cd, knob.ConfName), []byte("sweep_leak_procs ExampleDecoderXPC\nsweep_leak_procs@box-1 끔\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeLeak{ps: leakPS(), top: leakTop(), idle: "load=1.00 cpus=8 verifies=0 gates=0\n"}
+	leakRun(false, f.run, knobVals(time.Now()))
+	all := strings.Join(f.calls, "\n")
+	if strings.Contains(all, "ps -A") || !strings.Contains(all, "hc-lane report 중간 - ") || !strings.Contains(all, "hc-leak-knob:box-1:"+time.Now().Format("2006-01-02")) {
+		t.Fatalf("부른 것 %v", f.calls)
 	}
 }
 
@@ -234,7 +286,7 @@ func TestLeakKnobFileOnly(t *testing.T) {
 func TestLeakDryRunPrintsOnly(t *testing.T) {
 	f := &fakeLeak{ps: leakPS(), top: leakTop(), idle: "load=1.00 cpus=8 verifies=0 gates=0\n"}
 	o := leakT(t, f, true)
-	if len(o.killed)+len(o.sent) != 0 || len(o.lines) != 1 || !strings.Contains(o.lines[0], "끌 것: ExampleDecoderXPC pid 501 45.00GB") {
+	if len(o.killed)+len(o.sent) != 0 || len(o.lines) != 1 || !strings.Contains(o.lines[0], "끌 것: ExampleDecoderXPC pid 501 48.32GB") {
 		t.Fatalf("%v %v %v", o.killed, o.sent, o.lines)
 	}
 	if _, err := os.Stat(filepath.Join(tasksDir, "closed.log")); err == nil {
@@ -287,16 +339,17 @@ func TestLeakLinuxMem(t *testing.T) {
 	os.WriteFile(filepath.Join(procRoot, "8", "status"), []byte("Name:\tx\nVmRSS:\t 1048576 kB\n"), 0o644) // VmSwap 없음 = 모름
 	os.WriteFile(filepath.Join(procRoot, "meminfo"), []byte("SwapTotal:  4194304 kB\nSwapFree:   1048576 kB\n"), 0o644)
 	m := leakMem(nil, []int{7, 8, 9})
-	if len(m) != 1 || m[7] != 9 {
+	if len(m) != 1 || m[7] != 9.0*(1<<30)/1e9 { // /proc의 kB는 1024바이트 — GB는 디스크 쪽과 같은 10^9바이트(ht-recheck-smalls-b)
 		t.Fatal(m)
 	}
-	if s := leakSwap(nil); s != "3.0G" {
+	if s := leakSwap(nil); s != "3.2GB" {
 		t.Fatal(s)
 	}
 }
 
+// top의 K·M·G·T는 1024 배수 바이트 — 손잡이 sweep_leak_gb·출력의 GB는 같은 꾸러미 디스크 쪽(gb = 1e9)과 같은 10^9바이트
 func TestTopSize(t *testing.T) {
-	for in, want := range map[string]float64{"45G": 45, "4224K": 4224.0 / (1 << 20), "1536M+": 1.5, "2T": 2048} {
+	for in, want := range map[string]float64{"45G": 45.0 * (1 << 30) / 1e9, "4224K": 4224.0 * (1 << 10) / 1e9, "1536M+": 1536.0 * (1 << 20) / 1e9, "2T": 2.0 * (1 << 40) / 1e9, "8000M": 8.388608} {
 		if g, ok := topSize(in); !ok || g != want {
 			t.Fatalf("%s: %v %v", in, g, ok)
 		}

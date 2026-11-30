@@ -26,6 +26,7 @@ func TestStateOldDoneHidden(t *testing.T) {
 	}
 	os.WriteFile(DATA+"/queue.tsv", []byte(row("go-tailscale-heal")+row("legacy")), 0o644)
 	os.WriteFile(DATA+"/last.tsv", []byte(ev("go-tailscale-heal", "\t"+itoa(old.Unix()))+ev("legacy", "")), 0o644)
+	rowEndRun(t) // 바퀴가 정리됨으로 끝난 줄에 끝 칸(끝 시각 = 9칸, 없으면 그 바퀴 시각)
 	s := stateCollect(now)
 	age := map[string]int{}
 	for _, l := range s.Lanes {
@@ -87,12 +88,14 @@ func TestStKind(t *testing.T) {
 		{stIn{State: "up", Pos: 0, Last: last("제출")}, kMerge},
 		{stIn{State: "up", Last: last("막힘")}, kBlocked},
 		{stIn{State: "up", Rev: "꺼져 죽음 — hc-fill revive l"}, kBlocked},
-		{stIn{State: "up", Last: last("착지")}, kDone},
-		{stIn{State: "up", Land: "beef0001 11-30 05:00"}, kDone},
-		{stIn{State: "up", Bnc: "반송됨 → l-2", BncEnd: true}, kDone},
+		{stIn{State: "up", Last: last("착지")}, kUnknown}, // 끝 칸 없는 착지 보고는 끝이 아니다(감사 중간 1)
+		{stIn{State: "up", End: rowEndV{endLanded, 1795000000, "beef0001"}}, kDone},
+		{stIn{State: "up", End: rowEndV{endBounce, 1795000000, "반송됨 → l-2 착지"}}, kDone},
+		{stIn{State: "up", End: rowEndV{endCleaned, 1795000000, "-"}, Live: "?끊김"}, kDone}, // 끝 칸이 연결보다 앞선다
+		{stIn{State: "up", End: rowEndV{endDead, 1795000000, "-"}}, kBlocked},
 		{stIn{State: "up", Bnc: "반송됨(이어 받은 줄 기록 없음)"}, kWait},
 		{stIn{State: "up", Live: "?끊김"}, kUnknown},
-		{stIn{State: "up"}, kDone}, // 끝남
+		{stIn{State: "up"}, kUnknown}, // 터미널 없음 + 끝 칸 없음 = 모름(끝남은 끝 칸만)
 	} {
 		if k := stKind(c.in); k != c.want {
 			t.Errorf("%q: 종류 %q, %q이어야", stStage0(c.in), k, c.want)

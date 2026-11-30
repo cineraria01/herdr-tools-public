@@ -23,9 +23,9 @@ pl-run.md: ## 감사·착지 (hc-fill 자동)
 ## ls
 $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
-ea                       app        끝남         box-1/ea                 -        보통 먼저 띄움(선행 pz) 기계 box-1 
+ea                       app        터미널 없음(끝 모름) box-1/ea                 -        보통 먼저 띄움(선행 pz) 기계 box-1 
 ne                       app        대기         -                        -        보통 선행 pz 기계 box-1 먼저 띄움 끔
-pl                       app        끝남         box-1/pl                 -        보통 기계 box-1 
+pl                       app        터미널 없음(끝 모름) box-1/pl                 -        보통 기계 box-1 
 -- 대기열
 ea up box-1 box-1/ea early <줄1>
 ne wait - - no-early <줄2>
@@ -44,9 +44,9 @@ pl-run.md: ## 감사·착지 (hc-fill 자동)
 ## status
 $ hc-fill status (종료 0)
 레인                     기계         넣은 뒤  단계                                 예상·근거
-ea                       box-1        <시각>       끝남
+ea                       box-1        <시각>       터미널 없음(끝 모름)
 ne                       -            <시각>       대기
-pl                       box-1        <시각>       끝남
+pl                       box-1        <시각>       터미널 없음(끝 모름)
 기계 box-1  부하 0.1/<코어>(코어당 0.01) <시각> 전  자리 2/2 · 빈 0
 기계 box-2  부하 0.1/<코어>(코어당 0.01) <시각> 전  자리 0/2 · 빈 2
 기계 shared  부하 0.1/<코어>(코어당 0.01) <시각> 전  자리 0/3 · 빈 2
@@ -229,8 +229,8 @@ read box-2/ad
 ## ls 이어 띄운 뒤
 $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
-ea                       app        끝남         box-1/ea                 -        보통 선행 pz 기계 box-1 주차에서 이어 띄움 
-ne                       app        끝남         box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
+ea                       app        터미널 없음(끝 모름) box-1/ea                 -        보통 선행 pz 기계 box-1 주차에서 이어 띄움 
+ne                       app        터미널 없음(끝 모름) box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
 pl                       app        떠 있음(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
 ad                       app        떠 있음(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
 -- 대기열
@@ -337,8 +337,8 @@ read box-2/ad
 ## ls 반송됨
 $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
-ea                       app        끝남         box-1/ea                 -        보통 주차 abcdef12 <시각> lane/ea 준비 · 선행 pz 기계 box-1 주차에서 이어 띄움 
-ne                       app        끝남         box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
+ea                       app        터미널 없음(끝 모름) box-1/ea                 -        보통 주차 abcdef12 <시각> lane/ea 준비 · 선행 pz 기계 box-1 주차에서 이어 띄움 
+ne                       app        터미널 없음(끝 모름) box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
 pl                       app        떠 있음(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
 ad                       app        떠 있음(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
 bq                       app        대기         -                        -        보통 기계 box-2 반송됨 — 같은 이름으로 다시 띄움 대기

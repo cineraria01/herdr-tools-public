@@ -363,7 +363,8 @@ func secF(k *K) {
 		}
 	}
 	k.check("last.tsv 여덟째 칸 = 대기열 줄 ID", rid != "" && f8, read(LR))
-	k.fQset("lr1", 17, "rnew") // 같은 이름의 새 줄(rm·다시 add)
+	k.fQset("lr1", 17, "rnew") // 같은 이름의 새 줄(rm·다시 add) — 새 줄에는 끝 칸(19칸)이 없다
+	k.fQset("lr1", 19, "-")
 	k.mj("box-2", "shared", "slow")
 	k.run("run")
 	k.run("ls")

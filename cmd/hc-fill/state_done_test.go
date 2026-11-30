@@ -27,7 +27,7 @@ func TestStateDoneByLastEvent(t *testing.T) {
 	for i := range 100 {
 		n := "done-" + itoa(int64(i))
 		q.WriteString(row(n, "w/t"+itoa(int64(100+i))))
-		l.WriteString(n + "\t정리됨\t-\t" + ago + "\thc-lane clean\t-\tfresh\tr-" + n + "\n")
+		l.WriteString(n + "\t정리됨\t-\t" + ago + "\thc-lane clean\t-\tfresh\tr-" + n + "\t" + itoa(now.Add(-2*time.Hour).Unix()) + "\n")
 		a.WriteString(aud(n))
 	}
 	// 감사 통과를 받았지만 아직 착지 전: 하나는 터미널이 살아 있고, 하나는 착지 사건이 없다(마지막 완료)
@@ -41,8 +41,9 @@ func TestStateDoneByLastEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rowEndRun(t) // 바퀴가 끝 칸을 적은 뒤 — 상태 한 장은 그 칸만 읽는다(rowend.go)
 	s := stateCollect(now)
-	if len(s.Lanes) != 102 || !strings.HasPrefix(s.Lanes[0].Stage, "감사 통과 받음") {
+	if len(s.Lanes) != 102 || !strings.HasPrefix(s.Lanes[0].Stage, "끝남") {
 		t.Fatalf("틀: 레인 %d줄, 첫 단계 %q", len(s.Lanes), s.Lanes[0].Stage)
 	}
 	tr := opsstate.Trim(s, 60)

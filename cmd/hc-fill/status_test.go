@@ -23,7 +23,9 @@ func TestStatusStage(t *testing.T) {
 		{stIn{State: "up", Live: "?연결 안 됨"}, "모름(연결 안 됨)"},
 		{stIn{State: "up", Live: "?연결 확인 못 함"}, "모름(연결 확인 못 함)"},
 		{stIn{State: "up", Live: "?hc ls 못 읽음"}, "모름(hc ls 못 읽음)"},
-		{stIn{State: "up"}, "끝남"},
+		{stIn{State: "up"}, stNoTerm}, // 끝 칸이 없으면 「끝남」이 아니다(ht-row-end-state 감사 중간 1)
+		{stIn{State: "up", Last: last("착지", "abcd1234", "x")}, "착지 보고 abcd1234(끝 확인 전)"},
+		{stIn{State: "up", End: rowEndV{endCleaned, 1795000000, "-"}}, "끝남"},
 		{stIn{State: "up", Live: "idle", Last: last("완료", "abcd1234", "x")}, "완료 abcd1234"},
 		{stIn{State: "up", Live: "idle", Last: last("완료", "abcd1234", "x"), Aud: "자동 감사(완료 기다림)"}, "완료 abcd1234"},
 		{stIn{State: "up", Live: "idle", Last: last("완료", "abcd1234", "x"), Aud: "감사 중(1번째)"}, "감사 중(1번째)"},
@@ -32,7 +34,7 @@ func TestStatusStage(t *testing.T) {
 		{stIn{State: "up", Live: "idle", Last: last("제출", "abcd1234", "x"), Pos: 3}, "제출됨(병합기 줄 3번째)"},
 		{stIn{State: "up", Last: last("제출", "abcd1234", "x"), Pos: -1}, "제출됨(병합기 줄 모름)"},
 		{stIn{State: "up", Last: last("제출", "abcd1234", "x")}, "제출됨(줄에서 빠짐 — 결과 기다림)"},
-		{stIn{State: "up", Last: last("착지", "beef0001", "x"), Aud: "감사 통과 받음"}, "착지 beef0001"},
+		{stIn{State: "up", Last: last("착지", "beef0001", "x"), Aud: "감사 통과 받음"}, "착지 보고 beef0001(끝 확인 전)"}, // 끝 칸 전 — 끝 아님
 		{stIn{State: "up", Live: "idle", Last: last("막힘", "-", "선행 대기 초과")}, "막힘: 선행 대기 초과"},
 		{stIn{State: "up", Last: last("주차", "abcd1234", "x")}, "주차"},
 	}

@@ -64,7 +64,8 @@ func TestVerifyWaitStage(t *testing.T) {
 	if s := stStage(stIn{State: "up", Live: "working", Aud: "감사 통과 받음", VWait: vw}); s != "감사 통과 받음 · "+vw {
 		t.Fatalf("감사 통과 뒤 착지 검증: %q", s)
 	}
-	if s := stStage(stIn{State: "up", Live: "working", Land: "abcd1234 11-30 10:00", VWait: vw}); s != "착지 abcd1234 11-30 10:00" {
+	land, _ := time.ParseInLocation("2006-01-02T15:04", "2026-11-30T10:00", time.Local)
+	if s := stStage(stIn{State: "up", Live: "working", End: rowEndV{endLanded, land.Unix(), "abcd1234"}, VWait: vw}); s != "착지 abcd1234 11-30 10:00" {
 		t.Fatalf("끝난 줄에는 안 붙인다: %q", s)
 	}
 }

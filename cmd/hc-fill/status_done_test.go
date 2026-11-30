@@ -61,9 +61,11 @@ func TestStatusDoneParts(t *testing.T) {
 
 // 착지한 레인은 대기열이 제출했어도 「착지 …」만(제출함 덧말 없음), 터미널이 아직 살아 있어도(정리 중) 착지
 func TestStatusStageLanded(t *testing.T) {
+	land, _ := time.ParseInLocation("2006-01-02T15:04", "2026-11-26T12:00", time.Local)
+	e := rowEndV{endLanded, land.Unix(), "beef0001"}
 	for _, in := range []stIn{
-		{State: "up", Land: "beef0001 11-26 12:00", Aud: asubAud},
-		{State: "up", Land: "beef0001 11-26 12:00", Aud: asubAud, Live: "idle", Last: Row{"l", "정리됨", "-", "12:00", "x"}},
+		{State: "up", End: e, Aud: asubAud},
+		{State: "up", End: e, Aud: asubAud, Live: "idle", Last: Row{"l", "정리됨", "-", "12:00", "x"}},
 	} {
 		if s := stStage(in); s != "착지 beef0001 11-26 12:00" {
 			t.Errorf("%+v: %q", in, s)
@@ -127,6 +129,7 @@ func TestStatusDoneCmd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rowEndRun(t) // run 바퀴가 끝 칸을 적은 뒤(옛 줄은 착지 표식으로) — status는 그 칸만 읽는다
 	call := func(args ...string) string {
 		return captured(t, func() {
 			qHeld = true // exit가 lockExit로 올라온다

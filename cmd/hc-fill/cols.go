@@ -23,7 +23,10 @@ const (
 	qOverlap = 16 // 겹침칸(-·solo·overlap-ok)
 	qRID     = 17 // 줄 ID(16칸까지의 옛 줄은 빈 값)
 	qWeight  = 18 // 무게(light·normal — 지휘가 add·edit --light|--weight로, 없거나 -면 지시문으로 추정, weight.go)
-	qNF      = 18 // 지금 꼴 칸 수(18칸은 무게를 정한 줄에만 — 그 밖은 17칸)
+	qEnd     = 19 // 끝(착지·반송끝·되돌려줌·끝남·죽음 — run 바퀴가 끝을 안 자리에서 한 번, rowend.go. 없거나 -면 안 끝남)
+	qEndAt   = 20 // 끝 시각(유닉스 초)
+	qEndRef  = 21 // 끝 참조(착지 sha 8·반송 끝 글, 없으면 -)
+	qNF      = 21 // 지금 꼴 칸 수(18칸은 무게를 정한 줄에만, 19~21칸은 끝난 줄에만 — 그 밖은 17칸)
 )
 
 // 감사 기록 audit.tsv(docs/hc-fill/audit.md) — 한 줄 = 한 차수. 17칸 미만(옛 7칸) 줄은 아래 ato…로 읽어 한 번 옮긴다

@@ -200,3 +200,36 @@ func TestAgeOffSame(t *testing.T) {
 		}
 	}
 }
+
+// ht-age-alert-route(2026-12-01): 나이 세는 종류 — 「줄」은 「겹침」과 한 종류, 바퀴가 일부러 세운 줄은 「반송」·「주차」(자리 대기 아님),
+// 다른 까닭이 있으면 그 까닭이 먼저(선행 있는 주차는 「선행」)
+func TestAgeKindRoute(t *testing.T) {
+	for _, c := range []struct {
+		w    Wait
+		want string
+	}{
+		{Wait{Front: "a", Behind: true}, "겹침"},
+		{Wait{Front: "a"}, "겹침"},
+		{Wait{Hold: "반송"}, "반송"},
+		{Wait{Hold: "주차"}, "주차"},
+		{Wait{Hold: "주차", After: []string{"x"}, PredHold: true}, "선행"},
+		{Wait{Hold: "반송", Front: "a"}, "겹침"},
+		{Wait{}, "자리"},
+	} {
+		if got := c.w.AgeKind(); got != c.want {
+			t.Errorf("%+v: %s (원함 %s)", c.w, got, c.want)
+		}
+	}
+	// 반송·주차는 자리 대기 항목을 안 낸다(문턱을 넘어도)
+	s := ageSec(61 * 60)
+	for _, h := range []string{"반송", "주차"} {
+		if it, ok := waitAgeItem(Wait{Lane: "l", Hold: h, WhyS: s}, ageTh.Age); ok {
+			t.Errorf("%s 줄이 항목: %+v", h, it)
+		}
+	}
+	if _, ok := waitAgeItem(Wait{Lane: "l", WhyS: s}, ageTh.Age); !ok {
+		t.Error("대조: 자리 대기 61분이 항목이 아님")
+	}
+}
+
+func ageSec(n int) *int { return &n }

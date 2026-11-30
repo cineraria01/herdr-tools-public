@@ -191,7 +191,7 @@ func secB(k *K) {
 	k.run("run")
 	k.lj("box-1/e1:claude-code:e1")
 	k.run("ls")
-	k.check("ls: 살아 있으면 떠 있음, 사라졌으면 끝남", grep(k.out, "e1.*떠 있음") && grep(k.out, "e2.*끝남"))
+	k.check("ls: 살아 있으면 떠 있음, 사라졌는데 끝 칸이 없으면 「터미널 없음(끝 모름)」(끝남은 끝 칸만)", grep(k.out, "e1.*떠 있음") && grep(k.out, `e2.*터미널 없음\(끝 모름\)`))
 
 	// 10b. 끝난 레인 정리
 	gcl, last := k.T+"/gc.log", k.DATA+"/gc.last"

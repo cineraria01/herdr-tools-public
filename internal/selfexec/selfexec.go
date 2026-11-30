@@ -12,11 +12,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"herdr-tools/internal/knob"
+	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/resident"
 	"herdr-tools/internal/version"
@@ -31,6 +34,8 @@ type Self struct {
 	exec      func(bin string, argv, env []string) error // 시험이 바꾼다
 	probe     func(bin string) (string, error)           // 새 판 --version(판 문자열) — 시험이 바꾼다
 	log       func(line string)                          // 다시 실행·실패 한 줄
+	outPath   func() (string, error)                     // 표준 출력 파일 경로(기록 돌리기) — 시험이 바꾼다
+	stateDir  string                                     // 못 돌림 알림 도장을 두는 곳(resident.Dir)
 }
 
 // badRetry: 안 뜬 새 판을 그대로 두면 이만큼마다 한 번 다시 띄워 본다(바뀌면 다음 바퀴에 바로) — 바퀴마다(2초) 깨진 파일을 띄우지 않게
@@ -59,7 +64,7 @@ func at(who, p string, log func(string)) *Self {
 	if log == nil {
 		log = func(l string) { fmt.Fprintf(os.Stderr, "%s: %s\n", who, l) }
 	}
-	return &Self{who: who, path: p, st: st, exec: execve, probe: probe, log: log}
+	return &Self{who: who, path: p, st: st, exec: execve, probe: probe, log: log, outPath: stdoutPath, stateDir: resident.Dir()}
 }
 
 // probe: 새 판이 실제로 뜨고 판 문자열(「<도구> (Go[ <커밋>])」, version.String)을 내는지 — 아니면 오류(덜 쓰임·깨짐·다른 것)
@@ -142,30 +147,95 @@ func (s *Self) Check() {
 	s.st, s.next = st, nil
 }
 
-// rotateLog: 넘겨줌 직전 지킴이 기록 돌리기 — 지킴이(hc-launchd-guard)는 터미널이 살아 있으면 기록을 안 돌려, 같은 터미널에서 새 판으로
-// 이어 도는 상주 도구의 기록이 상한을 넘어 자랐다(ht-smalls-1130 — watch.log 26MB). 표준 출력이 지킴이가 준 기록(HC_LAUNCHD_GUARD_LOG)이고
-// 상한(HC_LAUNCHD_GUARD_LOG_MAX, 지킴이와 같은 값·뜻 — 0이면 안 돌림)을 넘었으면 <파일>.1로 복사하고 비운다(copytruncate — 쓰는 fd는
-// O_APPEND라 그대로 비운 끝에 잇는다). 지킴이처럼 한 세대, 실패하면 한 줄 남기고 그대로 넘어간다
+// DefaultLogMax: 기록 상한 기본값 — 지킴이(hc-launchd-guard --log)와 넘겨줌 직전 돌리기가 같은 값을 쓴다
+const DefaultLogMax = 8 << 20
+
+// LogMax: 기록 상한 바이트 HC_LAUNCHD_GUARD_LOG_MAX(없으면 DefaultLogMax, 0 = 돌리지 않음). 못 읽으면 warn에 한 줄 남기고 기본값.
+// 지킴이와 넘겨줌 직전 돌리기가 같이 부른다(한 뜻)
+func LogMax(warn func(string)) int64 {
+	if v := os.Getenv("HC_LAUNCHD_GUARD_LOG_MAX"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			return n
+		}
+		warn(fmt.Sprintf("경고 — HC_LAUNCHD_GUARD_LOG_MAX=%q 를 읽지 못해 기본 %d바이트", v, DefaultLogMax))
+	}
+	return DefaultLogMax
+}
+
+// rotateAlertEvery: 기록을 못 돌릴 꼴이면 넘겨줌마다가 아니라 이만큼에 한 번 알린다(상태 폴더의 도장 — exec 뒤 새 판에도 이어진다)
+const rotateAlertEvery = 24 * time.Hour
+
+// rotateLog: 넘겨줌 직전 기록 돌리기 — 지킴이(hc-launchd-guard)는 터미널이 살아 있으면 기록을 안 돌려, 같은 터미널에서 새 판으로
+// 이어 도는 상주 도구의 기록이 상한을 넘어 자랐다(ht-smalls-1130 — watch.log 26MB). 표준 출력이 보통 파일이고 상한(LogMax — 지킴이와
+// 같은 값·뜻, 0이면 안 돌림)을 넘었으면 <파일>.1로 복사하고 비운다(copytruncate — 쓰는 fd는 O_APPEND라 그대로 비운 끝에 잇는다).
+// 파일 이름은 지킴이가 준 HC_LAUNCHD_GUARD_LOG(표준 출력과 같은 파일일 때), 아니면 표준 출력 자체에서 찾는다 — 그 환경이 생기기 전에
+// 뜬 상주는 몇 번을 넘어가도 환경이 안 생긴다(ht-recheck-smalls-b, watch.log 27.8MB). 표준 출력이 터미널·파이프면 돌릴 것이 없다.
+// 이름을 못 찾거나 옮기지 못하면 하루 한 번 기록 한 줄 + 운영 기록(oplog 경고). 지킴이처럼 한 세대
 func (s *Self) rotateLog() {
-	p := os.Getenv("HC_LAUNCHD_GUARD_LOG")
-	max, err := strconv.ParseInt(os.Getenv("HC_LAUNCHD_GUARD_LOG_MAX"), 10, 64)
-	if p == "" || err != nil || max <= 0 {
+	out, err := os.Stdout.Stat()
+	if err != nil || !out.Mode().IsRegular() {
 		return
 	}
-	st, err := os.Stat(p)
-	out, err2 := os.Stdout.Stat()
-	if err != nil || err2 != nil || !os.SameFile(st, out) || st.Size() <= max {
+	max := LogMax(s.log)
+	if max <= 0 || out.Size() <= max {
 		return
+	}
+	p := os.Getenv("HC_LAUNCHD_GUARD_LOG")
+	if st, err := os.Stat(p); p == "" || err != nil || !os.SameFile(st, out) {
+		if p, err = s.outPath(); err == nil {
+			if st, err = os.Stat(p); err == nil && !os.SameFile(st, out) {
+				err = fmt.Errorf("찾은 이름 %s은 표준 출력과 다른 파일", p)
+			}
+		}
+		if err != nil {
+			s.cantRotate(fmt.Sprintf("기록(표준 출력)이 %d바이트(상한 %d)인데 파일 이름을 못 찾아 돌리지 못했다: %v", out.Size(), max, err))
+			return
+		}
 	}
 	if err := copyFile(p, p+".1"); err != nil {
-		s.log(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)인데 옮기지 못해 그대로 잇는다: %v", p, st.Size(), max, err))
+		s.cantRotate(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)인데 옮기지 못해 그대로 잇는다: %v", p, out.Size(), max, err))
 		return
 	}
 	if err := os.Truncate(p, 0); err != nil {
-		s.log(fmt.Sprintf("기록 %s을 %s.1로 복사했는데 비우지 못했다: %v", p, p, err))
+		s.cantRotate(fmt.Sprintf("기록 %s을 %s.1로 복사했는데 비우지 못했다: %v", p, p, err))
 		return
 	}
-	s.log(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)라 %s.1로 옮기고 비웠다", p, st.Size(), max, p))
+	s.log(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)라 %s.1로 옮기고 비웠다", p, out.Size(), max, p))
+}
+
+// cantRotate: 못 돌린 까닭 한 줄 — 상태 폴더 도장(rotate-alert.<도구>)이 rotateAlertEvery 안이면 남기지 않는다
+func (s *Self) cantRotate(msg string) {
+	stamp := filepath.Join(s.stateDir, "rotate-alert."+strings.ReplaceAll(s.who, " ", "-"))
+	if st, err := os.Stat(stamp); err == nil && time.Since(st.ModTime()) < rotateAlertEvery {
+		return
+	}
+	err := os.MkdirAll(s.stateDir, 0o755)
+	if err == nil {
+		err = os.WriteFile(stamp, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	}
+	if err != nil {
+		msg += "(도장을 못 남겨 다음 넘겨줌에도 알린다: " + err.Error() + ")"
+	}
+	s.log(msg + " — 하루 한 번 알림")
+	oplog.Log(s.who, "handoff", oplog.Warn, -1, msg)
+}
+
+// stdoutPath: 표준 출력(fd 1)으로 열린 파일의 경로 — 리눅스는 /proc, 그 밖(macOS)은 이 pid의 fd 1만 묻는 lsof(10초 상한).
+// 넘겨줌 직전에 상한을 넘었을 때만 부른다
+func stdoutPath() (string, error) {
+	if runtime.GOOS == "linux" {
+		return os.Readlink("/proc/self/fd/1")
+	}
+	b, err := proc.OutputMax(exec.Command("lsof", "-w", "-a", "-p", strconv.Itoa(os.Getpid()), "-d", "1", "-Fn"), 10*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("lsof: %w", err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "n/") {
+			return l[1:], nil
+		}
+	}
+	return "", fmt.Errorf("lsof 출력에 fd 1의 이름이 없다")
 }
 
 func copyFile(from, to string) error {

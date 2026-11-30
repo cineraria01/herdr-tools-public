@@ -20,6 +20,15 @@ import (
 
 // TestMain: SELFEXEC_TEST_WATCH=<경로>면 이 시험 바이너리가 오래 도는 고리 흉내 — 표준 입력 한 줄마다 한 바퀴(Check) 뒤 "still"
 func TestMain(m *testing.M) {
+	if os.Getenv("SELFEXEC_TEST_STDOUTPATH") != "" { // TestStdoutPathReal: fd 1의 파일 이름을 fd 1에 쓴다
+		p, err := stdoutPath()
+		if err != nil {
+			os.Stderr.WriteString(err.Error())
+			os.Exit(1)
+		}
+		os.Stdout.WriteString(p + "\n")
+		os.Exit(0)
+	}
 	if p := os.Getenv("SELFEXEC_TEST_WATCH"); p != "" {
 		s := at("흉내", p, nil)
 		sc := bufio.NewScanner(os.Stdin)

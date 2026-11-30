@@ -101,6 +101,30 @@ func TestWrapRunRemoves(t *testing.T) {
 	}
 }
 
+// run 꼴 지우기가 도중에 막혀도(끊김·못 지우는 안쪽) 표식 없는 <6글자> 폴더를 남기지 않는다 — 먼저 <폴더>.rm으로 이름을 바꾼 뒤 지운다
+// (ht-recheck-smalls-b: 표식만 지워지고 나머지가 남아 hc-sweep이 「모름」으로 영영 안 지웠다 — 워커에 약 1GB). 남으면 이름이 .rm이다
+func TestWrapRunRemoveRenamesFirst(t *testing.T) {
+	home := shortHome(t)
+	f := filepath.Join(home, "out")
+	// 안쪽에 못 지우는 것(쓰기 막힌 폴더 속 파일) — rm -rf가 일부만 지우고 실패한다
+	argv := Wrap("~/r", "spec-x", "/w", true, []string{"sh", "-c", `printf %s "$TMPDIR" >"$0"; mkdir "$TMPDIR/ro" && touch "$TMPDIR/ro/x" && chmod 555 "$TMPDIR/ro"`, f})
+	c := exec.Command(argv[0], argv[1:]...)
+	c.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "HC_TERMINAL_ID=t1"}
+	c.CombinedOutput() // rm -rf 실패로 0이 아닐 수 있다
+	b, _ := os.ReadFile(f)
+	d := filepath.Clean(string(b))
+	t.Cleanup(func() { os.Chmod(d+".rm/ro", 0o755); os.Chmod(d+"/ro", 0o755) })
+	if d == "." || len(filepath.Base(d)) != 6 {
+		t.Fatalf("TMPDIR %q", b)
+	}
+	if _, err := os.Lstat(d); !os.IsNotExist(err) {
+		t.Fatalf("지우다 막혔는데 %s(6글자 이름)가 남음 — 표식 없는 폴더가 될 수 있다", d)
+	}
+	if _, err := os.Lstat(d + ".rm/ro/x"); err != nil {
+		t.Fatalf("못 지운 안쪽이 %s.rm 아래에 있어야 한다: %v", d, err)
+	}
+}
+
 // run 꼴: TERM(hc kill)을 받으면 폴더를 지우고 끝난다
 func TestWrapRunTermRemoves(t *testing.T) {
 	home := shortHome(t)

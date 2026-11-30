@@ -8,6 +8,7 @@ package main
 // 「프로세스 강제 종료는 자동으로 하지 않는다」(docs/ops/auto-handle.md)의 단 하나의 예외라 좁게 둔다
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/atomic"
+	"herdr-tools/internal/knob"
 )
 
 // 시험이 바꾼다
@@ -44,30 +46,87 @@ type leakProc struct {
 }
 
 func leakRun(dry bool, r runner, kv map[string]string) {
-	machine := sweepMachine()
-	names, limGB := leakKnobs(kv, machine)
-	if len(names) == 0 {
-		return // 기본 끔 — 아무것도 부르지 않는다
+	conf, _ := os.ReadFile(knob.ConfPath()) // 없음·못 읽음 = 버린 줄 없음(읽은 값은 kv에 이미 있다)
+	machine := ""
+	if leakHasMachineLine(kv, string(conf)) { // 기계 줄이 없으면 이 기계 이름을 묻지 않는다(공통 값만)
+		machine = nasMachine(r)
 	}
+	names, limGB, bad := leakKnobs(kv, machine, string(conf))
 	lane := filepath.Join(binDir, "hc-lane")
 	if !executable(lane) {
 		lane = "hc-lane"
 	}
 	report := func(msg, key string) bool { return laneReport(r, lane, "hc-leak", msg, key) }
+	if bad != "" {
+		msg := "새는 프로세스 끄기 손잡이: " + bad + " — 이 기계는 끄지 않음(그 줄을 고치면 다음 쓸기부터)"
+		fmt.Println(msg)
+		if !dry && !report(msg, "hc-leak-knob:"+cmp.Or(machine, "모름")+":"+time.Now().Format("2006-01-02")) {
+			fmt.Println("새는 프로세스 손잡이 알림 실패(hc-lane report)")
+		}
+		return
+	}
+	if len(names) == 0 {
+		return // 기본 끔 — 아무것도 부르지 않는다
+	}
+	if machine == "" { // 기계 줄이 없어 안 물었다 — 사건 글의 기계 칸
+		machine = cmp.Or(nasMachine(r), "이 기계")
+	}
 	state := filepath.Join(stateHome(), "hc-sweep", "leak-kills")
 	for _, l := range leakCheck(names, limGB, lane, machine, state, dry, r, report, time.Now()) {
 		fmt.Println(l)
 	}
 }
 
-// leakKnobs: 손잡이 sweep_leak_procs@<이 기계>(없으면 공통 sweep_leak_procs)의 이름들과 sweep_leak_gb — 범위 밖 값은 knobVal이 기본(끔·8)으로
-func leakKnobs(kv map[string]string, machine string) ([]string, float64) {
-	v := knobVal(kv, "sweep_leak_procs@"+machine)
-	if v == "" { // 기계 줄은 기본이 없다 — 빈 값이면 공통으로
-		v = knobVal(kv, "sweep_leak_procs")
+const leakMachinePre = "sweep_leak_procs@"
+
+// leakKnobs: 손잡이 sweep_leak_procs@<이 기계>(없으면 공통 sweep_leak_procs)의 이름들과 sweep_leak_gb(공통 범위 밖은 knobVal이 기본 끔·8로).
+// machine은 이 기계 이름(toolcfg.Self — 모르면 ""), conf는 손잡이 설정 파일 글(꼴 틀린 줄은 읽을 때 버려져 kv에 없다).
+// 이 기계 줄이 있는데 못 읽으면(값 꼴 틀림·대소문자 다른 기계 이름·이 기계 이름을 모르는데 기계 줄이 있음) 공통 값으로 떨어지지 않고
+// bad에 까닭 — 그 기계는 끄지 않는다(「모름이면 끄지 않음」, ht-recheck-smalls-b — 빼려던 기계에서 끄기가 돌았다)
+func leakKnobs(kv map[string]string, machine, conf string) (names []string, gb float64, bad string) {
+	gb, _ = strconv.ParseFloat(knobVal(kv, "sweep_leak_gb"), 64)
+	if machine == "" {
+		if leakHasMachineLine(kv, conf) {
+			return nil, gb, "이 기계 이름을 몰라(HC_LANE_MACHINE·Tailscale 자기 이름 없음) 기계 줄 " + leakMachinePre + "<기계>가 이 기계 것인지 모름"
+		}
+		return leakNames(knobVal(kv, "sweep_leak_procs")), gb, ""
 	}
-	gb, _ := strconv.ParseFloat(knobVal(kv, "sweep_leak_gb"), 64)
-	return leakNames(v), gb
+	exact := leakMachinePre + machine
+	if v, ok := kv[exact]; ok {
+		d, _ := knob.Find(exact)
+		if err := d.Check(v); err != nil {
+			return nil, gb, fmt.Sprintf("기계 줄 %s %q를 못 읽음(%v)", exact, v, err)
+		}
+		return leakNames(v), gb, "" // 살아 있는 맞는 줄이 이긴다
+	}
+	for _, l := range leakMachineLines(kv, conf) {
+		if strings.EqualFold(l[0], exact) {
+			return nil, gb, fmt.Sprintf("기계 줄 %s %q를 못 읽음(대소문자 다른 기계 이름이거나 꼴 틀림 — 이 기계는 %s)", l[0], l[1], machine)
+		}
+	}
+	return leakNames(knobVal(kv, "sweep_leak_procs")), gb, ""
+}
+
+// leakMachineLines: 기계 줄들(「이름, 값」) — 살아 있는 손잡이 kv와 설정 파일 글의 줄(버린 줄 포함, 「이름 값 # 까닭」의 앞 두 마디)
+func leakMachineLines(kv map[string]string, conf string) [][2]string {
+	var ls [][2]string
+	for n, v := range kv {
+		if len(n) > len(leakMachinePre) && strings.EqualFold(n[:len(leakMachinePre)], leakMachinePre) {
+			ls = append(ls, [2]string{n, v})
+		}
+	}
+	for _, line := range strings.Split(conf, "\n") {
+		body, _, _ := strings.Cut(line, "#")
+		f := strings.Fields(body)
+		if len(f) > 0 && len(f[0]) > len(leakMachinePre) && strings.EqualFold(f[0][:len(leakMachinePre)], leakMachinePre) {
+			ls = append(ls, [2]string{f[0], strings.Join(f[1:], " ")})
+		}
+	}
+	return ls
+}
+
+func leakHasMachineLine(kv map[string]string, conf string) bool {
+	return len(leakMachineLines(kv, conf)) > 0
 }
 
 // leakNames: 「a,b」 → 이름들(「-」는 없음 — 꼴은 손잡이가 이미 봤다)
@@ -245,22 +304,23 @@ func leakMem(r runner, pids []int) map[int]float64 {
 				}
 			}
 			if seen == 2 {
-				m[p] = kb / (1 << 20)
+				m[p] = kb * 1024 / gb // /proc의 kB는 1024바이트
 			}
 		}
 	}
 	return m
 }
 
-// topSize: top의 크기 글(「4224K」·「45G」·「1.2M+」) → GB
+// topSize: top의 크기 글(「4224K」·「45G」·「1.2M+」 — K·M·G·T는 1024 배수 바이트) → GB(10^9바이트, 같은 꾸러미 디스크 쪽 gb와 한 뜻 —
+// 손잡이 sweep_leak_gb·출력 글의 GB. ht-recheck-smalls-b 전에는 2^30으로 셌다)
 func topSize(s string) (float64, bool) {
 	s = strings.TrimRight(s, "+-")
 	if s == "" {
 		return 0, false
 	}
-	mul := map[byte]float64{'B': 1.0 / (1 << 30), 'K': 1.0 / (1 << 20), 'M': 1.0 / (1 << 10), 'G': 1, 'T': 1 << 10}[s[len(s)-1]]
+	mul := map[byte]float64{'B': 1, 'K': 1 << 10, 'M': 1 << 20, 'G': 1 << 30, 'T': 1 << 40}[s[len(s)-1]]
 	v, err := strconv.ParseFloat(s[:len(s)-1], 64)
-	return v * mul, err == nil && mul > 0 && v >= 0
+	return v * mul / gb, err == nil && mul > 0 && v >= 0
 }
 
 // leakSwap: 끄기 전 스왑 사용 글(사건 글에만 — 못 읽으면 「모름」)
@@ -285,7 +345,7 @@ func leakSwap(r runner) string {
 			}
 		}
 		if t, ok := kv["SwapTotal:"]; ok {
-			return fmt.Sprintf("%.1fG", (t-kv["SwapFree:"])/(1<<20))
+			return fmt.Sprintf("%.1fGB", (t-kv["SwapFree:"])*1024/gb)
 		}
 	}
 	return "모름"

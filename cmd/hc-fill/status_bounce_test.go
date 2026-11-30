@@ -90,6 +90,7 @@ func TestStatusBounceEnd(t *testing.T) {
 		}
 		return ""
 	}
+	rowEndRun(t)  // run 바퀴가 반송 끝을 끝 칸에 적은 뒤(rowend.go — 화면은 그 칸만 읽는다)
 	out := call() // 기본 표(숨김 규칙이 먹는다)
 	for n, want := range map[string]string{
 		"rl":    "반송됨 → rl-reland 착지",
@@ -117,16 +118,23 @@ func TestStatusBounceEnd(t *testing.T) {
 	if l := line(out, "stale"); strings.Contains(l, "반송됨") {
 		t.Errorf("이 줄 접수 전의 옛 반송 기록은 안 본다: %q", l)
 	}
-	// 끝난 줄의 한 정의(opsstate.Ended)가 그 글을 끝난 줄로 읽는다 — 손댈 것·상태 한 장이 같은 답
-	for _, s := range []string{"반송됨 → rl-reland 착지", "반송됨 — 이미 main"} {
-		if !opsstate.Ended(opsstate.Lane{Stage: s}) {
-			t.Errorf("Ended(%q) = 거짓", s)
+	// 끝난 줄의 한 정의는 줄의 끝 칸 — 반송 끝 둘만 끝 칸(반송끝), 상태 한 장도 같은 줄만 끝남(Done). 글로는 끝을 읽지 않는다
+	ends := map[string]string{}
+	for _, r := range qRows() {
+		if e, ok := rowEnd(r); ok {
+			ends[r.F(qName)] = e.Kind
 		}
 	}
-	for _, s := range []string{"반송됨 — 다시 띄움 대기", nolog, "반송됨 — rl-reland 가 다시 맞춤 중"} {
-		if opsstate.Ended(opsstate.Lane{Stage: s}) {
-			t.Errorf("Ended(%q) = 참 — 끝난 줄이 아니다", s)
+	if fmt.Sprint(ends) != fmt.Sprint(map[string]string{"im": endBounce, "rl": endBounce}) {
+		t.Errorf("끝 칸: %v", ends)
+	}
+	for _, l := range stateCollect(time.Now()).Lanes {
+		if l.Done != (ends[l.Name] != "") {
+			t.Errorf("상태 한 장 %s Done %v — 끝 칸과 달라", l.Name, l.Done)
 		}
+	}
+	if opsstate.Ended(opsstate.Lane{Stage: "반송됨 → rl-reland 착지"}) {
+		t.Error("끝 칸 없이 단계 글만으로 끝남")
 	}
 	// 두 번째 실행 — 같은 답
 	if again := call(); again != out {
@@ -155,16 +163,20 @@ func TestStatusBounceEnd(t *testing.T) {
 	if err := os.WriteFile(DATA+"/reland.tsv", []byte(led2), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if l := line(call("--all"), "fresh"); strings.Contains(l, "반송됨 → fresh-reland 착지") {
+		t.Errorf("바퀴가 끝 칸을 적기 전에는 끝이 아니다: %q", l)
+	}
+	rowEndRun(t)
 	if l := line(call("--all"), "fresh"); !strings.Contains(l, "반송됨 → fresh-reland 착지") || !strings.Contains(l, "4h55m") {
 		t.Errorf("장부가 끝을 적은 뒤: %q", l)
 	}
-	// 원격을 못 읽음 → 지금 글 그대로
+	// 원격을 못 읽음 → 끝 칸이 적힌 줄은 그대로 끝, 아닌 줄은 반송 글 없음(모름)
 	if err := os.WriteFile(bin+"/remote-bad", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bad := call("--all")
-	for _, n := range []string{"rl", "im", "old", "fresh"} {
-		if l := line(bad, n); strings.Contains(l, "반송됨") || l == "" {
+	for n, end := range map[string]bool{"rl": true, "im": true, "old": false, "fresh": true} {
+		if l := line(bad, n); strings.Contains(l, "반송됨") != end || l == "" {
 			t.Errorf("원격 모름(%s): %q", n, l)
 		}
 	}

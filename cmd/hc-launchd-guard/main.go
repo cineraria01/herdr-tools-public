@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/selfexec"
 	"herdr-tools/internal/version"
 )
 
@@ -174,16 +175,9 @@ func secs(k string, def int) time.Duration {
 
 const logFlags = os.O_WRONLY | os.O_APPEND | os.O_CREATE
 
-// logMax: --log 상한 바이트 HC_LAUNCHD_GUARD_LOG_MAX(기본 8MB, 0 = 돌리지 않음). 못 읽으면 경고하고 기본값
+// logMax: --log 상한 바이트 — 넘겨줌 직전 돌리기와 같은 함수(selfexec.LogMax: HC_LAUNCHD_GUARD_LOG_MAX, 기본 8MB, 0 = 돌리지 않음)
 func logMax() int64 {
-	const def = 8 << 20
-	if v := os.Getenv("HC_LAUNCHD_GUARD_LOG_MAX"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
-			return n
-		}
-		fmt.Fprintf(os.Stderr, "%s: 경고 — HC_LAUNCHD_GUARD_LOG_MAX=%q 를 읽지 못해 기본 %d바이트\n", me, v, def)
-	}
-	return def
+	return selfexec.LogMax(func(m string) { fmt.Fprintf(os.Stderr, "%s: %s\n", me, m) })
 }
 
 // rotate: 띄우기 직전 --log 파일(f로 열려 있음)이 max 바이트를 넘으면 <log>.1로 옮기고(있던 .1은 덮음) 새로 열어 머리에 한 줄 —

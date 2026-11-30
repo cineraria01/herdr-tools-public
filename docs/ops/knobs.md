@@ -68,7 +68,7 @@
 - 목록 손잡이 `pr`(PR 거울을 켤 프로젝트, `-` = 끔)과 `pr_max`(바퀴당 gh 호출)·`pr_fail`(바퀴)·`pr_timeout`(초)·`pr_inbox`(완료 없는 레인의 PR, 0·1), 사람 리뷰의 `pr_human`(읽을 작성자 목록, `me` = gh 로그인, `-` = 끔)·`pr_human_block`(착지를 막는 글 종류)·`pr_human_approve`(재승인 기다림, 0·1) — [PR 거울](../hc-fill/pr.md).
 - 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 아래 「지휘 쪽 손잡이」의 차례로 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
 - 레인 우선순위 `lane_nice`(0~19, 기본 0 = 끔)와 기계 줄 `lane_nice@<기계>`(공통을 덮음) — 읽는 도구 hc-lane(띄울 때마다), 0보다 크면 그 기계 레인·감사를 `nice -n <값>`으로(2026-11-30 ht-lane-nice — 지휘 맥 과부하 세 번째, 「cpu 가 왜 이렇게 많이 들어가지?」), [레인 띄우기](../hc-lane/launch.md) 「낮은 우선순위로 띄우기」.
-- 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 사건에 주인을 `--to`로 싣나만 정한다 — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
+- 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 「사람이 정한다」 사건에 주인을 `--to`로 싣나만 정한다(「끝」은 손잡이와 무관하게 맡은 항목의 주인마다) — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
   watch의 「기다렸다 판단」(병합기 맨 앞 못 맡김·충돌 반송) 문턱은 `advise_wait`(분, 기본 15)를 함께 쓴다.
 - 지휘 쪽 손잡이 (hc-lane watch): `coord_digest`·`coord_digest_max`·`alert_route`·`alert_coord`(`@<프로젝트>` 포함)·`alert_escalate_min`은 `Remote`다(2026-11-30 ht-knob-remote-alert).
   - 왜: 대기열을 제어 기계로 옮기면 저장 파일도 그 기계로 가고 지휘 기계의 옛 사본은 이름을 바꿔 둔다([제어 기계](control-host.md) 「옮기는 차례」 4). 지휘 기계의 watch가 저장 파일만 읽어, 손잡이로 정한 대표 지휘가 조용히 사라졌다(`knob ls`에는 그대로 보임).
@@ -136,7 +136,7 @@
 - `sweep_test_orphan`(분, 기본 30): 부모 없는 시험 고아(시험 임시 경로 프로세스)가 이만큼 남아 있으면 운영 사건 `hc-test-orphan` 한 번([시험 고아 점검](../hc-sweep/test-orphans.md)). 같은 곳에서 읽는다.
 - `sweep_ego_idle`(분, 0~10080, 기본 120): 에이전트가 만들고 쥔 ego 작업 공간의 목록 지문이 이만큼 그대로면 닫고 운영 사건 `hc-ego-idle`([ego 작업 공간 쓸기](../hc-sweep/ego-spaces.md)). 0이면 끔(목록도 안 읽음). 같은 곳에서 읽는다.
 - `sweep_leak_procs`(프로세스 이름 쉼표 목록 — `A-Za-z0-9._-` 낱말만, 기본 `-` = 끔)와 기계 줄 `sweep_leak_procs@<기계>`(공통을 덮음, `-`면 그 기계만 끔): 이름이 같은 보조 프로세스 하나가 메모리 문턱을 넘고 도는 검증이 0이면 그 pid에 SIGTERM([고아 프로세스](../hc-sweep/orphans.md) 「메모리 새는 보조 프로세스」 — 사용자 「정해 둔 프로세스만 자동으로 끄기 (추천)」). 같은 곳에서 읽는다 — 워커는 손잡이 설정 파일로.
-- `sweep_leak_gb`(GB, 0 초과 1024 이하 소수, 기본 8): 위 프로세스 하나의 메모리 문턱. 범위 밖이면 기본.
+- `sweep_leak_gb`(GB, 0 초과 1024 이하 소수, 기본 8): 위 프로세스 하나의 메모리 문턱. 범위 밖이면 기본. GB는 10^9바이트 — 같은 도구의 디스크 GB와 한 뜻이고, top·`/proc`의 1024 배수 값은 바이트로 바꿔 견준다(2026-12-01 ht-recheck-smalls-b, 전에는 2^30으로 셌다 — 8은 top의 약 7.45G).
 - 모든 기계의 hc-sweep에 닿아야 하는 값은 손잡이로 둔다(손잡이 설정 파일 `knobs.tsv`는 모든 기계에 깔린다) — 설정 파일 `config`는 지휘·제어 기계에만 있다.
 - `nas_*`(NAS 공용 자료 정리 — 원격·공유 폴더·저장소·보관 기계 이름은 기본 `-` = 끔, 나이·상한·할당량은 사용자 결정 값): 표와 뜻은 [NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md). 같은 곳에서 읽는다 — 워커는 손잡이 설정 파일로.
 - `resident_reexec`(0|1, 기본 1): 상주 고리가 새로 깔린 판으로 스스로 넘어간다 — 0이면 넘어가지 않고 손으로 다시 띄울 때까지 옛 판([selfexec](../go/selfexec.md)). 상주가 새 판을 본 바퀴에 **그 기계의** 저장 파일, 없으면 손잡이 설정 파일을 읽는다(원격 참조 없음 — 모든 기계에서 끄려면 설정 파일, 한 기계만 잠깐이면 그 기계 `~/.local/state/herdr-ops/knobs.tsv`).

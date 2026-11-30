@@ -22,13 +22,19 @@ type AgeTh struct {
 func (i Item) QueueAct() bool { return i.Kind == "lane-done" && i.Stage == 1 }
 
 // AgeKind: 나이를 세는 까닭 종류 — Why에서 선행을 「먼저」(먼저 띄우려다 겹침·단독에 막힘)와 「선행」(선행 판정이 세움)으로 가르고,
-// 기록된 까닭이 없으면 「묶임」(묶인 기계 — pinned 항목이 맡음)이나 「자리」(자리·차례)
+// 「줄」(앞선 겹침 대기 줄 뒤)은 「겹침」과 한 종류로 센다(겹침 → 줄 → 겹침으로 넘어갈 때마다 0부터 세어 160분째 선 줄이 40분째로 나왔다 —
+// 차례 규칙은 그대로, 나이만. ht-age-alert-route). 기록된 까닭이 없으면 바퀴가 일부러 세운 줄은 「반송」·「주차」(Hold — 자리 대기가 아니다,
+// 반송 줄의 진짜 기다림은 병합 줄 merge-wait가 맡는다), 「묶임」(묶인 기계 — pinned 항목이 맡음), 아니면 「자리」(자리·차례)
 func (w Wait) AgeKind() string {
 	switch why := w.Why(); {
 	case why == "선행" && w.Early:
 		return "먼저"
+	case why == "줄":
+		return "겹침"
 	case why != "":
 		return why
+	case w.Hold != "":
+		return w.Hold
 	case w.Pin != "":
 		return "묶임"
 	}

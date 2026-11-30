@@ -59,6 +59,9 @@ func watchOwners(snap *lsSnap) {
 // 착지·판정·정리됨이면 닫힘. 보고 없음·모름은 터미널이 살아 있거나 모를 때(「?…」)만 열림(놓치지 않기).
 // ponytail: 제출 뒤 레인 터미널이 끝난 줄도 닫힘 — 병합기 결과 사건은 사라지지 않고 그 지휘의 다음 watch·wait가 받는다(늦을 수 있다)
 func watchOpen(r, last Row, live string) bool {
+	if e, ok := rowEnd(r); ok && e.Done() { // 끝 칸이 적힌 줄은 닫힘(rowend.go)
+		return false
+	}
 	switch r.F(qState) {
 	case "wait":
 		return rowMode(r) == mParked

@@ -158,7 +158,7 @@ func TestWeightAddEdit(t *testing.T) {
 	if out, se, rc := k.run(t, "add", "--name", "lane-l", "--project", "app", "--brief", b, "--light"); rc != 0 || !strings.Contains(out, "가벼움") {
 		t.Fatalf("add --light: %d %q %q", rc, out, se)
 	}
-	if r := ehRow(t, k, "lane-l"); r.F(qWeight) != "light" || r.F(qRID) == "" || r.NF() != qNF {
+	if r := ehRow(t, k, "lane-l"); r.F(qWeight) != "light" || r.F(qRID) == "" || r.NF() != qWeight {
 		t.Fatalf("add --light 줄: %q", r.Line())
 	}
 	if _, _, rc := k.run(t, "add", "--name", "lane-n", "--project", "app", "--brief", b); rc != 0 || ehRow(t, k, "lane-n").NF() != qRID {

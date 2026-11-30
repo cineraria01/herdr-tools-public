@@ -114,7 +114,7 @@ func qset(useID bool, qrid, n, s, m, a, k, e, u string) int {
 	for _, l := range lines(text) {
 		r := splitRow(l)
 		if r.F(qName) == n && (!useID || r.F(qRID) == qrid) {
-			r = r.Set(qState, s).Set(qMach, m).Set(qAddr, a).Set(qStuck, k)
+			r = rowEndClear(r).Set(qState, s).Set(qMach, m).Set(qAddr, a).Set(qStuck, k) // 상태를 다시 쓰면 끝 칸은 다시 판정(rowend.go)
 			found = true
 			pad := func(upto int) {
 				for i := r.NF() + 1; i < upto; i++ {

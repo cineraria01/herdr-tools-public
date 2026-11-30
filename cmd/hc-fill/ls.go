@@ -176,7 +176,7 @@ func lsCmd(args []string) {
 	}
 	led := readRows(rvFile()) // 꺼져 죽음·이어 띄움 기록(revive.go)
 	for _, l := range readLines(Q) {
-		f := Row(lsSplit(l, qNF))
+		f := splitRow(l) // 빈 칸을 건너뛰지 않는다 — 줄 ID 없는 옛 줄에 끝 칸을 적으면 17칸이 빈 값(rowEndSet)
 		name, proj, brief, after, only, state, addr, stuck := f.F(qName), f.F(qProj), f.F(qBrief), f.F(qAfter), f.F(qOnly), f.F(qState), f.F(qAddr), f.F(qStuck)
 		reply, owner, prio, em, ak, ovk := f.F(qReply), f.F(qOwner), f.F(qPrio), rowMode(f), f.F(qAudit), f.F(qOverlap)
 		live, lr, s, a, rvx := "", "", "", "", ""
@@ -193,22 +193,34 @@ func lsCmd(args []string) {
 			if i := strings.IndexByte(addr, '/'); i >= 0 {
 				m = addr[:i]
 			}
-			if connKnown && m != LOCAL && !has(conn, m) {
+			for _, t := range terms {
+				if t.Addr == addr && t.Name == name {
+					live = t.Status
+					break
+				}
+			}
+			// 줄의 끝 칸(rowend.go)이 연결·터미널 목록보다 앞선다 — 꺼진 기계의 끝난 줄이 「모름(연결 안 됨)」이었다(11-30)
+			if e, ended := rowEnd(f); ended {
+				st, _ := e.stage(name)
+				switch {
+				case e.Kind == endDead:
+					s = "꺼져 죽음"
+				case live != "": // 끝났는데 터미널이 아직(정리 중)
+					s = "끝남(" + st + ") 떠 있음(" + live + ")"
+				default:
+					s = "끝남(" + st + ")"
+				}
+			} else if connKnown && m != LOCAL && !has(conn, m) {
+				live = ""
 				s = "모름(연결 안 됨)"
 			} else {
-				for _, t := range terms {
-					if t.Addr == addr && t.Name == name {
-						live = t.Status
-						break
-					}
-				}
 				switch {
 				case live != "":
 					s = "떠 있음(" + live + ")"
 				case !connKnown && m != LOCAL: // 연결을 모르면 목록에 없음 ≠ 끝남(아스트라 E04)
 					s = "모름(연결 확인 못 함)"
 				default:
-					s = "끝남"
+					s = stNoTerm // 끝 칸 없이 터미널만 없다 — 끝남은 끝 칸만(rowend.go)
 				}
 				if rvx = rvNote(led, f, live); strings.HasPrefix(rvx, "꺼져 죽음") { // 끝남·빈 셸로 되살아남(떠 있음(-)) — revive.go
 					s = "꺼져 죽음"

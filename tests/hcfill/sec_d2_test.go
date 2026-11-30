@@ -182,7 +182,7 @@ func secD2(k *K) {
 	k.lj()
 	k.run("ls")
 	ended := false
-	for _, l := range fgrepLines(k.dEln(), "끝남") {
+	for _, l := range fgrepLines(k.dEln(), "터미널 없음(끝 모름)") { // 끝 칸 없이 터미널만 없음 — 「끝남」은 끝 칸만(ht-row-end-state)
 		if strings.Contains(l, "먼저 띄움(선행 pa,pc)") {
 			ended = true
 		}

@@ -107,12 +107,12 @@ func stateThresholds() opsstate.Thresholds {
 		PinMin: knobInt("advise_pinned"),
 		Age: opsstate.AgeTh{Overlap1: knobInt("age_overlap1"), Overlap2: knobInt("age_overlap2"), Early: knobInt("age_early"),
 			Seat: knobInt("age_seat"), Merge1: knobInt("age_merge1"), Merge2: knobInt("age_merge2"),
-			Blocked2: knobInt("age_blocked2"), Blocked3: knobInt("age_blocked3"), Done: knobInt("age_done")}}
+			Blocked2: knobInt("age_blocked2"), Blocked3: knobInt("age_blocked3"), Done: adviseDoneMin()}}
 }
 
 // stateUpLane: 떠 있는(up) 대기열 줄 하나 → 상태 한 장의 레인(stateCollectF의 한 단계). x는 last.tsv 줄(없으면 nil), live는 stLive,
 // ma·maOK는 그 프로젝트 병합기 살아 있음 기록(바퀴가 읽은 큐 — 차례), bat은 도는 묶음 덧말(mqBatch, 아니면 빈 값), led는 다시 맞춤 장부
-// (반송 뒤 끝남 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다. 그 글은 끝남이 아니다)
+// (아직 열린 반송의 글 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다). 끝남·단계·Done은 줄의 끝 칸만(rowEnd)
 func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led []Row, see stSee, now time.Time) opsstate.Lane {
 	name := r.F(qName)
 	pos, known, bySub := maPos(ma, maOK, name)
@@ -127,8 +127,15 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	}
 	// 대기열이 세워 둔 정상 기다림 — 완료 뒤 멈춤(stallTick)과 같은 한 곳(stall.go laneWait). 실행은 확정한 실행 키(try.tsv)
 	wait := laneWait(r, ar, attemptRun(name, r.F(qAddr)), ma, maOK, bat)
-	in.Bnc, _, in.BncEnd = stBounce(r, pos, led, nil, x, live, see)
-	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: live != "", Wait: wait}
+	in.End, _ = rowEnd(r) // 끝은 줄의 끝 칸만(rowend.go) — 마지막 사건·터미널로 짐작하지 않는다
+	if in.End.Kind == "" {
+		if t, _, end := stBounce(r, pos, led, nil, x, live, see); !end {
+			in.Bnc = t // 아직 열린 반송의 글 — 반송의 끝은 바퀴가 끝 칸에
+		}
+	}
+	// 터미널이 살아 있으면 열림. 끝 칸이 있으면 연결을 모르는 것(「?」)은 열림이 아니다 — 꺼진 기계의 끝난 줄이 「모름」으로 남았다(11-30)
+	open := live != "" && !(in.End.Kind != "" && strings.HasPrefix(live, "?"))
+	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: open, Wait: wait, Done: in.End.Done()}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
 		ln.PR = strings.TrimSpace(pr + " " + u)
 	}
@@ -142,8 +149,9 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 			}
 			ln.StageAgeS = ptrI(a)
 		}
-		// 더 할 일 없음: 마지막 사건이 정리됨·착지이고 터미널이 살아 있지 않다(「?」 모름은 살아 있을 수 있어 끝남이 아니다)
-		ln.Done = (x.F(lsState) == "정리됨" || x.F(lsState) == "착지") && live == ""
+	}
+	if in.End.Kind != "" && in.End.At > 0 { // 끝난 줄의 단계 나이는 끝난 때부터(status 「넣은 뒤」·숨김과 같은 시계)
+		ln.StageAgeS = ptrI(int(max(0, now.Unix()-in.End.At)))
 	}
 	return ln
 }
@@ -213,7 +221,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	// 대기열·레인
 	var rows []Row
 	for _, l := range readLines(Q) {
-		if f := Row(lsSplit(l, qNF)); !strings.HasPrefix(f.F(qAudit), "audit=") {
+		if f := splitRow(l); !strings.HasPrefix(f.F(qAudit), "audit=") { // 빈 칸을 건너뛰지 않는다(rowEndSet)
 			rows = append(rows, f)
 		}
 	}
@@ -227,7 +235,11 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	bats := map[string]map[string]string{} // 프로젝트 → 도는 묶음 구성원 덧말(mqBatch, 프로젝트마다 한 번)
 	for _, r := range rows {
 		name, st := r.F(qName), r.F(qState)
-		s.Queue.Counts[st]++
+		if e, ok := rowEnd(r); ok && e.Done() {
+			s.Queue.Counts["end"]++ // 끝난 줄(끝 칸)은 up·sent가 아니라 end로 센다 — 떠 있는 레인 10개에 up 1064가 나왔다
+		} else {
+			s.Queue.Counts[st]++
+		}
 		if st != "up" {
 			if st == "wait" {
 				if a, ok := stateAddedAge(r.F(qAdded), now); ok && (oldest == nil || a > oldest.AgeS) {

@@ -55,8 +55,9 @@ func TestAdvisePredStage(t *testing.T) {
 		`{"address":"t2","name":"`+watchName("m/t1")+`","status":"idle"}]}`), 0o644)
 	l, _ := os.ReadFile(DATA + "/last.tsv")
 	os.WriteFile(DATA+"/last.tsv", []byte(string(l)+"lane-o\t중간\t-\t"+now.Add(-30*time.Minute).Format("15:04")+"\t반쯤\t-\tfresh\tr7\n"+
-		"lane-y\t정리됨\t-\t"+now.Add(-time.Hour).Format("15:04")+"\t정리\t-\tfresh\tr13\n"+
-		"lane-d\t정리됨\t-\t"+now.Add(-time.Hour).Format("15:04")+"\t정리\t-\tfresh\tr14\n"), 0o644)
+		"lane-y\t정리됨\t-\t"+now.Add(-time.Hour).Format("15:04")+"\t정리\t-\tfresh\tr13\t"+itoa(now.Add(-time.Hour).Unix())+"\n"+
+		"lane-d\t정리됨\t-\t"+now.Add(-time.Hour).Format("15:04")+"\t정리\t-\tfresh\tr14\t"+itoa(now.Add(-time.Hour).Unix())+"\n"), 0o644)
+	rowEndRun(t) // run 바퀴가 정리됨으로 끝난 up 줄에 끝 칸을 적은 뒤(rowend.go)
 
 	FR, FB = "keep-fr", "keep-fb" // 바퀴가 쓰는 저장소·가지는 그대로(참고 ht-advise-chain-known 시험)
 	by := map[string]opsstate.Item{}
