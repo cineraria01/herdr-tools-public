@@ -42,15 +42,7 @@ func flexOn(m string) bool {
 	return ok && v == "1"
 }
 
-// seatflex.tsv 「기계 · 한가함 시작 · 넘침 시작 · 마지막 잰 때 · 마지막 더 받은 때」(유닉스 초, 0 = 아님·모름)
-const (
-	sfMach = iota + 1
-	sfIdle
-	sfHot
-	sfAt
-	sfLast
-)
-
+// flexLoad: seatflex.tsv(칸은 cols.go의 sf… — 쓰기 flexEnd와 같은 이름)를 기계 → 이어짐 상태로
 func flexLoad() map[string]flexSt {
 	o := map[string]flexSt{}
 	for _, r := range readRows(DATA + "/seatflex.tsv") {
@@ -245,7 +237,8 @@ func flexEnd(now time.Time) {
 		if strings.HasPrefix(MWHY[m], "부하 높음") {
 			say("부하 높음 %s: %s · %d분째 — 새 레인 안 받음", m, note, (now.Unix()-st.hot)/60)
 		}
-		fmt.Fprintf(&b, "%s\t%d\t%d\t%d\t%d\n", m, st.idle, st.hot, st.at, st.last)
+		b.WriteString(Row(nil).Set(sfMach, m).Set(sfIdle, strconv.FormatInt(st.idle, 10)).Set(sfHot, strconv.FormatInt(st.hot, 10)).
+			Set(sfAt, strconv.FormatInt(st.at, 10)).Set(sfLast, strconv.FormatInt(st.last, 10)).Line() + "\n")
 	}
 	if dry {
 		return

@@ -417,6 +417,15 @@ const (
 	phWhy    = 5 // 지휘가 풀었을 때의 까닭
 )
 
+// 부하 여유 이어짐 상태 seatflex.tsv(seatflex.go — flexEnd가 쓰고 flexLoad가 읽는다, docs/hc-fill/config.md 「부하 여유」). 시각은 유닉스 초, 0 = 아님·모름
+const (
+	sfMach = 1 // 기계
+	sfIdle = 2 // 한가함 시작
+	sfHot  = 3 // 넘침 시작
+	sfAt   = 4 // 마지막 잰 때
+	sfLast = 5 // 마지막 더 받은 때
+)
+
 // cv: 칸 하나와 값(aupd·lset)
 type cv struct {
 	c int

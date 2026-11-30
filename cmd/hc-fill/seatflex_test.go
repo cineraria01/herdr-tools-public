@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -340,5 +341,30 @@ func TestSeatFlexTierFirst(t *testing.T) {
 	s.load("b", 0.1)
 	if got, _ := s.turn(); len(got) != 1 || strings.Join(NOW, ",") != "here" {
 		t.Fatalf("한가한 앞 등급 here가 더 받아야: %v NOW %v", got, NOW)
+	}
+}
+
+// ⑨ 쓰기·읽기 왕복(ht-seatflex-write-names): 켠 기계 둘의 상태를 칸마다 다른 값으로 적어 두고, 잰 값 없는 바퀴 끝(flexEnd — 상태 그대로)이
+// 다시 쓴 파일이 옛 꼴과 바이트로 같고(탭·10진·줄 끝 \n — 옛 판과 서로 읽힘) flexLoad가 같은 값으로 읽는다. 칸 이름 순서가 쓰기와 읽기에서
+// 어긋나면 바이트가 달라진다
+func TestSeatFlexWriteReadRoundTrip(t *testing.T) {
+	sfSetup(t, "5", "4", []string{"seat_flex@here=1", "seat_flex@b=1"}, "machine b 5 4", "repo p b /r/b")
+	want := "here\t101\t202\t303\t404\nb\t5\t6\t7\t8\n"
+	if err := os.WriteFile(DATA+"/seatflex.tsv", []byte(want), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dry = false
+	dupCapture(t, func() { flexEnd(time.Unix(1000, 0)) })
+	dry = true
+	got, err := os.ReadFile(DATA + "/seatflex.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("flexEnd가 쓴 꼴이 옛 꼴과 다름:\n got %q\nwant %q", got, want)
+	}
+	st := flexLoad()
+	if st["here"] != (flexSt{idle: 101, hot: 202, at: 303, last: 404}) || st["b"] != (flexSt{idle: 5, hot: 6, at: 7, last: 8}) || len(st) != 2 {
+		t.Fatalf("flexLoad 왕복: %+v", st)
 	}
 }
