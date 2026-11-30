@@ -130,15 +130,25 @@ func oaHandoff(cmd string, args []string) string {
 	case (cmd == "machine" || cmd == "machines") && has(args, "--rename"):
 		return "기계 이름 바꾸기는 사람이 정한다(설정·상태·병합기 표식을 한 번에 바꿔 되돌리기 어렵다)"
 	case cmd == "knob" || cmd == "machine" || cmd == "machines":
+		// knob의 위치 인자(이름·값) — knobSet처럼 인자 자리와 상관없이 모은다
+		var pos []string
 		for i := 1; i < len(args); i++ { // 값을 받는 인자의 값(--why 글 등)은 건너뛴다
 			switch a := args[i]; {
 			case a == "--why" || a == "--for" || a == "--until" || a == "--seats":
 				i++
 			case a == "--force":
 				return "--force(고정한 손잡이 덮기)는 사람이 정한다"
+			case cmd != "knob" && (a == "--out" || a == "--tier"):
+				return "기계 빼기·순위는 사람이 정한다"
 			case cmd == "knob" && strings.HasPrefix(a, "ops_agent"):
 				return "자기 손잡이(ops_agent*)는 사람이 바꾼다"
+			case !strings.HasPrefix(a, "--"):
+				pos = append(pos, a)
 			}
+		}
+		// 같은 손잡이를 knob으로 바꾸는 길(tier@ 무엇이든·pause@ 2)도 막는다
+		if cmd == "knob" && len(pos) > 0 && (strings.HasPrefix(pos[0], "tier@") || strings.HasPrefix(pos[0], "pause@") && len(pos) > 1 && pos[1] == "2") {
+			return "기계 빼기·순위는 사람이 정한다"
 		}
 	}
 	return ""

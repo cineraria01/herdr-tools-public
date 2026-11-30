@@ -308,11 +308,6 @@ func knobInt(name string) int {
 	return n
 }
 
-func machPaused(m string) bool {
-	v, ok := knobConf("pause@" + m)
-	return ok && v == "1"
-}
-
 // machAdj: 그 기계의 살아 있는 조정(자리·멈춤) 글. 없으면 빈 글
 func machAdj(m string) string {
 	_, s := machAdjTags(m)
@@ -333,7 +328,7 @@ func machAdjTags(m string) ([]string, string) {
 			}
 			e = knob.Entry{Value: c.Value, By: "설정 파일", Why: c.Why}
 		}
-		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" || k == "tier@" && e.Value == strconv.Itoa(tierDef) {
+		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" || k == "tier@" && e.Value == strconv.Itoa(tierDef) || k == "pause@" && e.Value == "0" {
 			continue
 		}
 		u := "계속"
@@ -342,8 +337,11 @@ func machAdjTags(m string) ([]string, string) {
 		}
 		t := "자리 " + e.Value
 		switch k {
-		case "pause@":
-			t = "멈춤"
+		case "pause@": // 받기 상태 낱말(opsstate.AcceptWord) — 뺌이 병합기 검증 목록 표식에 아직 안 닿았으면 그 말을 붙인다(specverifiers.go)
+			n, _ := strconv.Atoi(e.Value)
+			if t = opsstate.AcceptWord(n); n == holdOut && !outReached(m) {
+				t += " · " + outPendingWord
+			}
 		case "light_only@":
 			t = "가벼운 일만"
 		case "pinned_only@":

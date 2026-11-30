@@ -99,7 +99,7 @@ func TestLoadPlacePauseSeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	reround()
-	if got := lpPlace(t, ld); got != "a" || MWHY["b"] != "멈춤(조정)" || !strings.Contains(machAdj("b"), "멈춤") {
+	if got := lpPlace(t, ld); got != "a" || MWHY["b"] != "멈춤(조정)" || !strings.Contains(machAdj("b"), "이번 일까지만") {
 		t.Fatalf("멈춘 b: %q 까닭 %q 조정 %q", got, MWHY["b"], machAdj("b"))
 	}
 	if err := knob.Set(knob.Path(HOME), knob.Entry{Name: "pause@b", Value: "1", By: "x", Why: "y", At: now.Unix(), Until: now.Unix() - 1}, true, now); err != nil {

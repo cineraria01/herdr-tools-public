@@ -4,12 +4,12 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"time"
 )
 
-// machine [<기계> (--seats <n>|- | --pause | --resume | --pinned-only | --all-lanes) [--for <분>] [--why <글>] [--force]] — 인자 없으면 기계 줄
+// machine [<기계> (--seats <n>|- | --tier <n>|- | --pause | --out | --resume | --pinned-only | --all-lanes) [--for <분>] [--why <글>] [--force]]
+// — 인자 없으면 기계 줄. 본체는 machineAct(machineact.go — 웹 화면도 그것만 부른다)
 func machineCmd(args []string) {
 	if len(args) == 1 && args[0] == "--json" {
 		machineJSON()
@@ -29,76 +29,33 @@ func machineCmd(args []string) {
 	if strings.HasPrefix(m, "-") {
 		usage()
 	}
-	if !machineKnown(m) {
-		die("설정에 없는 기계: %s — machine 줄의 이름만", m)
-	}
-	act, val, why, forM, force := "", "", "", "", false
+	r := machReq{M: m, Dry: dryM}
 	for i := 1; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--seats" && i+1 < len(args) && act == "":
-			act, val = "seats", args[i+1]
+		case (a == "--seats" || a == "--tier") && i+1 < len(args) && r.Act == "":
+			r.Act, r.Val = a[2:], args[i+1]
 			i++
-		case (a == "--pause" || a == "--resume" || a == "--pinned-only" || a == "--all-lanes") && act == "":
-			act = a[2:]
+		case (a == "--pause" || a == "--resume" || a == "--out" || a == "--pinned-only" || a == "--all-lanes") && r.Act == "":
+			r.Act = a[2:]
 		case (a == "--why" || a == "--for") && i+1 < len(args):
 			if a == "--why" {
-				why = args[i+1]
+				r.Why = args[i+1]
 			} else {
-				forM = args[i+1]
+				r.For = args[i+1]
 			}
 			i++
 		case a == "--force":
-			force = true
+			r.Force = true
 		default:
 			usage()
 		}
 	}
-	if act == "" || (forM != "" && (act == "resume" || val == "-")) {
+	if r.Act == "" {
 		usage()
 	}
-	now := time.Now()
-	var err error
-	k := map[string]string{"seats": "seats@" + m, "pause": "pause@" + m, "resume": "pause@" + m, "pinned-only": "pinned_only@" + m, "all-lanes": "pinned_only@" + m}[act]
-	if act == "resume" || val == "-" {
-		var a []string
-		if a = []string{k}; force {
-			a = append(a, "--force")
-		}
-		if dryM {
-			a = append(a, "--dry-run")
-		}
-		err = knobUnset(a, now)
-	} else {
-		// --all-lanes는 0으로 둔다(지우면 설정 파일에 정해 둔 1이 다시 산다)
-		v := map[string]string{"pause": "1", "pinned-only": "1", "all-lanes": "0"}[act]
-		if v == "" {
-			v = val
-		}
-		a := []string{k, v, "--why", why}
-		if forM != "" {
-			a = append(a, "--for", forM)
-		}
-		if force {
-			a = append(a, "--force")
-		}
-		if dryM {
-			a = append(a, "--dry-run")
-		}
-		err = knobSet(a, now)
-	}
-	if err != nil {
+	if err := machineAct(r, time.Now()); err != nil {
 		die("%v", err)
-	}
-	if dryM { // 미리 보기는 조정 기록도 안 남긴다
-		exit(0)
-	}
-	what := act
-	if act == "seats" {
-		what = "seats " + val
-	}
-	if e := appendLine(DATA+"/machine.log", strings.Join([]string{stampLog(), knobBy(), m, what, dash(flat1(forM)), dash(flat1(why))}, "\t")); e != nil {
-		fmt.Fprintf(os.Stderr, "hc-fill: 조정 기록을 남기지 못함: %v\n", e)
 	}
 	exit(0)
 }

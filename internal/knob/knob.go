@@ -134,7 +134,8 @@ var Defs = []Def{
 	{Name: "seat_flex_hold", Tool: "hc-fill", Default: "3", Min: 0, Max: 60, Unit: "분", Desc: "한가함·넘침이 이만큼 이어져야(그동안 잰 값이 모두) 더 받거나 막음"},
 	{Name: "seat_flex_cool", Tool: "hc-fill", Default: "5", Min: 0, Max: 120, Unit: "분", Desc: "그 기계에 부하 여유로 띄운 뒤 다음 더 받기까지(방금 띄운 레인의 부하가 수치에 잡히게)"},
 	{Name: "seats@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 99, Unit: "자리", Desc: "그 기계 자리 상한(설정 machine 줄 상한을 덮음 — hc-fill machine <기계> --seats)"},
-	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"1"}, Desc: "그 기계에 새 레인을 안 띄움(떠 있는 레인·그 레인의 감사는 그대로 — hc-fill machine <기계> --pause)"},
+	// 받기 상태(2026-12-01 ht-machine-out — 업계의 cordon/drain 두 단계 가운데 사용자 「새 일만 막기 (추천)」: 하던 일은 끝까지 둔다). 판정은 hc-fill machHold 한 곳
+	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1", "2"}, Desc: "그 기계 받기 상태 — 1 이번 일까지만(새 레인을 안 띄움, hc-fill machine <기계> --pause) · 2 뺌(새 레인에 더해 병합 검증·착지 실행도 안 받음, --out) · 0·없음 받는 중. 떠 있는 레인·그 레인의 감사·이미 도는 검증은 그대로(사용자 「급하게 그 컴퓨터를 워커 순위에서 빼거나, 워커로 이번 일까지만 하고 다음 일부터는 안하게」)"},
 	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},
 	{Name: "pinned_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 그 기계를 지목한 레인(--only로 적음·능력이 그 기계에만)만 새로 띄움 — 감사·떠 있는 레인은 그대로(지휘 기계 — hc-fill machine <기계> --pinned-only, docs/hc-fill/machine-caps.md, 없거나 0이면 끔)"},
 	// 기계 등급(2026-11-30 ht-machine-tier, docs/hc-fill/load-steer.md 「등급」 — Slurm 노드 Weight 꼴)

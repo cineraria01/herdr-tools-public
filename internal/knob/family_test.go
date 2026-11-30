@@ -20,8 +20,10 @@ func TestFamilyFind(t *testing.T) {
 		t.Errorf("낱개 손잡이 Of = %q", d.Of())
 	}
 	now := time.Unix(1_000_000, 0)
-	if !(Entry{Name: "pause@box-1", Value: "1"}).Live(now) || (Entry{Name: "pause@box-1", Value: "2"}).Live(now) {
-		t.Error("pause@ 값 범위")
+	for v, ok := range map[string]bool{"0": true, "1": true, "2": true, "3": false, "-1": false, "": false} { // 받기 상태 0·1·2만(ht-machine-out)
+		if (Entry{Name: "pause@box-1", Value: v}).Live(now) != ok {
+			t.Errorf("pause@ 값 범위: %q", v)
+		}
 	}
 }
 

@@ -546,10 +546,10 @@ func TestStatePausedMergeVerifierTag(t *testing.T) {
 	for _, m := range stateCollect(now).Machines {
 		by[m.Name] = m
 	}
-	if g := by["x"].SteerTags; len(g) != 1 || g[0] != "병합 검증 전용" || !strings.Contains(by["x"].Steer, "멈춤(") {
+	if g := by["x"].SteerTags; len(g) != 1 || g[0] != "병합 검증 전용" || !strings.Contains(by["x"].Steer, "이번 일까지만(") {
 		t.Errorf("병합 검증 기계의 멈춤: %q (원문 %q)", g, by["x"].Steer)
 	}
-	if g := by["w"].SteerTags; len(g) != 1 || g[0] != "멈춤" {
+	if g := by["w"].SteerTags; len(g) != 1 || g[0] != "이번 일까지만" {
 		t.Errorf("병합 검증 기계 아닌 멈춤: %q", g)
 	}
 	if !strings.Contains(webPage, `!tags.includes("병합 검증 전용")`) {

@@ -230,7 +230,13 @@ func knobLs(args []string) error {
 }
 
 // knobSet: set <이름> <값> --why <글> [--for <분> | --until <시각>] [--pin] [--force]
-func knobSet(args []string, now time.Time) error {
+func knobSet(args []string, now time.Time) error { return knobSetAs(args, now, "") }
+
+// knobSetAs: knobSet을 누가(빈 값 = 부른 터미널 주소 또는 사람 — 웹 화면은 「web:<기기>」, machineAct)로
+func knobSetAs(args []string, now time.Time, by string) error {
+	if by == "" {
+		by = knobBy()
+	}
 	args, dryK := takeDry(args)
 	var pos []string
 	why, forM, until, pin, force := "", "", "", false, false
@@ -280,7 +286,7 @@ func knobSet(args []string, now time.Time) error {
 	if d.Per == knob.PerProject && repoOf(d.Of(), LOCAL) == "" { // 원격에 올리는 knobsRemoteTick은 이 기계 repo 줄만 돈다 — 안 올라갈 값을 받지 않는다
 		return fmt.Errorf("이 기계(%s)에 repo 줄이 없는 프로젝트: %s — 원격에 올릴 클론이 없다", LOCAL, d.Of())
 	}
-	e := knob.Entry{Name: name, Value: val, By: knobBy(), Why: why, At: now.Unix(), Pin: pin}
+	e := knob.Entry{Name: name, Value: val, By: by, Why: why, At: now.Unix(), Pin: pin}
 	switch {
 	case forM != "":
 		n, err := strconv.Atoi(forM)
@@ -309,7 +315,8 @@ func knobSet(args []string, now time.Time) error {
 	if e.Until != 0 {
 		u = stamp(e.Until) + "까지(지나면 설정 값으로)"
 	}
-	if old == "" { // 묶음 손잡이(seats@<기계> 등)는 표 기본이 없다 — 설정 줄 값
+	jold := dash(old) // 일지의 전 값 — 둔 값이 없으면 -(화면의 되돌리기가 읽는다)
+	if old == "" {    // 묶음 손잡이(seats@<기계> 등)는 표 기본이 없다 — 설정 줄 값
 		old, src = "설정 값", knob.FromConf
 	}
 	say("손잡이 %s = %s (전: %s, %s) — 다음 바퀴부터, %s", name, val, old, src, u)
@@ -324,11 +331,14 @@ func knobSet(args []string, now time.Time) error {
 	if w := knobInt("advise_claim"); src == knob.FromKnob && oe != nil && oe.Name == name && oe.By != e.By && w > 0 && now.Unix()-oe.At < int64(w)*60 {
 		fmt.Fprintf(os.Stderr, "hc-fill: %s가 %d분 전 %s로 정함(%s) — 덮음\n", oe.By, (now.Unix()-oe.At)/60, oe.Value, oe.Why)
 	}
-	jot("knob set", name, why, "됨", undo, fmt.Sprintf("전 %s(%s) → %s, %s", old, src, val, u))
+	jotBy(by, "knob set", name, why, "됨", undo, fmt.Sprintf("전 %s(%s) → %s, %s", jold, src, val, u))
 	return nil
 }
 
-func knobUnset(args []string, now time.Time) error {
+func knobUnset(args []string, now time.Time) error { return knobUnsetAs(args, now, "") }
+
+// knobUnsetAs: knobUnset을 누가(빈 값 = 부른 쪽)로
+func knobUnsetAs(args []string, now time.Time, by string) error {
 	args, dryK := takeDry(args)
 	args, why := takeWhy(args)
 	var pos []string
@@ -378,7 +388,7 @@ func knobUnset(args []string, now time.Time) error {
 	if oe != nil && oe.Name == d.Name {
 		undo = knobSetLine(*oe)
 	}
-	jot("knob unset", d.Name, why, "됨", undo, fmt.Sprintf("전 %s(%s) → %s(%s)", ov, osrc, v, src))
+	jotBy(by, "knob unset", d.Name, why, "됨", undo, fmt.Sprintf("전 %s(%s) → %s(%s)", dash(ov), osrc, v, src))
 	return nil
 }
 

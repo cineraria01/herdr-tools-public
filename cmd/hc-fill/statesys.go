@@ -28,7 +28,7 @@ func stateMachine(mc Machine, nq bool, recs map[string]loadRec, conn []string, c
 	tags, steer := machAdjTags(m)
 	if mergeVerifier(m) { // 레인은 멈추고 병합 검증만 받는 기계 — 「멈춤」은 고장으로 읽혔다(2026-11-30 사용자 「병합 검증 전용 유지, 표시만 고침」)
 		for i, t := range tags {
-			if t == "멈춤" {
+			if t == opsstate.AcceptDrain { // 이번 일까지만(뺌은 병합 검증도 안 받아 그대로)
 				tags[i] = "병합 검증 전용"
 			}
 		}

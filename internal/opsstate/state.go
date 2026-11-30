@@ -81,6 +81,11 @@ type Machine struct {
 	MergeVerifies *int `json:"merge_verifies"`
 	// Cordon: 저장소 읽기 막힘 격리 중이면 그 까닭(cordon.go), 아니면 nil
 	Cordon *Cordon `json:"cordon"`
+	// 받기 상태 칸(accept.go — 기한·출처·표식에 아직 안 닿음, 모두 Steer(지문)에 이미 든다)
+	Accept      string `json:"accept"`
+	AcceptUntil int64  `json:"accept_until"`
+	AcceptFrom  string `json:"accept_from"`
+	OutPending  bool   `json:"out_pending"`
 	// NoQueue: 설정 machine 줄이 없는 hc 기계(웹 상황판이 보이려고만 — 자리·레인 칸은 nil). advise·지문은 이 기계를 안 본다(ht-web-board-all)
 	NoQueue bool `json:"no_queue"`
 	Sys          // 기계 수치·지금 하는 일(sys.go — 웹 상황판)

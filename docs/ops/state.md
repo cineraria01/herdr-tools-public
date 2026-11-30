@@ -127,13 +127,17 @@
 | `machines[].lane_cap` | hc-fill 레인 상한 |
 | `machines[].free` | 마지막 바퀴의 띄우기가 판정한 보통 레인 빈 자리(연결·유형 모를 터미널·멈춤·자리·레인상한을 띄우기와 같은 함수로, `load.tsv`) — 옛 기록이면 모름. `hc-fill advise`의 빈 자리는 이 값만 읽는다 |
 | `machines[].cordon` | 어느 점검 항목으로든 격리 중이면 `{"since_s": 가장 이른 시작부터 초, "why": "<까닭>; <까닭>…"}`(저장소 읽기는 「<프로젝트> <폴더>: <오류>」, 그 밖은 항목 머리 「원격 쓰기 거절 — 」 등 + 글), 아니면 `null`([격리](../hc-fill/cordon.md)) |
+| `machines[].accept` | 받기 상태(손잡이 `pause@<기계>` — `hc-fill machine <기계> --pause`·`--out`·`--resume`, [부하 보고 고르기](../hc-fill/load-steer.md) 「받기 상태」): `받는 중` · `이번 일까지만`(새 레인을 안 받음) · `뺌`(병합 검증·착지 실행도 안 받음). 대기열 밖 기계(`no_queue`)는 빈 글 |
+| `machines[].accept_until` | 그 받기 상태의 기한(유닉스 초, `0` = 계속 — `--for`가 지나면 전 상태로) |
+| `machines[].accept_from` | 그 값을 어디서 정했나 — `실행 중 조정`(손잡이) · `설정 파일`(개인 설정 knobs.tsv), 받는 중의 기본이면 빈 글 |
+| `machines[].out_pending` | `뺌`인데 병합기 검증 목록 표식(`refs/herdr/spec-verifiers`)에 아직 안 닿음 — 다음 `hc-fill run` 바퀴가 올리기 전이거나 올리기가 실패(다음 바퀴에 다시). 그동안 병합기는 그 기계를 고를 수 있다 |
 | `machines[].health` | 건강 |
 | `machines[].health.sleep` | 잠자기 끔 상태 |
 | `machines[].health.keychain` | 키체인 |
 | `machines[].health.disk_free_gb` | 디스크 여유(GB) |
 | `machines[].health.tailscale` | Tailscale 연결 |
 | `machines[].steer` | 걸려 있는 조정(손잡이) |
-| `machines[].steer_tags` | 그 조정마다 짧은 낱말(`자리 n`·`멈춤`·`가벼운 일만`·`지목만` — 웹 상황판 칩, 원문은 `steer`), 없으면 `null`. 멈춘 기계가 설정 `merger_verifiers`에 든 병합 검증 기계면 `멈춤` 대신 `병합 검증 전용` |
+| `machines[].steer_tags` | 그 조정마다 짧은 낱말(`자리 n`·`이번 일까지만`·`뺌`(표식에 아직 안 닿았으면 `뺌 · 병합기에 아직 안 닿음`)·`가벼운 일만`·`지목만`·`등급 n` — 웹 상황판 칩, 원문은 `steer`), 없으면 `null`. 이번 일까지만인 기계가 설정 `merger_verifiers`에 든 병합 검증 기계면 `이번 일까지만` 대신 `병합 검증 전용` |
 | `machines[].skip_why` | 이번 바퀴 안 띄운 까닭 |
 | `machines[].uptime_s` | 가동 시간(초) — 아래 수치는 모두 부하 조각이 마지막으로 잰 값([웹 상황판](web.md) 「재기」), 모르면 `null` |
 | `machines[].cpu_pct` | CPU 사용률(%) — 리눅스는 0.2초 사이 `/proc/stat` 두 번, macOS는 `ps` 프로세스 %cpu 합 ÷ 코어 수 |

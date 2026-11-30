@@ -37,7 +37,7 @@ func TestCordonTickRecordsPausedLoad(t *testing.T) {
 		}
 		return ""
 	}
-	if l := line(); strings.Contains(l, "부하 모름") || !strings.Contains(l, "0m 전") || !strings.Contains(l, "멈춤") {
+	if l := line(); strings.Contains(l, "부하 모름") || !strings.Contains(l, "0m 전") || !strings.Contains(l, "이번 일까지만") {
 		t.Fatalf("멈춘 b의 기계 줄: %q", l)
 	}
 	// 띄울 기계 고르기 그대로 — 멈춘 b는 부하가 보여도 안 고른다

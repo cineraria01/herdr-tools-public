@@ -300,7 +300,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		if termsOK {
 			lanes = ptrI(laneOn[mc.Name])
 		}
-		s.Machines = append(s.Machines, stateMachine(mc, nq[mc.Name], recs, conn, connKnown, lanes, end, now))
+		s.Machines = append(s.Machines, withAccept(stateMachine(mc, nq[mc.Name], recs, conn, connKnown, lanes, end, now), nq[mc.Name], now)) // 받기 상태(machineact.go)
 	}
 	cds := cordonOnRows() // 격리(cordon.go — 점검 여럿이면 가장 이른 시작·까닭을 「; 」로) — 닿지 않는 기계도 칸은 싣는다
 	for i, x := range s.Machines {
