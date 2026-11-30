@@ -227,6 +227,7 @@ func TestCotenantGofix(t *testing.T) {
 // H1(Fable): 디스크에 자모 분리(NFD)로 저장된 한글 폴더 — 임대 열쇠는 적은 철자(NFC)라 남의 미커밋 파일을 막는다.
 // getcwd(디스크 철자)를 쓰던 때는 git add가 통과했다(A는 편집하고 고친 쪽, B는 다른 산 에이전트). 셸 판과 섞이는 갈래는 셸 판과 함께 걷었다
 func TestCotenantNFDFolder(t *testing.T) {
+	needFoldFS(t, false, true)
 	nfd, nfc := "가", "가" // 자모 분리 ᄀ+ᅡ · 한 글자 가
 	c := newCG(t)
 	R, _, _ := repoAB(c)

@@ -57,13 +57,30 @@ func bootTmp(t *testing.T) string {
 	return d
 }
 
+// sqliteKeepsStrayWal: 이 기계 sqlite3가 롤백 DB 곁의 가짜 -wal을 읽기(hc-sweep과 같은 query_only)만으로 지우지 않는가.
+// 맥 sqlite3는 남기고, 리눅스 sqlite3(3.45 실측)는 열고 닫으며 지운다 — 시험이 만든 「롤백 DB + 가짜 -wal」은 실제 색인에 없는 꼴이라
+// dry-run이 곁 파일을 남기는지는 sqlite3가 남기는 기계에서만 본다(2026-11-30 ht-linux-verify)
+func sqliteKeepsStrayWal(t *testing.T) bool {
+	t.Helper()
+	d := t.TempDir()
+	db := filepath.Join(d, "p.db")
+	if b, err := exec.Command("sqlite3", db, "create table projects(root_path text)").CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3: %v %s", err, b)
+	}
+	write(t, db+"-wal", "w")
+	if b, err := exec.Command("sqlite3", "-batch", "-cmd", "PRAGMA query_only=1", db, "select count(*) from projects").CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3: %v %s", err, b)
+	}
+	return exists(db + "-wal")
+}
+
 func testHcSweep(t *testing.T, T string, e Env) {
 	SWEEP := tool(t, "hc-sweep")
 	P := T + "/pids"
 	mkdirs(t, P, T+"/bin", T+"/home", T+"/cfg", T+"/tmp") // tmp: 디스크 쓸기가 진짜 임시 폴더를 쓸지 않게
 	var out string
 	var rc int
-	c := checker{t: t, out: &out}
+	c := checker{t: t, out: &out, rc: &rc}
 	// pids: 이 시험이 띄운 프로세스의 pid와 시작 시각(R-35 — 끝난 pid는 다시 쓰인다). 끝남을 확인하면 뺀다
 	type owned struct {
 		pid   int
@@ -182,7 +199,7 @@ exit 1
 				return false
 			}
 		}
-		return rc == 0 && grepc(out, "지울 색인:") == 4 && ix("gone.db") && ix("gone.db-wal")
+		return rc == 0 && grepc(out, "지울 색인:") == 4 && ix("gone.db") && (ix("gone.db-wal") || !sqliteKeepsStrayWal(t))
 	}())
 	os.Rename(T+"/ls.json", T+"/ls.bak")
 	sweep()
@@ -221,12 +238,12 @@ exit 1
 		}
 		own(n, p)
 		for i := 0; i < 10; i++ {
-			if o, _ := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(p)).Output(); strings.TrimSpace(string(o)) == "1" {
-				return
+			if o, _ := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(p)).Output(); proc.Adopted(func() int { v, _ := strconv.Atoi(strings.TrimSpace(string(o))); return v }()) {
+				return // 부모가 고아를 넘겨받는 쪽(맥 1, 리눅스는 systemd --user 등)
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
-		t.Errorf("준비 실패: %s 부모가 1이 아님", n)
+		t.Errorf("준비 실패: %s 부모가 넘겨받는 쪽(1 등)이 아님", n)
 	}
 	// idle <작업 트리>: 그 아래 bin/idle(자식 sleep 하나를 두고 잠듦)
 	idle := func(d string) {

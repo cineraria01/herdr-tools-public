@@ -32,9 +32,17 @@ b=$d/$1.brief.md; [ -f "$b" ] || [ "$r" = - ] || b=$d/taken/$1.$r.brief.md
 q=$(h "$d/$1.req"); [ "$q" != - ] || exit 3
 echo "${r:--} ${cq:--} ${cb:--} $q $(h "$b")"`
 
+// 원격 잠금 머리: 셸 판은 lockf(macOS)만 불러 요청자가 리눅스면 「lockf: not found」로 회신 공개가 늘 실패했다(2026-11-30
+// ht-linux-verify). lockf가 있으면 셸 판 그 글자 그대로, 없으면 flock(util-linux — 30초 기다림, 못 잡으면 0이 아님)
+const (
+	inbLockShell = `exec lockf -k -t 30 `
+	inbLock      = `if command -v lockf >/dev/null 2>&1; then L="lockf -k -t 30"; else L="flock -w 30"; fi
+exec $L `
+)
+
 // s_ipub: 고정본을 요청자 done/<이름>.md에 한 번만(대상마다 잠금, 크기·sha256 확인). SENT·ALREADY·CONFLICT·EXISTS·BADINPUT
 const inbSIpub = `mkdir -p "$d/done/.hc-fill" || exit 1
-exec lockf -k -t 30 "$d/done/.hc-fill/$1.lock" sh -c 'd=$1 n=$2 r=$3 h=$4 z=$5 m=$d/done/.hc-fill f=$d/done/$2.md o=$d/done/.hc-fill/owner/$2
+` + inbLock + `"$d/done/.hc-fill/$1.lock" sh -c 'd=$1 n=$2 r=$3 h=$4 z=$5 m=$d/done/.hc-fill f=$d/done/$2.md o=$d/done/.hc-fill/owner/$2
  hs() { shasum -a 256 "$1" | cut -d " " -f 1; }
  setowner() { mkdir -p "${o%/*}" && printf "%s\n" "$r" >"$o.tmp" && mv -f "$o.tmp" "$o"; }
  mark() { printf "%s\n" "$h" >"$m/$r.sent.tmp" && mv -f "$m/$r.sent.tmp" "$m/$r.sent"; }

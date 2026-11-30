@@ -114,7 +114,7 @@ func cotenantFix12(c *cg, A, B, C int) {
 	c.write(T+"/self.sh", `# acts as the Claude process: owns a lease recorded with other spacing, then runs the hook as its direct child
 H=$1 HOOK=$2 R=$3 T=$4
 st=$(LC_ALL=C TZ=UTC /bin/ps -o lstart= -p $$ | sed 's/ *$//; s/ /  /g')
-ld=$(git -C "$R" rev-parse --absolute-git-dir)/agent-leases/$(/sbin/md5 -q -s h.txt); mkdir -p "$ld"
+ld=$(git -C "$R" rev-parse --absolute-git-dir)/agent-leases/`+md5hex("h.txt")+`; mkdir -p "$ld"
 printf 'old-session\037%s\037%s\037\037me\0372026-01-01 00:00:00\037h.txt\n' $$ "$st" > "$ld/owner"
 echo z >> "$R/h.txt"
 printf '{"session_id":"unregistered","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s/h.txt"}}' "$R" "$R" |

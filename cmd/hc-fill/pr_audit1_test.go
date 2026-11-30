@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/clitest"
 )
 
 // 중간 1: gh가 시간을 넘기면 그 바퀴는 멈춘다 — 완료한 레인 넷이어도 gh 호출 1번(시간 단언 없이 호출 수로)
@@ -41,7 +43,7 @@ func TestPRNoGhNoPush(t *testing.T) {
 	if err := os.Remove(k.dir + "/gh"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", k.dir+":/usr/bin:/bin")
+	t.Setenv("PATH", k.dir+":"+clitest.PathWithout(t, "/usr/bin:/bin", "gh")) // 리눅스는 /usr/bin에 gh가 있다
 	k.ev("2026-11-24T01:00:00Z", "here", "w1", "완료", prSHA1, "끝")
 	prTick()
 	prTick()

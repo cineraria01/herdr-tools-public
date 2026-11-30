@@ -48,11 +48,11 @@ func prOrphan(t *testing.T, wt string) int {
 	p := o2ReadPid(t, pidf)
 	o2Watch(t, p)
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if ps, err := processes(run); err == nil && ps[p].ppid == 1 {
+		if ps, err := processes(run); err == nil && isAdopter(ps[p].ppid) {
 			return p
 		}
 		if time.Now().After(end) {
-			t.Fatalf("고아 대역 %d의 부모가 1이 안 됨", p)
+			t.Fatalf("고아 대역 %d의 부모가 넘겨받는 쪽(1 등)이 안 됨", p)
 		}
 	}
 }

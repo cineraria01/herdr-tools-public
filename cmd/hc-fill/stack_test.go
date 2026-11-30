@@ -39,6 +39,10 @@ func skSetup(t *testing.T, on bool) *skScene {
 	}
 	setData(t)
 	t.Setenv("HOME", t.TempDir())
+	// 빈 HOME이라 git 신원이 없다 — 맥은 계정 이름(GECOS)으로 채우지만 리눅스는 그 칸이 비면 다시 쌓기의 rebase가 「empty ident name」으로 실패
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
 	fake := t.TempDir() // 다시 쌓기의 중간 알림(hc-lane report)이 진짜 사건에 닿지 않게
 	if err := os.WriteFile(fake+"/hc-lane", []byte("#!/bin/sh\necho \"$*\" >>\""+fake+"/report.log\"\n"), 0o755); err != nil {
 		t.Fatal(err)

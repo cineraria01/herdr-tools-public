@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/clitest"
 )
 
 func TestWorkerMesh(t *testing.T) { run1(t, testWorkerMesh) }
@@ -21,6 +23,7 @@ func testWorkerMesh(t *testing.T, T string, e Env) {
 	TLOG, HOME := T+"/log", T+"/mac"
 	mkdirs(t, T+"/bin", TLOG, HOME+"/.ssh", T+"/ip", T+"/conf")
 	os.Symlink(BIN+"/herdr-tools-config", T+"/bin/herdr-tools-config")
+	clitest.MacBase64(t, T+"/bin") // 원격(워커 맥) 본문의 base64 -D — 아래 기계마다 링크(이 기계가 -D를 알면 없음)
 	e = e.With("T="+T, "T_LOG="+TLOG, "HOME="+HOME, "HERDR_TOOLS_CONFIG="+T+"/conf", "PATH="+T+"/bin:"+e["PATH"])
 
 	// 가짜 ssh. 맥(HOME=$T/mac)에서: 기계 이름을 ssh.log에, 그 기계 HOME에서 sh -c. 없는 기계는 255.
@@ -64,6 +67,7 @@ esac
 		bash(t, T, e, `d=$T/h/$1
 mkdir -p "$d/.local/bin" "$T/hk"
 for c in ssh ssh-keyscan tailscale hc; do ln -sf "$T/bin/$c" "$d/.local/bin/$c"; done
+[ ! -e "$T/bin/base64" ] || ln -sf "$T/bin/base64" "$d/.local/bin/base64"
 echo "$2" >"$d/.ts4"; echo "$3" >"$d/.ts6"; echo "$1" >"$T/ip/$2"
 ssh-keygen -q -t ed25519 -N '' -C hostkey -f "$T/hk/$1" </dev/null
 printf '%s %s\n' "$2" "$(cut -d' ' -f1,2 "$T/hk/$1.pub")" >"$T/hk/$2"

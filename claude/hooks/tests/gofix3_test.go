@@ -37,6 +37,7 @@ func TestCotenantLegacyKeyLookup(t *testing.T) {
 		}
 	})
 	t.Run("뿌리를 다른 대소문자로 적은 편집도 옛 열쇠", func(t *testing.T) {
+		needFoldFS(t, true, false)
 		c := newCG(t)
 		R, A, _ := repoAB(c)
 		c.rec(c.leaseDirs(R), "A.TXT", A, procStart(c, A), false) // 산 A가 방금 손댄(깨끗한) a.txt — 옛 판이 적은 철자 A.TXT

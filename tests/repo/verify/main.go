@@ -27,7 +27,7 @@
 //
 // 고아 검사: 단계마다 go 명령을 새 프로세스 무리로 띄운다(함께 도는 조각들은 한 단계 — 무리는 조각이 끝나자마자, 떼어 띄운 것은
 // 다 끝난 뒤 한 번). 끝난 뒤 그 무리에 남은
-// 프로세스, 또는 그 단계 중 새로 생겨 부모가 1이 된 프로세스 가운데 명령 줄이나 cwd에 이 폴더 경로가 든 것(과 그 자손)은 고아다:
+// 프로세스, 또는 그 단계 중 새로 생겨 부모가 1(리눅스는 넘겨받는 조상도 — adopt.go)이 된 프로세스 가운데 명령 줄이나 cwd에 이 폴더 경로가 든 것(과 그 자손)은 고아다:
 // 목록(pid·cwd·명령)을 찍고 끄고(TERM, 3초 뒤 KILL) 실패. cwd로만 걸리고 명령 줄에 /.claude/가 든 것(이 폴더에서 도는 Claude 세션의
 // 훅·플러그인이 떼어 띄운 것)은 뺀다. INT·TERM·HUP을 받으면 도는 무리에 TERM(10초 뒤 KILL)을 보내고 128+신호로 끝난다.
 package main
@@ -852,7 +852,7 @@ func orphans(root string, pgs []int, before map[int]pinfo) ([]string, error) {
 	me := os.Getpid()
 	var fresh []int
 	for p, i := range ps {
-		if _, old := before[p]; before != nil && !old && i.ppid == 1 {
+		if _, old := before[p]; before != nil && !old && adopted(i.ppid) {
 			fresh = append(fresh, p)
 		}
 	}

@@ -86,14 +86,15 @@ func TestWrapperKilledBeforeInput(t *testing.T) {
 	}
 	pg := cmd.Process.Pid
 	defer syscall.Kill(-pg, syscall.SIGKILL) // 시험이 띄운 무리만
-	// 뜰 때까지: 그 무리에 바이너리(이름 herdr-settings-merge)가 보이면
+	// 뜰 때까지: 그 무리에 바이너리(이름 herdr-settings-merge)가 보이면. comm이 아니라 args의 첫 낱말 — 리눅스 comm은 15자에서
+	// 잘려(herdr-settings-) 영영 안 보였다(2026-11-30 ht-linux-verify, 맥 comm은 전체 경로라 같은 판정)
 	ready := false
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end) && !ready; time.Sleep(50 * time.Millisecond) {
-		out, _ := exec.Command("/bin/ps", "-axo", "pgid=,comm=").Output()
+		out, _ := exec.Command("/bin/ps", "-axo", "pgid=,args=").Output()
 		for _, l := range strings.Split(string(out), "\n") {
 			f := strings.Fields(l)
 			if len(f) >= 2 && f[0] == strconv.Itoa(pg) {
-				b := filepath.Base(strings.Join(f[1:], " "))
+				b := filepath.Base(f[1])
 				ready = ready || b == "herdr-settings-merge"
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,10 @@ import (
 
 	"herdr-tools/internal/proc"
 )
+
+// isAdopter: 고아의 부모 자리인가 — macOS는 1, 리눅스는 1과 고아를 넘겨받는 조상(systemd --user 등, proc.Adopters).
+// 셀프 시험은 가짜 표(부모 1)로 보니 바꿔 끼운다
+var isAdopter = proc.Adopted
 
 type procInfo struct {
 	ppid, age int
@@ -75,7 +80,31 @@ func processes(r runner) (map[int]procInfo, error) {
 	return procs, nil
 }
 
-// exes: {pid: argv[0]}(ps comm — 맥은 공백 든 경로도 그대로, 리눅스는 잘린 이름이라 "/" 든 것만)
+// commIsName: ps comm이 실행 파일 경로가 아니라 프로세스 이름(실행한 파일의 끝 이름, 15자에서 잘림)인 OS — 리눅스.
+// 맥은 "/" 든 comm(경로)만 쓴다. 리눅스는 그 이름도 받아 keep과 맞춘다(keepName): 이름을 버리고 명령 첫 낱말만 보면
+// 공백 든 경로(…/x y/herdr-core)의 keep을 「x」로 읽어 고아로 껐다(2026-11-30 ht-linux-verify)
+var commIsName = runtime.GOOS == "linux"
+
+// commLen: 리눅스 프로세스 이름의 최대 길이(TASK_COMM_LEN 16 - 끝 NUL)
+const commLen = 15
+
+// keepName: 프로세스 이름(리눅스 comm)이 keep 이름인가 — 15자에서 잘린 이름은 앞 15자가 같은 긴 keep(codebase-memory-mcp)도
+func keepName(name string, keep map[string]bool) bool {
+	if name == "" || strings.Contains(name, "/") {
+		return false
+	}
+	if keep[name] {
+		return true
+	}
+	for k := range keep {
+		if len(name) == commLen && len(k) > commLen && k[:commLen] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// exes: {pid: argv[0]}(ps comm — 맥은 공백 든 경로도 그대로라 "/" 든 것만, 리눅스는 이름(commIsName)도)
 func exes(r runner) (map[int]string, error) {
 	res := r(60*time.Second, nil, "ps", "-x", "-o", "pid=,comm=")
 	if res.err != nil || res.rc != 0 {
@@ -88,7 +117,7 @@ func exes(r runner) (map[int]string, error) {
 			continue
 		}
 		pid, err := strconv.Atoi(f[0])
-		if c := strings.TrimSpace(f[1]); err == nil && strings.Contains(c, "/") {
+		if c := strings.TrimSpace(f[1]); err == nil && (strings.Contains(c, "/") || commIsName && c != "") {
 			m[pid] = c
 		}
 	}
@@ -191,13 +220,16 @@ func findOrphans(procs map[int]procInfo, cwdOf map[int]string, termCwds []string
 	var found []orphan
 	for _, pid := range pids {
 		pi := procs[pid]
-		exe := exeOf[pid]
+		exe, name := exeOf[pid], ""
+		if !strings.Contains(exe, "/") { // 리눅스 comm(이름) — 경로는 명령 첫 낱말로
+			exe, name = "", exe
+		}
 		if exe == "" {
 			if f := strings.Fields(pi.cmd); len(f) > 0 {
 				exe = f[0]
 			}
 		}
-		if pi.ppid != 1 || pid == me || float64(pi.age) < minAge || keep[filepath.Base(exe)] {
+		if !isAdopter(pi.ppid) || pid == me || float64(pi.age) < minAge || keep[filepath.Base(exe)] || keepName(name, keep) {
 			continue
 		}
 		byCmd, all := map[string]bool{}, map[string]bool{}
@@ -438,7 +470,7 @@ func sweepOrphans(termsAny any, dry bool, minAge float64, only string) (int, err
 	}
 	var ones []int
 	for p, pi := range procs {
-		if pi.ppid == 1 {
+		if isAdopter(pi.ppid) {
 			ones = append(ones, p)
 		}
 	}
@@ -501,6 +533,9 @@ func sweepOrphans(termsAny any, dry bool, minAge float64, only string) (int, err
 			}
 		}
 		head := exeOf[o.pid]
+		if !strings.Contains(head, "/") { // 리눅스 comm(이름)은 찍지 않고 명령 첫 낱말
+			head = ""
+		}
 		if f := strings.Fields(o.cmd); head == "" && len(f) > 0 {
 			head = f[0]
 		}

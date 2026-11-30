@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/clitest"
 )
 
 // workerMacBin: worker-mac-check·worker-mac-setup·hc-core-relaunch·herdr-tools-config Go 바이너리를 지은 폴더
@@ -128,6 +130,7 @@ esac
 	// 원격 가짜 시스템 명령. Dock pid 123, 코어 pid 77, 둘 다 asid 5(코어 GUI 문맥).
 	w := func(p, body string) { script(t, p, T, "#!/bin/bash\n"+body+"\n") }
 	R := RHOME + "/.local/bin"
+	clitest.MacBase64(t, R) // 원격 본문의 base64 -D
 	w(R+"/pgrep", `case "$1 ${2-}" in "-x "*) echo 123 ;; *connect*) ;; *) echo 77 ;; esac`)
 	w(R+"/launchctl", `case "$1 $2" in "print pid/"*) echo "asid = 5"; echo "name = dev.herdr.core.t" ;; "print gui/"*) echo "0 - com.t.herdr-core" ;; *) echo "$*" >>"$T_LOG/launchctl.log" ;; esac`)
 	w(R+"/defaults", `id -un`)
@@ -135,7 +138,9 @@ esac
 	w(R+"/fdesetup", `echo "FileVault is Off."`)
 	w(R+"/sudo", `echo "sudo: a password is required"; exit 1`)
 	w(R+"/sqlite3", `exit 1`)
-	w(R+"/xcode-select", `echo /nonexistent`)
+	// 명령줄 도구: 가짜 CLT 폴더(usr/bin/git) — 옛 가짜는 /nonexistent를 내고 맥에 늘 있는 /usr/bin/clang에 기대 리눅스에서 「없음」이었다
+	w(RHOME+"/clt/usr/bin/git", `exit 0`)
+	w(R+"/xcode-select", `echo "$HOME/clt"`)
 	w(R+"/pkgutil", `exit 1`)
 	w(R+"/security", `exit 0`)
 	w(R+"/gh", `echo "Logged in to github.com account tester (keyring)"`)

@@ -37,6 +37,10 @@ func TestCompileERELikeShell(t *testing.T) {
 		{`\<wbtok[0-9]{3}\>`, "wbtok1234", false, false}, {`\<[A-Za-z_]+\>`, "--", false, false}, {`\<[A-Za-z_]+\>`, "-x-", false, true},
 	}
 	grep, _ := exec.LookPath("grep")
+	gnuGrep := false // 셸 판의 grep은 맥 BSD grep이다 — GNU grep(리눅스)은 [[:<:]] 같은 BSD 꼴을 몰라 그 대조만 건너뛴다
+	if v, err := exec.Command("grep", "--version").Output(); err == nil && strings.Contains(string(v), "GNU") {
+		gnuGrep = true
+	}
 	for _, c := range cases {
 		re, err := CompileERE(c.pat, c.icase)
 		if err != nil {
@@ -45,7 +49,7 @@ func TestCompileERELikeShell(t *testing.T) {
 		if got := re.Match([]byte(c.line)); got != c.want {
 			t.Errorf("%q ~ %q (icase %v): %v, 셸 판은 %v", c.pat, c.line, c.icase, got, c.want)
 		}
-		if grep == "" {
+		if grep == "" || gnuGrep && strings.Contains(c.pat, "[[:<:]]") {
 			continue
 		}
 		flags := "-qE"

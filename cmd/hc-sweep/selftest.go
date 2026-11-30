@@ -23,6 +23,12 @@ func selfTest() (failed error) {
 		}
 	}
 	never := func(string) bool { return false }
+	oldAdopter := isAdopter // 가짜 표는 부모 1로 고아를 적었다 — 이 기계의 넘겨받는 조상(리눅스 systemd --user 등)과 섞이지 않게
+	isAdopter = func(p int) bool { return p == 1 }
+	defer func() { isAdopter = oldAdopter }()
+	oldComm := commIsName // 가짜 ps comm 표는 맥 꼴(경로) — 리눅스 이름 갈래는 keepname_test.go가 본다
+	commIsName = false
+	defer func() { commIsName = oldComm }()
 	check(indexGone([]string{"/a/x.wt/gone"}, never) && indexGone([]string{"/a/x.wt/g1", "/a/x.wt/g2"}, never), "indexGone 사라짐")
 	check(!indexGone(nil, never), "빈 root")
 	check(!indexGone([]string{"/a/x.wt/g1", "/a/live"}, func(p string) bool { return p == "/a/live" }), "하나라도 있음")

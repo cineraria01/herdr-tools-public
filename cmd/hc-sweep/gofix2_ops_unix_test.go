@@ -221,11 +221,11 @@ func TestO2OrphansUnknownState(t *testing.T) {
 	op := o2ReadPid(t, pidf)
 	o2Watch(t, op)
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if ps, err := processes(run); err == nil && ps[op].ppid == 1 {
+		if ps, err := processes(run); err == nil && isAdopter(ps[op].ppid) {
 			break
 		}
 		if time.Now().After(end) {
-			t.Fatalf("고아 대역 %d의 부모가 1이 안 됨", op)
+			t.Fatalf("고아 대역 %d의 부모가 넘겨받는 쪽(1 등)이 안 됨", op)
 		}
 	}
 	term := func(extra map[string]any) []any {

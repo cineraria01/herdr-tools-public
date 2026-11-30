@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -260,6 +261,9 @@ func TestTCC(t *testing.T) {
 // TestPlists: launchd/*.plist의 sh -c 줄을 가짜 HOME에서 그대로 돌린다 — ~/.local/bin에 진짜 지킴이, 가짜 hc(run은 -- 뒤 명령을
 // 실제로 돌림), 도구 자리에 대역. python3로 넘기지 않고(도구는 Go 바이너리), 도구가 실제로 돌아 0이어야 한다
 func TestPlists(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd plist(plutil로 읽음)는 macOS 전용 — 리눅스엔 launchd·plutil이 없다(docs/ops/linux.md)")
+	}
 	root := clitest.Repo(t)
 	e := setup(t)
 	c := &clitest.C{T: t}

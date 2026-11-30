@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"herdr-tools/internal/clitest"
 	wm "herdr-tools/internal/workermac"
 )
 
@@ -48,7 +49,11 @@ func TestPiecesAndRemoteCmd(t *testing.T) {
 	}
 	pre := "PUB=" + wm.Quote("ssh-ed25519 AAA it's c") + " FROM=" + wm.Quote("1.2.3.4,::1") + ";"
 	cmd := remoteCmd(pre+piece("head")+`printf '%s|%s|%s|%s' "$PUB" "$FROM" "$CHECK" "$D"`, "1", "20261121")
-	out, err := exec.Command("/bin/sh", "-c", cmd).Output()
+	fake := t.TempDir() // 원격(맥) 꼴 base64 -D
+	clitest.MacBase64(t, fake)
+	sh := exec.Command("/bin/sh", "-c", cmd)
+	sh.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"))
+	out, err := sh.Output()
 	if err != nil {
 		t.Fatal(err)
 	}

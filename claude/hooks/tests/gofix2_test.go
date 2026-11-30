@@ -104,6 +104,7 @@ func TestCotenantGofix2(t *testing.T) {
 // 옛 판이 적은 철자의 임대도 혼용 기간 동안 지킨다
 func TestCotenantPathKeys(t *testing.T) {
 	t.Run("R-H03 뿌리 대소문자", func(t *testing.T) {
+		needFoldFS(t, true, false)
 		c := newCG(t)
 		R, _, _ := repoAB(c)
 		c.run("sa", "Edit", c.T+"/R/a.txt", "", c.T+"/R")
@@ -117,6 +118,7 @@ func TestCotenantPathKeys(t *testing.T) {
 		}
 	})
 	t.Run("R-H03 하위 폴더 대소문자", func(t *testing.T) {
+		needFoldFS(t, true, false)
 		c := newCG(t)
 		R, _, _ := repoAB(c)
 		c.run("sa", "Edit", R+"/SUB/C.TXT")
@@ -132,6 +134,7 @@ func TestCotenantPathKeys(t *testing.T) {
 		}
 	})
 	t.Run("R-H03 디렉터리에서 읽은 NFD", func(t *testing.T) {
+		needFoldFS(t, false, true)
 		nfdDir, nfdFile := "가", "한" // 가·한을 자모 분리(NFD)로 디스크에 둔다
 		nfc := "가/한.txt"
 		c := newCG(t)
@@ -167,6 +170,7 @@ func TestCotenantPathKeys(t *testing.T) {
 	})
 	// 옛 판이 적은 철자(NFD·다른 대소문자)로 남긴 산 주인의 임대 — 미커밋이면 B의 넘겨받기·정리가 지나치지 않는다
 	t.Run("R-H03 옛 철자 임대 보존", func(t *testing.T) {
+		needFoldFS(t, false, true) // NFC 경로로 NFD 파일에 닿는다(대소문자 쪽은 sub/c.txt 그대로 써서 어느 파일 시스템이든 같다)
 		c := newCG(t)
 		R, A, _ := repoAB(c)
 		nfd, nfc := "가.txt", "가.txt" // 가.txt 자모 분리 · 한 글자

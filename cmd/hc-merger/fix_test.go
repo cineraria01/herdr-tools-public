@@ -182,7 +182,17 @@ func TestAddrOK(t *testing.T) {
 // E04·F5: 잠금 이름 두 꼴 — bash 판 tr의 UTF-8 로캘(글자마다)과 C 로캘(바이트마다)
 func TestCkeyBothLocales(t *testing.T) {
 	p := "/tmp/공백 있는/m"
+	if got := ckey(p); got != "_tmp_______m" { // 맥 tr(BSD) UTF-8 로캘이 낸 값 — GNU tr은 로캘과 상관없이 바이트마다라 아래 대조를 못 한다
+		t.Errorf("UTF-8 꼴: Go %q", got)
+	}
+	gnuTr := false
+	if v, err := exec.Command("tr", "--version").Output(); err == nil && strings.Contains(string(v), "GNU") {
+		gnuTr = true
+	}
 	for name, fn := range map[string]func(string) string{"C": ckeyBytes, "en_US.UTF-8": ckey} {
+		if gnuTr && name != "C" {
+			continue // 리눅스 GNU tr은 멀티바이트를 글자로 안 본다 — 위 고정값으로 본다
+		}
 		c := exec.Command("tr", "-c", "A-Za-z0-9_-", "_")
 		c.Env = append(os.Environ(), "LC_ALL="+name)
 		c.Stdin = strings.NewReader(p)

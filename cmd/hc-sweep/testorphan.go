@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,10 @@ func testOrphans(out string) []testOrphan {
 	var o []testOrphan
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Fields(l)
-		if len(f) < 9 || f[1] != "1" || !resident.TestArgs(f[8:]) {
+		if len(f) < 9 || !resident.TestArgs(f[8:]) {
+			continue
+		}
+		if pp, err := strconv.Atoi(f[1]); err != nil || !isAdopter(pp) { // 부모 없는 것(리눅스는 넘겨받은 조상 포함)
 			continue
 		}
 		ps := resident.ParsePS(f[0]+" "+strings.Join(f[3:], " "), time.Local)

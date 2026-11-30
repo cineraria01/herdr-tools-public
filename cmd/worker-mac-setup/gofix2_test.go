@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"herdr-tools/internal/clitest"
 	wm "herdr-tools/internal/workermac"
 )
 
@@ -101,6 +102,7 @@ elif printf '%s' "$s" | grep -q 'known_hosts'; then
 fi
 exit 0
 `), 0o755)
+	clitest.MacBase64(t, d) // 가짜 ssh가 원격 본문을 맥 꼴 base64 -D로 푼다
 	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", d)
 }
