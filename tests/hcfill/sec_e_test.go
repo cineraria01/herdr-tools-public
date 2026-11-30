@@ -110,7 +110,7 @@ func secE(k *K) {
 		k.where("w1") == "up slow slow/w1" && k.col15("w1") == "auto" && hasF(rf, "## 감사·착지 (hc-fill 자동)") && hasF(rf, "hc-lane report 완료 HEAD") && hasF(rf, "hc-lane verdict <ID>") && hasF(rf, "hc-lane land <기본> --verdict <ID>"), read(rf))
 	k.check("자동 감사 절: 완료 보고 전 자체 점검(이웃·운영 장면·바깥 가정)과 증거 파일(덧붙임), 지적 뒤 고친 자리·호출자 다시 확인",
 		hasF(rf, "자체 점검(1번의 완료 보고 전에)") && !hasF(rf, "\n0. ") && hasF(rf, "~/.local/share/hc-fill/reports/<레인>.precheck.md") && hasF(rf, "덮지 않는다") &&
-			hasF(rf, "(이웃)") && hasF(rf, "(운영 장면)") && hasF(rf, "(바깥 가정)") && hasF(rf, "호출자를 다시"), read(rf))
+			hasF(rf, "(이웃) 바꾼 함수·값·규칙마다 호출자·같은 규칙 자리를 — 작업 트리에 `.codegraph`가 있으면 CodeGraph(`codegraph_callers`·`codegraph_impact`)로 먼저 찾고 `git grep`으로 맞춰 본 것, 없으면 `git grep`으로") && hasF(rf, "(운영 장면)") && hasF(rf, "(바깥 가정)") && hasF(rf, "호출자를 다시"), read(rf))
 	k.check("자동 감사: 완료 사건 전에는 감사 줄 없음", len(k.ePre15()) == 0 && !nonEmpty(k.AT()))
 	k.lj("slow/w1:claude-code:w1:done:" + app("w1"))
 	k.ev("slow/w1", "w1", "완료", "abc1234", "끝")
