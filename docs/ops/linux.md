@@ -37,21 +37,23 @@
 | `internal/jobtmp` TestWrapTMPDIRConcat | macOS 기본 TMPDIR 끝 「/」(이번 레인 전부터) |
 | `tests/hcfill` TestKitLoadPinned | 가짜 sysctl은 macOS 길만 고정(이번 레인 전부터) |
 
-## 아직 리눅스에서 지는 시험 (원인 모름 — 뒤 레인이 맡음)
+## 리눅스에서 흔들리던 시험 (시험 틀 결함 — 고침, ht-s15-sigkill)
 
-- 2026-11-30 기준 리눅스 전체 검증은 아직 종료 0이 아니다. 남은 것은 아래 셋이고, 원인은 모른다.
-- ht-linux-verify의 변경은 이 길들을 건드리지 않는다 — 변경 없는 main만으로도 진다.
+- 둘 다 제품(hc-lane·internal/proc·hc-fill) 결함도 기계 설정도 아니고 시험 틀의 가정이었다. 계약(130·HANDED)은 그대로다.
 
-### 리눅스에서 때에 따라 지는 시험
+### s15s-16: 시험 감독이 그룹 Ctrl-C에 끼어들었다
 
-- `tests/hclane` TestHcLane/s15s-16(착지 스크립트 도중 그룹 Ctrl-C): hc-lane이 130이 아니라 137(SIGKILL로 끝남)로 끝난다(`rc=137 rdyf=false ksig=true sgl=false`).
-- 리눅스 두 기계의 전체 검증에서 모두 졌다. 한 기계는 홀로·부하 없이 돌려도 늘 지고(같은 날 앞서는 홀로 통과했다), 다른 기계는 홀로는 통과한다 — 리눅스에서 때에 따라 지는 경합으로 본다.
-- 두 기계 모두 `/bin/sh`는 bash이고 물려받는 신호 무시도 같다(SIGPIPE만).
-- hc-lane·internal/proc의 신호 처리(proc 처리기 → StopCurrent → reraise)는 그대로이고, internal/proc에 더한 `Adopters`는 hc-lane이 부르지 않는다.
+- `tests/hclane` TestHcLane/s15s-16(착지 스크립트 도중 그룹 Ctrl-C)이 130이 아니라 137로 졌다(`rc=137 rdyf=false ksig=true sgl=false`). hc-lane은 SIGKILL로 죽었다(종료 상태 원값 0x9).
+- 시험 감독 `(sleep N; kill -9 0) & read _; kill -9 0`의 배경 셸은 INT·QUIT를 무시하지만(비대화 셸의 `&`), 그 안의 `sleep`은 기본값이라 그룹 SIGINT에 죽는다.
+  그러면 살아남은 배경 셸이 곧바로 `kill -9 0`을 돌아 무리째(hc-lane 포함) 죽인다. 우두머리 sh는 SIGINT로 죽어 `read` 뒤 줄은 돌지 않는다.
+- 감독의 KILL은 그룹 SIGINT 뒤 1ms 안쪽(0.36~0.65ms)이라, hc-lane이 처리기로 130에 먼저 닿느냐는 스케줄링에 달렸다 — 기계·때에 따라 갈렸다(한 기계는 홀로도 늘 졌고 같은 날 앞서는 통과했다).
+- 고침: 감독이 INT·QUIT·TERM·HUP을 무시한다(`trap '' …` — 자식 sleep에 물려 감). 시험 TestBgSupervisorIgnoresGroupSignals.
 
-### 기계에 따라 지는 시험
+### AutoSubmit 둘: 넘기기의 pgrep이 다른 시험 패키지의 land를 봤다
 
-- `cmd/hc-fill` TestAutoSubmitConflictHandsOff(「넘겼으면 거짓」, 원격 종료 124)·TestAutoSubmitMarkScripts(넘기기 → BUSY, 기대 HANDED): 한 리눅스 기계의 전체 검증에서 졌고, 다른 리눅스 기계에서는 통과한다.
-- 짐작(확인 안 함): 넘기기 조각 `s_ahand`의 `pgrep -f "hc-lane land .*--verdict <판정>$"`는 기계 전체를 본다 — 시험 판정 ID(`a1`)로 함께 도는 다른 시험의 land가 잡히면 BUSY가 된다.
+- `cmd/hc-fill` TestAutoSubmitConflictHandsOff(「넘겼으면 거짓」)·TestAutoSubmitMarkScripts(넘기기 → BUSY, 기대 HANDED)는 기계에 따라 지는 시험이 아니라, 부하 속(전체 검증)에서 지고 혼자 돌리면 통과하는 시험이었다.
+- 넘기기 조각 `s_ahand`의 `pgrep -f "hc-lane land .*--verdict <판정>$"`는 기계 전체를 본다(제품은 그대로 — 진짜 판정 ID는 겹치지 않는다).
+  시험 판정 ID `a1`을 `tests/merger`도 진짜 `hc-lane land main --verdict a1`로 쓰니, 패키지가 함께 돌 때 그 land가 잡혀 BUSY가 됐다. 명령 줄이 같은 프로세스 하나만 띄워도 두 시험이 같은 줄에서 진다.
+- 고침: 시험 틀의 pgrep이 그 시험이 띄운 자식만 본다(`-P <시험 pid>`, 패턴 맞추기는 진짜 pgrep). 시험 TestAutoSubmitHandIgnoresOtherLands.
 
 - herdr-sync·tests/hcfill·tests/merger·hc-merger(TestBad·TestLandFetch)는 둘째 레인(ht-linux-verify-b) 몫이라, 그 레인이 맥 전용으로 표시한 것은 그 레인이 이 표에 더한다.

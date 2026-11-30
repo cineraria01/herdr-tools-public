@@ -78,7 +78,14 @@ func asTSetup(t *testing.T, machine, status, on string) *subT {
 	if err := os.MkdirAll(k.vdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for n, s := range map[string]string{"hc-lane": asTLane, "hc": asTHc} {
+	// 넘기기(s_ahand)의 pgrep은 기계 전체를 본다 — 함께 도는 다른 시험 패키지의 진짜 land(tests/merger도 판정 a1)를 보지 않게
+	// 이 시험이 띄운 자식만(-P). 패턴 맞추기는 진짜 pgrep 그대로
+	pg, err := exec.LookPath("pgrep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, s := range map[string]string{"hc-lane": asTLane, "hc": asTHc,
+		"pgrep": "#!/bin/sh\nexec '" + pg + "' -P " + strconv.Itoa(os.Getpid()) + " \"$@\"\n"} {
 		if err := os.WriteFile(k.dir+"/"+n, []byte(s), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -346,6 +353,38 @@ func TestAutoSubmitHandBusy(t *testing.T) {
 	c.Wait()
 	if !asHand() {
 		t.Fatal("land가 끝났으면 넘긴다")
+	}
+}
+
+// 기계에 함께 도는 다른 시험의 진짜 hc-lane land(같은 판정 ID a1, 이 시험의 자식 아님)는 넘기기를 미루지 않는다 —
+// 옛 틀은 그것을 BUSY로 봐 전체 검증 속에서만 ConflictHandsOff·MarkScripts가 졌다
+func TestAutoSubmitHandIgnoresOtherLands(t *testing.T) {
+	k := asTSetup(t, "m", "idle", "app")
+	od := t.TempDir()
+	wr(t, od+"/hc-lane", "#!/bin/sh\nsleep 60\n") // exec 없이 — 명령 줄이 「…/hc-lane land main --verdict a1」로 남게
+	if err := os.Chmod(od+"/hc-lane", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 손자로 띄우고 중간 셸은 곧 끝난다 — 이 시험의 자식이 아닌 land(그 pid만 거둔다)
+	o, err := exec.Command("/bin/sh", "-c", `"$0" land main --verdict a1 >/dev/null 2>&1 & echo $!`, od+"/hc-lane").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(o)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(pid); err == nil {
+			p.Kill()
+		}
+	})
+	wr(t, k.vdir+"/a1.ack", "landing\tT\tw1@1\tpid\tfill\n")
+	if !asHand() {
+		t.Fatalf("이 시험 밖의 land를 보고 넘기기를 미뤘다: %q", asNote)
+	}
+	if a := k.ack(); a != "landing\tT\tw1@1\tpid\n" {
+		t.Fatalf("넘긴 표시: %q", a)
 	}
 }
 

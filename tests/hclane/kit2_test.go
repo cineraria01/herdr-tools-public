@@ -145,7 +145,9 @@ type Bg struct {
 }
 
 // superv: 감독 — 새 무리의 우두머리 sh. 시험 프로세스가 쥔 관의 쓰기 끝이 닫히면(시험이 끝나거나 KILL로 죽음 — Cleanup이 못 돌아도)
-// 자기 무리를 KILL하고, 아니어도 시험 마감(없으면 1시간) 뒤 스스로 그렇게 한다 — 수명이 유한하다(재감사 lane R-224)
+// 자기 무리를 KILL하고, 아니어도 시험 마감(없으면 1시간) 뒤 스스로 그렇게 한다 — 수명이 유한하다(재감사 lane R-224).
+// 시험이 무리에 보내는 INT·QUIT·TERM·HUP은 감독·그 시간 상한 sleep 모두 무시한다(빈 trap — 무시는 자식에 물려 간다): 옛 판은 그룹 Ctrl-C에
+// sleep이 죽어 배경 셸(INT·QUIT 무시)이 곧바로 `kill -9 0`을 돌아, 신호를 스스로 처리해 130으로 끝나려던 명령을 137로 덮었다(2026-11-30)
 func superv(t *testing.T) (*exec.Cmd, *os.File) {
 	t.Helper()
 	life := time.Hour
@@ -156,7 +158,7 @@ func superv(t *testing.T) (*exec.Cmd, *os.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sup := exec.Command("/bin/sh", "-c", `(sleep "$1"; kill -9 0) & read _; kill -9 0`, "sh", strconv.Itoa(int(life/time.Second)+1))
+	sup := exec.Command("/bin/sh", "-c", `trap '' INT QUIT TERM HUP; (sleep "$1"; kill -9 0) & read _; kill -9 0`, "sh", strconv.Itoa(int(life/time.Second)+1))
 	sup.Stdin = r
 	sup.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = sup.Start()
