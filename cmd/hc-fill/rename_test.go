@@ -96,6 +96,20 @@ func rnSetup(t *testing.T, bin string) *rnK {
 	k.env = append(os.Environ(), "HOME="+k.home, "HERDR_TOOLS_CONFIG="+d+"/conf", "HC_FILL_DATA="+k.data, "HERDR_TOOLS_OPLOG="+d+"/ops.tsv",
 		"HERDR_TOOLS_JOURNAL="+d+"/journal.jsonl", "HC_TERMINAL_ID=", "GIT_CONFIG_GLOBAL=/dev/null", "HC_FILL_THEN_WAIT=0",
 		"HC_LANE_MACHINE=here") // 제어 기계 한 대(local here) — 가짜 hc가 machine ls를 못 줘도 local = 이 기계 이름(client.go ctlRule)
+	// 기본 가짜 hc(떠 있는 줄 판정 liveOn이 본다 — 이 기계의 진짜 hc를 부르지 않게): 그 기계를 box-new로 보이고, 터미널 목록은 RN_LS
+	// (기본: lane-up이 box-new/t1에서 일하는 중), RN_LS_FAIL이면 hc ls 실패. tickEnv는 그 위에 제 가짜 hc를 PATH 앞에 둔다
+	hb := d + "/hcbin"
+	fake := "#!/bin/sh\ncase \"$1 $2\" in\n" +
+		"'machine ls') echo '{\"machines\":[{\"name\":\"box-new\",\"state\":\"connected\"},{\"name\":\"box-old-2\",\"state\":\"connected\"}]}' ;;\n" +
+		"'ls --json') [ -n \"${RN_LS_FAIL-}\" ] && exit 1; printf '%s\\n' \"$RN_LS\" ;;\n*) exit 1 ;;\nesac\n"
+	if err := os.MkdirAll(hb, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hb+"/hc", []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	k.env = append(k.env, "PATH="+hb+":"+os.Getenv("PATH"),
+		`RN_LS={"terminals":[{"address":"box-new/t1","name":"lane-up","status":{"state":"working"}}]}`)
 	return k
 }
 
@@ -303,6 +317,30 @@ func TestMachineRename(t *testing.T) {
 		}
 		if out, _, _ := k.run(t, "machine", "--rename", "box-old", "box-new", "--dry-run"); !strings.Contains(out, "이미 box-new 이 기계 칸에 든 줄이 1줄") {
 			t.Fatalf("묵은 새 이름 줄 알림이 없다:\n%s", out)
+		}
+	})
+
+	// ⑦-2 떠 있는 줄은 저장된 상태 칸(up)이 아니라 터미널 목록으로(status·ls와 같은 사실 — stLive): 터미널이 없으면 끝난 줄이라 안 찍고
+	// (lane-b는 다른 기계 줄이라 처음부터 안 봄), hc ls를 못 읽으면 「떠 있는지 모름」으로 따로
+	t.Run("live-ended", func(t *testing.T) {
+		k := rnSetup(t, bin)
+		k.env = append(k.env, `RN_LS={"terminals":[{"address":"box-old/t1","name":"other","status":{"state":"working"}}]}`)
+		out, se, rc := k.run(t, "machine", "--rename", "box-old", "box-new", "--dry-run")
+		if rc != 0 || strings.Contains(out, "떠 있는") {
+			t.Fatalf("끝난 줄을 떠 있는 줄로 찍었다: %d %q\n%s", rc, se, out)
+		}
+		out, _, _ = k.run(t, "machine", "--rename", "box-old", "box-new", "--dry-run", "--json")
+		var x struct {
+			Live []string `json:"live"`
+			Unk  []string `json:"live_unknown"`
+		}
+		if json.Unmarshal([]byte(out), &x) != nil || len(x.Live) != 0 || len(x.Unk) != 0 {
+			t.Fatalf("--json live: %q", out)
+		}
+		k.env = append(k.env, "RN_LS_FAIL=1")
+		out, _, rc = k.run(t, "machine", "--rename", "box-old", "box-new", "--dry-run")
+		if rc != 0 || !strings.Contains(out, "떠 있는지 모름: lane-up(hc ls 못 읽음)") || strings.Contains(out, "떠 있는 줄: ") {
+			t.Fatalf("hc ls를 못 읽으면 모름: %d\n%s", rc, out)
 		}
 	})
 

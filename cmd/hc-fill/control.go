@@ -301,14 +301,18 @@ func ctlHandoff(to string, dry bool) int {
 		return 1
 	}
 	// 두 기계에서 떠 있는 줄(레인·감사)이 있으면 넘기지 않는다 — 그 레인의 보고·판정 파일 자리(~/.local/share/hc-fill)가 넘기며
-	// .moved-·.before-로 이름이 바뀐다(감사 atpasb9 중간 1). 다른 기계의 레인은 그 기계 자리를 안 건드리니 그대로 돈다
-	live := func() []string { return append(rnLive(LOCAL), rnLive(to)...) }
+	// .moved-·.before-로 이름이 바뀐다(감사 atpasb9 중간 1). 다른 기계의 레인은 그 기계 자리를 안 건드리니 그대로 돈다. 떠 있음은
+	// status·ls와 같은 사실(liveOn — 터미널 목록에 그 주소·이름), 모르면 떠 있는 것으로 센다
+	live := func() string {
+		l, u := liveOn(nil, LOCAL, to)
+		return ctlLiveText(to, l, u)
+	}
 	if dry {
 		if b := ctlBusy(); b != "" {
 			say("대기열이 돌고 있다(%s) — 실제 넘기기는 거절된다", b)
 		}
-		if l := live(); len(l) > 0 {
-			say("%s·%s에 떠 있는 줄 %d개(%s) — 실제 넘기기는 거절된다", LOCAL, to, len(l), strings.Join(l, ","))
+		if l := live(); l != "" {
+			say("%s — 실제 넘기기는 거절된다", l)
 		}
 	} else {
 		// 셋 다 쥔 채로 묶고 보내고 이름을 바꾼다 — 그동안 watch·run·add가 상태를 바꾸지 못한다
@@ -320,8 +324,8 @@ func ctlHandoff(to string, dry bool) int {
 			}
 			defer f.Close()
 		}
-		if l := live(); len(l) > 0 {
-			fmt.Fprintf(os.Stderr, "hc-fill: %s·%s에 떠 있는 줄 %d개(%s) — 끝나거나 거둔 뒤 넘긴다(그 레인 보고·판정 파일 자리가 이름이 바뀐다)\n", LOCAL, to, len(l), strings.Join(l, ","))
+		if l := live(); l != "" {
+			fmt.Fprintf(os.Stderr, "hc-fill: %s — 끝나거나 거둔 뒤 넘긴다(그 레인 보고·판정 파일 자리가 이름이 바뀐다)\n", l)
 			return 75
 		}
 		// 넘김 줄은 묶기 전에 — 일지가 묶음에 들어 새 제어 기계의 일지에 남는다(감사 atpasb9 낮음 1)
@@ -413,6 +417,27 @@ func ctlHandoff(to string, dry bool) int {
 	say("%s", line)
 	say("다음: 이 기계의 대기열 지킴이는 내린 채로 두고, 설정 줄을 바꿔 깐 뒤 %s에서 대기열 지킴이를 띄운다. 그때까지 이 기계의 대기열 명령은 표식에 막힌다(75). 되돌리기는 %s에서 hc-fill control handoff %s", to, to, LOCAL)
 	return 0
+}
+
+// ctlLiveText: 넘김을 막는 줄의 글(없으면 빈 글) — 「<이 기계>·<받는 기계>에 떠 있는 줄 n개(…) · 모름 n줄(…)」, 이름은 앞 다섯과 「외 N」
+func ctlLiveText(to string, live, unk []string) string {
+	names := func(xs []string) string {
+		if len(xs) <= 5 {
+			return strings.Join(xs, ",")
+		}
+		return strings.Join(xs[:5], ",") + fmt.Sprintf(" 외 %d", len(xs)-5)
+	}
+	var p []string
+	if len(live) > 0 {
+		p = append(p, fmt.Sprintf("떠 있는 줄 %d개(%s)", len(live), names(live)))
+	}
+	if len(unk) > 0 {
+		p = append(p, fmt.Sprintf("모름 %d줄(%s)", len(unk), names(unk))) // 떠 있는 것으로 센다 — 모를 때 넘기면 안 된다
+	}
+	if len(p) == 0 {
+		return ""
+	}
+	return LOCAL + "·" + to + "에 " + strings.Join(p, " · ")
 }
 
 // ctlMarkPath: 넘김 표식 자리(대기열 폴더 안)

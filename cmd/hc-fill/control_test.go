@@ -1,6 +1,6 @@
 package main
 
-// hc-fill control handoff(제어 기계 넘기기): 가짜 hc — machine ls는 FAKE_MLS를 찍고, exec는 받는 기계를 FAKE_HOME으로 흉내 내 그 sh를 돌린다.
+// hc-fill control handoff(제어 기계 넘기기): 가짜 hc — machine ls는 FAKE_MLS를, ls는 FAKE_LS(터미널 목록)를 찍고, exec는 받는 기계를 FAKE_HOME으로 흉내 내 그 sh를 돌린다.
 // FAKE_MODE=corrupt는 묶음 바이트를 바꾸고(크기는 같음), cut은 앞 64바이트만 보내고 끊긴다(255). 지우는 동작이 없는지는 모든 원본 파일의
 // sha가 넘긴 뒤에도 두 집 어딘가에 그대로 있는지로 본다
 
@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 const ctlFakeHC = `#!/bin/sh
 case "$1" in
 machine) [ -n "${FAKE_MLS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_MLS"; exit 0;;
+ls) [ -n "${FAKE_LS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_LS"; exit 0;;
 exec) ;;
 *) exit 2;;
 esac
@@ -43,6 +46,7 @@ func ctlSetup(t *testing.T) (src, dst string) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("FAKE_HOME", dst)
 	t.Setenv("FAKE_MLS", `{"machines":[{"name":"ctl1","state":"connected"},{"name":"w2","state":"connected"}]}`)
+	t.Setenv("FAKE_LS", `{"terminals":[]}`)
 	ctlAt(t, src, "here")
 	for p, body := range map[string]string{
 		".local/share/hc-fill/queue.tsv":            "a\tb\tqueued\n",
@@ -308,14 +312,14 @@ func TestControlHandoffKeepsTargetState(t *testing.T) {
 	}
 }
 
-// 보내는 기계·받는 기계에 떠 있는 줄(up·sent)이 있으면 75로 거절(그 레인 파일 자리가 이름이 바뀐다), dry-run은 그 수를 찍는다.
-// 다른 기계에 떠 있는 줄은 넘김을 막지 않는다(감사 atpasb9 중간 1)
+// 보내는 기계·받는 기계에 떠 있는 줄(그 주소·이름이 터미널 목록에 살아 있는 레인·감사)이 있으면 75로 거절(그 레인 파일 자리가 이름이
+// 바뀐다), dry-run은 그 수를 찍는다. 다른 기계에 떠 있는 줄은 넘김을 막지 않는다(감사 atpasb9 중간 1)
 func TestControlHandoffLiveLanes(t *testing.T) {
-	for _, m := range []string{"here", "ctl1"} {
+	for m, addr := range map[string]string{"here": "t3", "ctl1": "ctl1/t3"} {
 		t.Run(m, func(t *testing.T) {
 			src, dst := ctlSetup(t)
-			up := strings.Replace(ctlQRow("busy", m, "t3", "-", "-"), "\twait\t", "\tup\t", 1)
-			ctlWrite(t, DATA+"/queue.tsv", up+"\n")
+			ctlWrite(t, DATA+"/queue.tsv", ctlUp("busy", m, addr)+"\n")
+			t.Setenv("FAKE_LS", ctlTerms(addr, "busy"))
 			before := ctlFiles(t, src)
 			if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "떠 있는 줄 1개(busy)") {
 				t.Errorf("dry-run이 떠 있는 줄을 안 찍는다:\n%s", out)
@@ -338,10 +342,127 @@ func TestControlHandoffLiveLanes(t *testing.T) {
 		})
 	}
 	_, _ = ctlSetup(t)
-	ctlWrite(t, DATA+"/queue.tsv", strings.Replace(ctlQRow("far", "w2", "w2/t3", "-", "-"), "\twait\t", "\tup\t", 1)+"\n")
+	ctlWrite(t, DATA+"/queue.tsv", ctlUp("far", "w2", "w2/t3")+"\n")
+	t.Setenv("FAKE_LS", ctlTerms("w2/t3", "far"))
 	if rc := ctlHandoff("ctl1", false); rc != 0 {
 		t.Errorf("다른 기계의 떠 있는 줄은 막지 않아야: 종료 %d", rc)
 	}
+}
+
+// 오래 쓴 대기열: 저장된 상태 칸 up은 레인이 끝나도 남는다(되돌려준 줄은 sent). 터미널이 없거나 그 주소를 다른 이름이 쓰면(재사용된
+// 주소) 끝난 줄이라 넘김을 막지 않고, dry-run에 「떠 있는 줄」 줄이 없다(지휘 실측 — 163줄 가운데 떠 있는 것은 1줄). 끝난 감사 줄도 같다
+func TestControlHandoffEndedLanes(t *testing.T) {
+	src, dst := ctlSetup(t)
+	var q []string
+	for i := range 6 {
+		q = append(q, ctlUp(fmt.Sprintf("done%d", i), "here", fmt.Sprintf("t%d", i)))
+	}
+	q = append(q, ctlUp("done-there", "ctl1", "ctl1/t7"), strings.Replace(ctlQRow("back", "here", "t8", "-", "-"), "\twait\t", "\tsent\t", 1),
+		ctlAudit("audit-x1", "here", "t9", "done0"))
+	ctlWrite(t, DATA+"/queue.tsv", strings.Join(q, "\n")+"\n")
+	t.Setenv("FAKE_LS", ctlTerms("t0", "someone-else")) // done0의 주소를 남이 쓴다
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); strings.Contains(out, "떠 있는") || strings.Contains(out, "모름") {
+		t.Errorf("끝난 줄만 있는데 dry-run이 떠 있는 줄을 찍는다:\n%s", out)
+	}
+	before := ctlFiles(t, src)
+	if rc := ctlHandoff("ctl1", false); rc != 0 {
+		t.Fatalf("끝난 줄만 있을 때 종료 %d, 0이어야", rc)
+	}
+	now := ctlFiles(t, src, dst)
+	for s, p := range before {
+		if _, ok := now[s]; !ok {
+			t.Errorf("원본 %s가 사라졌다", p)
+		}
+	}
+}
+
+// 이 기계에 실제로 떠 있는 줄 1 + 끝난 up 줄 여럿 → 거절(75), 글에는 그 1줄 이름만. 떠 있는 감사 줄도 센다. 많으면 앞 다섯과 「외 N」
+func TestControlHandoffLiveAmongEnded(t *testing.T) {
+	_, _ = ctlSetup(t)
+	var q []string
+	for i := range 8 {
+		q = append(q, ctlUp(fmt.Sprintf("done%d", i), "here", fmt.Sprintf("t%d", i)))
+	}
+	q = append(q, ctlUp("live1", "here", "t20"), ctlAudit("audit-x1", "ctl1", "ctl1/t21", "done0"))
+	ctlWrite(t, DATA+"/queue.tsv", strings.Join(q, "\n")+"\n")
+	t.Setenv("FAKE_LS", ctlTerms("t20", "live1"))
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "떠 있는 줄 1개(live1)") || strings.Contains(out, "done") {
+		t.Errorf("dry-run은 떠 있는 1줄만:\n%s", out)
+	}
+	var rc int
+	if se := ctlStderr(t, func() { rc = ctlHandoff("ctl1", false) }); rc != 75 || !strings.Contains(se, "떠 있는 줄 1개(live1)") || strings.Contains(se, "done") {
+		t.Fatalf("종료 %d(75여야), 글: %s", rc, se)
+	}
+	t.Setenv("FAKE_LS", `{"terminals":[{"address":"ctl1/t21","name":"audit-x1","status":{"state":"working"}}]}`)
+	if rc := ctlHandoff("ctl1", false); rc != 75 {
+		t.Fatalf("받는 기계에 떠 있는 감사 줄: 종료 %d, 75여야", rc)
+	}
+	var ts []string
+	for i := range 8 {
+		ts = append(ts, fmt.Sprintf(`{"address":"t%d","name":"done%d","status":{"state":"working"}}`, i, i))
+	}
+	t.Setenv("FAKE_LS", `{"terminals":[`+strings.Join(ts, ",")+`]}`)
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "떠 있는 줄 8개(done0,done1,done2,done3,done4 외 3)") {
+		t.Errorf("많으면 앞 다섯과 외 N:\n%s", out)
+	}
+}
+
+// 터미널 목록을 못 읽거나(hc ls 실패) 그 기계 연결을 모르면 떠 있는지 모름 — 떠 있는 것으로 세어 거절하고 「모름 n줄」을 따로 적는다
+func TestControlHandoffLiveUnknown(t *testing.T) {
+	src, dst := ctlSetup(t)
+	ctlWrite(t, DATA+"/queue.tsv", ctlUp("maybe", "here", "t3")+"\n"+ctlUp("far", "ctl1", "ctl1/t4")+"\n")
+	t.Setenv("FAKE_LS_FAIL", "1")
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "모름 2줄(maybe(hc ls 못 읽음),far(hc ls 못 읽음))") {
+		t.Errorf("dry-run이 모름을 안 찍는다:\n%s", out)
+	}
+	before := ctlFiles(t, src)
+	var rc int
+	if se := ctlStderr(t, func() { rc = ctlHandoff("ctl1", false) }); rc != 75 || !strings.Contains(se, "모름 2줄") {
+		t.Fatalf("모름일 때 종료 %d(75여야), 글: %s", rc, se)
+	}
+	if ents, _ := os.ReadDir(dst); len(ents) != 0 {
+		t.Errorf("받는 쪽에 무언가 생겼다")
+	}
+	now := ctlFiles(t, src)
+	for s, p := range before {
+		if _, ok := now[s]; !ok {
+			t.Errorf("이 기계 %s가 바뀌었다", p)
+		}
+	}
+}
+
+// ctlUp: 저장된 상태 칸이 up인 대기열 한 줄
+func ctlUp(name, mach, addr string) string {
+	return strings.Replace(ctlQRow(name, mach, addr, "-", "-"), "\twait\t", "\tup\t", 1)
+}
+
+// ctlAudit: 레인 lane의 감사 줄(감사 칸 audit=<레인>, 상태 up)
+func ctlAudit(name, mach, addr, lane string) string {
+	c := strings.Split(ctlUp(name, mach, addr), "\t")
+	c[qAudit-1] = "audit=" + lane
+	return strings.Join(c, "\t")
+}
+
+// ctlTerms: hc ls --json 꼴 — 그 주소에 그 이름 터미널 하나
+func ctlTerms(addr, name string) string {
+	return fmt.Sprintf(`{"terminals":[{"address":%q,"name":%q,"status":{"state":"working"}}]}`, addr, name)
+}
+
+// ctlStderr: f가 표준 오류에 쓴 글
+func ctlStderr(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	done := make(chan string)
+	go func() { b, _ := io.ReadAll(r); done <- string(b) }()
+	f()
+	w.Close()
+	os.Stderr = old
+	return <-done
 }
 
 // ctlQRow: 대기열 한 줄(qNF-1칸) — 기계·주소·남긴것·주인만 정한다

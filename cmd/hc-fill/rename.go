@@ -414,17 +414,6 @@ func rnPush(x rnRef, from, to string) bool {
 	return rc == 0
 }
 
-// rnLive: 옛 기계에 떠 있는 대기열 줄(레인·감사) 이름
-func rnLive(o string) []string {
-	var o2 []string
-	for _, r := range readRows(Q) {
-		if r.F(qMach) == o && (r.F(qState) == "up" || r.F(qState) == "sent") {
-			o2 = append(o2, r.F(qName))
-		}
-	}
-	return o2
-}
-
 // rnOut: 출력(--json 꼴과 같은 사실)
 type rnOut struct {
 	Old    string    `json:"old"`
@@ -433,6 +422,7 @@ type rnOut struct {
 	Files  []*rnEdit `json:"files"`
 	Refs   []rnRef   `json:"merger_refs"`
 	Live   []string  `json:"live"`
+	Unk    []string  `json:"live_unknown"` // 떠 있는지 모르는 줄(「이름(까닭)」 — liveOn)
 	Stale  int       `json:"stale"`
 	Next   []string  `json:"next"`
 }
@@ -452,6 +442,9 @@ func rnNext(x *rnOut) {
 	x.Next = append(x.Next, "hc 기계 표·SSH 별칭·다른 기계의 설정(herdr-sync 기계 표 등)에 "+x.Old+"이 있으면 "+x.New+"으로(이 명령은 이 기계의 대기열 설정·상태만 바꾼다)")
 	if len(x.Live) > 0 {
 		x.Next = append(x.Next, "떠 있는 줄 "+strings.Join(x.Live, ",")+"은 기계 칸이 함께 바뀌어 다음 바퀴가 이어 본다 — hc가 그 기계를 "+x.New+"으로 보여야 한다(hc machine ls)")
+	}
+	if len(x.Unk) > 0 {
+		x.Next = append(x.Next, "떠 있는지 모르는 줄 "+strings.Join(x.Unk, ",")+" — 떠 있으면 위와 같이 이어 본다. hc ls·hc machine ls로 그 기계를 본다")
 	}
 }
 
@@ -473,6 +466,9 @@ func rnPrint(x *rnOut, js bool) {
 	}
 	if len(x.Live) > 0 {
 		say("  떠 있는 줄: %s", strings.Join(x.Live, ","))
+	}
+	if len(x.Unk) > 0 {
+		say("  떠 있는지 모름: %s", strings.Join(x.Unk, ","))
 	}
 	for _, s := range x.Next {
 		say("다음: %s", s)
@@ -523,7 +519,8 @@ func machineRename(args []string) {
 		if err != nil {
 			die("%v — 아무것도 안 바꿈", err)
 		}
-		x.Files, x.Refs, x.Live, x.Stale = es, refs, rnLive(o), rnStale(n)
+		x.Live, x.Unk = liveOn(func(a string) string { return rnVal(a, rnAddr, o, n) }, o)
+		x.Files, x.Refs, x.Stale = es, refs, rnStale(n)
 		rnNext(x)
 		if dryR {
 			return
