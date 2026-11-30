@@ -138,6 +138,9 @@ func ffmain(dir, b string) {
 	switch {
 	case strings.HasPrefix(fr, "앞당김") || strings.HasPrefix(fr, "최신"):
 		fmt.Printf("hc-lane: 메인 폴더 %s (%s)\n", fr, where)
+		if strings.HasPrefix(fr, "앞당김") {
+			cgMain(dir) // 실제로 앞당겼을 때만 코드 색인을 따라잡게(codegraph.go — 색인·명령이 없으면 조용히)
+		}
 	case strings.HasPrefix(fr, "확인불가:"):
 		eprintf("hc-lane: 경고 — 메인 폴더 %s (%s)\n", strings.TrimPrefix(fr, "확인불가: "), where)
 	default:

@@ -282,6 +282,11 @@ func setup(ctx context.Context, cfg *wm.Config, o opts, mesh, d string) int {
 		}
 	}
 
+	// 5. CodeGraph(코드 색인 도구): 판 고정 설치·telemetry off·Claude·Codex MCP 등록. 첫 색인은 체크리스트 8(codegraph.go)
+	if crc := codegraphStep(ctx, m, o.dry, d); mrc == 0 {
+		mrc = crc
+	}
+
 	fmt.Println()
 	for _, k := range miss {
 		w := map[string]string{"worker.slots_file": "검증 자리 파일 단계를 건너뜀", "worker-checklist.txt": "개인 단계를 붙이지 않음",
@@ -301,7 +306,7 @@ func inList(l []string, s string) bool {
 	return false
 }
 
-// checklist: 끝 「사람 몫」 — 1~7 고정, 개인 단계(설정 폴더의 worker-checklist.txt)를 8번부터, 그 뒤 Xcode·점검
+// checklist: 끝 「사람 몫」 — 1~8 고정(8 = CodeGraph 첫 색인), 개인 단계(설정 폴더의 worker-checklist.txt)를 9번부터, 그 뒤 Xcode·점검
 func checklist(m, user, cl string) {
 	fmt.Printf(`━━ 사람 몫 (순서대로, 그 맥 화면 또는 이 맥에서 `+"`!`"+`로) ━━
  1. [그 맥] 시스템 설정 → 일반 → 공유 → 원격 로그인 → (i) → 「원격 사용자에 대한 전체 디스크 접근 허용」 켜기
@@ -315,8 +320,10 @@ func checklist(m, user, cl string) {
  6. [이 맥] gh 로그인(그 맥에서 따로, 토큰 복사 안 함):
     ! ssh -t %[1]s 'zsh -lic "gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git"'
  7. [이 맥] Claude 로그인(그 맥에서 따로): ! ssh -t %[1]s 'zsh -lic "claude auth login"'
+ 8. [이 맥] CodeGraph 첫 색인 — 그 맥이 한가할 때(검증·시험이 돌지 않을 때) 저장소 주 폴더 하나씩, 레인 워크트리는 hc-lane이 복제한다:
+    ! ssh -t %[1]s 'cd <저장소 주 폴더> && CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 zsh -lic "codegraph init --local-only -y"'
 `, m, user)
-	n := 8
+	n := 9
 	if cl != "" {
 		n = personal(cl, m, n)
 	}

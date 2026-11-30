@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -41,9 +42,10 @@ func TestKeepByLinuxComm(t *testing.T) {
 	}
 }
 
-// 기본 keep(orphanKeepDefault)이 gortex 둘을 지킨다: launchd가 띄운 데몬(맥 ps comm = 실행 파일 경로, 부모 1)과, 부모 Claude가
-// 죽어 넘겨진 MCP 자식 `gortex mcp`(PATH로 띄워 맥 comm에 "/"가 없음 → 명령 첫 낱말). 리눅스는 comm 이름 「gortex」
-func TestDefaultKeepGortex(t *testing.T) {
+// 기본 keep(orphanKeepDefault)은 코어(herdr-core)만 지킨다(2026-11-30 ht-codegraph-lane): gortex는 접었고, 부모 Claude가 죽어
+// 넘겨진 `codegraph serve --mcp`는 지키지 않는다 — 작업 트리가 지워진 뒤 남았으면 고아다(쓰는 동안은 터미널이 있어 안 잡히고, 데몬은
+// 세션이 끝나면 30초 뒤 스스로 끝난다). 맥 ps comm = 실행 파일 경로(부모 1), 리눅스는 comm 이름
+func TestDefaultKeepCore(t *testing.T) {
 	keep := map[string]bool{}
 	for _, k := range strings.Fields(orphanKeepDefault) {
 		keep[k] = true
@@ -53,21 +55,26 @@ func TestDefaultKeepGortex(t *testing.T) {
 	isAdopter = func(p int) bool { return p == 1 }
 	t.Cleanup(func() { isAdopter = oldA })
 	sp := map[int]procInfo{
-		30: {1, 3600, "/Users/u/.local/bin/gortex daemon start"},
-		31: {1, 3600, "gortex mcp"},
+		30: {1, 3600, "/opt/h/herdr-core server"},
+		31: {1, 3600, "codegraph serve --mcp"},
 		32: {1, 3600, "/a/app.wt/gone/bin/x"},
+		33: {1, 3600, "/Users/u/.local/bin/gortex daemon start"},
 	}
-	cw := map[int]string{30: "/a/app.wt/gone", 31: "/a/app.wt/gone", 32: "/a/app.wt/gone"}
+	cw := map[int]string{30: "/a/app.wt/gone", 31: "/a/app.wt/gone", 32: "/a/app.wt/gone", 33: "/a/app.wt/gone"}
 	for _, c := range []struct {
 		os  string
 		exe map[int]string
 	}{
-		{"mac", map[int]string{30: "/Users/u/.local/bin/gortex", 32: "/a/app.wt/gone/bin/x"}}, // exes는 맥에서 "/" 든 comm만 남긴다
-		{"linux", map[int]string{30: "gortex", 31: "gortex", 32: "x"}},
+		{"mac", map[int]string{30: "/opt/h/herdr-core", 32: "/a/app.wt/gone/bin/x", 33: "/Users/u/.local/bin/gortex"}}, // exes는 맥에서 "/" 든 comm만 남긴다
+		{"linux", map[int]string{30: "herdr-core", 31: "codegraph", 32: "x", 33: "gortex"}},
 	} {
-		o := findOrphans(sp, cw, nil, ".wt", 600, 0, "", never, keep, c.exe)
-		if len(o) != 1 || o[0].pid != 32 {
-			t.Errorf("%s: gortex 데몬·mcp는 지키고 32만 고아여야: %+v", c.os, o)
+		var got []int
+		for _, o := range findOrphans(sp, cw, nil, ".wt", 600, 0, "", never, keep, c.exe) {
+			got = append(got, o.pid)
+		}
+		sort.Ints(got)
+		if !reflect.DeepEqual(got, []int{31, 32, 33}) {
+			t.Errorf("%s: 코어(30)만 지키고 codegraph·x·gortex(31·32·33)는 고아여야: %v", c.os, got)
 		}
 	}
 }

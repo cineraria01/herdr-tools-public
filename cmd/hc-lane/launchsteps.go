@@ -342,6 +342,7 @@ func launchDry(nn, envs, rest []string, wfrom string) {
 			tk = "--track "
 		}
 		fmt.Printf("[dry-run] git -C %s worktree add %s-b %s %s %s\n", q(repo), tk, branch, q(wt), wfrom)
+		fmt.Printf("[dry-run] (%s/.codegraph 가 있고 codegraph 가 있으면) 그 색인을 워크트리에 복제(맥 cp -c -R·리눅스 cp --reflink=auto -R)하고 codegraph sync %s — init은 안 함, 실패해도 레인은 띄움\n", q(repo), q(wt))
 		fmt.Printf("[dry-run] (%s 에 .claude/herdr-setup.sh 가 있으면) 워크트리에서 bash .claude/herdr-setup.sh\n", blab)
 		if carry != "" {
 			fmt.Printf("[dry-run] 실어 보낼 묶음 %s 를 %s%s 에 풂(tar -xf)\n", carry, onc(), q(wt))
@@ -384,6 +385,7 @@ func makeWorktree(wfrom string) {
 	if !track && xrun(os.Stdout, os.Stderr, "git", "-C", wt, "branch", "-q", "--set-upstream-to="+blab, branch) != 0 {
 		die("upstream을 %s 로 두지 못했다(시작 %s). %s", blab, wfrom, rollback())
 	}
+	cgWorktree(repo, wt) // 메인 폴더 코드 색인 복제 + sync(codegraph.go — 없으면 조용히, 실패해도 레인은 띄움)
 	// rerere: 저장소 설정에 쓰지 않고 공용 git 폴더에 rr-cache만 만든다(정해 둔 rerere.enabled는 그대로)
 	if xrun(os.Stdout, os.Stderr, "sh", "-c", `d=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) && mkdir -p "$d/rr-cache"`, "_", repo) != 0 {
 		errf("hc-lane: rerere 폴더(rr-cache)를 만들지 못했다(착지는 그대로 된다): %s\n", repo)

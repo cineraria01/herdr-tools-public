@@ -23,6 +23,12 @@
 # 자동으로 하는 것(모두 되돌릴 수 있고 sudo가 필요 없다):
 #   hc 기계 등록, 폴더, 검증 자리 파일, Claude 첫 실행 안내·폴더 신뢰(~/.claude.json, 백업),
 #   herdr-core launchd 작업과 코어를 GUI(Aqua) 문맥으로 다시 띄우기(코어에 살아 있는 터미널이 0개일 때만),
-#   Chrome 첫 실행(SSH에서 한 번), 관리자 단계 스크립트 사본, 문서 폴더 접근 질문 띄우기.
+#   Chrome 첫 실행(SSH에서 한 번), 관리자 단계 스크립트 사본, 문서 폴더 접근 질문 띄우기,
+#   CodeGraph(코드 색인 도구, codegraph.sh — 상한 600초): 판 고정 1.6.4를 npm 무결성(본 패키지·darwin-arm64)이 고정 값과 같을 때만
+#   npm i -g --ignore-scripts, 설치 직후 맨 먼저 codegraph telemetry off, 기본 PATH에 없으면 ~/.local/bin/codegraph 링크,
+#   Claude MCP(claude mcp add -s user) 뒤 ~/.claude.json mcpServers.codegraph에 "alwaysLoad": true 하나만(다른 키·순서 그대로),
+#   Codex MCP(codex mcp add). 고치는 파일은 그날 처음 판을 .bak-codegraph-<날짜>로. npm·claude·codex가 없으면 그것만 건너뜀.
+#   첫 색인(codegraph init --local-only)은 하지 않고 체크리스트 8로(한가할 때 저장소 하나씩).
+#   되돌리기: claude mcp remove codegraph -s user · codex mcp remove codegraph · npm rm -g @colbymchenry/codegraph · ~/.local/bin/codegraph.
 # 하지 않는 것: sudo, 비밀번호 받기·저장, 로그인 파일·풀 계정 파일 복사(그 기계에서 따로 로그인), 회전형 풀 설치,
 #   TCC DB 수정·tccutil. 사람 몫은 끝에 순서 있는 체크리스트로 찍는다.

@@ -75,8 +75,10 @@ const rcHc = 125
 // xjson: hc exec --json으로 돌려 hcjson.ParseExec로 읽는다(hc-exec-result, 2026-11-23 — --json 없이는 hc 실패도 종료 1이라
 // 「없음」과 못 갈랐다). 결과면 프로그램의 출력을 쓰고 그 종료 코드(시간 넘김 124, 신호 128+신호 — --json 없을 때와 같은 값),
 // hc 실패·꼴이 다름·잘림이면 rcHc
-func xjson(stdout, stderr io.Writer, args []string) int {
-	a := xargv(args)
+func xjson(stdout, stderr io.Writer, args []string) int { return xjsonA(stdout, stderr, xargv(args)) }
+
+// xjsonA: xjson과 같되 hc exec 명령 줄(xArgs·xArgsT가 만든 것)을 받는다
+func xjsonA(stdout, stderr io.Writer, a []string) int {
 	c := command(append([]string{"hc", "exec", "--json"}, a[2:]...))
 	var ob, eb bytes.Buffer
 	c.Stdout, c.Stderr = &ob, &eb

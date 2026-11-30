@@ -146,6 +146,12 @@ esac
 	w(R+"/gh", `echo "Logged in to github.com account tester (keyring)"`)
 	w(R+"/herdr-core", `echo "{\"live\":0}"`)
 	w(R+"/hc", `echo "$*" >>"$T_LOG/remote-hc.log"`)
+	// CodeGraph 단계(codegraph.sh)가 진짜 도구에 닿지 않게(원격 본문은 PATH를 $HOME/.local/bin:/opt/homebrew/bin:…으로 다시 둔다 —
+	// 맥에서 진짜 npm이 설치를 하면 안 된다): 고정 판이 이미 깔린 기계, 부른 것은 cg.log에
+	w(R+"/npm", `echo "npm $*" >>"$T_LOG/cg.log"`)
+	w(R+"/codegraph", `echo "codegraph $*" >>"$T_LOG/cg.log"; [ "$1" = --version ] && echo 1.6.4; exit 0`)
+	w(R+"/claude", `echo "claude $*" >>"$T_LOG/cg.log"; exit 0`)
+	w(R+"/codex", `echo "codex $*" >>"$T_LOG/cg.log"; exit 0`)
 	for _, d := range []string{R, HOME + "/.local/bin"} {
 		w(d+"/git", `[ "${1-}" = --version ] && { echo "git version 9.9.9"; exit 0; }; exec /usr/bin/git "$@"`)
 		w(d+"/node", `echo v99.0.0`)
@@ -335,17 +341,21 @@ esac
 		return ok && ob && strings.Join(keys, "\n") == RHOME+"/src\n"+RHOME+"/src/example-app"
 	}())
 	c.ok("setup: worker.trust 첫 경로 폴더를 만듦", exists(RHOME+"/src"))
-	c.ok("setup: 체크리스트 파일 없음 → 8번이 Xcode", grep(out, `^ 8\. \[그 맥\] \(Xcode`) && grep(out, `^ 9\. \[이 맥\] 점검: worker-mac-check w1`))
+	c.ok("setup: 체크리스트 8번은 CodeGraph 첫 색인(init --local-only)", grep(out, `^ 8\. \[이 맥\] CodeGraph 첫 색인`) && has("codegraph init --local-only -y"))
+	c.ok("setup: 체크리스트 파일 없음 → 9번이 Xcode", grep(out, `^ 9\. \[그 맥\] \(Xcode`) && grep(out, `^10\. \[이 맥\] 점검: worker-mac-check w1`))
+	c.ok("setup: CodeGraph 고정 판이 이미 있으면 설치 안 함·init 안 함, telemetry off·MCP 등록",
+		has("CodeGraph 1.6.4: 있음") && !grep(read(TLOG+"/cg.log"), `^npm i `) && !strings.Contains(read(TLOG+"/cg.log"), "init") &&
+			grep(read(TLOG+"/cg.log"), `^codegraph telemetry off$`) && grep(read(TLOG+"/cg.log"), `^codex mcp add codegraph `))
 	c.ok("setup: 체크리스트 파일 없음을 알림", has("설정 없음(worker-checklist.txt)"))
 
 	newcfg()
 	newhome()
 	write(t, T+"/conf/worker-checklist.txt", "# 주석\n[이 맥] 예시 로그인 {M}:\n    ! ssh -t {M} 예시\n\n[그 맥] 둘째 단계\n")
 	setup("w1")
-	c.ok("setup: worker-checklist.txt를 8번부터 붙임, {M}은 기계 이름", hasLine(out, " 8. [이 맥] 예시 로그인 w1:") && hasLine(out, "    ! ssh -t w1 예시") && hasLine(out, " 9. [그 맥] 둘째 단계"))
+	c.ok("setup: worker-checklist.txt를 9번부터 붙임, {M}은 기계 이름", hasLine(out, " 9. [이 맥] 예시 로그인 w1:") && hasLine(out, "    ! ssh -t w1 예시") && hasLine(out, "10. [그 맥] 둘째 단계"))
 	c.ok("setup: 설정이 다 있으면 설정 없음 줄 없음", !has("설정 없음"))
 	c.ok("setup: worker.mesh에 없는 기계는 워커 연결을 건너뜀", has("워커 연결: w1 은(는) worker.mesh에 없어 건너뜀") && !grep(read(TLOG+"/ssh.log"), "^worker-[abc]$"))
-	c.ok("setup: 붙인 뒤 번호가 이어짐", grep(out, `^10\. \[그 맥\] \(Xcode`) && grep(out, `^11\. \[이 맥\] 점검`) && !has("# 주석"))
+	c.ok("setup: 붙인 뒤 번호가 이어짐", grep(out, `^11\. \[그 맥\] \(Xcode`) && grep(out, `^12\. \[이 맥\] 점검`) && !has("# 주석"))
 	c.ok("setup: --slots 없으면 1", cat(RHOME+"/.config/example-app/verify-slots") == "1")
 
 	newcfg()

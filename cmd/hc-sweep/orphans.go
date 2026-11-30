@@ -88,9 +88,9 @@ var commIsName = runtime.GOOS == "linux"
 // commLen: 리눅스 프로세스 이름의 최대 길이(TASK_COMM_LEN 16 - 끝 NUL)
 const commLen = 15
 
-// orphanKeepDefault: sweep.orphan_keep 기본값 — 여러 세션이 함께 쓰는 코드 그래프 데몬(launchd가 띄운 …/gortex, 부모 1)과
-// 코어. 에이전트 자식 `gortex mcp`도 부모가 죽어 넘겨지면 같은 이름이라 지킨다
-const orphanKeepDefault = "gortex herdr-core"
+// orphanKeepDefault: sweep.orphan_keep 기본값 — 여러 세션이 함께 쓰는 코어. gortex는 접었고(2026-11-30), CodeGraph 데몬은 넣지
+// 않는다 — 쓰는 터미널이 있는 동안은 고아로 안 잡히고 세션이 끝나면 30초 뒤 스스로 끝난다(CODEGRAPH_DAEMON_IDLE_TIMEOUT_MS)
+const orphanKeepDefault = "herdr-core"
 
 // keepName: 프로세스 이름(리눅스 comm)이 keep 이름인가 — 15자에서 잘린 이름은 앞 15자가 같은 긴 keep 이름(설정에 넣은 것)도
 func keepName(name string, keep map[string]bool) bool {

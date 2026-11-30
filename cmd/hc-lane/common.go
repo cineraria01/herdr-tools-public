@@ -231,13 +231,17 @@ func plain(s string) bool {
 // q: 셸 따옴표('…', 안의 '는 '\”)
 func q(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// xArgs: 대상 기계에서(셸 x) — --on이면 hc exec --on, core=1이면 로컬도 hc exec
-func xArgs(args ...string) []string {
+// xArgs: 대상 기계에서(셸 x) — --on이면 hc exec --on, core=1이면 로컬도 hc exec(그 기계 상한 600초)
+func xArgs(args ...string) []string { return xArgsT(600, args...) }
+
+// xArgsT: xArgs와 같되 hc exec의 그 기계 상한을 sec초로(로컬 그대로면 부르는 쪽이 proc.RunMax로 같은 상한을 둔다)
+func xArgsT(sec int, args ...string) []string {
+	t := strconv.Itoa(sec)
 	if on != "" {
-		return append([]string{"hc", "exec", "--on", on, "--timeout", "600", "--"}, args...)
+		return append([]string{"hc", "exec", "--on", on, "--timeout", t, "--"}, args...)
 	}
 	if core != "" {
-		return append([]string{"hc", "exec", "--timeout", "600", "--"}, args...)
+		return append([]string{"hc", "exec", "--timeout", t, "--"}, args...)
 	}
 	return args
 }

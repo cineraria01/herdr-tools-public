@@ -17,10 +17,13 @@ import (
 var meshSrc string
 
 // piece: mesh.sh의 「#@ name」 조각
-func piece(name string) string {
+func piece(name string) string { return pieceOf(meshSrc, name) }
+
+// pieceOf: 원격 스크립트 src의 「#@ name」 조각(mesh.sh·codegraph.sh)
+func pieceOf(src, name string) string {
 	var b strings.Builder
 	on := false
-	for _, l := range strings.SplitAfter(meshSrc, "\n") {
+	for _, l := range strings.SplitAfter(src, "\n") {
 		if strings.HasPrefix(l, "#@ ") {
 			on = strings.TrimSpace(l[3:]) == name
 			continue

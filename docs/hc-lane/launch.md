@@ -61,6 +61,24 @@ hc-lane fetch --on <기계> --repo <그 기계 저장소> [<참조…>]         
   `stash`·`reset`·`checkout --`·강제는 쓰지 않는다.
   원격이 없는 저장소는 착지가 이미 로컬 `<기본>`을 올리니 따로 하지 않는다.
   되돌리기: 그 폴더에서 `git merge --ff-only`의 반대는 `git reset --keep <a>`(사람이 할 때만).
+- 코드 색인 복제(2026-11-30 ht-codegraph-lane — 사용자 「CodeGraph로 하자」, 코드는 `cmd/hc-lane/codegraph.go`): 코드 그래프 도구 CodeGraph(`@colbymchenry/codegraph`, 디스크 SQLite 색인·상주 데몬 없음)의 색인은 기계마다 저장소 메인 폴더의 `.codegraph/` 하나다.
+  - 왜 init이 아니라 복제인가: 작업 트리마다 `codegraph init`으로 새로 색인하면 큰 저장소는 최고 3.9GB를 써 16GB 워커가 찬다. 메인 폴더 색인을 복제하고 차이만 `codegraph sync`하면 같은 커밋 1.17초·223MB, 16커밋 뒤 9.1초·1.24GB다(16GB 워커 시험). hc-lane은 `codegraph init`을 부르지 않는다 — 첫 색인은 사람이 기계가 한가할 때 저장소 하나씩(`worker-mac-setup` 체크리스트 8).
+  - (가) 메인 폴더 앞당김이 실제로 앞당겼을 때만(`앞당김 <a>→<b>`, `최신`은 아님 — 띄울 때·착지 뒤 모두) `codegraph sync <메인 폴더>`.
+  - (나) 쓰기 레인 작업 트리를 만든 직후(`git worktree add`·upstream 뒤, 설정 훅 앞) 메인 폴더 `.codegraph`를 작업 트리에 복제(맥 `cp -c -R` — APFS 복제, 그 밖 `cp --reflink=auto -R`)하고 사본의 `.codegraph/.gitignore`를 `*` 한 줄(CodeGraph `init --local-only` 꼴)로 둔 뒤 `codegraph sync <작업 트리>`.
+    `.gitignore`를 바꾸는 까닭: CodeGraph 기본 꼴(`*`·`!.gitignore`)은 그 파일 자체가 무시되지 않아 `hc-lane clean`이 「무시되지 않은 untracked」로 멈춘다. `*` 한 줄이면 `.codegraph` 전체가 무시돼 `git status`에 안 보이고 clean이 같이 지운다.
+    복제는 항목마다 하고 실행 중 파일(`daemon.pid`·`daemon.sock`·`daemon.log`·`writer.pid`·`rebuild.pid`·`codegraph.lock`·`*.tmp`)·소켓·`-shm`은 베끼지 않는다(감사 atpbdfe-uwjiah 중간 1).
+    메인 폴더를 쓰는 세션이 있어 메인 데몬이 살아 있을 때 그 pid·소켓을 베끼면, 작업 트리 MCP가 그것을 제 데몬으로 알아 「자동 sync 없는 읽기 전용」으로 떨어지고 레인이 고친 것이 질의에 안 나타난다(1.6.4 실측). `-wal`은 커밋된 내용이라 db와 함께 베낀다.
+  - 잠금(감사 atpbdfe-uwjiah 중간 2): 메인 색인을 쓰는 (가) sync와 읽는 (나) 복제는 그 저장소 공용 git 폴더의 `hc-lane-codegraph.lock` 파일 잠금으로 줄 세운다 — 다른 레인 착지 뒤 (가)가 도는 동안 베끼면 db·`-wal`을 서로 다른 순간에 베낀다.
+    원격 셸 잠금은 hc-fill 받은편지(`cmd/hc-fill/inbox.go` `inbLock`)와 같은 꼴이다: `lockf`가 있으면(맥) `lockf -k -t <초>`, 없으면(리눅스) `flock -E 75 -w <초>`. 커널 잠금이라 주인이 KILL·재부팅으로 죽어도 저절로 풀리고 넘겨받기가 없다(감사 atpbeva-f62xsc 중간 1 — 앞 판의 `mkdir`·pid 잠금은 pid 재사용·넘겨받기 경쟁이 있어 걷었다).
+    잡힌 동안 할 일만 자식 셸로 넘긴다 — (가)는 sync 전체, (나)는 복제만(sync는 잠금 밖). 기다림은 단계 상한의 절반(기본 30초)이고, 못 잡으면 종료 75 → 「색인 잠금(기다림 넘김)」 경고로 사본 없이 띄운다.
+    남는 위험: 메인 데몬 감시기의 자동 sync(같은 기계 세션이 메인 폴더를 쓸 때)와 겹치는 것은 막지 못한다 — 사본이 깨지면 `codegraph sync` 실패로 드러나 사본을 지우고 경고한다.
+  - 둘 다 메인 폴더에 `.codegraph`가 있고 그 기계 셸 환경(설정 훅과 같은 길 — `--on`·hc 터미널 밖 로컬은 `hc exec`로 `~/.zshrc`까지 읽은 셸)에 `codegraph`가 있을 때만 하고, 없으면 아무 말 없이 건너뛴다.
+    환경 `CODEGRAPH_TELEMETRY=0`·`DO_NOT_TRACK=1`. 한 단계 상한 60초(환경 `HC_LANE_CODEGRAPH_SEC`, `--on`·코어 문맥은 `hc exec --timeout`). 됐으면 표준 출력 `hc-lane: 코드 색인 <단계> <초>초 (<폴더>)`.
+  - 실패·시간 넘김이면 오류 출력 `hc-lane: 경고 — 코드 색인 <단계> 안 됨(<까닭> — <도구 마지막 줄>) — <작업 트리 .codegraph 지움|그대로 둠>, 레인은 그대로` 한 줄 — 보조 도구라 레인 띄우기·착지는 막지 않는다(작업 트리는 사본을 지운다).
+    작업 트리에 `.codegraph`가 이미 있으면(저장소가 추적) 손대지 않고 경고 한 줄.
+  - 타지 않는 길: `--read` 레인(작업 트리 없음 — (가)만), `--revive`(있는 작업 트리), 병합기·추측 검증·hc-fill 다시 쌓기의 작업 트리(저마다 `git worktree add`라 이 단계가 없다).
+  - 끄는 법: 그 기계 메인 폴더에 `.codegraph`가 없으면 아무 일도 없다(`codegraph uninit -f`, 또는 `codegraph`를 지움). `--dry-run`은 한 줄로 알린다.
+  - 시험: `tests/hclane/codegraph_test.go`(PATH 앞의 가짜 `codegraph`·`cp`·`uname`).
 - `fetch`: 맨 `ssh`나 hc 코어 환경에는 git 자격 도우미 PATH가 없어 「could not read Username」이 난다.
   `--on`이면 `hc exec`로 그 기계 zsh 로그인 셸(`~/.zprofile`)에 `~/.zshrc`까지 읽고 `git fetch origin [<참조…>]`(설정 단계와 같은 셸).
   참조는 하나라도 `-`로 시작하면 거절한다(git 옵션 주입).

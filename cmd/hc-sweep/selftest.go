@@ -177,7 +177,7 @@ func selfTest() (failed error) {
 	procs := map[int]procInfo{10: {1, 3600, "/usr/bin/python3 /a/app.wt/l1/tests/../bin/hc-fill watch --every 1"}, 11: {1, 3600, "sleep 300"},
 		12: {1, 3600, "/a/app.wt/l3/bin/x"}, 13: {1, 3600, "/Applications/Foo.app/Contents/MacOS/Foo"},
 		14: {1, 3600, "/a/app.wt/gone/bin/x --root=/a/app.wt/gone"}, 15: {99, 3600, "/a/app.wt/l1/bin/y"}, 16: {1, 30, "/a/app.wt/l1/bin/z"},
-		17: {1, 3600, "/usr/local/bin/agent"}, 18: {1, 3600, "/b/app.wt/l9/bin/w"}, 19: {1, 3600, "/Users/u/.local/bin/gortex daemon"},
+		17: {1, 3600, "/usr/local/bin/agent"}, 18: {1, 3600, "/b/app.wt/l9/bin/w"}, 19: {1, 3600, "/Users/u/.local/bin/example-daemon start"},
 		20: {1, 3600, "/a/main.wt/m1/bin/x"}, 22: {1, 3600, "/opt/h/herdr-core server"}}
 	cwdOf := map[int]string{11: "/a/app.wt/l2/sub", 17: "/Users/u", 19: "/a/app.wt/gone", 22: "/a/app.wt/gone"}
 	type row struct {
@@ -187,7 +187,7 @@ func selfTest() (failed error) {
 	}
 	var got []row
 	for _, o := range findOrphans(procs, cwdOf, []string{"/a/app.wt/l3/frontend", "/a/app.wt/l2x", "/a/main/sub"}, ".wt", 600, 0, "/a", in,
-		map[string]bool{"gortex": true, "herdr-core": true}, nil) {
+		map[string]bool{"example-daemon": true, "herdr-core": true}, nil) {
 		got = append(got, row{o.pid, o.root, o.why, o.kill})
 	}
 	check(reflect.DeepEqual(got, []row{{10, "/a/app.wt/l1", "쓰는 터미널 없음", true}, {11, "/a/app.wt/l2", "보류: cwd로만 걸림, 작업 트리 있음", false},
