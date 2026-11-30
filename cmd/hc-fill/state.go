@@ -37,10 +37,12 @@ func stateCmd(args []string) {
 	s, f := stateCollectF(time.Now())
 	th := stateThresholds()
 	tr := opsstate.Trim(s, knobInt("state_done"))
-	tr.Notable = stateNotable(tr, f, th)
+	hf := stateHandle(f)
+	stateAttn(&tr, f, th, hf)
 	tr.Fingerprint = opsstate.Fingerprint(tr)
 	if all {
-		s.Notable, s.Fingerprint = stateNotable(s, f, th), tr.Fingerprint
+		stateAttn(&s, f, th, hf)
+		s.Fingerprint = tr.Fingerprint
 	} else {
 		s = tr
 	}
@@ -60,6 +62,42 @@ func stateCmd(args []string) {
 // 이 기계 상주 판 점검 결과(hc-sweep이 쓴 한 장 — docs/hc-sweep/resident.md)는 f.Resident로 들어간다
 func stateNotable(s opsstate.State, f opsstate.Facts, th opsstate.Thresholds) []string {
 	return opsstate.Summaries(opsstate.Advise(s, f, th))
+}
+
+// stateAttn: 눈에 띄는 것과 봐야 할 것(attention[] — docs/ops/auto-handle.md)을 손댈 것 한 번으로 — 화면 목록의 손댈 것 몫이 hc-fill advise와 같다
+func stateAttn(s *opsstate.State, f opsstate.Facts, th opsstate.Thresholds, hf opsstate.HandleFacts) {
+	it := opsstate.Advise(*s, f, th)
+	s.Notable = opsstate.Summaries(it)
+	s.Attention = opsstate.Attention(*s, it, attnTh(), hf)
+}
+
+// attnTh: 기계 문턱 손잡이(화면·hc-sweep·대기열이 같은 값 — 이름은 화면 것 그대로)
+func attnTh() opsstate.AttnTh {
+	return opsstate.AttnTh{SSDCritPct: knobInt("web_ssd_crit_pct"), SSDCritGB: knobInt("web_ssd_crit_gb"),
+		SSDWarnPct: knobInt("web_ssd_warn_pct"), MemWarnPct: knobInt("web_mem_warn_pct")}
+}
+
+// stateHandle: 처리 상태 재료 — 일지(f.Acts, 창 advise_claim)·운영 에이전트 상태(도는 실행·사람에게 넘긴 열쇠)·끊김 기록(reach.tsv)·unreach.
+// 못 읽은 것은 비워 둔다(그 항목은 none — 추측으로 채우지 않는다)
+func stateHandle(f opsstate.Facts) opsstate.HandleFacts {
+	h := opsstate.HandleFacts{Acts: f.Acts, Win: time.Duration(knobInt("advise_claim")) * time.Minute, Asked: map[string]bool{},
+		DownSince: map[string]time.Time{}, Unreach: time.Duration(knobInt("unreach")) * time.Minute}
+	if st, err := oaLoad(); err == nil {
+		if st.Run != nil {
+			h.AgentID, h.AgentKeys = st.Run.ID, st.Run.Keys
+		}
+		for k, v := range st.Keys {
+			if v != nil && v.Asked {
+				h.Asked[k] = true
+			}
+		}
+	}
+	for m, x := range reachLoad() {
+		if x.St == "down" && x.Since > 0 {
+			h.DownSince[m] = time.Unix(x.Since, 0)
+		}
+	}
+	return h
 }
 
 func stateThresholds() opsstate.Thresholds {
@@ -137,7 +175,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now)}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
-		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{}}
+		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},
+		Attention: []opsstate.Attn{}, RecentActs: []opsstate.Act{}}
 
 	// 바퀴 기록의 나이(tick.tsv 마지막 줄의 끝 초)
 	tick := opsstate.Source{Name: "tick"}
@@ -352,6 +391,7 @@ func stateJournal(s *opsstate.State, f *opsstate.Facts, now time.Time) opsstate.
 		return jr
 	}
 	f.Acts = js
+	s.RecentActs = opsstate.RecentActs(js, 8)
 	for i := max(0, len(js)-5); i < len(js); i++ {
 		e := js[i]
 		s.Journal = append(s.Journal, e.Time.Local().Format("01-02 15:04")+" "+e.By+" "+e.Tool+" "+e.Action+" "+e.Target+" — "+e.Result)

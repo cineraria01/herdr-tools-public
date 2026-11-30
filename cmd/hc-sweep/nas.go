@@ -36,7 +36,7 @@ type nasCtx struct {
 	repos, skip                                       []string
 	localDays, maxGB, copyDays                        int
 	qaDays, archiveDays, toolsKeep, quotaGB, quotaPct int
-	dry                                               bool
+	dry, force                                        bool // force: 그날 표식과 상관없이 A·C를 띄움(SSD 낮음)
 	now                                               time.Time
 	r                                                 runner
 	rclone, lane, state, home                         string
@@ -72,8 +72,10 @@ const nasTerm = "hc-sweep-nas" // A·C를 도는 따로 된 실행의 터미널 
 
 // nasSweep: 쓸기 바퀴의 NAS 몫 — B는 그 자리에서(로컬·짧음), A·C는 그날 안 끝났으면 hc-sweep --nas를 띄우고 바로 돌아온다(kick —
 // 쓸기 잠금 안에서 기다리지 않는다). --dry-run은 A·C도 그 자리에서 찍기만(읽기만이라 짧다)
-func nasSweep(dry bool, r runner, vals map[string]string) {
+// force: SSD 낮음(disklow.go nasLowDue) — 그날 A·C가 끝났어도 한 번 더 띄운다
+func nasSweep(dry bool, r runner, vals map[string]string, force bool) {
 	c := newNasCtx(dry, r, vals)
+	c.force = force
 	if c.share != "" {
 		c.expireCopies()
 	}
@@ -96,7 +98,7 @@ func nasSweep(dry bool, r runner, vals map[string]string) {
 // kick: 그날 A·C가 안 끝났으면 「self --nas」를 기다리지 않고 띄운다 — 지킴이가 있으면 터미널 nasTerm에(살아 있으면 지킴이가 안 띄움), 없고
 // systemd-run이 있으면(리눅스 — systemd 사용자 타이머로 도는 기계) 사용자 단위 nasTerm.service로(살아 있으면 systemd가 거절)
 func (c *nasCtx) kick(guard, sdrun, self string) {
-	if c.doneToday("nas-day") {
+	if !c.force && c.doneToday("nas-day") {
 		return
 	}
 	log := filepath.Join(c.state, "nas.log")

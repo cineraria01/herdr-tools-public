@@ -30,6 +30,7 @@ type sysM struct {
 	CPU                      float64
 	MemT, MemF, DiskT, DiskF int64
 	At                       int64
+	Act                      string // hc-sweep SSD 처리 한 줄(sweepact — 없으면 빈 값)
 }
 
 // sysSnip: 「sys <가동 초> <CPU %> <메모리 전체> <메모리 남음> <홈 볼륨 전체> <홈 볼륨 남음>」 한 줄(못 잰 칸은 「-」).
@@ -44,7 +45,10 @@ const sysSnip = `{ R=${HC_FILL_SYS_ROOT:-}; if [ -r "$R/proc/meminfo" ]; then up
 	`else bt=$(sysctl -n kern.boottime | sed -n 's/^{ sec = \([0-9]*\),.*/\1/p'); [ -n "$bt" ] && up=$(( $(date +%s) - bt )); ` +
 	`cpu=$(iostat -n 0 -c 2 -w 1 | awk '!k{for(i=1;i<=NF;i++) if($i=="id") k=i; next} {v=$k} END{if(k && v ~ /^[0-9.]+$/ && v<=100) printf "%.1f", 100-v}'); t=$(sysctl -n hw.memsize); ` +
 	`mem=$(vm_stat | awk -v t="$t" '/page size of/{ps=$8} /^Anonymous pages/{an=$3} /^Pages purgeable/{pu=$3} /^Pages wired down/{w=$4} /^Pages occupied by compressor/{c=$5} END{if(ps>0&&t>0) printf "%.0f %.0f", t, t-(an-pu+w+c)*ps}'); fi; ` +
-	`dsk=$(df -kP "$HOME" | awk 'NR==2{printf "%.0f %.0f", $2*1024, $4*1024}'); printf 'sys %s %s %s %s\n' "${up:--}" "${cpu:--}" "${mem:-- -}" "${dsk:-- -}"; } 2>/dev/null; `
+	`dsk=$(df -kP "$HOME" | awk 'NR==2{printf "%.0f %.0f", $2*1024, $4*1024}'); printf 'sys %s %s %s %s\n' "${up:--}" "${cpu:--}" "${mem:-- -}" "${dsk:-- -}"; ` +
+	`sa=$(head -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/hc-sweep/disk-act") && printf 'sweepact %s\n' "$sa"; } 2>/dev/null; `
+
+// sysSnip 끝 줄 「sweepact <초> <auto|done|human> <글>」: 그 기계 hc-sweep이 남긴 SSD 처리 한 줄(docs/ops/auto-handle.md — 낮지 않으면 파일이 없어 줄도 없다)
 
 // loadLine1: 「load <1분 부하> <코어 수>」 한 줄을 내는 조각 머리(loadSnip·sysOnlySnip이 같이 쓴다)
 const loadLine1 = `{ l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null) || l=$(sysctl -n vm.loadavg | awk '{print $2}'); c=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu); printf 'load %s %s\n' "$l" "$c"; `
@@ -86,7 +90,7 @@ func sysNext(prev, got sysM, now time.Time) sysM {
 	return got
 }
 
-// sysCols: load.tsv 끝 일곱 칸(앞 탭 포함, 모름 「-」)
+// sysCols: load.tsv 끝 여덟 칸(수치 일곱 + hc-sweep SSD 처리 한 줄, 앞 탭 포함, 모름·없음 「-」)
 func sysCols(s sysM) string {
 	n := func(v int64) string {
 		if !s.Got || v < 0 {
@@ -102,7 +106,11 @@ func sysCols(s sysM) string {
 	if s.Got && s.At > 0 {
 		at = strconv.FormatInt(s.At, 10)
 	}
-	return "\t" + strings.Join([]string{n(s.Up), cpu, n(s.MemT), n(s.MemF), n(s.DiskT), n(s.DiskF), at}, "\t")
+	act := "-"
+	if s.Got && s.Act != "" {
+		act = flat1(s.Act)
+	}
+	return "\t" + strings.Join([]string{n(s.Up), cpu, n(s.MemT), n(s.MemF), n(s.DiskT), n(s.DiskF), at, act}, "\t")
 }
 
 // sysRow: load.tsv 줄의 수치 칸(칸이 없는 옛 줄·잰 때 모름이면 못 잼) — sysParse와 같은 검사
@@ -113,6 +121,9 @@ func sysRow(r Row) sysM {
 	}
 	s := sysParse([]string{"sys", r.F(loUp), r.F(loCPU), r.F(loMemT), r.F(loMemF), r.F(loDiskT), r.F(loDiskF)})
 	s.At = at
+	if a := r.F(loAct); a != "-" {
+		s.Act = a
+	}
 	return s
 }
 

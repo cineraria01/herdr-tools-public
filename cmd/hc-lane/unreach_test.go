@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"testing"
 )
 
@@ -38,6 +39,19 @@ func TestUnreachOnce(t *testing.T) {
 	}
 	if unreachTold("") != nil {
 		t.Error("wait(보냄 기록 없음)는 빈 값")
+	}
+	// 손잡이 host_only(바탕 운영체제만 있는 기계, ht-auto-handle): 그 기계는 「연결 안 됨」 후보에서 빠지고, 기본 「-」면 지금과 같다
+	cfg := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HERDR_TOOLS_CONFIG", cfg)
+	for _, c := range []struct{ knobs, want string }{{"host_only hq,x\n", "[m2]"}, {"", "[hq m2]"}, {"host_only -\n", "[hq m2]"}} {
+		if err := os.WriteFile(cfg+"/knobs.tsv", []byte(c.knobs), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e := &ev{ec: "wait"}
+		if got := fmt.Sprint(e.unreachRound(nil, []string{"hq", "m2"})); got != c.want {
+			t.Errorf("host_only %q: 알린 기계 %s, want %s", c.knobs, got, c.want)
+		}
 	}
 	// 전역 대표 한 명만 찍는다(다른 지휘의 watch는 조용히), 대표를 모르면 숨기지 않는다
 	for _, c := range []struct {

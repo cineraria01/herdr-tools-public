@@ -15,6 +15,7 @@ import (
 
 	"herdr-tools/internal/atomic"
 	"herdr-tools/internal/jobtmp"
+	"herdr-tools/internal/opsstate"
 )
 
 const gb = 1e9
@@ -289,9 +290,11 @@ func readMark(state string) (bool, string) {
 	return false, ""
 }
 
-// diskAlert: 부족 알림 한 바퀴(free·used = diskUsage, gc = Go 캐시 정리 한 마디 — 괄호 안). 보냈으면(dry면 보낼 것이면) 그 한 줄, 아니면 ""
-func diskAlert(free, used, limitGB float64, state, base, gc string, dry bool, lane string, r runner) string {
-	if free >= limitGB*1.5*gb {
+// diskAlert: 부족 알림 한 바퀴(free·used = diskUsage, lv = 정리 뒤 SSD 등급 opsstate.SSDLevel, th = 문턱 글, gc = Go 캐시 정리 한 마디 — 괄호 안).
+// 위험이면 한 번 보내고, 주의로 내려와도 표식은 그대로(다시 안 보냄), 낮지 않으면 표식을 지워 다음 위험에 다시 — 위험과 주의 사이가 되풀이 막이(옛 문턱 1.5배 자리).
+// 보냈으면(dry면 보낼 것이면) 그 한 줄, 아니면 ""
+func diskAlert(free, used float64, lv, th, state, base, gc string, dry bool, lane string, r runner) string {
+	if lv == "" {
 		if lexists(state) && !dry {
 			os.Remove(state)
 		}
@@ -301,7 +304,7 @@ func diskAlert(free, used, limitGB float64, state, base, gc string, dry bool, la
 	if marked && pendingAt == "" {
 		return "" // 이번 부족은 이미 보냄
 	}
-	if free >= limitGB*gb && !marked {
+	if lv != opsstate.LvCrit && !marked {
 		return ""
 	}
 	short := func(p string) string {
@@ -322,8 +325,8 @@ func diskAlert(free, used, limitGB float64, state, base, gc string, dry bool, la
 	if total == 0 {
 		total = 1
 	}
-	msg := fmt.Sprintf("디스크 여유 %.1fGB(사용 %.0f%%) < 문턱 %sGB — %s (임시 찌꺼기는 hc-sweep이 지움, %s)",
-		free/gb, 100*used/total, pyFloat(limitGB), strings.Join(sizes, " · "), gc)
+	msg := fmt.Sprintf("디스크 여유 %.1fGB(사용 %.0f%%) < 문턱 %s — 자동 정리 뒤에도 낮음, 사람이 정한다 — %s (임시 찌꺼기는 hc-sweep이 지움, %s)",
+		free/gb, 100*used/total, th, strings.Join(sizes, " · "), gc)
 	if dry {
 		return msg
 	}
@@ -394,8 +397,10 @@ func gocacheDailyDue(mark string, now time.Time) bool {
 	return err != nil || t.After(now) || now.Sub(t) >= 24*time.Hour
 }
 
-// diskRun: 디스크 쓸기 한 바퀴. 설정을 못 읽으면 그 쓸기는 건너뛴다. only = --only-under(시험용, Go 캐시 자리를 그 아래로 좁힘)
-func diskRun(dry bool, r runner, only string) error {
+// diskRun: 디스크 쓸기 한 바퀴. 설정을 못 읽으면 그 쓸기는 건너뛴다. only = --only-under(시험용, Go 캐시 자리를 그 아래로 좁힘), kv = 이번 쓸기 손잡이.
+// SSD 낮음(손잡이 web_ssd_* — 화면·attention과 같은 opsstate.SSDLevel, disklow.go)이면 있는 정리를 차례로: 안 쓴 Go 캐시 → 밀린 임시 폴더 →
+// NAS 보관 한 번(그날 표식과 상관없이 — 참을 돌려주면 부른 쪽 nasSweep이 띄운다). 정리 뒤에도 위험이면 hc-disk-low. 옛 키 sweep.disk_free_gb는 0(끔)만 먹는다
+func diskRun(dry bool, r runner, only string, kv map[string]string) (nasForce bool, err error) {
 	numConf := func(key, def string) float64 { // 숫자가 아니면 그 키만 끈다
 		v, ok := conf(key, def)
 		if !ok {
@@ -415,26 +420,36 @@ func diskRun(dry bool, r runner, only string) error {
 				filepath.Join(binDir, "hc-lane"), r)
 		}
 	}
-	limit := numConf("sweep.disk_free_gb", "10")
+	// 옛 문턱 키: 0(또는 숫자 아님)이면 SSD 낮음 정리·알림을 끈다(시험·기계별 끔). 다른 값은 문턱이 아니다 — 문턱은 손잡이 web_ssd_* 하나
+	ssdOn := numConf("sweep.disk_free_gb", "10") > 0
+	th := diskTh(kv)
 	// Go 캐시 하루 정리: 여유와 상관없이 idle시간 넘게 안 쓴 항목(2026-11-29 사용자 「Go 캐시 하루 넘은 것 상시 정리 (추천)」 — 10대 Go
 	// 캐시 326GB가 여유가 넉넉한 동안 쌓였다). 캐시를 통째로 훑으니(파일 수백만) 하루 한 번 — 표식 <상태>/hc-sweep/gocache-daily
 	idle := numConf("sweep.gocache_idle_hours", "24")
 	dayMark := filepath.Join(stateHome(), "hc-sweep", "gocache-daily")
 	daily := idle > 0 && gocacheDailyDue(dayMark, time.Now())
-	if limit <= 0 && !daily {
-		return nil
+	if !ssdOn && !daily {
+		return false, nil
 	}
 	free, used, err := diskUsage(home)
 	if err != nil {
-		return err
+		return false, err
 	}
-	// Go 빌드 캐시: 여유가 문턱 아래면(알림과 같은 판정) N시간 넘게 안 쓴 항목만 지운다(2026-11-26 mini-m4 ~/.cache/go-build 48GB)
+	lv := ""
+	if ssdOn {
+		lv = opsstate.SSDLevel(int64(free), int64(free+used), th)
+		if dry {
+			fmt.Println("SSD 판정:", ssdNote(free, used, lv, th))
+		}
+	}
+	var did []string // 이번 바퀴에 한 정리(처리 한 줄 disk-act)
+	// Go 빌드 캐시: SSD가 낮으면(알림·화면과 같은 판정) N시간 넘게 안 쓴 항목만 지운다(2026-11-26 mini-m4 ~/.cache/go-build 48GB)
 	hours := numConf("sweep.gocache_hours", "6")
 	gc := "Go 캐시 정리는 꺼짐(sweep.gocache_hours 0) — 쓰는 곳이 없을 때만 손으로"
 	if hours > 0 {
 		gc = fmt.Sprintf("%g시간 넘게 안 쓴 Go 캐시는 hc-sweep이 지움 — 남은 것은 쓰는 중, 통째로 비우지 말 것", hours)
 	}
-	low := hours > 0 && limit > 0 && free < limit*gb
+	low := hours > 0 && lv != ""
 	if low || daily {
 		age, why := hours, fmt.Sprintf("%g시간 넘게 안 씀", hours) // 둘 다 해당하면 짧은 쪽 — 짧은 나이가 긴 나이 몫도 덮는다
 		if !low || (daily && idle < hours) {
@@ -451,10 +466,11 @@ func diskRun(dry bool, r runner, only string) error {
 			if dry {
 				word = "지울 것"
 			} else if free, used, err = diskUsage(home); err != nil {
-				return err
+				return false, err
 			}
 			msg := fmt.Sprintf("%s 항목 %d개 %.1fGB(%s) · 남은 여유 %.1fGB", strings.Join(dirs, " "), n, float64(freed)/gb, why, free/gb)
 			gc += fmt.Sprintf(" · 이번 바퀴 Go 캐시 %d개 %.1fGB %s", n, float64(freed)/gb, word)
+			did = append(did, fmt.Sprintf("Go 캐시 %.1fGB 줄임", float64(freed)/gb))
 			if dry {
 				fmt.Println("Go 캐시 줄이기 (할 것):", msg)
 			} else {
@@ -463,16 +479,35 @@ func diskRun(dry bool, r runner, only string) error {
 			}
 		}
 	}
-	if limit <= 0 {
-		return nil
+	if !ssdOn {
+		return false, nil
+	}
+	if lv != "" && !dry { // Go 캐시로 풀렸으면 다음 정리는 안 한다
+		lv = opsstate.SSDLevel(int64(free), int64(free+used), th)
+	}
+	if lv != "" { // 둘째·셋째 정리(disklow.go) — 있는 함수만, 새로 지우는 종류는 없다
+		if d := tmpBacklogLow(dry, r); d != "" {
+			did = append(did, d)
+		}
+		if nasForce = nasLowDue(kv, dry); nasForce {
+			did = append(did, "NAS 보관 한 번 띄움")
+		}
+		if !dry {
+			if free, used, err = diskUsage(home); err != nil {
+				return nasForce, err
+			}
+			lv = opsstate.SSDLevel(int64(free), int64(free+used), th)
+		}
 	}
 	state := filepath.Join(stateHome(), "hc-sweep", "disk-low")
-	if msg := diskAlert(free, used, limit, state, base, gc, dry, filepath.Join(binDir, "hc-lane"), r); msg != "" {
+	msg := diskAlert(free, used, lv, thNote(th), state, base, gc, dry, filepath.Join(binDir, "hc-lane"), r)
+	if msg != "" {
 		if dry {
 			fmt.Println("디스크 부족 알림 (보낼 것):", msg)
 		} else {
 			fmt.Println("디스크 부족 알림:", msg)
 		}
 	}
-	return nil
+	diskAct(free, used, lv, did, nasForce, dry)
+	return nasForce, nil
 }

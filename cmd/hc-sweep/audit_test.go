@@ -42,14 +42,14 @@ func TestDiskAlertPending(t *testing.T) {
 	}
 	lane := filepath.Join(d, "hc-lane")
 	os.WriteFile(lane, []byte("#!/bin/sh\n"), 0o755)
-	if diskAlert(1, 1, 10, state, d, "", false, lane, rep) != "" {
+	if diskAlert(1, 1, "crit", "10GB", state, d, "", false, lane, rep) != "" {
 		t.Fatal("실패한 보고를 보냄으로")
 	}
 	if b, _ := os.ReadFile(state); !strings.HasPrefix(string(b), pendingMark+"\t") {
 		t.Fatalf("대기 표식이 아님: %q", b)
 	}
 	rc = 0
-	if diskAlert(1, 1, 10, state, d, "", false, lane, rep) == "" {
+	if diskAlert(1, 1, "crit", "10GB", state, d, "", false, lane, rep) == "" {
 		t.Fatal("대기 표식인데 다시 보내지 않음")
 	}
 	if len(keys) != 2 || keys[0] != keys[1] || !strings.HasPrefix(keys[0], "hc-disk-low:") || strings.Trim(keys[0],
@@ -59,18 +59,18 @@ func TestDiskAlertPending(t *testing.T) {
 	if b, _ := os.ReadFile(state); strings.HasPrefix(string(b), pendingMark) {
 		t.Fatalf("보낸 뒤에도 대기: %q", b)
 	}
-	if diskAlert(1, 1, 10, state, d, "", false, lane, rep) != "" || len(keys) != 2 {
+	if diskAlert(1, 1, "crit", "10GB", state, d, "", false, lane, rep) != "" || len(keys) != 2 {
 		t.Fatal("보낸 뒤 또 보냄")
 	}
 	// 셸 판이 쓴 표식(시각<탭>글)은 보낸 것으로 본다
 	os.WriteFile(state, []byte("2026-01-01T00:00:00+0900\tx\n"), 0o644)
-	if diskAlert(1, 1, 10, state, d, "", false, lane, rep) != "" || len(keys) != 2 {
+	if diskAlert(1, 1, "crit", "10GB", state, d, "", false, lane, rep) != "" || len(keys) != 2 {
 		t.Fatal("셸 판 표식을 다시 보냄")
 	}
 	// 회복 뒤 다시 부족이면 새 키 — 같은 초 안이라도(키가 초 단위면 hc-lane이 같은 사건으로 걸러 두 번째 알림이 사라졌다.
 	// 2026-11-22 병합기 TestHcSweepDisk 「회복 뒤 다시 부족이면 다시 알림」 흔들림, verify-parallel이 함께 고침)
-	diskAlert(100*gb, 1, 10, state, d, "", false, lane, rep) // 회복: 표식 지움
-	if diskAlert(1, 1, 10, state, d, "", false, lane, rep) == "" || len(keys) != 3 || keys[2] == keys[1] {
+	diskAlert(100*gb, 1, "", "10GB", state, d, "", false, lane, rep) // 회복: 표식 지움
+	if diskAlert(1, 1, "crit", "10GB", state, d, "", false, lane, rep) == "" || len(keys) != 3 || keys[2] == keys[1] {
 		t.Fatalf("회복 뒤 다시 부족: 새 키로 한 번 더 보내야 함: %v", keys)
 	}
 }

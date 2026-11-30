@@ -97,13 +97,16 @@ func TestLocalNameMixedLog(t *testing.T) {
 // 이름 정하기·옛 이름 읽기(단위)
 func TestLocalNameRead(t *testing.T) {
 	d := t.TempDir()
+	t.Setenv("HC_LANE_MACHINE", "")
+	tsName, tsCalls := "", 0
+	ts := func() string { tsCalls++; return tsName }
 	get := func(body string, ms ...string) (string, error) {
 		if body != "-" {
 			ct.Put(t, d+"/hc-fill.tsv", body)
 		} else {
 			os.Remove(d + "/hc-fill.tsv")
 		}
-		return localName(d, ms)
+		return localName(d, ms, ts)
 	}
 	for _, c := range []struct{ body, want string }{
 		{"-", "맥"}, {"agent x\n", "맥"}, {"local\n", "맥"}, {"#local nope\n  local\tbox-1  \n", "box-1"}, {"local a\nlocal b\n", "a"},
@@ -112,16 +115,34 @@ func TestLocalNameRead(t *testing.T) {
 			t.Errorf("%q → %q %v, 바란 것 %q", c.body, v, err, c.want)
 		}
 	}
+	if tsCalls != 0 {
+		t.Errorf("local이 이 기계면 Tailscale을 묻지 않는다(기본 출력 그대로): %d번", tsCalls)
+	}
 	for _, body := range []string{"local a b\n", "local a=b\n", "local a:b\n", "local w1\n"} {
 		if v, err := get(body, "w1"); err == nil {
 			t.Errorf("%q는 오류여야 한다: %q", body, v)
 		}
 	}
+	// local이 다른 기계(제어 기계가 따로, ht-ctl-self): 이 기계 이름은 Self — Tailscale 이름, HC_LANE_MACHINE이 먼저, 다른 기계 이름이면 모름
+	tsName = "box-9"
+	if v, err := get("local w1\n", "w1", "w2"); err != nil || v != "box-9" {
+		t.Errorf("제어 기계가 따로면 Tailscale 이름: %q %v", v, err)
+	}
+	t.Setenv("HC_LANE_MACHINE", "box-8")
+	if v, err := get("local w1\n", "w1"); err != nil || v != "box-8" {
+		t.Errorf("HC_LANE_MACHINE이 먼저: %q %v", v, err)
+	}
+	t.Setenv("HC_LANE_MACHINE", "")
+	tsName = "w2"
+	if v, err := get("local w1\n", "w1", "w2"); err == nil {
+		t.Errorf("Self가 다른 기계 이름이면 오류(모름): %q", v)
+	}
+	tsName = ""
 	os.Remove(d + "/hc-fill.tsv")
 	if err := os.Mkdir(d+"/hc-fill.tsv", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := localName(d, nil); err == nil {
+	if _, err := localName(d, nil, ts); err == nil {
 		t.Error("못 읽는 설정은 오류(모름)여야 한다")
 	}
 

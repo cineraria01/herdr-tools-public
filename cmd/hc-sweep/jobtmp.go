@@ -211,12 +211,13 @@ func onlySet(v string) map[string]bool {
 // backlogRun: 이미 쌓인 임시 찌꺼기 한 번 치우기(--tmp-backlog <시간>). 사용자 임시 폴더 맨 위 내 항목 가운데 안쪽 모두가 hours시간 넘게
 // 안 바뀌었고 lsof로 아무도 열지 않은 것 — 운영체제 것은 뺀다. only가 있으면 그 종류(tmpKind 글자 그대로)만 — 지우기는 only가 꼭 있다(sweepMain).
 // dry면 종류별 개수·크기(큰 차례)와 --only에 붙일 한 줄. lsof를 못 읽으면 하나도 안 지운다(종료 1)
-func backlogRun(hours float64, dry bool, only map[string]bool, r runner) int {
+// 돌려주는 것: 종료 코드와 지운(dry면 지울) 개수·바이트 — SSD 낮음 자동 정리(disklow.go)가 처리 한 줄에 쓴다
+func backlogRun(hours float64, dry bool, only map[string]bool, r runner) (rc, n int, total int64) {
 	base := tmpDir(r)
 	ents, err := os.ReadDir(base)
 	if err != nil {
 		fmt.Println("한 번 치우기: 임시 폴더를 못 읽음:", base, err)
-		return 1
+		return 1, 0, 0
 	}
 	base = realpath(base)
 	cutoff := time.Now().Add(-time.Duration(hours * float64(time.Hour)))
@@ -249,7 +250,7 @@ func backlogRun(hours float64, dry bool, only map[string]bool, r runner) int {
 	if len(cands) > 0 {
 		if held = openPaths(r, lsofLimit(conf("sweep.lsof_secs", "60"))); held == nil {
 			fmt.Println("한 번 치우기: lsof 실패 — 하나도 안 지움")
-			return 1
+			return 1, 0, 0
 		}
 	}
 	type sum struct {
@@ -268,7 +269,7 @@ func backlogRun(hours float64, dry bool, only map[string]bool, r runner) int {
 		}
 		if err != nil {
 			fmt.Println("한 번 치우기: 지운 이름 기록 파일을 못 엶 — 하나도 안 지움:", err)
-			return 1
+			return 1, 0, 0
 		}
 		defer lf.Close()
 	}
@@ -292,7 +293,7 @@ func backlogRun(hours float64, dry bool, only map[string]bool, r runner) int {
 			}
 			if _, err := fmt.Fprintf(lf, "%s\t%s\t%d\n", time.Now().Format("2006-01-02T15:04:05-0700"), flat(c.p), c.size); err != nil {
 				fmt.Printf("지운 이름 기록을 못 씀 — 여기서 멈춤(방금 지운 것: %s): %v\n", c.p, err)
-				return 1
+				return 1, n + 1, total + c.size
 			}
 		}
 		if kinds[c.kind] == nil {
@@ -340,7 +341,7 @@ func backlogRun(hours float64, dry bool, only map[string]bool, r runner) int {
 	if n > 0 && !dry {
 		record("임시:"+base, "-", "임시 찌꺼기 한 번 치우기("+pyFloat(hours)+"시간 넘음)", base, "-", fmt.Sprintf("%d개 %s", n, human(total)))
 	}
-	return 0
+	return 0, n, total
 }
 
 func human(b int64) string {

@@ -111,6 +111,10 @@ func loadParse(out string) mLoad {
 			o.Sys = sysParse(f)
 			continue
 		}
+		if len(f) > 1 && f[0] == "sweepact" { // sys 줄 뒤에 온다(sysSnip) — 수치를 못 재면 sysNext가 Got 거짓으로 버린다
+			o.Sys.Act = strings.Join(f[1:], " ")
+			continue
+		}
 		if seen || len(f) == 0 || f[0] != "load" {
 			continue
 		}
@@ -349,8 +353,9 @@ func mwhy(m, w string) {
 func placeCands(lane, p, only string, isa bool) (cands []Machine, repos map[string]string, full string) {
 	repos = map[string]string{}
 	nstatic := 0
-	var pin []string      // 묶인 기계(--only)가 상한·멈춤으로 빠진 까닭 — 정적 후보가 모두 그렇면 ONLYFULL(pinned.go)
-	var lightOut []string // 보통 레인이라 뺀 가벼운 일만 받는 기계
+	var pin []string            // 묶인 기계(--only)가 상한·멈춤으로 빠진 까닭 — 정적 후보가 모두 그렇면 ONLYFULL(pinned.go)
+	var lightOut []string       // 보통 레인이라 뺀 가벼운 일만 받는 기계
+	var recs map[string]loadRec // 메모리 낮음 판정의 바퀴 기록(처음 필요할 때 한 번)
 	defer func() { pinFinish(only, isa, nstatic, pin, cands) }()
 	for _, mc := range machines() {
 		m := mc.Name
@@ -408,6 +413,13 @@ func placeCands(lane, p, only string, isa bool) (cands []Machine, repos map[stri
 			if why != "" {
 				mwhy(m, why)
 			}
+			continue
+		}
+		if recs == nil {
+			recs = loadRecs()
+		}
+		if why := memLowWhy(m, recs, nowUnix()); why != "" { // 감사도 그 기계 — 떠 있는 일은 그대로, 값이 돌아오면 다음 바퀴에 저절로 풀린다
+			mwhy(m, why)
 			continue
 		}
 		cands, repos[m] = append(cands, mc), repo

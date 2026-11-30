@@ -114,7 +114,7 @@ func TestSysSnipLinuxFake(t *testing.T) {
 
 // load.tsv 칸 왕복 · 칸 없는 옛 줄은 못 잼 · 이번에 못 쟀으면 지난 수치(잰 때 그대로)
 func TestSysRecRoundTrip(t *testing.T) {
-	s := sysM{Got: true, Up: -1, CPU: 12.5, MemT: 100, MemF: 40, DiskT: 1000, DiskF: 900, At: 1700000000} // 가동 칸 모름(「-」)도 왕복
+	s := sysM{Got: true, Up: -1, CPU: 12.5, MemT: 100, MemF: 40, DiskT: 1000, DiskF: 900, At: 1700000000, Act: "1700000000 done Go 캐시 1.0GB 줄임"} // 가동 칸 모름(「-」)·hc-sweep 처리 한 줄도 왕복
 	row := Row(strings.Split("m\t1.00\t8\t1700000000\t0\t5\t-\t0\t0\t-\t5\t-\t0\t0"+sysCols(s), "\t"))
 	if g := sysRow(row); g != s {
 		t.Fatalf("왕복: %+v → %+v", s, g)
@@ -122,7 +122,7 @@ func TestSysRecRoundTrip(t *testing.T) {
 	if g := sysRow(Row(strings.Split("m\t1.00\t8\t1700000000\t0\t5\t-\t0\t0\t-\t5\t-\t0\t0", "\t"))); g.Got {
 		t.Fatalf("옛 줄: %+v", g)
 	}
-	if sysCols(sysM{}) != strings.Repeat("\t-", 7) {
+	if sysCols(sysM{}) != strings.Repeat("\t-", 8) {
 		t.Fatalf("못 잼 칸: %q", sysCols(sysM{}))
 	}
 	now := time.Unix(1800000000, 0)

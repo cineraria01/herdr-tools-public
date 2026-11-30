@@ -18,6 +18,9 @@ func (e *ev) unreachRound(told, mu []string) []string {
 			fmt.Fprintf(os.Stderr, "hc-lane %s: 보냄 표시를 쓰지 못했다: %s\n", e.ec, e.wsf)
 		}
 	}
+	if v, err := e.knob("host_only"); err == nil {
+		mu = hostOnlyDrop(mu, v)
+	}
 	down, up, gone := unreachStep(told, mu, e.ems, e.pbad)
 	if e.ec == "watch" && len(down)+len(up) > 0 && unreachQuiet(e.repList(""), e.wto) {
 		for _, m := range down { // 찍지도 표식을 쓰지도 않는다(표식은 대표 watch의 것 — 대표가 새 판으로 넘어가도 그대로)
@@ -44,6 +47,22 @@ func (e *ev) unreachRound(told, mu []string) []string {
 }
 
 const unreachMark, reachMark = "#unreach", "#reach"
+
+// hostOnlyDrop <이 바퀴 모름> <손잡이 host_only 값>: 바탕 운영체제만 있는 기계(쉼표 목록, 「-」 없음)는 뺀다 — 「연결 안 됨」을 내지 않는다
+// (2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」, ht-auto-handle). 그 안의 워커가 따로 등록돼
+// 있어 바탕이 꺼지면 그쪽이 드러난다. 전에 알린 기계는 다음 바퀴에 조용히 잊는다(unreachStep의 gone)
+func hostOnlyDrop(mu []string, v string) []string {
+	var hs []string
+	for _, h := range strings.Split(v, ",") {
+		if h = strings.TrimSpace(h); h != "" && h != "-" {
+			hs = append(hs, h)
+		}
+	}
+	if len(hs) == 0 {
+		return mu
+	}
+	return slices.DeleteFunc(slices.Clone(mu), func(m string) bool { return has(hs, m) })
+}
 
 // unreachQuiet <전역 대표 차례(repList "")> <이 watch의 지휘>: 다른 지휘의 watch는 「연결 안 됨」·「다시 닿음」을 찍지 않는다 — 운영 사건과
 // 같은 전역 대표(alert_coord, 없으면 먼저 뜬 지휘) 한 명만(2026-11-30 ht-alert-smalls — 모든 지휘 화면에 떠 다른 저장소의 지휘가 남의 몫

@@ -124,6 +124,7 @@ README에는 아래 목차 줄만 둔다.
 - [에이전트가 쓰는 관리 도구 — 설계안](docs/ops/agent-managed-design.md)
 - [운영 에이전트 (hc-fill agent)](docs/ops/agent.md)
 - [사람과 에이전트가 같은 명령으로 (--skill · --json · --dry-run)](docs/ops/agents.md)
+- [봐야 할 것 자동 처리 (attention · handling)](docs/ops/auto-handle.md)
 - [운영 사건 목록 (받으면 할 수 있는 것)](docs/ops/events.md)
 - [운영 일지 (hc-fill journal)](docs/ops/journal.md)
 - [손잡이 (hc-fill knob)](docs/ops/knobs.md)

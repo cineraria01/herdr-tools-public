@@ -193,6 +193,11 @@ func TestNotable(t *testing.T) {
 func TestJSONKeysMatchDoc(t *testing.T) {
 	s := fake()
 	s.Notable = Notable(s, th)
+	s.Attention = Attention(s, Advise(s, Facts{}, th), attTh, HandleFacts{})
+	s.RecentActs = []Act{{At: t0, By: "사람", Action: "knob set", Target: "idle", Why: "시험", Result: "됨", Undo: "hc-fill knob unset idle"}}
+	if len(s.Attention) == 0 {
+		t.Fatal("가짜 상태에 봐야 할 것이 없다 — 칸을 못 본다")
+	}
 	var j bytes.Buffer
 	if err := JSON(&j, s); err != nil {
 		t.Fatal(err)

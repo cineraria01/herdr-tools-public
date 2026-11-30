@@ -102,7 +102,7 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 		}
 		v := r.l.Sys
 		at := time.Unix(v.At, 0)
-		x.MeasuredAt = &at
+		x.MeasuredAt, x.SweepAct = &at, v.Act
 		x.UptimeS, x.MemTotal, x.MemFree, x.DiskTotal, x.DiskFree = ptrN64(v.Up), ptrN64(v.MemT), ptrN64(v.MemF), ptrN64(v.DiskT), ptrN64(v.DiskF)
 		if v.CPU >= 0 {
 			x.CPUPct = ptrF(v.CPU)

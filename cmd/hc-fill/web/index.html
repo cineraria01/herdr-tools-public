@@ -157,6 +157,17 @@ main.gut { padding-block: 14px 40px; display: grid; gap: 16px; }
 .legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 4px; background: var(--c); }
 footer { font-size: 12px; color: var(--faint); }
 
+/* 처리 상태 꼬리(봐야 할 것 둘째 줄)·최근 자동 조치(ht-auto-handle) */
+.attn .hd { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attn .hd.human { color: var(--crit); font-weight: 600; }
+.acts ul { list-style: none; margin: 0; padding: 0; }
+.acts li { border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.acts li:last-child { border-bottom: 0; }
+.acts summary { padding: 7px 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acts summary .el { color: var(--muted); margin-right: 6px; }
+.acts p { margin: 0; padding: 0 12px 6px 24px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.acts code { font-family: var(--mono); color: var(--ink); }
+
 @media (max-width: 1020px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   .thead { display: none; }
@@ -214,6 +225,11 @@ footer { font-size: 12px; color: var(--faint); }
           <div id="nas"></div>
           <div class="legend" id="naslg"></div></div>
       </section>
+
+      <section class="panel acts" aria-labelledby="h-a">
+        <div class="ph"><h2 id="h-a">최근 자동 조치</h2><span class="sub" style="font-size:12px;color:var(--muted)">일지 마지막 8줄 · 누르면 왜·되돌리기</span></div>
+        <ul id="acts"></ul>
+      </section>
     </div>
   </div>
 
@@ -241,26 +257,31 @@ const LV = { crit:"위험", warn:"주의", unk:"모름" };
 const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
 
 let S = null, okAt = 0, failAt = 0;
-const V = { filt: get("hb.filt", "all"), sort: get("hb.sort", "attn"), open: new Set(), stage: null, ended: false };
+const V = { filt: get("hb.filt", "all"), sort: get("hb.sort", "attn"), open: new Set(), stage: null, ended: false, acts: new Set() };
+// 펼친 최근 조치 줄은 갱신 때 그대로(details 토글은 거품이 없어 잡기 단계로)
+document.addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) e.target.open ? V.acts.add(k) : V.acts.delete(k); }, true);
 
-// 기계 한 대의 등급과 봐야 할 것(SSD·메모리 문턱, 닿지 않음, 격리, 못 잼). CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(막대 색만)
-function judge(x, i) {
-  x.i = i; x.busy = !!(x.work && x.work.length); x.notes = []; x.sL = x.mL = x.cL = "";
-  if (x.reach !== "ok") { x.lvl = "unk"; x.notes.push(["unk", x.why || "닿지 않음"]); return x; }
-  if (has(x.disk_total) && has(x.disk_free) && x.disk_total > 0) {
-    const p = x.disk_free / x.disk_total * 100;
-    x.sL = (p < C.ssd_crit_pct || x.disk_free < C.ssd_crit_gb * 1e9) ? "crit" : p < C.ssd_warn_pct ? "warn" : "";
-    if (x.sL) x.notes.push([x.sL, `SSD 남음 ${gb(x.disk_free)} (${Math.round(p)}%)`]);
-  }
-  if (has(x.mem_total) && has(x.mem_free) && x.mem_total > 0 && x.mem_free / x.mem_total * 100 < C.mem_warn_pct) {
-    x.mL = "warn"; x.notes.push(["warn", `메모리 남음 ${gib(x.mem_free)}`]);
-  }
-  if (has(x.cpu_pct) && x.cpu_pct > C.cpu_warn_pct) x.cL = "hot";
-  if (x.cordon) x.notes.push(["crit", "격리 중 — " + x.cordon.why]);
-  if (!has(x.measured_at)) x.notes.push(["unk", "수치 모름 — " + (x.sys_why || "까닭 모름")]);
-  x.lvl = x.notes.some((n) => n[0] === "crit") ? "crit" : x.notes.some((n) => n[0] === "warn") ? "warn" : x.notes.length ? "unk" : "ok";
+// 기계 한 대의 등급 — 화면에서 따로 재지 않고 상태 한 장 attention[](SSD·메모리·끊김·격리·수치 모름 — 서버의 한 판정)에서 그 기계 몫만 모은다.
+// CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(막대 색만, ht-auto-handle)
+const CL = { crit:"crit", warn:"warn", unknown:"unk" };
+function judge(x, i, A) {
+  x.i = i; x.busy = !!(x.work && x.work.length); x.sL = x.mL = x.cL = "";
+  const mine = A.filter((a) => a.target_kind === "machine" && a.target === x.name), lv = (k) => { const a = mine.find((m) => m.kind === k); return a ? CL[a.level] || "unk" : ""; };
+  x.sL = lv("ssd"); x.mL = lv("mem");
+  if (x.reach === "ok" && has(x.cpu_pct) && x.cpu_pct > C.cpu_warn_pct) x.cL = "hot";
+  x.lvl = mine.some((a) => a.level === "crit") ? "crit" : mine.some((a) => a.level === "warn") ? "warn" : mine.length || x.reach !== "ok" ? "unk" : "ok";
   return x;
 }
+// 처리 상태 꼬리(handling — 서버가 기록에서만 채움, none이면 빈 글)
+function hdText(h) {
+  if (!h || h.state === "none") return "";
+  const what = h.what ? " · " + h.what : "";
+  if (h.state === "auto") return "자동 처리 중 · " + (h.by || "") + (h.what ? " — " + h.what : "");
+  if (h.state === "done") return "처리됨" + (has(h.at) ? " " + dur(ago(h.at)) + " 전" : "") + what + (h.by ? " (" + h.by + ")" : "");
+  return "사람이 정해야 함" + what;
+}
+const MK = { ssd:1, mem:1, down:1, sys:1 }; // 기계 항목 — 글 앞에 기계 이름(손댈 것 글은 대상 이름을 이미 담는다)
+const actKey = (a) => a.at + " " + a.action + " " + a.target;
 const rank = (x) => ({ crit:0, warn:1, unk:2 }[x.lvl] ?? (x.busy ? 3 : 4));
 
 // 칩: 상태 한 장이 아는 사실의 짧은 낱말만(격리·조정 낱말 steer_tags·병합 검증) — 원문은 title(마우스 올림)과 줄을 펼친 칸
@@ -324,22 +345,26 @@ function laneRow(l, ended) {
 
 function render() {
   if (!S) return;
-  const M = (S.machines || []).map(judge);
+  const A = S.attention || [];
+  const M = (S.machines || []).map((x, i) => judge(x, i, A));
   SINCE = {}; M.forEach((x) => (x.work || []).forEach((w) => { if (w.kind === "lane" && has(w.since)) SINCE[w.name] = w.since; }));
   const L = S.lanes || [], flow = L.filter(inFlow).sort((a, b) => (ORD[a.kind] ?? 1) - (ORD[b.kind] ?? 1)), ended = L.filter((l) => !inFlow(l));
   const D = S.landed_today || [];
   const qWait = (S.queue && S.queue.counts && S.queue.counts.wait) || 0;
   const reach = M.filter((x) => x.reach === "ok").length, busy = M.filter((x) => x.busy).length;
-  const attn = M.flatMap((x) => x.notes.map((n) => ({ lv:n[0], sb:x.name, tx:n[1], go:"m:" + x.name })))
-    .concat(flow.filter((l) => l.kind === "blocked").map((l) => ({ lv:"crit", sb:l.name, tx:l.stage + " · " + dur(l.stage_age_s) + "째", go:"l:" + l.name })))
-    .concat((S.notable || []).map((n) => ({ lv:"warn", sb:"", tx:n, go:"" })));
-  const ord = { crit:0, warn:1, unk:2 }; attn.sort((a, b) => ord[a.lv] - ord[b.lv]);
+  // 봐야 할 것 = 상태 한 장 attention[] 그대로(차례도 서버 — 위험·주의·모름). 누르면 그 기계·레인 자리로
+  const attn = A.map((a) => ({ lv:CL[a.level] || "unk", sb:MK[a.kind] ? a.target : "", tx:a.text, hd:a.handling || {},
+    go:a.target_kind === "machine" ? "m:" + a.target : a.target_kind === "lane" ? "l:" + a.target : "" }));
   const worst = attn.some((a) => a.lv === "crit") ? "crit" : attn.some((a) => a.lv === "warn") ? "warn" : attn.length ? "unk" : "ok";
   $("#word").className = "word " + worst;
   $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${attn.length}건`;
   $("#facts").innerHTML = `<span><b>${reach}</b> / ${M.length}대 닿음</span><span><b>${busy}</b>대 일하는 중</span><span>레인 <b>${flow.length}</b>개 진행</span><span>오늘 착지 <b>${D.length}</b></span>`;
-  $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span></button></li>`).join("");
+  $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span>${hdText(a.hd) ? `<span class="hd ${esc(a.hd.state)}">${esc(hdText(a.hd))}</span>` : ""}</button></li>`).join("");
   $("#attn").hidden = !attn.length;
+  const R = S.recent_acts || [];
+  $("#acts").innerHTML = R.length ? R.map((a) => `<li><details data-k="${esc(actKey(a))}" ${V.acts.has(actKey(a)) ? "open" : ""}><summary><span class="el">${esc(hm(new Date(a.at)))}</span><span class="mono">${esc(a.by)}</span> · ${esc(a.action)} <span class="mono">${esc(a.target)}</span></summary>`
+    + `<p>왜: ${esc(a.why || "-")} · 결과: ${esc(a.result || "-")}</p><p>되돌리기: <code>${esc(a.undo || "없음")}</code></p></details></li>`).join("")
+    : `<li><p class="empty">일지에 최근 24시간 조치가 없습니다.</p></li>`;
 
   const cnt = { all:M.length, busy, idle:M.filter((x) => !x.busy && x.lvl === "ok").length, attn:M.filter((x) => x.lvl !== "ok").length };
   $("#filt").innerHTML = [["all","전체"],["busy","일하는"],["idle","쉬는"],["attn","봐야 할"]].map(([k, t]) => `<button data-f="${k}" aria-pressed="${V.filt === k}">${t}<b>${cnt[k]}</b></button>`).join("");
@@ -394,7 +419,7 @@ function render() {
     : `<p class="sub">모름 — ${esc(nas.why || "까닭 모름")}</p>`;
 }
 
-$("#foot").textContent = `봐야 할 것에 오르는 기준: SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않는 기계 · 막힌 레인. CPU는 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 막대 색으로만 보입니다(${C.cpu_warn_pct}% 넘음). 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 읽기만 하는 화면 — 손잡이는 hc-fill knob.`;
+$("#foot").textContent = `봐야 할 것 = hc-fill advise의 손댈 것 + 기계 항목(SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않음 · 수치 모름). 줄 끝 꼬리는 처리 상태(기록에 있는 것만): SSD는 그 기계 hc-sweep이 정리, 메모리 낮은 기계에는 대기열이 새 레인을 안 보냄, 나머지는 운영 에이전트나 사람. CPU는 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 막대 색으로만 보입니다(${C.cpu_warn_pct}% 넘음). 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 읽기만 하는 화면 — 손잡이는 hc-fill knob.`;
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.f) { V.filt = t.dataset.f; put("hb.filt", V.filt); }

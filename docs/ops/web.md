@@ -11,12 +11,14 @@
 - 화면은 [상태 한 장](state.md)(`hc-fill state --json`)을 그대로 그린다 — 같은 사실, 새 판정 없음. `GET /api/state`는 이 실행 파일의 `state --json` 출력 그대로다(요청마다 새로 띄워 손잡이·설정을 그때 읽는다, 보는 사람이 여럿이어도 3초 안에는 한 번만).
 - 화면은 2판(2026-11-30 ht-board-fix — 사용자 「디자인도 좀더 사용성에 맞게 보드 변경」 → 시안 승인 「이 2판대로 바꾸기 (추천)」. 1판은 카드가 커서 13대를 보려면 스크롤이 길고, 쉬는 기계가 일하는 기계와 같은 자리를 차지하고, 끝난 레인이 표를 채웠다):
   - **한 줄 판정**: 「모두 정상」/「봐야 할 것 n건」(가장 나쁜 등급 색) + 닿은 기계 · 일하는 기계(`work`가 있는 기계) · 진행 레인(아래 흐름과 같은 수) · 오늘 착지(`landed_today`).
-  - **봐야 할 것**: 한 줄에 하나(위험 → 주의 → 모름) — 기계 문턱(SSD·메모리)·닿지 않는 기계·격리·못 잰 수치·막힌 레인(`lanes[].kind` `blocked`)·상태 한 장 `notable`. CPU는 올리지 않는다(일하는 기계는 원래 높다 — 막대 색만, 손잡이 `web_cpu_warn_pct`). 누르면 그 기계 줄을 펴고 그리로(레인이면 흐름의 그 줄).
+  - **봐야 할 것**: 상태 한 장 `attention[]` 그대로, 한 줄에 하나(위험 → 주의 → 모름 — 차례도 서버) — 지금 손댈 것(`hc-fill advise` 항목 그대로)과 기계 항목(SSD·메모리 문턱·대기열 밖 기계 닿지 않음·못 잰 수치). 화면에서 따로 재지 않는다([자동 처리](auto-handle.md), 2026-11-30 ht-auto-handle — 전에는 화면 JS가 문턱·막힌 레인을 따로 재 advise와 다른 목록이었다).
+    줄마다 둘째 줄에 처리 상태 꼬리(`handling` — 「자동 처리 중 · …」·「처리됨 n분 전 · …」·「사람이 정해야 함」, 기록 없으면 없음). 기계 줄의 등·SSD·메모리 막대 색도 그 기계 몫의 `attention[]` 등급이다. CPU는 올리지 않는다(일하는 기계는 원래 높다 — 막대 색만, 손잡이 `web_cpu_warn_pct`). 누르면 그 기계 줄을 펴고 그리로(레인이면 흐름의 그 줄).
   - **기계 표**: 한 줄에 한 대 — 등(일함·쉼·주의·위험·모름)·이름·자리(또는 「레인 없음」)·짧은 칩 / 지금 하는 일 첫째(+n) / 걸린 시간 / CPU·메모리 남음·SSD 남음(눈금 막대 + 숫자) / 가동. 줄을 누르면 펼침(하는 일 전부·자원 전체 숫자·사양·자리·잰 때·칩 까닭).
     거르기(전체·일하는·쉬는·봐야 할 — 수 함께)와 정렬(봐야 할 순 기본·이름·SSD 적은 순·메모리 적은 순)은 그 브라우저에 기억한다(localStorage — 못 쓰면 기억만 안 함). 5초 갱신에 펼친 줄·거르기·정렬·단계·스크롤은 그대로.
   - **레인 흐름**: 단계 다섯(대기 → 작업 → 감사 → 병합 → 오늘 착지)의 수와 진행 중 레인(막힌 레인 맨 위·붉게). 단계는 상태 한 장 `lanes[].kind`로 가른다(단계 글의 낱말로 가르지 않는다 — 막힘·모름은 작업 칸). 대기 수에는 아직 안 뜬 대기열 줄(`queue.counts.wait`)도 든다.
     진행 중 = 끝나지 않았고(`kind` ≠ `done`) 터미널이 살아 있거나(`open`) 대기열이 세운 기다림(`wait`)이 있는 것, 또는 막힘. 나머지(끝난 줄, 터미널 없이 「제출됨(줄에서 빠짐)」·「완료」에 멈춘 줄)는 접혀 있고 「끝난 레인 n줄 보기」로만 편다(1판은 휴대폰에서 쪽 높이 6897px·71줄).
   - **병합기·도구 판·NAS**: 옆 칸 한 상자 세 절.
+  - **최근 자동 조치**: 옆 칸 둘째 상자 — 운영 일지 마지막 8줄(`recent_acts[]`: 시각·누가·무엇·대상), 누르면 왜·결과·되돌리는 명령(펼친 줄은 갱신 때 그대로). 읽기만 — 조치 단추는 없다.
   - 단위: 메모리·NAS는 2진(1024³ — 16GiB 기계가 「16GB」, NAS는 DSM 화면과 같게), SSD는 10진(macOS 표시와 같음). 1판은 모두 10진이라 16GB 기계가 「17GB」, NAS 「827GB / 2.20TB」(DSM 770GB / 2TB)였다.
 - 폰(760px 아래)에서는 기계 한 대가 세 줄(이름·걸린 시간 / 하는 일 / 작은 막대 셋), 가로 넘침 없음.
   실측(2026-11-30 지휘 맥 실제 `/api/state` 15대, headless Chrome): 1440×900에서 기계 표 744px(쪽 1110px), 390 폭에서 가로 넘침 0(scrollWidth 390).
@@ -42,7 +44,8 @@
     `Win32_OperatingSystem`의 LastBootUpTime(가동)·TotalVisibleMemorySize·FreePhysicalMemory(메모리), `Win32_Processor` LoadPercentage 평균(CPU), 홈 드라이브 `Win32_LogicalDisk`의 Size·FreeSpace(볼륨).
     조각은 따옴표가 바뀌지 않게 `-EncodedCommand`(UTF-16LE base64)로 넘기고, 숫자는 InvariantCulture. 부하(load)는 Windows에 없어 모름.
   - 못 재면 수치는 모름이고 까닭(`machines[].sys_why` — 「재기 실패(hc exec 종료 n)」·「sh 없음 — PowerShell로도 못 잼(종료 n)」 등)을 카드에 보인다.
-- 기록은 `load.tsv` 끝 일곱 칸(잰 때 포함). 이번에 못 재면 지난 값과 그 잰 때가 그대로 남는다 — 화면은 잰 때를 같이 보여 묵은 값을 지금 값처럼 보이지 않는다.
+- 같은 sh 조각 끝에 그 기계 hc-sweep의 SSD 처리 한 줄(`<상태>/hc-sweep/disk-act` — 있으면 `sweepact <초> <auto|done|human> <글>`)을 싣는다 — `attention[]` SSD 항목의 처리 상태([자동 처리](auto-handle.md)). 새 호출 없음.
+- 기록은 `load.tsv` 끝 여덟 칸(잰 때·hc-sweep 처리 한 줄 포함). 이번에 못 재면 지난 값과 그 잰 때가 그대로 남는다 — 화면은 잰 때를 같이 보여 묵은 값을 지금 값처럼 보이지 않는다.
   대기열 밖 기계 줄은 자리·바쁨·검증·빈 자리 칸이 모름(「-」·0)이고, 까닭 칸은 마지막 재기 시도의 못 잰 까닭, 치우침 보낸 때 칸은 마지막 재기 시도 때다(`loadNoQueueRows`).
   끊긴 기계 줄은 마지막 잰 때·시도 때부터 하루 동안 남고 그 뒤 빠진다(hc 등록에서 지운 기계가 영원히 남지 않게).
 
@@ -85,9 +88,9 @@
 |---|---|---|
 | `web_port` | 8780 | 듣는 포트. 0이면 바퀴가 안 띄운다(떠 있는 것은 그대로 — 끄려면 아래) |
 | `web_deny` | `-` | 막을 Tailscale 기계 이름(쉼표) |
-| `web_ssd_crit_pct` · `web_ssd_crit_gb` | 10 · 25 | SSD 남은 공간이 이 % 아래거나 이 GB 아래면 빨강 |
-| `web_ssd_warn_pct` | 15 | SSD 남은 공간이 이 % 아래면 노랑 |
-| `web_mem_warn_pct` | 8 | 메모리 남은 것이 이 % 아래면 노랑 |
+| `web_ssd_crit_pct` · `web_ssd_crit_gb` | 10 · 25 | SSD 남은 공간이 이 % 아래거나 이 GB 아래면 빨강(위험) — 화면·`attention[]`·그 기계 hc-sweep(정리 뒤에도 위험이면 `hc-disk-low`)이 같은 값 |
+| `web_ssd_warn_pct` | 15 | SSD 남은 공간이 이 % 아래면 노랑(주의) — 주의·위험이면 그 기계 hc-sweep이 있는 정리를 차례로 |
+| `web_mem_warn_pct` | 8 | 메모리 남은 것이 이 % 아래면 노랑 — 대기열이 그 기계에 새 레인·감사를 안 띄움(0이면 끔) |
 | `web_cpu_warn_pct` | 85 | CPU 막대가 이 %를 넘으면 노랑(봐야 할 것에는 안 올림) |
 | `host_only` | `-` | 바탕 운영체제만 있는 기계(쉼표) — 상태 한 장 `machines[]`·요약 수·봐야 할 것에 없고 수치 조각(PowerShell 포함)도 안 부른다. 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」. 개인 기계 이름은 개인 `knobs.tsv`에 |
 
@@ -102,6 +105,7 @@
 
 - `cmd/hc-fill/web_test.go`: 재기 조각(이 기계 실제 sh·가짜 리눅스 `/proc`), `load.tsv` 칸 왕복, 접근(127.0.0.1 통과·`web_deny`·whois 실패 403·GET 말고 405), 화면 바깥 자원 없음·테마·문턱 박기, `/api/state` = `state --json`, 하는 일 고르기, 상태 한 장 싣기.
   2판(ht-board-fix): macOS CPU iostat 꼴(`TestSysSnipMacCPU`), 며칠 전 끝난 레인이 숨음(`TestStateOldDoneHidden`), 단계 종류(`TestStKind`), 오늘 착지(`TestLandedOn`), 화면 꼴(`TestWebPageV2`), 단위(`TestSysNoteUnits`), `host_only`(`TestHostOnly`).
+  자동 처리(ht-auto-handle): `cmd/hc-fill/attn_test.go`(`attention[]` = advise + 기계 항목·hc-sweep 한 줄·화면이 따로 안 잼) — 나머지는 [자동 처리](auto-handle.md) 「시험」.
   대기열 밖 기계(`TestSysMeasureNoQueue` — sh 조각·sh 없음이면 PowerShell(CRLF 출력 여섯 값)·PowerShell 실패는 모름 + 까닭·그 밖 실패는 PowerShell 안 부름·인코딩 왕복, `TestStateNoQueueMachines` — 설정에 없는 hc 기계 카드·수치·끊김·Windows 까닭·지문과 advise 밖·시도 간격), 짧은 칩(`TestMachAdjTagsShort`).
 - `internal/hcjson/nosh_test.go`: sh 없음 판정(herdr-sync와 같이 쓴다).
 - `cmd/hc-sweep/nasusage_test.go`: NAS 사용량 한 장(할당량 지킴 뒤 크기·지움·올림), 목록 실패·미리 보기는 안 씀.

@@ -200,6 +200,27 @@
 | `landed_today[].project` | 프로젝트(대기열 줄로 — 모르면 빈 값) |
 | `landed_today[].at` | 착지한 때(RFC3339 — 병합기 일지 끝 시각 또는 착지 사건 시각) |
 | `notable` | 눈에 띄는 것 — 지금 손댈 것(`hc-fill advise`)의 요약 한 줄씩 |
+| `attention` | 봐야 할 것 한 목록([자동 처리](auto-handle.md)) — 지금 손댈 것(`hc-fill advise`가 낸 그 항목 그대로) + 기계 항목(SSD 낮음·메모리 낮음·대기열 밖 기계 닿지 않음·수치 모름). 위험 → 주의 → 모름 차례. 지문에 안 든다(손댈 것은 `notable`로 이미 든다) |
+| `attention[].key` | 열쇠 — 손댈 것은 그 열쇠 그대로, 기계 항목은 `ssd:`·`mem:`·`down:`·`sys:<기계>` |
+| `attention[].kind` | 종류 — 손댈 것 종류(`lane-escalated` 등) 또는 `ssd`·`mem`·`down`·`sys` |
+| `attention[].level` | 등급 `crit` 위험 · `warn` 주의 · `unknown` 모름 |
+| `attention[].target` | 대상 이름(기계·레인·프로젝트, 없으면 빈 값) |
+| `attention[].target_kind` | `machine` · `lane` · `project` · 빈 값 |
+| `attention[].text` | 한 줄 글(손댈 것은 `notable` 줄과 같은 글) |
+| `attention[].at` | 근거 시각 — 기계 항목은 수치를 잰 때, 손댈 것은 이 상태 한 장의 때 |
+| `attention[].handling` | 처리 상태 — 기록에서만 채운다(없으면 `none`) |
+| `attention[].handling.state` | `auto` 누가 하는 중 · `done` 무엇을 했나 · `human` 사람이 정한다 · `none` 기록 없음 |
+| `attention[].handling.by` | 누가(`hc-sweep`·`hc-fill 대기열`·`운영 에이전트 <실행 ID>`·일지의 부른 주소) |
+| `attention[].handling.what` | 무엇을·까닭 한 줄 |
+| `attention[].handling.at` | 언제(RFC3339), 모르면 `null` |
+| `recent_acts` | 운영 일지 마지막 8줄(늦은 것 먼저 — 웹 상황판 「최근 자동 조치」), 일지를 못 읽으면 `[]`. 지문에 안 든다 |
+| `recent_acts[].at` | 시각(RFC3339) |
+| `recent_acts[].by` | 누가(부른 터미널 주소 또는 「사람」·「hc-fill 스스로」) |
+| `recent_acts[].action` | 동작(knob set·nudge …) |
+| `recent_acts[].target` | 대상 |
+| `recent_acts[].why` | 왜(`--why`) |
+| `recent_acts[].result` | 결과 |
+| `recent_acts[].undo` | 되돌리는 명령 |
 | `hidden` | 기본 출력이 숨긴 개수, `--all`이면 `null` |
 | `hidden.lanes` | 숨긴 끝난 레인(더 할 일 없음, 끝난 지 `state_done`분 넘음) 수 |
 | `hidden.watch` | 숨긴 안 도는 지휘 감시 흔적 수 |

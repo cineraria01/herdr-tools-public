@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
+
+	"herdr-tools/internal/toolcfg"
 )
 
 // oldLocal: 이 기계의 옛(기본) 이름
@@ -20,8 +23,9 @@ const oldLocal = "맥"
 var LOCAL = oldLocal
 
 // localName: conf/hc-fill.tsv의 첫 local 줄 값(hc-fill과 같은 줄). 파일·줄·값이 없으면 「맥」. 못 읽음·값이 한 낱말이 아님·기록 칸을
-// 깨는 글자(= :)·hc machine ls의 다른 기계와 같은 이름은 오류(모름 — 두 기계를 한 이름으로 적지 않게)
-func localName(conf string, machines []string) (string, error) {
+// 깨는 글자(= :)는 오류(모름). local이 hc machine ls의 다른 기계면 제어 기계(대기열)가 따로 있는 것이라(ht-ctl-self, 2026-11-30)
+// 이 기계 이름은 공용 toolcfg.Self(HC_LANE_MACHINE → ts()의 Tailscale 이름)로 구하고, 그것도 모르면 오류(두 기계를 한 이름으로 적지 않게)
+func localName(conf string, machines []string, ts func() string) (string, error) {
 	p := conf + "/hc-fill.tsv"
 	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -41,12 +45,13 @@ func localName(conf string, machines []string) (string, error) {
 		if len(f) > 2 || strings.ContainsAny(f[1], "=:") {
 			return "", fmt.Errorf("이 기계 이름이 틀렸다 (%s의 local 줄 — 한 낱말, = : 없이): %s", p, strings.Join(f[1:], " "))
 		}
-		for _, m := range machines {
-			if m == f[1] {
-				return "", fmt.Errorf("이 기계 이름 %s가 hc machine ls의 다른 기계 이름과 같다 (%s의 local 줄)", m, p)
-			}
+		if !slices.Contains(machines, f[1]) {
+			return f[1], nil
 		}
-		return f[1], nil
+		if n := toolcfg.Self(f[1], machines, nil, ts); n != "" {
+			return n, nil
+		}
+		return "", fmt.Errorf("local 줄 %s는 hc machine ls의 다른 기계(제어 기계)인데 이 기계 이름을 모른다 (%s — HC_LANE_MACHINE·Tailscale 이름이 없거나 다른 기계 이름과 같다)", f[1], p)
 	}
 	return oldLocal, nil
 }
@@ -69,7 +74,7 @@ func localSpec(s string) string {
 
 // mustLocal: localName(개인 설정 폴더 CONF) — 모르면 아무것도 쓰지 않고 종료 1
 func mustLocal(machines []string) string {
-	n, err := localName(CONF, machines)
+	n, err := localName(CONF, machines, toolcfg.TailscaleSelf)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "herdr-sync: %v — 모름, 아무것도 쓰지 않음\n", err)
 		os.Exit(1)

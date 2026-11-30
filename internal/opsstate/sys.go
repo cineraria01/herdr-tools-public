@@ -19,7 +19,9 @@ type Sys struct {
 	DiskFree   *int64     `json:"disk_free"`
 	MeasuredAt *time.Time `json:"measured_at"`
 	SysWhy     string     `json:"sys_why"` // 수치를 모르는 까닭(재서 일부만 모르면 빈 값)
-	Work       []Work     `json:"work"`    // hc ls를 못 읽었으면 null
+	// SweepAct: 그 기계 hc-sweep이 남긴 SSD 처리 한 줄(수치와 같은 조각이 읽음 — attention.go SweepAct가 풀어 attention[]의 handling으로). json 칸 아님
+	SweepAct string `json:"-"`
+	Work     []Work `json:"work"` // hc ls를 못 읽었으면 null
 }
 
 // Work: 그 기계의 이름 붙은 에이전트 터미널 하나 — 대기열 레인·감사·병합 검증·그 밖(루프·지휘·손 레인)

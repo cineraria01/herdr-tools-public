@@ -82,10 +82,12 @@ var Defs = []Def{
 	{Name: "web_port", Tool: "hc-fill", Default: "8780", Min: 0, Max: 65535, Unit: "포트", Desc: "hc-fill web 포트 — 127.0.0.1과 이 기계 Tailscale IPv4에서 듣는다. 대기열 바퀴가 지킴이로 늘 띄운다(0이면 안 띄움)"},
 	{Name: "web_deny", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web을 못 보게 막을 Tailscale 기계 이름(쉼표, - = 없음 — tailscale whois로 보고 403, whois를 못 하면 127.0.0.1 밖은 모두 403)"},
 	{Name: "host_only", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "바탕 운영체제만 있는 기계 — 상황판에 안 보이고 수치도 재지 않는다(쉼표, - = 없음). 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」"},
-	{Name: "web_ssd_crit_pct", Tool: "hc-fill", Default: "10", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 빨강(위험)"},
-	{Name: "web_ssd_crit_gb", Tool: "hc-fill", Default: "25", Min: 0, Max: 100000, Unit: "GB", Desc: "웹 상황판: SSD 남은 공간이 이 GB 아래면 빨강(위험)"},
-	{Name: "web_ssd_warn_pct", Tool: "hc-fill", Default: "15", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: SSD 남은 공간이 이 % 아래면 노랑(주의)"},
-	{Name: "web_mem_warn_pct", Tool: "hc-fill", Default: "8", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: 메모리 남은 것이 이 % 아래면 노랑(주의)"},
+	// SSD·메모리 문턱은 화면·hc-sweep SSD 정리·대기열 메모리 낮음이 함께 쓰는 정본 하나(2026-11-30 ht-auto-handle, docs/ops/auto-handle.md) —
+	// SSD 셋은 기계마다 hc-sweep이 읽어 원격 참조에도 싣는다(Remote). 모두 0이면 SSD 낮음 판정·자동 정리가 꺼진다
+	{Name: "web_ssd_crit_pct", Tool: "hc-fill", Default: "10", Min: 0, Max: 100, Unit: "%", Remote: true, Desc: "SSD 남은 공간이 이 % 아래면 위험(빨강) — 화면·attention·hc-sweep 정리 뒤 hc-disk-low(0이면 이 문턱 끔)"},
+	{Name: "web_ssd_crit_gb", Tool: "hc-fill", Default: "25", Min: 0, Max: 100000, Unit: "GB", Remote: true, Desc: "SSD 남은 공간이 이 GB 아래면 위험(빨강) — web_ssd_crit_pct와 같은 쓰임(0이면 이 문턱 끔)"},
+	{Name: "web_ssd_warn_pct", Tool: "hc-fill", Default: "15", Min: 0, Max: 100, Unit: "%", Remote: true, Desc: "SSD 남은 공간이 이 % 아래면 주의(노랑) — 주의·위험이면 그 기계 hc-sweep이 있는 정리를 차례로 돌림(0이면 이 문턱 끔)"},
+	{Name: "web_mem_warn_pct", Tool: "hc-fill", Default: "8", Min: 0, Max: 100, Unit: "%", Desc: "메모리 남은 것이 이 % 아래면 주의(노랑) — 대기열이 그 기계에 새 레인·감사를 안 띄움(0이면 끔)"},
 	{Name: "web_cpu_warn_pct", Tool: "hc-fill", Default: "85", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: CPU 사용률이 이 %를 넘으면 노랑(주의)"},
 	{Name: "state_done", Tool: "hc-fill", Default: "60", Min: 0, Max: 10080, Unit: "분", Desc: "상태 한 장 기본 출력이 끝난 레인(착지·끝남)을 남기는 시간 — 넘으면 개수 한 줄(--all은 전체)"},
 	// 지금 손댈 것(2026-11-24 ops-advise, docs/ops/advise.md). 풀 수 있는 대기·사슬의 문턱은 놀고 있음 알림과 같은 idle

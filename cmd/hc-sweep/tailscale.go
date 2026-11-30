@@ -8,7 +8,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -16,12 +15,10 @@ import (
 	"time"
 
 	"herdr-tools/internal/atomic"
+	"herdr-tools/internal/toolcfg"
 )
 
-// tsCands: PATH에 없을 때 볼 자리(앱 묶음·Homebrew·tailscaled 깔린 곳)
-var tsCands = []string{"/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"}
-
-// tsFind: CLI 경로. HC_SWEEP_TAILSCALE가 off면 점검 안 함, 다른 값이면 그 경로(시험·별난 자리)
+// tsFind: CLI 경로. HC_SWEEP_TAILSCALE가 off면 점검 안 함, 다른 값이면 그 경로(시험·별난 자리), 없으면 공용 toolcfg.TailscaleCLI
 func tsFind() string {
 	switch v := os.Getenv("HC_SWEEP_TAILSCALE"); v {
 	case "off":
@@ -30,15 +27,7 @@ func tsFind() string {
 	default:
 		return v
 	}
-	if p, err := exec.LookPath("tailscale"); err == nil {
-		return p
-	}
-	for _, p := range tsCands {
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
-			return p
-		}
-	}
-	return ""
+	return toolcfg.TailscaleCLI()
 }
 
 var (

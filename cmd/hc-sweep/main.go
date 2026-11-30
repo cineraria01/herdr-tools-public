@@ -398,19 +398,21 @@ func sweepMain(args []string) int {
 		defer lk.Close()
 	}
 	if *backlog > 0 { // 쓸기 바퀴와 따로 — 지휘가 기계마다 dry-run을 보고 돌린다(docs/hc-sweep/job-tmp.md)
-		return backlogRun(*backlog, *dry, picked, run)
+		rc, _, _ := backlogRun(*backlog, *dry, picked, run)
+		return rc
 	}
 	// 색인·디스크 쓸기·Tailscale·건강 점검은 따로: hc ls 실패와 상관없이 돌고, 실패해도 서로·터미널·고아 쓸기를 막지 않는다
 	jobRootDir = jobRoot() // 작업별 임시 폴더(jobtmp.go): 디스크 부족 글의 크기, 닫은 터미널 것은 닫자마자, 주인 없는 것은 hc ls 뒤 바퀴가
 	sweepIndex(*dry, *minAge*60)
-	if err := diskRun(*dry, run, *only); err != nil {
+	kv := knobVals(time.Now()) // 손잡이는 쓸기마다 한 번(SSD 문턱·닫는 문턱·상주 판 점검 유예)
+	nasForce, err := diskRun(*dry, run, *only, kv)
+	if err != nil {
 		fmt.Println("디스크 쓸기 실패:", err)
 	}
 	tailscaleRun(*dry, run)
-	kv := knobVals(time.Now()) // 손잡이는 쓸기마다 한 번(닫는 문턱·상주 판 점검 유예)
 	healthRun(*dry, run, graceFrom(kv), knobMinutes(kv, "sweep_test_orphan"))
 	egoRun(*dry, run, knobMinutes(kv, "sweep_ego_idle")) // 주인 없이 남은 ego 작업 공간(ego.go)
-	defer nasSweep(*dry, run, kv)                        // NAS 단계(nas.go): 바퀴 끝에 B만 그 자리에서, A·C는 hc-sweep --nas로 띄우고 안 기다림
+	defer nasSweep(*dry, run, kv, nasForce)              // NAS 단계(nas.go): 바퀴 끝에 B만 그 자리에서, A·C는 hc-sweep --nas로 띄우고 안 기다림(SSD 낮음이면 그날 표식과 상관없이 한 번)
 	ls, err := hc("ls")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hc-sweep: hc ls 실패:", err)

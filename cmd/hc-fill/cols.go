@@ -277,6 +277,7 @@ const (
 	loDiskT = 19
 	loDiskF = 20
 	loSysAt = 21
+	loAct   = 22 // hc-sweep SSD 처리 한 줄(「<초> <auto|done|human> <글>」, 「-」 없음 — ht-auto-handle) — 옛 판 줄에는 없음
 	loNF    = 9
 
 	// 묶인 기계 pinned.tsv 「레인 줄ID 처음 본 초 까닭」(pinned.go)
