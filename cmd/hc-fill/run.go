@@ -113,6 +113,8 @@ func runRound() {
 	parkTick()
 	tickMark("reply")
 	replyTick() // 사건(EV) 뒤 — 제출한 받은편지 레인은 병합기 결과를 보고 회신한다
+	// 기다림 사슬 — 감사 통과 넘기기(stackPick의 tmap)가 --then 이름 선행을 읽는다. syncOwners보다 앞(재감사 M1)
+	chainFill(qRows())
 	tickMark("audit")
 	auditTick()
 	tickMark("lows")

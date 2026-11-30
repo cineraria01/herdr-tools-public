@@ -1,4 +1,12 @@
 #!/bin/bash
+# hclog: hc.log에 한 줄을 통째로 — bash echo는 긴 줄(부하 조각 약 2KB)을 쓰기 여러 번으로 쪼개(macOS BUFSIZ 1024) 바퀴가 기계마다
+# 동시에 부른 hc의 줄이 서로 끼었다(TestFakeHcLogWhole). mkdir 잠금, 5초 넘게 못 잡으면(잠근 채 죽은 hc) 그냥 쓴다
+hclog() {
+  local i=0
+  until mkdir "$T_LOG/hc.log.lk" 2>/dev/null || [ $i -ge 500 ]; do sleep 0.01; i=$((i + 1)); done
+  printf '%s\n' "$*" >>"$T_LOG/hc.log"
+  rmdir "$T_LOG/hc.log.lk" 2>/dev/null
+}
 case $1 in
   ls) [ -z "${HC_FAKE_LS_FAIL-}" ] || exit 3
       [ -z "${HC_FAKE_LS_SLOW-}" ] || { echo $$ >"$T_LOG/ls-slow.pid"; exec sleep "$HC_FAKE_LS_SLOW"; }   # LS_SLOW: 초만큼 답하지 않음(pid는 ls-slow.pid)
@@ -16,7 +24,7 @@ case $1 in
          *" $2 "*) echo "{\"address\":\"$2\",\"created_ms\":$c,\"cwd\":\"/\",\"name\":\"${2##*/}\",\"state\":\"live\",\"status\":null}" ;;
          *) echo "{\"address\":\"$2\",\"created_ms\":$c,\"cwd\":\"/\",\"name\":\"${HC_FAKE_GET_NAME:-${2##*/}}\",\"state\":\"live\",\"status\":{\"app\":\"claude-code\",\"state\":\"working\"}}" ;;
        esac ;;
-  exec) echo "$*" >>"$T_LOG/hc.log"; case "$*" in *"${HC_FAKE_EXEC_FAIL:-@@없음@@}"*) exit 255 ;; esac
+  exec) hclog "$@"; case "$*" in *"${HC_FAKE_EXEC_FAIL:-@@없음@@}"*) exit 255 ;; esac
         case "$*" in *"${HC_FAKE_EXEC_NO:-@@없음@@}"*) echo no; exit 255 ;; esac   # EXEC_NO: 「no」를 찍고 실패 종료(출력은 믿으면 안 됨)
         js=; while [ "$1" != -- ]; do case $1 in --on) export HC_FAKE_ON="$2" ;; --json) js=1 ;; --env) export "$2"; shift ;; esac; shift; done; shift   # HC_FAKE_ON: 가짜 hc-lane이 그 기계 몫을 고른다
         # EXEC_DOWN <기계>: 그 기계에 닿지 않음(진짜 hc의 오류 꼴 — 표준 출력 빔, 표준 오류에 오류 객체, 종료 ≠0)
@@ -28,5 +36,5 @@ case $1 in
         printf '{"code":%d,"ms":1,"signal":null,"stderr":"%s","stdout":"%s","timed_out":false,"truncated":false}\n' "$rc" "$(base64 <"$e" | tr -d '\n')" "$(base64 <"$o" | tr -d '\n')"
         rm -f "$o" "$e"; exit 0 ;;
   send) echo "$*" >>"$T_LOG/send.log"; case " ${HC_FAKE_SEND_FAIL-} " in *" $2 "*) exit 1 ;; esac ;;   # 실패시킬 주소 목록
-  *) echo "$*" >>"$T_LOG/hc.log" ;;
+  *) hclog "$@" ;;
 esac

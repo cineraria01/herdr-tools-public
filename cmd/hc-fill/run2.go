@@ -92,6 +92,22 @@ func launchRows() {
 	gcTick()
 }
 
+// chainFill <대기열 줄>: 기다림 사슬 QEDGES(레인 → 「,선행,」)와 이어 붙인 이름 THENMAP(--then 이름 → 품은 줄). 감사 줄은 뺀다
+func chainFill(rows []Row) {
+	QEDGES, THENMAP = nil, nil
+	for _, r := range rows {
+		if r.NF() == 0 || strings.HasPrefix(r.F(qAudit), "audit=") {
+			continue
+		}
+		QEDGES = append(QEDGES, Row{r.F(qName), "," + r.F(qAfter) + ","})
+		for _, n := range thenNames(r.F(qBrief)) {
+			if strings.TrimSpace(n) != "" {
+				THENMAP = append(THENMAP, Row{n, r.F(qName)})
+			}
+		}
+	}
+}
+
 // syncOwners: 쓰기 소유 실행 기록(OREC) 채움·지움·입양, 기다림 사슬(QEDGES·THENMAP), 소유 키(OWN)
 func syncOwners() {
 	bounceEndTick() // 반송의 끝(bounce.go) — 아래 쓰기 소유 풂·띄우기가 같은 바퀴에 그 장부를 읽는다
@@ -195,18 +211,7 @@ func syncOwners() {
 			ownAdd(qn, qp, t.M, t.Addr, xs, qb, qa, qo)
 		}
 	}
-	QEDGES, THENMAP = nil, nil
-	for _, r := range rows {
-		if r.NF() == 0 || !notAudit(r) {
-			continue
-		}
-		QEDGES = append(QEDGES, Row{r.F(qName), "," + r.F(qAfter) + ","})
-		for _, n := range thenNames(r.F(qBrief)) {
-			if strings.TrimSpace(n) != "" {
-				THENMAP = append(THENMAP, Row{n, r.F(qName)})
-			}
-		}
-	}
+	chainFill(rows) // 바퀴 앞(감사 단계 전)에도 채웠다 — 그 사이 다시 맞춤·PR 단계가 줄을 더했을 수 있어 다시
 	okey := false
 	if OVM != "off" {
 		for _, r := range ROWS {

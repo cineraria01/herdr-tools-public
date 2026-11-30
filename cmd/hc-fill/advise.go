@@ -332,7 +332,8 @@ func adviseRepKey(its []opsstate.Item, now time.Time, p string) string {
 	return events.AdviseRepKey + strconv.FormatInt(now.Unix(), 10) + ":" + keyTail(dash(p))
 }
 
-// keyTail: 키 글자(A-Za-z0-9_.:/-) 밖은 _
+// keyTail: hc-lane report --key가 받는 글자(A-Za-z0-9_.:/-) 밖은 _ — 넘기는 한 곳(hcLaneReportRepo)도 이것으로
+// (사람 리뷰 키 「<저장소>#<번호>」의 #이 거절됐다, 재감사 M2)
 func keyTail(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.:/-", r)) {

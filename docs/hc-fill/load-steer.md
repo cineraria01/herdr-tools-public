@@ -47,7 +47,7 @@
   |---|---|---|
   | 자리 참·레인상한·멈춤·격리·메모리 낮음·가벼운 일만(보통 레인) | 등급보다 먼저 후보에서 뺀다 — 빠진 앞 등급 대신 다음 등급. 등급이 넷이어도 앞이 다 차야 그다음으로 하나씩 넘어간다 | `TestTierFrontFullFallsBack`·`TestTierLastOnlyWhenFrontFull`·`TestTierFourSteps` |
   | 앞 등급 과부하(`tier_busy`) | 넘은 그 기계만 건너뛴다 — 중간 등급이어도 같은 등급의 다른 기계·다음 등급 차례는 그대로 | `TestTierFrontBusySkip`·`TestTierFourSteps` |
-  | 부하 여유(`seat_flex@` 켠 기계, [설정 「부하 여유」](config.md)) | 과부하 판정이 `tier_busy` 대신 그 기계의 넘침(`seat_flex_high` — 판정 함수 `busyFor` 하나를 등급·모두 바쁨이 같이 씀). 앞 등급 켠 기계가 바닥이 찼어도 한가하면 그 기계가 더 받아 뒤 등급으로 안 넘긴다 | `TestSeatFlexTierFirst`·`TestSeatFlexHotOtherCand` |
+  | 부하 여유(`seat_flex@` 켠 기계, [설정 「부하 여유」](config.md)) | 과부하 판정이 `tier_busy`(코어당 부하) 대신 그 기계의 넘침(CPU % ≥ `seat_flex_high` — 부하 평균은 `seat_flex_load`를 켤 때만, 판정 함수 `busyFor` 하나를 등급·모두 바쁨이 같이 씀). 앞 등급 켠 기계가 바닥이 찼어도 한가하면 그 기계가 더 받아 뒤 등급으로 안 넘긴다 | `TestSeatFlexTierFirst`·`TestSeatFlexHotOtherCand` |
   | 지목만(`pinned_only@`) | 지목만이 먼저 거르고(자격) 남은 후보에 등급(차례) — 지목만인 맨 뒤 기계는 앞이 모두 참이어도 일반 레인을 안 받고, 지목만을 풀면 등급대로 앞이 다 찼을 때만 받는다 | `TestTierPinnedOnly` |
   | 모두 바쁨 관문(`load_busy`) | 등급과 상관없이 모든 후보를 본다 — 하나라도 안 바쁘면 등급 차례대로 띄운다 | `TestTierAllBusyStarve` |
   | 굶음 막기(`load_starve`) | 후보가 있는 가장 앞 등급 안에서 가장 덜 바쁜 기계 하나 — 더 덜 바쁜 뒤 등급으로 건너뛰지 않는다(앞 등급이 자리 참이면 다음 등급 안에서, 한 등급뿐이면 지금처럼 모든 후보 가운데) | `TestTierAllBusyStarve` |

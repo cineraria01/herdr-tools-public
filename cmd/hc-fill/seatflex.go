@@ -16,18 +16,20 @@ import (
 // flexStale: 잰 값이 이보다 묵으면(초) 모름 — 더 받지도, 부하 높음으로 막지도 않는다(모름은 여유도 넘침도 아니다)
 const flexStale = 600
 
-// flexPerHot: 코어당 부하가 이 이상이면 넘침
-const flexPerHot = 1.0
-
 // flexSt: 한 기계의 이어짐 상태 — 한가함·넘침이 시작된 잰 때(0 = 아님), 마지막으로 본 잰 때, 마지막으로 부하 여유로 띄운 때
 type flexSt struct{ idle, hot, at, last int64 }
 
-// flexSmp: 판정에 쓰는 마지막 잰 값 — CPU %·코어당 부하·메모리 남음(바이트, 모름 -1)·잰 때(CPU 표본의 때). ok 거짓 = CPU나 코어당 부하 모름
+// flexSmp: 판정에 쓰는 마지막 잰 값 — CPU %·코어당 부하(seat_flex_load를 켰을 때만 판정에 씀, 모름 -1)·메모리 남음(바이트, 모름 -1)·
+// 잰 때 at(판정에 쓰는 값 가운데 가장 새것 — 이것이 바뀌어야 이어짐을 다시 판정)·old(가장 묵은 것 — 묵음 판정). ok 거짓 = 판정에 쓰는 값 모름
 type flexSmp struct {
-	cpu, per float64
-	memF, at int64
-	ok       bool
+	cpu, per      float64
+	memF, at, old int64
+	ok            bool
 }
+
+// flexLoadPct: 손잡이 seat_flex_load(%) — 0이면 부하 평균을 판정에 안 쓴다(기본). 리눅스 부하 평균은 디스크를 기다리는 작업(D 상태)도 세어
+// 검증이 도는 WSL이 CPU 15%에 코어당 1.39로 「넘침」이 됐다(2026-12-01) — 사용자 기준은 CPU 사용률이다
+func flexLoadPct() float64 { return float64(knobInt("seat_flex_load")) }
 
 // flexNow: 지금 초 — 시험이 가짜 시계를 끼운다
 var flexNow = nowUnix
@@ -55,7 +57,9 @@ func flexLoad() map[string]flexSt {
 	return o
 }
 
-// flexSample: 그 기계의 마지막 잰 값 — 이번 바퀴 sysTick·부하 조각이 잰 것(잰 때 = 지금), 없으면 load.tsv의 마지막 값
+// flexSample: 그 기계의 마지막 잰 값 — 이번 바퀴 sysTick·부하 조각이 잰 것(잰 때 = 지금), 없으면 load.tsv의 마지막 값.
+// CPU는 sysTick이 sysEvery(2분)마다 잰 순간 값(리눅스 /proc/stat 0.2초, macOS iostat 1초 표본)이다. 부하는 seat_flex_load를 켰을 때만 넣는다 —
+// 그때 잰 때는 둘 가운데 새것이라 부하만 새로 읽혀도 다시 판정한다(글에 찍는 값 = 판정에 쓴 값)
 func flexSample(m string, recs map[string]loadRec, now int64) flexSmp {
 	loadMu.Lock()
 	s, sok := SYSONLY[m]
@@ -71,21 +75,52 @@ func flexSample(m string, recs map[string]loadRec, now int64) flexSmp {
 	} else {
 		l = recs[m].l
 	}
-	o := flexSmp{cpu: s.CPU, per: l.Per(), memF: -1, at: s.At}
+	o := flexSmp{cpu: s.CPU, per: -1, memF: -1, at: s.At, old: s.At}
 	if s.Got && s.MemF >= 0 {
 		o.memF = s.MemF
 	}
-	o.ok = s.Got && s.CPU >= 0 && s.At > 0 && l.OK && now-l.At <= flexStale
+	o.ok = s.Got && s.CPU >= 0 && s.At > 0
+	if flexLoadPct() > 0 {
+		o.ok = o.ok && l.OK && now-l.At <= flexStale
+		if l.OK {
+			o.per, o.at, o.old = l.Per(), max(o.at, l.At), min(o.old, l.At)
+		}
+	}
 	return o
 }
 
-// flexStep: 잰 값 하나로 이어짐 상태를 민다(같은 잰 때를 또 보면 그대로 — 여러 번 불러도 같다). 한가함 = CPU < low% 그리고 코어당 < low/100,
-// 넘침 = CPU ≥ high% 또는 코어당 ≥ 1.0. 앞 잰 값과 flexStale 넘게 떨어졌으면 이어짐을 새로 센다
+// fresh: 잰 값을 판정에 써도 되나 — 알고, 가장 묵은 값이 flexStale 안
+func (s flexSmp) fresh(now int64) bool { return s.ok && now-s.old <= flexStale }
+
+// flexIs: 잰 값 하나가 한가함·넘침인가. 한가함 = CPU < seat_flex_low%, 넘침 = CPU ≥ seat_flex_high%. seat_flex_load를 켜면 한가함에
+// 「그리고 코어당 부하 < low/100」, 넘침에 「또는 코어당 부하 ≥ seat_flex_load/100」. why = 넘침 까닭 글 「CPU 93%」·「코어당 1.20」(넘침 아니면 빈 값)
+func flexIs(s flexSmp) (idle, hot bool, why string) {
+	low, high, ld := float64(knobInt("seat_flex_low")), float64(knobInt("seat_flex_high")), flexLoadPct()
+	idle = s.cpu < low && (ld <= 0 || s.per < low/100)
+	switch {
+	case s.cpu >= high:
+		why = fmt.Sprintf("CPU %.0f%%", s.cpu)
+	case ld > 0 && s.per >= ld/100:
+		why = fmt.Sprintf("코어당 %.2f", s.per)
+	}
+	return idle, why != "", why
+}
+
+// flexNote: 바퀴 로그·조정 칸에 찍는 잰 값 「CPU 6%」(seat_flex_load를 켰으면 「CPU 6%·코어당 0.14」) — 판정에 쓴 값만
+func flexNote(s flexSmp) string {
+	if flexLoadPct() > 0 {
+		return fmt.Sprintf("CPU %.0f%%·코어당 %.2f", s.cpu, s.per)
+	}
+	return fmt.Sprintf("CPU %.0f%%", s.cpu)
+}
+
+// flexStep: 잰 값 하나로 이어짐 상태를 민다(같은 잰 때를 또 보면 그대로 — 여러 번 불러도 같다). 판정은 flexIs.
+// 앞 잰 값과 flexStale 넘게 떨어졌으면 이어짐을 새로 센다
 func flexStep(st flexSt, s flexSmp) flexSt {
 	if !s.ok || s.at <= st.at {
 		return st
 	}
-	low, high := float64(knobInt("seat_flex_low")), float64(knobInt("seat_flex_high"))
+	idle, hot, _ := flexIs(s)
 	gap := st.at == 0 || s.at-st.at > flexStale
 	run := func(since int64, on bool) int64 {
 		switch {
@@ -96,8 +131,8 @@ func flexStep(st flexSt, s flexSmp) flexSt {
 		}
 		return since
 	}
-	st.idle = run(st.idle, s.cpu < low && s.per < low/100)
-	st.hot = run(st.hot, s.cpu >= high || s.per >= flexPerHot)
+	st.idle = run(st.idle, idle)
+	st.hot = run(st.hot, hot)
 	st.at = s.at
 	return st
 }
@@ -109,20 +144,20 @@ func flexLook(m string) (flexSt, flexSmp, int64) {
 	return flexStep(flexLoad()[m], s), s, now
 }
 
-// flexHot: 켠 기계의 넘침이 seat_flex_hold분 이어졌으면 까닭 「부하 높음 CPU 93%」(코어당 부하로 넘쳤으면 「부하 높음 코어당 1.20」), 아니면 빈 값.
-// 잰 값 모름·묵음은 빈 값
+// flexHot: 켠 기계의 넘침이 seat_flex_hold분 이어졌으면 까닭 「부하 높음 CPU 93%」(seat_flex_load로 넘쳤으면 「부하 높음 코어당 1.20」), 아니면 빈 값.
+// 까닭 글은 지금 잰 값의 판정(flexIs) 그대로 — 그 값이 넘침이 아니면 빈 값. 잰 값 모름·묵음은 빈 값
 func flexHot(m string) string {
 	if !flexOn(m) {
 		return ""
 	}
 	st, s, now := flexLook(m)
-	if !s.ok || now-s.at > flexStale || st.hot == 0 || now-st.hot < int64(knobInt("seat_flex_hold"))*60 {
+	if !s.fresh(now) || st.hot == 0 || now-st.hot < int64(knobInt("seat_flex_hold"))*60 {
 		return ""
 	}
-	if s.cpu >= float64(knobInt("seat_flex_high")) {
-		return fmt.Sprintf("부하 높음 CPU %.0f%%", s.cpu)
+	if _, hot, why := flexIs(s); hot {
+		return "부하 높음 " + why
 	}
-	return fmt.Sprintf("부하 높음 코어당 %.2f", s.per)
+	return ""
 }
 
 // busyFor: 지금 이 기계에 새 레인을 더 받으면 안 되나 — 등급 건너뜀(tierOrder)과 모두 바쁨 관문(loadGate)이 같이 쓰는 판정 하나.
@@ -179,7 +214,7 @@ func flexAdmit(mc Machine) bool {
 	switch {
 	case st.last > 0 && now-st.last < int64(knobInt("seat_flex_cool"))*60:
 		return false
-	case !s.ok || now-s.at > flexStale || st.idle == 0 || now-st.idle < int64(knobInt("seat_flex_hold"))*60:
+	case !s.fresh(now) || st.idle == 0 || now-st.idle < int64(knobInt("seat_flex_hold"))*60:
 		return false
 	}
 	return s.memF >= int64(seatKnob("seat_mem_gb")+seatKnob("seat_mem_reserve_gb"))*gib
@@ -195,14 +230,22 @@ func flexOffer(m string) {
 	}
 }
 
-// flexTag: 켠 기계의 조정 칸 낱말 「자리 7(바닥 5 + 부하 여유 2 · CPU 6%)」 — base는 바닥 상한 글(auto면 근거를 뒤에 붙인다)
+// flexTag: 켠 기계의 조정 칸 낱말 「자리 7(바닥 5 + 부하 여유 2 · CPU 6%)」 — base는 바닥 상한 글(auto면 근거를 뒤에 붙인다).
+// 잰 값이 판정에 쓰기엔 묵었으면 「CPU 모름(잰 값 12분 전)」(seat_flex_load를 켰으면 「CPU·부하 모름(…)」 — 둘 가운데 묵은 쪽의 때), 묵지 않았는데
+// 모르면(못 잼·켰는데 부하 없음) 「CPU 모름」·「CPU·부하 모름」
 func flexTag(mc Machine, base string) string {
 	b, _ := strconv.Atoi(base)
 	have := flexHave(mc)
 	_, s, now := flexLook(mc.Name)
 	cpu := "CPU 모름"
-	if s.ok && now-s.at <= flexStale {
-		cpu = fmt.Sprintf("CPU %.0f%%", s.cpu)
+	if flexLoadPct() > 0 {
+		cpu = "CPU·부하 모름" // 판정에 둘 다 쓴다 — 어느 쪽이 없어도 모름
+	}
+	switch {
+	case s.fresh(now):
+		cpu = flexNote(s)
+	case s.old > 0 && now-s.old > flexStale:
+		cpu += fmt.Sprintf("(잰 값 %d분 전)", (now-s.old)/60)
 	}
 	if h := flexHot(mc.Name); h != "" {
 		cpu = h
@@ -215,8 +258,9 @@ func flexTag(mc Machine, base string) string {
 }
 
 // flexEnd: 바퀴 끝(loadEnd) — 켠 기계마다 이어짐 상태를 이번 잰 값으로 밀어 seatflex.tsv에 쓰고, 판정마다 바퀴 로그 한 줄:
-// 이번 바퀴 부하 여유로 띄웠으면 「부하 여유 +1 <기계>: CPU 6%·코어당 0.14·메모리 남음 20GB — 레인 6/10」(마지막 더 받은 때 = 지금),
-// 부하 높음으로 새 레인을 안 받았으면 「부하 높음 <기계>: CPU 93%·코어당 0.40 · 3분째 — 새 레인 안 받음」. 끈 기계 줄은 지운다
+// 이번 바퀴 부하 여유로 띄웠으면 「부하 여유 +1 <기계>: CPU 6%·메모리 남음 20GB — 레인 6/10」(마지막 더 받은 때 = 지금, seat_flex_load를 켰으면
+// CPU 뒤에 「·코어당 0.14」), 부하 높음으로 새 레인을 안 받았으면 「부하 높음 <기계>: CPU 93% · 3분째 — 새 레인 안 받음」 — 숫자는 막은 판정(flexHot)이
+// 적은 까닭 글 그대로라 막을 때 본 값과 같다. 끈 기계 줄은 지운다
 func flexEnd(now time.Time) {
 	defer func() { FLEXOFFER = nil }()
 	old, recs := flexLoad(), loadRecs()
@@ -228,14 +272,13 @@ func flexEnd(now time.Time) {
 		}
 		s := flexSample(m, recs, now.Unix())
 		st := flexStep(old[m], s)
-		note := fmt.Sprintf("CPU %.0f%%·코어당 %.2f", s.cpu, s.per)
 		if k, ok := FLEXOFFER[m]; ok && cnt(NOWL, m) > k {
 			st.last = now.Unix()
 			fl, _ := strconv.Atoi(mc.LCap)
-			say("부하 여유 +1 %s: %s·메모리 남음 %.0fGB — 레인 %d/%d", m, note, float64(s.memF)/gib, lanesOn(m), flexCeil(fl))
+			say("부하 여유 +1 %s: %s·메모리 남음 %.0fGB — 레인 %d/%d", m, flexNote(s), float64(s.memF)/gib, lanesOn(m), flexCeil(fl))
 		}
-		if strings.HasPrefix(MWHY[m], "부하 높음") {
-			say("부하 높음 %s: %s · %d분째 — 새 레인 안 받음", m, note, (now.Unix()-st.hot)/60)
+		if why, ok := strings.CutPrefix(MWHY[m], "부하 높음 "); ok {
+			say("부하 높음 %s: %s · %d분째 — 새 레인 안 받음", m, why, (now.Unix()-st.hot)/60)
 		}
 		b.WriteString(Row(nil).Set(sfMach, m).Set(sfIdle, strconv.FormatInt(st.idle, 10)).Set(sfHot, strconv.FormatInt(st.hot, 10)).
 			Set(sfAt, strconv.FormatInt(st.at, 10)).Set(sfLast, strconv.FormatInt(st.last, 10)).Line() + "\n")

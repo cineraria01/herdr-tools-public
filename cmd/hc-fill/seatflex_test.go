@@ -3,8 +3,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -137,7 +139,7 @@ func TestSeatFlexAdmitCoolCeil(t *testing.T) {
 	step(0, true, 0) // 첫 한가함
 	step(2, true, 0) // 2분만 이어짐
 	step(3, false, 1)
-	if !strings.Contains(log, "부하 여유 +1 here: CPU 5%·코어당 0.10·메모리 남음 20GB — 레인 5/8") {
+	if !strings.Contains(log, "부하 여유 +1 here: CPU 5%·메모리 남음 20GB — 레인 5/8") {
 		t.Fatalf("바퀴 로그에 더 받기 줄 없음:\n%s", log)
 	}
 	countSeats()
@@ -158,19 +160,21 @@ func TestSeatFlexAdmitCoolCeil(t *testing.T) {
 	}
 }
 
-// ③ CPU 60%(한가함 아님)·코어당 0.6·메모리 남음 문턱 아래·잰 값 없음·묵음(10분 넘음) → 바닥을 안 넘는다
+// ③ CPU 60%(한가함 아님)·CPU 50%(문턱 경계)·코어당 0.6(seat_flex_load 켬)·메모리 남음 문턱 아래·잰 값 없음·묵음(10분 넘음) → 바닥을 안 넘는다
 func TestSeatFlexNotIdle(t *testing.T) {
 	for _, c := range []struct {
 		name   string
+		knobs  []string
 		sample func(s *sfT)
 	}{
-		{"CPU 60%", func(s *sfT) { s.measure("here", 60, 0.1, 20) }},
-		{"코어당 0.6", func(s *sfT) { s.measure("here", 5, 0.6, 20) }},
-		{"메모리 남음 7GB(문턱 4+4)", func(s *sfT) { s.measure("here", 5, 0.1, 7) }},
-		{"잰 값 없음", func(s *sfT) { s.load("here", 0.1) }},
+		{"CPU 60%", nil, func(s *sfT) { s.measure("here", 60, 0.1, 20) }},
+		{"CPU 50%(low 50 — 아래가 아님)", nil, func(s *sfT) { s.measure("here", 50, 0.1, 20) }},
+		{"코어당 0.6(seat_flex_load 100)", []string{"seat_flex_load=100"}, func(s *sfT) { s.measure("here", 5, 0.6, 20) }},
+		{"메모리 남음 7GB(문턱 4+4)", nil, func(s *sfT) { s.measure("here", 5, 0.1, 7) }},
+		{"잰 값 없음", nil, func(s *sfT) { s.load("here", 0.1) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := sfSetup(t, "5", "4", []string{"seat_flex@here=1"})
+			s := sfSetup(t, "5", "4", append([]string{"seat_flex@here=1"}, c.knobs...))
 			sfLanes(s, 4)
 			sfWaits(s, 2)
 			for i := 0; i <= 10; i += 2 {
@@ -217,7 +221,12 @@ func TestSeatFlexHotGate(t *testing.T) {
 	PADDED = time.Now().Format("2006-01-02T15:04") // 막 넣은 줄
 	before := strings.Join(s.q, "\n")
 	got, out := s.turn()
-	if len(got) != 0 || MWHY["here"] != "부하 높음 CPU 93%" || !strings.Contains(out, "부하 높음 here: CPU 93%·코어당 0.40 · 3분째 — 새 레인 안 받음") {
+	for _, l := range strings.Split(out, "\n") { // go test -run TestSeatFlexHotGate -v 로 바퀴 로그를 본다
+		if strings.HasPrefix(l, "부하 ") || strings.Contains(l, "띄울 ") || strings.Contains(l, "모두 바쁨") {
+			t.Logf("CPU 93%% 3분 | %s", l)
+		}
+	}
+	if len(got) != 0 || MWHY["here"] != "부하 높음 CPU 93%" || !strings.Contains(out, "부하 높음 here: CPU 93% · 3분째 — 새 레인 안 받음") {
 		t.Fatalf("3분 넘침: 놓임 %v 까닭 %q\n%s", got, MWHY["here"], out)
 	}
 	if after := strings.Join(s.q, "\n"); after != before {
@@ -342,6 +351,211 @@ func TestSeatFlexTierFirst(t *testing.T) {
 	if got, _ := s.turn(); len(got) != 1 || strings.Join(NOW, ",") != "here" {
 		t.Fatalf("한가한 앞 등급 here가 더 받아야: %v NOW %v", got, NOW)
 	}
+}
+
+// sfBusyB: here(바닥 4에 레인 lanes개) + 자리 찬 b(1/1) — here가 넘치면 남은 후보가 모두 바쁨 관문을 탄다(막 넣은 줄이라 기다림)
+func sfBusyB(t *testing.T, lanes int, knobs ...string) *sfT {
+	s := sfSetup(t, "5", "4", append([]string{"seat_flex@here=1"}, knobs...), "machine b 1 1", "repo p b /r/b")
+	CONN = []string{"b"}
+	sfLanes(s, lanes)
+	s.q = append(s.q, swRow("bl", s.d+"/brief.md", "-", "up", "b", "b/bl", "normal", "auto", "q-bl"))
+	TERMS = append(TERMS, Term{"b", "b/bl", "claude-code", "bl", "working", "/r/b.wt/bl"})
+	PADDED = time.Now().Format("2006-01-02T15:04")
+	return s
+}
+
+// ⑩ ht-seat-flex-cpu: 판정은 CPU — 검증이 도는 WSL처럼 CPU 15%·코어당 1.4가 10분 이어져도 넘침이 아니다(바닥 아래면 받고, 바닥이 찼으면 한가함대로
+// 하나 더). 손잡이 seat_flex_load 100이면 옛 판정처럼 넘침 「부하 높음 코어당 1.40」
+func TestSeatFlexCPUNotLoadAvg(t *testing.T) {
+	ten := func(s *sfT) {
+		for i := 0; i <= 10; i++ {
+			s.at(i)
+			if i%2 == 0 {
+				s.measure("here", 15, 1.4, 20)
+			} else {
+				s.load("here", 1.4)
+			}
+			if i < 10 {
+				s.turn()
+			}
+		}
+	}
+	keep := func(name, out string) { // go test -run TestSeatFlexCPUNotLoadAvg -v 로 바퀴 로그를 본다
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "부하 ") || strings.Contains(l, "띄울 ") || strings.Contains(l, "모두 바쁨") {
+				t.Logf("%s | %s", name, l)
+			}
+		}
+	}
+	s := sfBusyB(t, 1)
+	ten(s)
+	sfWaits(s, 1)
+	got, out := s.turn()
+	keep("CPU 15%·코어당 1.4 · 레인 1/바닥 4", out)
+	if len(got) != 1 || MWHY["here"] != "" {
+		t.Fatalf("CPU 15%%·코어당 1.4 10분 → 넘침 아님(받아야): 놓임 %v 까닭 %q\n%s", got, MWHY["here"], out)
+	}
+	s = sfBusyB(t, 4) // 바닥 4 찼음 → 한가함(CPU 15 < 50) 3분 이어짐 → 하나 더
+	ten(s)
+	sfWaits(s, 1)
+	got, out = s.turn()
+	keep("CPU 15%·코어당 1.4 · 바닥 4 찼음", out)
+	if len(got) != 1 || !strings.Contains(out, "부하 여유 +1 here: CPU 15%·메모리 남음 20GB — 레인 5/8") {
+		t.Fatalf("바닥 찬 채 CPU 15%% → 하나 더: 놓임 %v\n%s", got, out)
+	}
+	s = sfBusyB(t, 1, "seat_flex_load=100")
+	ten(s)
+	sfWaits(s, 1)
+	got, out = s.turn()
+	keep("seat_flex_load 100", out)
+	if len(got) != 0 || MWHY["here"] != "부하 높음 코어당 1.40" || !strings.Contains(out, "부하 높음 here: 코어당 1.40 · 10분째 — 새 레인 안 받음") {
+		t.Fatalf("seat_flex_load 100 → 옛 판정처럼 넘침: 놓임 %v 까닭 %q\n%s", got, MWHY["here"], out)
+	}
+}
+
+// ⑪ 문턱 경계: CPU 89%가 3분 → 넘침 아님, 90%(= high) → 넘침. CPU 49%·40%(코어당 0.2) → 한가함(low 50 아래) → 바닥 찬 채 하나 더
+func TestSeatFlexEdges(t *testing.T) {
+	for _, c := range []struct {
+		cpu   float64
+		lanes int
+		want  int
+	}{{89, 1, 1}, {90, 1, 0}, {49, 4, 1}, {40, 4, 1}} {
+		s := sfBusyB(t, c.lanes)
+		for _, i := range []int{0, 2} {
+			s.at(i)
+			s.measure("here", c.cpu, 0.2, 20)
+			s.turn()
+		}
+		sfWaits(s, 1)
+		s.at(3)
+		s.load("here", 0.2)
+		if got, out := s.turn(); len(got) != c.want {
+			t.Fatalf("CPU %.0f%% 3분(레인 %d): 놓임 %v, 바람 %d개 까닭 %q\n%s", c.cpu, c.lanes, got, c.want, MWHY["here"], out)
+		}
+	}
+}
+
+// ⑫ 잰 때가 다름: CPU는 2분마다·부하는 바퀴마다. seat_flex_load를 켜면 부하만 새로 읽혀도 다시 판정한다 — 코어당 1.4로 넘침이 시작된 뒤 부하만
+// 0.54로 내려가면 넘침이 풀린다(옛 판정은 CPU 표본 때만 다시 판정해 「부하 높음 코어당 0.54」로 막았다). 1.4가 이어지면 글에 판정에 쓴 1.40 그대로
+func TestSeatFlexSampleTimes(t *testing.T) {
+	for _, c := range []struct {
+		per  float64
+		want int
+		why  string
+	}{{0.54, 1, ""}, {1.4, 0, "부하 높음 코어당 1.40"}} {
+		s := sfBusyB(t, 1, "seat_flex_load=100")
+		s.at(0)
+		s.measure("here", 15, 1.4, 20)
+		s.turn()
+		var got []string
+		var out string
+		for _, i := range []int{1, 2, 3} {
+			if i == 3 {
+				sfWaits(s, 1)
+			}
+			s.at(i)
+			s.load("here", c.per)
+			got, out = s.turn()
+		}
+		if len(got) != c.want || MWHY["here"] != c.why {
+			t.Fatalf("부하만 %.2f: 놓임 %v 까닭 %q\n%s", c.per, got, MWHY["here"], out)
+		}
+		if c.why != "" && !strings.Contains(out, "부하 높음 here: 코어당 1.40 · 3분째 — 새 레인 안 받음") {
+			t.Fatalf("글에 판정에 쓴 값이 아님:\n%s", out)
+		}
+	}
+}
+
+// ⑬ CPU는 순간 값(리눅스 /proc/stat 0.2초) — 표본 하나만 95%로 튀고 다음 표본(2분 뒤)이 20%면 hold 3분이 막지 않는다
+func TestSeatFlexSpike(t *testing.T) {
+	s := sfBusyB(t, 1)
+	sfWaits(s, 5)
+	for i := 0; i <= 5; i++ {
+		s.at(i)
+		switch i {
+		case 0:
+			s.measure("here", 95, 0.2, 20)
+		case 2, 4:
+			s.measure("here", 20, 0.2, 20)
+		default:
+			s.load("here", 0.2)
+		}
+		if _, out := s.turn(); strings.HasPrefix(MWHY["here"], "부하 높음") {
+			t.Fatalf("%d분: 튄 표본 하나로 막음 %q\n%s", i, MWHY["here"], out)
+		}
+	}
+}
+
+// ⑭ 조정 칸: 잰 값이 판정에 쓰기엔 묵었으면 「CPU 모름(잰 값 n분 전)」. 묵지 않았는데 모르면(seat_flex_load를 켰는데 부하 없음) 「n분 전」 없이
+// 「CPU·부하 모름」(감사 atpbxww 낮음 1 — 1분 전 CPU에 「잰 값 1분 전」이 붙었다)
+func TestSeatFlexTagStale(t *testing.T) {
+	s := sfSetup(t, "5", "4", []string{"seat_flex@here=1"})
+	sfLanes(s, 4)
+	s.at(0)
+	s.measure("here", 5, 0.1, 20)
+	s.turn()
+	s.at(15)
+	countSeats()
+	if adj := machAdj("here"); !strings.Contains(adj, "CPU 모름(잰 값 15분 전)") {
+		t.Fatalf("묵은 잰 값 조정 칸: %q", adj)
+	}
+	s = sfSetup(t, "5", "4", []string{"seat_flex@here=1", "seat_flex_load=100"})
+	sfLanes(s, 4)
+	s.at(0)
+	SYSONLY["here"] = sysM{Got: true, Up: 100, CPU: 5, MemT: 24 * gib, MemF: 20 * gib, DiskT: 100, DiskF: 50} // CPU만 — 부하 못 읽음
+	s.turn()
+	s.at(1)
+	countSeats()
+	if adj := machAdj("here"); !strings.Contains(adj, "· CPU·부하 모름)") {
+		t.Fatalf("켰는데 부하 없음(CPU는 1분 전) 조정 칸: %q", adj)
+	}
+}
+
+// ⑮ 깔리는 순간·손잡이 끔 전환(감사 atpbxww 중간 1): seatflex.tsv에 옛 판(코어당 ≥ 1.0도 넘침)이 적은 넘침 시작이 hold 넘게 남은 채, CPU 새 표본 없는
+// 바퀴(잰 때가 그대로라 flexStep이 상태를 안 민다)에도 지금 잰 값(CPU 15%)을 다시 판정해 막지 않는다 — flexHot이 flexIs로 다시 판정하는 줄을 지킨다
+func TestSeatFlexDeployOldHot(t *testing.T) {
+	check := func(s *sfT, name string) {
+		t.Helper()
+		sfWaits(s, 1)
+		got, out := s.turn()
+		countSeats()
+		if len(got) != 1 || MWHY["here"] != "" || !strings.Contains(machAdj("here"), "· CPU 15%)") {
+			t.Fatalf("%s: 놓임 %v 까닭 %q 조정 %q\n%s", name, got, MWHY["here"], machAdj("here"), out)
+		}
+	}
+	// 손잡이 seat_flex_load 100으로 넘침이 hold 넘게 이어진 뒤 끔 → CPU 표본 없이 부하만 읽힌 바퀴
+	s := sfBusyB(t, 1, "seat_flex_load=100")
+	for i := 0; i <= 3; i++ {
+		s.at(i)
+		if i%2 == 0 {
+			s.measure("here", 15, 1.4, 20)
+		} else {
+			s.load("here", 1.4)
+		}
+		s.turn()
+	}
+	if st := flexLoad()["here"]; st.hot == 0 {
+		t.Fatalf("차림: 넘침 상태가 있어야: %+v", st)
+	}
+	if err := knobSet([]string{"seat_flex_load", "0", "--why", "시험"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	knobOnce, knobES = sync.Once{}, nil
+	s.at(4)
+	s.load("here", 1.4)
+	check(s, "seat_flex_load 끔")
+	// 옛 판 상태 파일: CPU 표본(15%) 때부터 넘침으로 적혀 있고 그 뒤 CPU 새 표본 없음
+	s = sfBusyB(t, 1)
+	s.at(0)
+	s.measure("here", 15, 1.4, 20)
+	s.turn()
+	t0 := s.clk
+	if err := os.WriteFile(DATA+"/seatflex.tsv", []byte(fmt.Sprintf("here\t0\t%d\t%d\t0\n", t0, t0)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.at(5)
+	s.load("here", 1.4)
+	check(s, "옛 판 넘침 상태")
 }
 
 // ⑨ 쓰기·읽기 왕복(ht-seatflex-write-names): 켠 기계 둘의 상태를 칸마다 다른 값으로 적어 두고, 잰 값 없는 바퀴 끝(flexEnd — 상태 그대로)이

@@ -330,9 +330,10 @@ func hcLaneReportRepo(state, msg, name, to, key, repo string) (string, int) {
 		a = append(a, "--to", to)
 	}
 	if key != "" {
-		a = append(a, "--key", key)
+		a = append(a, "--key", keyTail(key)) // 키를 짓는 쪽마다 지키게 두지 않고 넘기는 이 한 곳에서
 	}
-	c := Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE", "HC_LANE_REPO_ID"}}
+	// 표준 오류는 바퀴 로그로 — 입력 거절(종료 2)을 버려 사람 리뷰 사건이 엿새 동안 소리 없이 안 갔다(2026-12-01 재감사 M2)
+	c := Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE", "HC_LANE_REPO_ID"}, Err: errPass}
 	if repo != "" {
 		c.Env = []string{"HC_LANE_REPO_ID=" + repo}
 	}

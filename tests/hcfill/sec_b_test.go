@@ -3,8 +3,11 @@ package hcfill_test
 // 셸 시험 342~517줄: 4. 선행 조건 · 3c·3d 설정 · 5. 두 번 띄우지 않음 · 6·7·8 · 9·9b · 10. ls · 10b. 끝난 레인 정리.
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"testing"
 	"time"
 )
 
@@ -115,7 +118,7 @@ func secB(k *K) {
 	k.add("st")
 	k.run("run")
 	k.check("status 안 잡힘: box-2로 다시, 남긴 것 기록", k.where("st") == "up box-2 box-2/st" && in(k.bQline("st"), "box-1=box-1/st") && grep(k.out, "상태 안 잡힘 st"))
-	k.check("status 안 잡힘: hc kill 등 부르지 않음", !nonEmpty(hclog) || len(grepLines(read(hclog), "^exec ")) == len(lines(read(hclog))))
+	k.check("status 안 잡힘: hc kill 등 부르지 않음", !nonEmpty(hclog) || len(grepLines(read(hclog), "^exec ")) == len(lines(read(hclog))), read(hclog))
 	k.fresh()
 	k.set("HC_FAKE_LANE_FAIL=box-1/lf")
 	k.add("lf")
@@ -241,4 +244,34 @@ func secB(k *K) {
 	k.bConfSedBak(`^gc .*`, "gc       60")
 	k.run("run", "--dry-run")
 	k.check("gc: dry-run은 --dry-run을 넘기고 시각을 적지 않음", hasFx(gcl, "gc --integ --dry-run --repo /Users/me/src/app") && !exists(last))
+}
+
+// 16번 「hc kill 등 부르지 않음」이 병합기 착지 검증에서 가끔 깨졌다(2026-12-01): 바퀴가 기계마다 고루틴으로 부르는 부하 조각(약 2KB)을
+// 가짜 hc가 bash echo로 hc.log에 덧붙이는데, 그 줄이 쓰기 여러 번으로 쪼개져(macOS BUFSIZ 1024) 동시에 쓴 줄 사이에 끼었다 — 끼인 조각은
+// 「exec 」로 시작하지 않는다. 긴 줄을 동시에 여럿 써도 줄마다 온전해야 한다
+func TestFakeHcLogWhole(t *testing.T) {
+	k := newK(t)
+	long := strings.Repeat("x", 20000)
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			k.exe(k.T, nil, k.T+"/bin/hc", "exec", "--", "true", strconv.Itoa(i)+long)
+		}(i)
+	}
+	wg.Wait()
+	all, ok := lines(read(k.T+"/hc.log")), 0
+	for _, l := range all {
+		if strings.HasPrefix(l, "exec -- true ") && strings.HasSuffix(l, long) && len(l) <= len("exec -- true 15")+len(long) {
+			ok++
+		}
+	}
+	if len(all) != 16 || ok != 16 {
+		var head []string
+		for _, l := range all {
+			head = append(head, fmt.Sprintf("%d:%.20q", len(l), l))
+		}
+		t.Fatalf("hc.log 줄 %d개 가운데 온전한 exec 줄 %d개(16이어야): %v", len(all), ok, head)
+	}
 }

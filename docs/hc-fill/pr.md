@@ -132,6 +132,7 @@
 ### 보이기·기록
 
 - `hc-fill status`의 단계 뒤와 `hc-fill ls`의 비고에 「사람 리뷰 반영 중」·「사람 리뷰 기다림(재승인)」.
+- 주인 지휘 사건의 키는 `hf:ph:<저장소>_<번호>:…` — `hc-lane report --key` 글자(A-Za-z0-9_.:/-) 밖은 넘기는 한 곳(`hcLaneReportRepo`의 `keyTail`)이 `_`로 바꾸고, report의 오류 글은 바퀴 로그에 남는다. 2026-11-25~12-01에는 PR 번호 앞 `#`이 거절(종료 2)돼 이 사건이 한 번도 안 갔고 바퀴마다 다시 불렀다(재감사 M2). 고친 판의 첫 바퀴는 밀린 옛 사건을 「보냄」으로만 채우고(바퀴 로그 「밀린 옛 사건 N건」, 착지 뒤 리뷰 PR 번호 함께) 아직 살아 있는 착지 막음(그 PR에 뒤따른 뺌·다시 세움·반영 줄이 없는 hold)만 보낸다 — 표식 `pr-sent.tsv`의 `evph-keyfix`. PR 댓글 표식은 옛 키 그대로라 다시 달지 않는다.
 - 장부 `<DATA>/pr-human.tsv`(줄 종류 on·note·hand·hold·done·back — 칸은 `cmd/hc-fill/cols.go`), 지금 표시 `<DATA>/pr-human-now.tsv`. 시험 `cmd/hc-fill/prhuman_test.go`·`internal/ghpr/human_test.go`(가짜 gh·git·hc).
 
 ## 아직 없는 것 (다음 레인)

@@ -85,6 +85,7 @@ func (r *prRun) human() {
 			phAdd("on", p, since[p])
 		}
 	}
+	old := len(readRows(phFile())) // 이 바퀴에 새로 적기 전 줄 수(장부는 덧붙이기만) — phTell의 밀린 옛 사건 정리
 	byPR := r.phByPR()
 	var repos []string
 	for _, n := range r.order {
@@ -94,7 +95,7 @@ func (r *prRun) human() {
 	}
 	r.phRead(repos, byPR, since, allow)
 	r.phNew(byPR)
-	r.phTell(byPR)
+	r.phTell(byPR, old)
 }
 
 // phRead: 저장소마다 gh 한 번 — 처음 보는 글을 장부에(도구 표식·켜기 전 글은 적지 않고 건너뜀)
@@ -379,9 +380,15 @@ func phBrief(name string, e *prEnt, from string, ns []Row) string {
 `, name, e.Lane, e.Num, nowMin(), e.URL, phWarn, from, phQuote(e, ns))
 }
 
-// phTell: 장부의 넘김·뺌·반영·다시 세움마다 PR 댓글 한 번(도구 표식)과 주인 지휘 사건 한 번 — 안 된 것은 다음 바퀴에
-func (r *prRun) phTell(byPR map[string]*prEnt) {
-	for _, x := range readRows(phFile()) {
+// phSeeded: 사건 키를 고친 판(2026-12-01 재감사 M2 — 「#」이 hc-lane report에 거절돼 사건이 한 번도 안 갔다)이 밀린 옛 사건을 정리했다는 표식
+const phSeeded = "evph-keyfix"
+
+// phTell: 장부의 넘김·뺌·반영·다시 세움마다 PR 댓글 한 번(도구 표식)과 주인 지휘 사건 한 번 — 안 된 것은 다음 바퀴에.
+// 고친 판 첫 바퀴는 이 바퀴 전 줄(old) 가운데 아직 살아 있는 막음(phLiveHold)만 보내고 나머지 밀린 사건은 「보냄」으로만 채운다
+func (r *prRun) phTell(byPR map[string]*prEnt, old int) {
+	seed, seeded, late := r.sent[phSeeded] != "sent", 0, []string(nil)
+	rows := readRows(phFile())
+	for i, x := range rows {
 		P := x.F(phPR)
 		e := byPR[P]
 		if e == nil || r.stop {
@@ -423,7 +430,17 @@ func (r *prRun) phTell(byPR map[string]*prEnt) {
 				key, cm = "ph:"+P+":back:"+x.F(phQ), "막음 풂 — 제출을 병합 줄에 다시 세움("+x.F(phQKind)+")"
 			}
 		}
-		if key == "" || cm != "" && !r.comment(e, key, cm) {
+		if key == "" {
+			continue
+		}
+		if seed && i < old && ev != "" && r.sent["ev"+key] != "sent" && !phLiveHold(rows, i) {
+			r.sent["ev"+key] = "sent"
+			seeded++
+			if x.F(phHow) == "after" && !has(late, "#"+e.Num) {
+				late = append(late, "#"+e.Num)
+			}
+		}
+		if cm != "" && !r.comment(e, key, cm) {
 			continue
 		}
 		if ev != "" && r.sent["ev"+key] != "sent" {
@@ -432,6 +449,25 @@ func (r *prRun) phTell(byPR map[string]*prEnt) {
 			}
 		}
 	}
+	if seed && !r.stop {
+		r.sent[phSeeded] = "sent"
+		if seeded > 0 {
+			say("사람 리뷰 사건: 밀린 옛 사건 %d건은 「보냄」으로만 채움(키 고친 판 첫 바퀴) — 살아 있는 착지 막음만 보냄. 착지 뒤 리뷰 PR: %s", seeded, dash(strings.Join(late, ",")))
+		}
+	}
+}
+
+// phLiveHold <장부> <i>: i번 줄이 아직 살아 있는 착지 막음인가 — 같은 PR에 그 뒤 뺌·다시 세움·반영 줄이 없다
+func phLiveHold(rows []Row, i int) bool {
+	if rows[i].F(phWhat) != "hold" {
+		return false
+	}
+	for _, x := range rows[i+1:] {
+		if x.F(phPR) == rows[i].F(phPR) && (x.F(phWhat) == "hold" || x.F(phWhat) == "back" || x.F(phWhat) == "done") {
+			return false
+		}
+	}
+	return true
 }
 
 // prHumanNote <레인>: status·ls에 붙일 「사람 리뷰 반영 중·기다림」(꺼져 있거나 없으면 빈 값)

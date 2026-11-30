@@ -276,7 +276,7 @@ func aesc(lane, owner, msg, key string) int {
 // reportHad <hc-lane report 출력> <키>: 같은 키 사건이 이미 있어 이번에 적지 않았나 — hc-lane report가 그때 찍는 「<레인> <상태>: 이미 있음(키
 // <키>)」(cmd/hc-lane/report.go)
 func reportHad(out, key string) bool {
-	return strings.Contains(out, ": 이미 있음(키 "+key+")")
+	return strings.Contains(out, ": 이미 있음(키 "+keyTail(key)+")") // 넘긴 키 그대로(hcLaneReportRepo)
 }
 
 // aterm: 끝 상태
