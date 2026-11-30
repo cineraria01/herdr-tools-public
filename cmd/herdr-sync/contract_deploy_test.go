@@ -8,6 +8,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -32,14 +33,29 @@ case $op in
 esac
 `
 
+// relGoEnv: 릴리스를 짓는 시험의 go 환경 — GOCACHE(없으면 저장소 .bin/go-build). 릴리스의 맥 몫은 darwin/arm64인데 가짜 맥·w1(uname arm64)이
+// 받은 것을 시험이 실제로 부르니, 그 꼴을 못 돌리는 시험 기계(리눅스 등)에서는 가짜 go(PATH 앞)가 그 짓기만 이 기계 꼴로 바꾼다
+// (2026-11-30 ht-linux-verify-b). 맥 arm64에서는 진짜 go 그대로
+func (s *sx) relGoEnv() {
+	if os.Getenv("GOCACHE") == "" {
+		s.t.Setenv("GOCACHE", s.here+"/.bin/go-build")
+	}
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		return
+	}
+	g, err := exec.LookPath("go")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.putx(s.T+"/bin/go", "#!/bin/sh\nif [ \"${GOOS-}\" = darwin ] && [ \"${GOARCH-}\" = arm64 ]; then unset GOOS GOARCH; fi\nexec '"+g+"' \"$@\"\n")
+}
+
 // relPrep: 바이너리 줄 hello(macos)·Go 소스 나무 줄·publish.repo·가짜 gh — 16(release)과 같은 준비
 func (s *sx) relPrep() {
 	T := s.T
 	s.putx(T+"/bin/gh", fakeGHList)
 	s.t.Setenv("HERDR_SYNC_RELEASE_URL", "file://"+T+"/rel")
-	if os.Getenv("GOCACHE") == "" {
-		s.t.Setenv("GOCACHE", s.here+"/.bin/go-build")
-	}
+	s.relGoEnv()
 	s.put(T+"/repo/go.mod", "module herdr-tools\n\ngo 1.24\n")
 	s.put(T+"/repo/cmd/hello/main.go", "package main\n\nimport (\n\t\"fmt\"\n\n\t\"herdr-tools/internal/version\"\n)\n\nfunc main() { fmt.Println(\"hello\", version.Commit) }\n")
 	s.put(T+"/repo/internal/version/version.go", "package version\n\nvar Commit = \"dev\"\n")

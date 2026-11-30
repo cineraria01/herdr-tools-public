@@ -306,7 +306,8 @@ func secF(k *K) {
 	// 감사 [낮음] 5: 시간 비교 없이 순서로 — 배경이 run.lock을 잡은 뒤(표식) --then을 부르고, 배경이 잠금 안에서 남긴 줄이 --then 줄보다 먼저
 	mark, ord := k.T+"/then.mark", k.T+"/then.ord"
 	write(k.t, ord, "")
-	lk := exec.Command("lockf", "-k", k.DATA+"/run.lock", "sh", "-c", `: >"$1"; sleep 1; echo run >>"$2"`, "_", mark, ord)
+	la := lockfArgv("-k", k.DATA+"/run.lock", "sh", "-c", `: >"$1"; sleep 1; echo run >>"$2"`, "_", mark, ord)
+	lk := exec.Command(la[0], la[1:]...)
 	lk.Dir, lk.Env = k.T, k.environ(nil)
 	if err := lk.Start(); err != nil {
 		k.t.Fatal(err)

@@ -94,8 +94,22 @@ func carryRoot(real string) bool {
 }
 
 // carryDot: 경로 마디 가운데 .으로 시작하는 것이 있나(설정·비밀·hc-fill 데이터 폴더 — 싣지 않는다. ~/.claude-tasks는 붙이기 paste.go 몫)
+// 마디는 그 경로가 든 가장 깊은 뿌리(집·이 프로세스의 임시 폴더, 링크를 푼 꼴도) 아래만 센다 — 뿌리 위 조상의 점(작업별 임시 폴더
+// ~/.hctmp.noindex/<6글자>)으로 그 아래 자료(지휘 scratchpad)가 통째로 빠졌다(2026-11-30). /tmp·/var/folders 뿌리에는 점이 없다
 func carryDot(p string) bool {
-	for _, s := range strings.Split(p, "/") {
+	rel := p
+	for _, d := range []string{HOME, os.TempDir()} {
+		rs := []string{d}
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			rs = append(rs, r)
+		}
+		for _, r := range rs {
+			if r = strings.TrimRight(r, "/"); r != "" && strings.HasPrefix(p, r+"/") && len(p)-len(r) < len(rel) {
+				rel = p[len(r):]
+			}
+		}
+	}
+	for _, s := range strings.Split(rel, "/") {
 		if strings.HasPrefix(s, ".") {
 			return true
 		}

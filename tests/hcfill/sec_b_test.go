@@ -230,7 +230,8 @@ func secB(k *K) {
 	k.out = gslow
 	k.gcwait()
 	rm(k.T + "/gc.release")
-	_, lrc := k.exe(k.T, nil, "lockf", "-k", "-t", "0", k.DATA+"/gc.lock", "true")
+	la := lockfArgv("-k", "-t", "0", k.DATA+"/gc.lock", "true")
+	_, lrc := k.exe(k.T, nil, la[0], la[1:]...)
 	k.check("gc 배경: 끝나면 출력이 gc.log에, 잠금이 풀려 다음 정리를 띄울 수 있음", hasF(k.GCL, "gc app @box-1: 지움 0 · 남김 0") && lrc == 0)
 	k.fresh()
 	k.bConfSedBak(`^gc .*`, "gc       0")

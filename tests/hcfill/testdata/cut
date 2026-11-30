@@ -1,0 +1,4 @@
+#!/bin/sh
+# 가짜 cut: /proc/loadavg(리눅스 부하 조각 cmd/hc-fill loadLine1의 첫 길)만 고정값 — sysctl 가짜와 같은 0.10. 나머지는 진짜 cut으로
+case " $* " in *" /proc/loadavg "*) echo 0.10; exit 0 ;; esac
+exec /usr/bin/cut "$@"

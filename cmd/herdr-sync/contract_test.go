@@ -242,6 +242,9 @@ func newSX(t *testing.T) *sx {
 		os.MkdirAll(d, 0o755)
 	}
 	s.putx(T+"/bin/hc", fakeHC)
+	// 맥·w1은 Darwin/arm64 — 진짜 uname이면 리눅스 시험 기계에서 둘 다 Linux x86_64로 보여 macos 줄·릴리스 받기가 갈렸다(2026-11-30
+	// ht-linux-verify-b). lx는 .fakebin이 PATH 앞이라 자기 uname(Linux)
+	s.putx(T+"/bin/uname", uname("arm64"))
 	s.putx(s.LX+"/.fakebin/uname", "#!/bin/sh\necho Linux\n")
 	os.Symlink("/bin/dash", s.LX+"/.fakebin/sh")
 	for k, v := range map[string]string{"TMPDIR": T + "/tmp", "PATH": T + "/bin:" + os.Getenv("PATH"),

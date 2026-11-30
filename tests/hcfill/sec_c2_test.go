@@ -132,15 +132,9 @@ func secC2(k *K) {
 	ri := k.rid("project-sent")
 	write(k.t, RP+"/project-sent."+ri+".md", "결과: 넘김 완료\n")
 	k.brief("replacement")
-	writeX(k.t, k.T+"/projection-bin/lockf", `#!/bin/sh
-case " $* " in *" _set project-sent sent "*)
-  "$FILL_UNDER_TEST" rm project-sent >/dev/null &&
-    "$FILL_UNDER_TEST" add --name project-sent --project app --brief "$T_LOG/replacement.md" --only slow >/dev/null || exit 1 ;;
-esac
-exec /usr/bin/lockf "$@"
-`)
-	// Go 판은 lockf를 부르지 않는다 — 같은 자리(대기열 잠금 직전)의 시험 끼어들기 HC_FILL_TEST_QSET로
-	k.runE([]string{"FILL_UNDER_TEST=" + k.FILL, k.cPath(k.T + "/projection-bin"), "HC_FILL_TEST_QSET=project-sent sent",
+	// 대기열 잠금 직전의 끼어들기는 시험 손잡이 HC_FILL_TEST_QSET로(셸 판의 가짜 lockf 「_set」 끼어들기는 걷었다 — Go 판 대기열은 lockf를
+	// 안 부르고, 그 대역이 /usr/bin/lockf로 넘기는 통과 길이 lockf 없는 리눅스에서 받은편지 회신 잠금을 깨뜨렸다, 2026-11-30)
+	k.runE([]string{"HC_FILL_TEST_QSET=project-sent sent",
 		fmt.Sprintf(`HC_FILL_TEST_QSET_CMD="%s" rm project-sent >/dev/null && "%s" add --name project-sent --project app --brief "%s/replacement.md" --only slow >/dev/null`,
 			k.FILL, k.FILL, k.T)}, "run")
 	k.check("옛 회신의 sent는 새 줄에 투영하지 않음", k.lst(ri) == "sent" && k.cState("project-sent") != "sent" &&

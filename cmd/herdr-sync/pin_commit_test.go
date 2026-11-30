@@ -37,9 +37,7 @@ func (s *sx) pinSetup() {
 	s.putx(T+"/bin/gh", fakeGH)
 	s.putx(T+"/bin/herdr-tools-publish", pinPublisher)
 	s.t.Setenv("HERDR_SYNC_RELEASE_URL", "file://"+T+"/rel")
-	if os.Getenv("GOCACHE") == "" {
-		s.t.Setenv("GOCACHE", s.here+"/.bin/go-build")
-	}
+	s.relGoEnv()
 	s.put(T+"/repo/go.mod", "module herdr-tools\n\ngo 1.24\n")
 	s.put(T+"/repo/cmd/hello/main.go", "package main\n\nimport (\n\t\"fmt\"\n\n\t\"herdr-tools/internal/version\"\n)\n\nfunc main() { fmt.Println(\"hello\", version.Commit) }\n")
 	s.put(T+"/repo/internal/version/version.go", "package version\n\nvar Commit = \"dev\"\n")

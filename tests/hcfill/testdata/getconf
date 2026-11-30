@@ -1,0 +1,5 @@
+#!/bin/sh
+# 가짜 getconf: 코어 수(_NPROCESSORS_ONLN — cmd/hc-fill loadLine1)만 고정값 10 — 코어당 부하(0.1/10)가 시험 기계의 코어 수로 바뀌지 않게.
+# 나머지는 진짜 getconf로
+case " $* " in *" _NPROCESSORS_ONLN "*) echo 10; exit 0 ;; esac
+exec /usr/bin/getconf "$@"

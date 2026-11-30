@@ -474,10 +474,13 @@ const (
 	workerRetryWait = 30 // 그 전까지는 이만큼 쉬고 다시(초)
 )
 
+var startExe, startExeErr = os.Executable() // 뜰 때의 자기 실행 파일(workerExe)
+
 // workerExe: 바퀴마다 일꾼 경로를 새로 찾는다 — 자기 실행 파일 자리(herdr-sync가 rename으로 바꿔 넣으면 다음 바퀴가 새 판), 없으면
-// PATH의 hc-merger. 시작 때 잡은 경로만 쓰면 그 자리를 치운 뒤 매 바퀴 127로 섰다(2026-11-22). 둘 다 없으면 빈 값
+// PATH의 hc-merger. 시작 때 잡은 경로만 쓰면 그 자리를 치운 뒤 매 바퀴 127로 섰다(2026-11-22). 둘 다 없으면 빈 값. 자리는 뜰 때의
+// os.Executable(startExe)이다 — 리눅스는 /proc/self/exe라 그 파일을 mv하면 옮긴 이름을 따라가 치운 판을 계속 띄웠다(macOS는 뜰 때 경로 그대로)
 func workerExe() string {
-	if p, err := os.Executable(); err == nil {
+	if p, err := startExe, startExeErr; err == nil {
 		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
 			return p
 		}

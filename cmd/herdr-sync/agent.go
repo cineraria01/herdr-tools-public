@@ -10,9 +10,11 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -190,14 +192,29 @@ func pipeline(prefix []byte, producer, consumer *exec.Cmd, out io.Writer) (int, 
 	return prc, crc
 }
 
-// tarCreate: 맥 tar(bsdtar) — 확장 속성·ACL·맥 메타데이터를 빼고, 이름을 바이트 그대로(hdrcharset=BINARY). list 파일의 경로를 dir 아래에서
+// tarCreate: 맥 tar(bsdtar) — 확장 속성·ACL·맥 메타데이터를 빼고, 이름을 바이트 그대로(hdrcharset=BINARY). list 파일의 경로를 dir 아래에서.
+// 그 옵션은 bsdtar 것이라 GNU tar(리눅스)는 모르는 옵션으로 멈춘다 — 조각(agent.sh의 T)처럼 bsdtar일 때만 붙인다(GNU 기본 꼴은 확장 속성을
+// 안 넣고 이름도 바이트 그대로). macOS는 묻지 않고 늘 붙인다
 func tarCreate(dir, list string) *exec.Cmd {
-	c := exec.Command("tar", "--no-xattrs", "--no-acls", "--no-mac-metadata", "--format=pax", "--options=hdrcharset=BINARY", "-cf", "-", "-T", list)
+	var a []string
+	if isBSDTar() {
+		a = []string{"--no-xattrs", "--no-acls", "--no-mac-metadata", "--format=pax", "--options=hdrcharset=BINARY"}
+	}
+	c := exec.Command("tar", append(a, "-cf", "-", "-T", list)...)
 	c.Dir = dir
 	c.Env = append(os.Environ(), "COPYFILE_DISABLE=1")
 	c.Stderr = os.Stderr
 	return c
 }
+
+// isBSDTar: PATH의 tar가 bsdtar인가(macOS는 늘 참, 그 밖은 tar --version을 한 번 본다 — 못 띄우면 거짓)
+var isBSDTar = sync.OnceValue(func() bool {
+	if runtime.GOOS == "darwin" {
+		return true
+	}
+	out, err := exec.Command("tar", "--version").Output()
+	return err == nil && bytes.Contains(out, []byte("bsdtar"))
+})
 
 func writeLines(name string, lines []string) string {
 	p := TMP + "/" + name

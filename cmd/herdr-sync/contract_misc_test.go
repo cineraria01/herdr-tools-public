@@ -21,7 +21,8 @@ func (s *sx) lockAndRest() {
 	T, M, W1 := s.T, s.MAC, s.W1
 	// 13. 잠금: 한 번에 하나
 	lock := M + "/.local/state/herdr-sync/lock"
-	hold := exec.Command("lockf", "-s", "-t", "0", lock, "sh", "-c", `touch "$1"; while [ ! -e "$2" ]; do sleep 0.1; done`, "_", T+"/held", T+"/release")
+	la := lockfArgv("-s", "-t", "0", lock, "sh", "-c", `touch "$1"; while [ ! -e "$2" ]; do sleep 0.1; done`, "_", T+"/held", T+"/release")
+	hold := exec.Command(la[0], la[1:]...)
 	if err := hold.Start(); err != nil {
 		s.t.Fatal(err)
 	}
@@ -142,9 +143,7 @@ func (s *sx) release() {
 	T, M, W1, LX := s.T, s.MAC, s.W1, s.LX
 	s.putx(T+"/bin/gh", fakeGH)
 	s.t.Setenv("HERDR_SYNC_RELEASE_URL", "file://"+T+"/rel")
-	if os.Getenv("GOCACHE") == "" {
-		s.t.Setenv("GOCACHE", s.here+"/.bin/go-build")
-	}
+	s.relGoEnv()
 	// hello는 새긴 커밋을 찍는다(시험 바이너리가 -X …version.Commit을 실제로 받았는지 — 감사 T01·O-14)
 	gomod := "module herdr-tools\n\ngo 1.24\n"
 	hello := "package main\n\nimport (\n\t\"fmt\"\n\n\t\"herdr-tools/internal/version\"\n)\n\nfunc main() { fmt.Println(\"hello\", version.Commit) }\n"
