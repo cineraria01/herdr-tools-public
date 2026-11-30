@@ -140,7 +140,7 @@ func TestCulpritNoVerifiersUnchanged(t *testing.T) {
 	}
 	var res []string
 	for _, l := range strings.Split(strings.TrimSpace(jdump()), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 {
+		if c := strings.Split(l, "\t"); len(c) >= 12 {
 			res = append(res, c[2]+":"+c[9])
 		}
 	}

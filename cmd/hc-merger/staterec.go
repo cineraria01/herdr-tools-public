@@ -9,6 +9,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -425,10 +426,22 @@ func stateMain(a []string) int {
 		fmt.Fprintf(os.Stderr, "hc-lane merger --state: %v\n", err)
 		return 1
 	}
-	if _, err := mergerstate.Parse(b); err != nil {
+	r, err := mergerstate.Parse(b)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "hc-lane merger --state: %v\n", err)
 		return 1
 	}
-	os.Stdout.Write(b)
+	// 일지 요약(이력)은 내보낼 때 이 기계 일지에서 그 병합기 줄로 붙인다(ht-merger-record-one — 읽는 쪽이 어느 기계든 이 한 길). 병합기는
+	// 기록 폴더의 실제 경로를 일지 13칸에 적는다
+	if p, err := physical(d); err == nil {
+		d = p
+	}
+	n, alone := histArgs()
+	r.Hist = histFor(d, n, alone)
+	if b, err = json.Marshal(r); err != nil {
+		fmt.Fprintf(os.Stderr, "hc-lane merger --state: %v\n", err)
+		return 1
+	}
+	os.Stdout.Write(append(b, '\n'))
 	return 0
 }

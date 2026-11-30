@@ -167,6 +167,17 @@ func TestStatusDoneCmd(t *testing.T) {
 	if l := line(all, "landold"); !strings.Contains(l, "착지 22222222") || line(all, "sentold") == "" || strings.Contains(all, "숨김") {
 		t.Errorf("③ --all은 모두:\n%s", all)
 	}
+	// ⑤ 착지 예상은 병합기 기록의 일지 요약(병합기가 다른 기계 mg — run 바퀴가 받아 둔 기록 한 장, ht-merger-record-one). 기록이 없으면 모름 + 까닭
+	if l := line(out, "queued"); !strings.Contains(l, "모름(병합기 기록 없음") {
+		t.Errorf("⑤ 기록 없음: %q", l)
+	}
+	rec := `{"v":1,"phase":"idle","hist":{"n":20,"why":"-","lands":3,"runs":[{"sec":600,"n":1},{"sec":600,"n":1},{"sec":600,"n":1}]}}`
+	if err := os.WriteFile(maFile(), []byte(strings.Join([]string{"app", "mg", "alive", itoa(now.Unix()), "mg/t1", "1", "-", itoa(now.Unix()), "-", "-", "-", "queued", rec, "-"}, "\t")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l := line(call(), "queued"); !strings.Contains(l, "~10m (줄 1번째 → 착지 1번 × 최근 착지 걸린 시간 중앙값 10m, 최근 착지 3번") {
+		t.Errorf("⑤ 다른 기계 병합기의 기록 요약으로 예상: %q", l)
+	}
 	t.Setenv("HC_TERMINAL_ID", "t9")
 	mine := call("--mine")
 	if line(mine, "landnew") == "" || line(mine, "waiting") == "" || line(mine, "queued") != "" || line(mine, "sentnew") != "" ||

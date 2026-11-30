@@ -168,7 +168,7 @@ func (f *fx) parked(name, lane, pred, why string) {
 	jr, _ := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	n := 0
 	for _, l := range strings.Split(string(jr), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[2] == lane {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[2] == lane {
 			if c[9] == "돌려보냄" || c[9] == "착지" {
 				f.t.Fatalf("뒤 %s 는 반송·착지가 아니다: %s", lane, l)
 			}

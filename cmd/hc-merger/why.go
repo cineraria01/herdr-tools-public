@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/mergerstate"
+	"herdr-tools/internal/opsstate"
 )
 
 // vwhy: 이번 착지의 검증 길. why가 비면 모름(일지에 붙이지 않는다). id가 있으면 맨 앞 추측이 통과(착지 로그로 마저 가른다)
@@ -105,29 +108,70 @@ func (m *M) vtag() string {
 	return ", 직접 검증(" + why + ")"
 }
 
-// whyMain: hc-lane merger --why [N] — 이 기계 병합기 일지의 최근 N번(기본 20) 착지 한 줄 요약
+// whyN: 일지 요약의 최근 착지 수(기본 20 — hc-fill state 병합 줄과 같은 수). hc-fill merger why [N]이 환경 HC_MERGER_HIST_N으로 준다
+const whyN = 20
+
+// whyMain: hc-lane merger --why [N] — 설정의 병합기마다 그 병합기 기록 한 장의 일지 요약(hc-fill merger why — 병합기가 어느 기계든
+// hc-merger --state 한 길, ht-merger-record-one). 옛 판은 이 기계 일지를 읽어, 병합기가 다른 기계면 묵은 숫자를 경고 없이 냈다
 func whyMain(a []string) int {
-	n := 20
 	if len(a) > 1 {
 		fmt.Fprintln(os.Stderr, "사용법: hc-lane merger --why [<최근 착지 수>]")
 		return 2
 	}
 	if len(a) == 1 {
-		v, err := strconv.Atoi(a[0])
-		if err != nil || v < 1 {
+		if v, err := strconv.Atoi(a[0]); err != nil || v < 1 {
 			fmt.Fprintf(os.Stderr, "hc-lane merger: --why 의 수가 이상하다: %s\n", a[0])
 			return 2
 		}
-		n = v
 	}
+	execFill("merger --why", append([]string{"merger", "why"}, a...))
+	return 1
+}
+
+// histOf <이 병합기 일지 줄> <N>: 병합기 기록의 일지 요약 — --why 한 줄(whySummary·landOnSum), 최근 N번 착지·건너뜀·맡김 수와 마지막
+// 착지 시간(opsstate.MergeJournal — hc-fill state 병합 줄과 같은 셈), 최근 착지 걸린 시간(mergerstate.Runs), 마지막 줄 시각
+func histOf(ls []string, n int) *mergerstate.Hist {
+	f := opsstate.MergeJournal(ls, n, func(string) bool { return true })
+	runs, end := mergerstate.Runs(ls)
+	if len(runs) > mergerstate.RunsKeep {
+		runs = runs[len(runs)-mergerstate.RunsKeep:]
+	}
+	h := &mergerstate.Hist{N: n, Why: whySummary(ls, n) + landOnSum(ls, n), Lands: f.Lands, Skipped: f.Skipped, Delegated: f.Delegated,
+		VerifyS: f.VerifyS, Runs: runs, RunEnd: end}
+	if len(ls) > 0 {
+		h.Last = mergerstate.LineAt(ls[len(ls)-1])
+	}
+	return h
+}
+
+// histFor <기록 폴더(실제 경로)> <N> <alone>: 이 기계 일지에서 그 병합기가 적은 줄(mergerstate.Mine — alone이면 클론 칸 없는 옛 줄도)로
+// 일지 요약. 일지가 없으면 빈 요약(착지 0번), 못 읽으면 Err
+func histFor(dir string, n int, alone bool) *mergerstate.Hist {
 	b, err := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	if err != nil && !os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "hc-lane merger: 병합기 일지를 읽지 못했다: %v\n", err)
-		return 1
+		return &mergerstate.Hist{N: n, Err: "병합기 일지 못 읽음: " + err.Error()}
 	}
-	ls := strings.Split(string(b), "\n")
-	fmt.Println(whySummary(ls, n) + landOnSum(ls, n))
-	return 0
+	var ls []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l != "" {
+			ls = append(ls, l)
+		}
+	}
+	ls, old := mergerstate.Mine(ls, dir, alone)
+	h := histOf(ls, n)
+	h.Old = old
+	return h
+}
+
+// histArgs: --state가 일지 요약에 쓰는 환경 — HC_MERGER_HIST_N(최근 착지 수, 기본 whyN), HC_MERGER_ALONE=1(이 기계 병합기가 이것
+// 하나 — hc-fill이 설정 merger 줄로 정한다). 환경으로 받는 까닭: 옛 판 hc-merger --state는 인자가 하나가 아니면 실패한다(새 hc-fill ·
+// 옛 hc-merger가 섞여도 기록은 읽히고 요약만 빠진다)
+func histArgs() (n int, alone bool) {
+	n = whyN
+	if v, err := strconv.Atoi(os.Getenv("HC_MERGER_HIST_N")); err == nil && v > 0 {
+		n = v
+	}
+	return n, os.Getenv("HC_MERGER_ALONE") == "1"
 }
 
 // landOnSum: 최근 N번의 착지 실행 기계(일지 「착지 실행」 줄 — landon.go) 「 · 착지 실행 워커 n번(<기계> k …) · 병합기 기계 j번 · 끊김 x번

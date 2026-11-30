@@ -19,7 +19,7 @@ import (
 func (f *fx) jwhy(lane, res string) string {
 	b, _ := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	for _, l := range strings.Split(string(b), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[2] == lane && c[9] == res {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[2] == lane && c[9] == res {
 			return c[11]
 		}
 	}

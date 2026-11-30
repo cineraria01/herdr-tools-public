@@ -59,7 +59,7 @@ herdr-tools로 <할 일>을 해라. 먼저 쓸 도구의 `<도구> --skill`을 �
 ### 아직 없는 것 (다음 차례)
 
 - `hc-fill status --json` — 같은 사실은 `hc-fill state --json`의 레인 칸에 있다.
-- `hc-merger --why --json`(병합기 일지 요약) — 같은 꾸러미를 고치는 레인(병합기 일지)이 끝난 뒤.
+- `hc-merger --why --json`(병합기 일지 요약) — 따로 두지 않았다: 같은 칸이 `hc-merger --state <클론>` 출력의 `hist`([병합기 상태 한 장](../hc-lane/merger-state.md) 「일지 요약」)와 `hc-fill state --json`의 `merge[]`에 있다.
 - `herdr-sync --status --json` — 기계마다 원격 조회가 섞여 있어 칸을 먼저 정해야 한다. 그때까지 `hc-fill state --json`의 배포 칸.
 - `hc-lane events`·`hc-lane wait`는 이미 탭 구분 칸(docs/hc-lane/events.md)이라 그대로 둔다.
 

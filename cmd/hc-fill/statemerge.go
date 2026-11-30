@@ -1,12 +1,13 @@
 package main
 
-// state의 병합 줄 칸(2026-11-24 ops-state-trim → 2026-11-26 ht-merger-state-record): 지금 상태(단계·마지막 진행·기다리는 대상·착지)는
-// 병합기가 쓴 기록 한 장에서만(mergerrec.go stateRec — 이 기계·다른 기계 병합기 같은 길). 병합기가 이 기계(LOCAL)에 있으면 이 기계
-// 병합기 일지(<XDG_STATE_HOME, 없으면 ~/.local/state>/hc-lane/merger-journal.tsv — hc-merger result.go jrec)에서 **이력**(최근 검증
-// 시간·건너뜀·맡김 수)만 읽는다(읽기만). 다른 기계 병합기의 이력은 모름+까닭(그 일지를 원격으로 읽지 않는다).
+// state의 병합 줄 칸(2026-11-24 ops-state-trim → 2026-11-26 ht-merger-state-record → 2026-11-30 ht-merger-record-one): 지금 상태(단계·
+// 마지막 진행·기다리는 대상·착지)와 이력(최근 검증 시간·건너뜀·맡김 수)을 모두 병합기 기록 한 장에서만 읽는다(mergerrec.go — run 바퀴가
+// hc-merger --state로 받아 둔 것, 병합기가 어느 기계든 같은 길). 이력은 병합기가 그 기계 일지에서 자기 줄로 만든 요약(기록의 hist)이다 —
+// 이 기계 일지 파일은 읽지 않는다(병합기가 다른 기계로 옮기면 묵은 이 기계 일지를 지금 값처럼 냈다).
 
 import (
-	"os"
+	"cmp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,67 +15,26 @@ import (
 	"herdr-tools/internal/opsstate"
 )
 
-// stateJournalN: 최근 착지·맡김을 셀 수(hc-lane merger --why 기본과 같은 20)
-const stateJournalN = 20
-
-// stateMergeJournal: 병합 줄 하나를 채우는 함수. 일지는 한 번만 읽는다. 이 기계 병합기 프로젝트가 둘 이상이면 일지 줄(프로젝트 칸 없음)을
-// 대기열 줄의 레인 → 프로젝트로 가른다
-// ponytail: 대기열에서 정리된 레인의 일지 줄은 프로젝트를 몰라 둘 이상일 때 빠진다(덜 셈) — 일지에 프로젝트 칸이 생기면 그것으로
-func stateMergeJournal(mr map[string]maRow, rows []Row, terms []hcjson.Terminal, termsOK bool) func(g *opsstate.MergeLine, x maRow, now time.Time) {
-	local := 0
-	for _, x := range mr {
-		if x.M == LOCAL {
-			local++
-		}
-	}
-	proj := map[string]string{}
-	for _, r := range rows {
-		proj[r.F(qName)] = r.F(qProj)
-	}
-	var ls []string
-	bad := ""
-	if local > 0 {
-		b, err := os.ReadFile(stateDir() + "/hc-lane/merger-journal.tsv")
-		switch {
-		case os.IsNotExist(err):
-			bad = "이 기계 병합기 일지 없음(merger-journal.tsv)"
-		case err != nil:
-			bad = "이 기계 병합기 일지 못 읽음: " + err.Error()
-		default:
-			ls = lines(string(b))
-		}
-	}
+// stateMergeHist: 병합 줄 하나를 채우는 함수 — 지금 상태(stateRec)와 이력(기록의 일지 요약). 기록이 없으면 까닭은 stateRec가 싣고, 기록은
+// 있는데 요약이 없거나(옛 판 hc-merger) 일지를 못 읽었으면 그 까닭을 덧붙인다(수는 nil — 모름)
+func stateMergeHist(terms []hcjson.Terminal, termsOK bool) func(g *opsstate.MergeLine, x maRow, now time.Time) {
 	return func(g *opsstate.MergeLine, x maRow, now time.Time) {
 		stateRec(g, x, terms, termsOK, now)
-		add := func(w string) { g.Why = strings.TrimPrefix(g.Why+" · "+w, " · ") }
-		if x.M != LOCAL {
-			m := dash0(x.M)
-			if m == "" {
-				m = "모름"
-			}
-			add("검증 시간·건너뜀 이력은 병합기 기계(" + m + ") 일지에만 — 원격으로 안 읽음")
+		if _, ok := maRecOf(x); !ok {
 			return
 		}
-		if bad != "" {
-			add(bad)
+		h, why := maHist(x)
+		if h == nil {
+			g.Why = strings.TrimPrefix(g.Why+" · 검증 시간·건너뜀 이력 모름("+why+")", " · ")
 			return
 		}
-		keep := func(string) bool { return true }
-		if local > 1 {
-			keep = func(l string) bool { return proj[l] == g.Project }
+		g.Lands, g.Skipped, g.Delegated = ptrI(h.Lands), ptrI(h.Skipped), ptrI(h.Delegated)
+		g.RecentVerifyS = h.VerifyS
+		if h.Lands > 0 {
+			g.SkipRatio = ptrF(float64(h.Skipped) / float64(h.Lands))
 		}
-		f := opsstate.MergeJournal(ls, stateJournalN, keep)
-		g.Lands, g.Skipped, g.Delegated = ptrI(f.Lands), ptrI(f.Skipped), ptrI(f.Delegated)
-		g.RecentVerifyS = f.VerifyS
-		if f.Lands > 0 {
-			g.SkipRatio = ptrF(float64(f.Skipped) / float64(f.Lands))
+		if h.Old > 0 {
+			g.Why = strings.TrimPrefix(g.Why+" · 이력에서 프로젝트 모르는 옛 일지 줄 "+strconv.Itoa(h.Old)+"개 뺌(병합기 기계 "+cmp.Or(dash0(x.M), "모름")+"에 병합기가 여럿)", " · ")
 		}
 	}
-}
-
-func stateDir() string {
-	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return d
-	}
-	return HOME + "/.local/state"
 }

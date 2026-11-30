@@ -168,7 +168,7 @@ func TestGofix2RecoverJournalVerdict(t *testing.T) {
 		ok := false
 		for _, line := range strings.Split(string(jr), "\n") {
 			c := strings.Split(line, "\t")
-			if len(c) == 12 && c[2] == l && c[9] == "착지" && strings.Contains(c[11], "앞 병합기 실행이 넣었음") &&
+			if len(c) >= 12 && c[2] == l && c[9] == "착지" && strings.Contains(c[11], "앞 병합기 실행이 넣었음") &&
 				strings.Contains(c[11], "승인 확인 판정 v-"+l+" patch-id ") {
 				ok = true
 			}

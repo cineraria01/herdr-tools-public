@@ -38,7 +38,7 @@ func jcount(kind, sub string) int {
 	b, _ := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	n := 0
 	for _, l := range strings.Split(string(b), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[9] == kind && strings.Contains(c[11], sub) {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[9] == kind && strings.Contains(c[11], sub) {
 			n++
 		}
 	}

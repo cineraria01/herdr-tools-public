@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -157,6 +158,38 @@ func TestStatsCmdCollectFail(t *testing.T) {
 	ev, jr, ok := statsLocal(d + "/st/hc-lane")
 	if ok || len(ev)+len(jr) != 0 {
 		t.Errorf("사건 파일을 못 읽었는데 ok=%v ev %d jr %d", ok, len(ev), len(jr))
+	}
+}
+
+// 기본(--all·--on 없음)은 이 기계만 — 첫 줄에 그 범위를 밝힌다(ht-merger-record-one: 병합기가 다른 기계일 때 지휘 기계의 기본 수 「착지
+// 5건」이 실제 57건 대신 경고 없이 나왔다). --all이면 붙이지 않는다
+func TestStatsCmdLocalScope(t *testing.T) {
+	d := t.TempDir()
+	clitestPut(t, d+"/bin/hc", "#!/bin/sh\ncase \"$1\" in machine) echo '{\"machines\":[]}';; *) exit 4;; esac\n", 0o755)
+	t.Setenv("PATH", d+"/bin:"+os.Getenv("PATH"))
+	t.Setenv("XDG_STATE_HOME", d+"/st")
+	first := func(a ...string) string {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		so := os.Stdout
+		os.Stdout = w
+		rc := statsCmd(a)
+		os.Stdout = so
+		w.Close()
+		b, _ := io.ReadAll(r)
+		l, _, _ := strings.Cut(string(b), "\n")
+		if rc != 0 {
+			t.Fatalf("%v 종료 %d: %s", a, rc, b)
+		}
+		return l
+	}
+	if l := first(); l != "수집: 1/1대 · 이 기계만 — 다른 기계(병합기 기계 포함)의 착지는 --all" {
+		t.Errorf("기본: %q", l)
+	}
+	if l := first("--all"); l != "수집: 1/1대" {
+		t.Errorf("--all: %q", l)
 	}
 }
 

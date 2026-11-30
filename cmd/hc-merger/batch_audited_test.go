@@ -129,7 +129,7 @@ func TestBatchAuditedTwoLand(t *testing.T) {
 		ok := false
 		for _, line := range strings.Split(string(jr), "\n") {
 			c := strings.Split(line, "\t")
-			if len(c) == 12 && c[2] == l && c[3] == "box-"+l && c[6] == "2" && c[9] == "착지" && strings.Contains(c[11], "승인 확인 판정 v-"+l+" patch-id ") {
+			if len(c) >= 12 && c[2] == l && c[3] == "box-"+l && c[6] == "2" && c[9] == "착지" && strings.Contains(c[11], "승인 확인 판정 v-"+l+" patch-id ") {
 				ok = true
 			}
 		}

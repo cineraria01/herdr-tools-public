@@ -18,13 +18,23 @@ import (
 // maOldMerger: 기록이 없는 병합기(이 판 전에 띄운 병합기) — 짐작하지 않는다
 const maOldMerger = "모름(옛 판 병합기 — 다시 띄우면 기록)"
 
-// maReadRec <기계> <병합기 터미널 폴더>: 병합기 기록 한 장(JSON 그대로)과 못 읽은 까닭. 읽는 길은 하나 — hc-merger --state(이 기계면 sh,
-// 다른 기계면 hc exec --on, onm). 종료 3 = 기록 없음(옛 판 병합기), 2 = 그 기계 hc-merger가 --state를 모름(옛 판)
-func maReadRec(m, clone string) (rec, why string) {
+// maReadRec <기계> <병합기 터미널 폴더>: 병합기 기록 한 장(JSON 그대로 — 그 기계 일지 요약 hist 포함)과 못 읽은 까닭. 읽는 길은 하나 —
+// hc-merger --state(이 기계면 sh, 다른 기계면 hc exec --on, onm). 종료 3 = 기록 없음(옛 판 병합기), 2 = 그 기계 hc-merger가 --state를 모름(옛 판)
+func maReadRec(m, clone string) (rec, why string) { return maReadRecN(m, clone, 0) }
+
+// maReadRecN: maReadRec에 일지 요약의 최근 착지 수(0이면 병합기 기본 — hc-fill merger why [N])
+func maReadRecN(m, clone string, n int) (rec, why string) {
 	if clone == "" || clone == "-" {
 		return "", "모름(병합기 터미널 폴더 모름)"
 	}
-	out, rc := onm(nil, m, `PATH="$PATH:$HOME/.local/bin"; exec hc-merger --state "$d"`, clone)
+	env := ""
+	if maAlone(m) {
+		env += "HC_MERGER_ALONE=1 "
+	}
+	if n > 0 {
+		env += fmt.Sprintf("HC_MERGER_HIST_N=%d ", n)
+	}
+	out, rc := onm(nil, m, `PATH="$PATH:$HOME/.local/bin"; `+env+`exec hc-merger --state "$d"`, clone)
 	switch rc {
 	case 0:
 		s := strings.TrimSpace(out)
@@ -38,6 +48,35 @@ func maReadRec(m, clone string) (rec, why string) {
 		return "", "모름(그 기계 hc-merger가 옛 판 — --state 없음)"
 	}
 	return "", fmt.Sprintf("모름(병합기 기록 못 읽음 — 종료 %d)", rc)
+}
+
+// maAlone <기계>: 설정 merger 줄 가운데 그 기계 병합기가 하나뿐인가 — 그러면 그 기계 일지의 클론 칸 없는 옛 줄도 그 병합기 것이다
+// (mergerstate.Mine)
+func maAlone(m string) bool {
+	n := 0
+	for _, f := range confRows("merger") {
+		if len(f) >= 3 && f[2] == m {
+			n++
+		}
+	}
+	return n == 1
+}
+
+// maHist <병합기 살아 있음 줄>: 그 병합기 기록의 일지 요약(이력)과 모르는 까닭(「모름(…)」 안 글 — 앞뒤 없이). 기록 없음·옛 판 hc-merger
+// (요약 없음)·일지 못 읽음은 까닭만
+func maHist(x maRow) (*mergerstate.Hist, string) {
+	r, ok := maRecOf(x)
+	switch {
+	case !ok && x.St == "alive" && x.RecWhy != "":
+		return nil, strings.TrimSuffix(strings.TrimPrefix(x.RecWhy, "모름("), ")")
+	case !ok:
+		return nil, "병합기 기록 없음 — 병합기가 안 돌거나 run 바퀴가 아직 안 읽음"
+	case r.Hist == nil:
+		return nil, "병합기 기계(" + cmp.Or(dash0(x.M), "모름") + ") hc-merger가 옛 판 — 일지 요약 없음"
+	case r.Hist.Err != "":
+		return nil, r.Hist.Err
+	}
+	return r.Hist, ""
 }
 
 // maRecOf: 그 줄의 기록(살아 있고 읽은 것만)

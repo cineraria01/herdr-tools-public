@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 // status 단계: 상태 조합마다 한 줄(go-lane-status)
@@ -102,13 +104,12 @@ func TestStatusEstimate(t *testing.T) {
 		j("g", "2026-11-30T05:45:00Z", "2", "2026-11-30T06:00:00Z", "2026-11-30T06:40:00Z", "착지", "s6", "병합기 착지(묶음 2)"),
 		j("h", "2026-11-30T05:46:00Z", "2", "2026-11-30T06:00:00Z", "2026-11-30T06:40:00Z", "착지", "s6", "병합기 착지(묶음 2)"),
 	}
-	runs, last := stRuns(ls, func(string) bool { return true })
-	want := []stLand{{600, 1}, {600, 1}, {600, 1}, {600, 1}, {600, 1}, {3300, 2}}
+	// 착지마다 걸린 시간은 병합기가 자기 일지 줄로 센다(mergerstate.Runs — 병합기 기록의 일지 요약, ht-merger-record-one)
+	runs, last := mergerstate.Runs(ls)
+	r := func(sec, n int64) mergerstate.Run { return mergerstate.Run{Sec: sec, N: n} }
+	want := []mergerstate.Run{r(600, 1), r(600, 1), r(600, 1), r(600, 1), r(600, 1), r(3300, 2)}
 	if fmt.Sprint(runs) != fmt.Sprint(want) || last != 1796020800 {
-		t.Fatalf("stRuns %v %d, want %v", runs, last, want)
-	}
-	if r, _ := stRuns(ls, func(l string) bool { return l != "a" && l != "b" }); len(r) != 4 {
-		t.Errorf("keep으로 고른 레인만: %v", r)
+		t.Fatalf("Runs %v %d, want %v", runs, last, want)
 	}
 	// 2시간 간격·10분 착지 → 2번째는 착지 2번 × 10m(묶음 2를 보면 한 번에 2개라 착지 1번)
 	if s, w := stEstimate(2, runs[:5], 0, ""), "~20m (줄 2번째 → 착지 2번 × 최근 착지 걸린 시간 중앙값 10m, 최근 착지 5번·한 번에 최대 1개)"; s != w {
@@ -127,7 +128,7 @@ func TestStatusEstimate(t *testing.T) {
 	if s, w := stEstimate(1, runs[:2], 0, ""), "모름(병합기 일지의 착지 2번 — 3번부터 셈)"; s != w {
 		t.Errorf("표본 둘 %q", s)
 	}
-	if s, w := stEstimate(1, runs, 0, "병합기 일지가 mini에 있음"), "모름(병합기 일지가 mini에 있음)"; s != w {
+	if s, w := stEstimate(1, runs, 0, "병합기 기록 못 읽음 — 종료 1"), "모름(병합기 기록 못 읽음 — 종료 1)"; s != w {
 		t.Errorf("일지 모름 %q", s)
 	}
 	if s := stEstimate(0, runs, 0, ""); s != "" {

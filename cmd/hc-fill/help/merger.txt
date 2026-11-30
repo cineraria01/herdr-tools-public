@@ -1,6 +1,10 @@
   merger status
          설정 merger 줄마다 병합기 한 줄(run 바퀴가 적은 기록 — 원격을 더 읽지 않음, 기록이 없으면 「기록 없음」). 줄이 없으면 그 뜻 한 줄. 종료 0.
          hc-merger status(= hc-lane merger status)가 이것을 부른다
+  merger why [<N>]
+         설정 merger 줄마다 그 병합기의 최근 N번(기본 20) 착지 검증 길 한 줄과 일지 마지막 줄 나이 — 병합기 기계의 hc-merger --state
+         (run 바퀴와 같은 길, 이 기계면 sh·다른 기계면 hc exec --on)가 그 기계 일지의 그 병합기 줄로 센다. 못 읽으면 「모름(까닭)」, 종료 1.
+         hc-merger --why(= hc-lane merger --why)가 이것을 부른다
   merger restart <프로젝트>
          설정 「merger <프로젝트> <기계> [<클론>]」의 병합기를 지금 띄우는 길 그대로 한 번 다시 띄운다(hc run --bg [--on <기계>]
          --name merger-<프로젝트> --cwd <클론> --no-parent -- zsh -lc 'export HC_LANE_MACHINE=<기계>; exec hc-lane merger --repo <클론>').

@@ -50,7 +50,7 @@ func jrows(t *testing.T, res string) [][]string {
 	}
 	var o [][]string
 	for _, l := range strings.Split(string(b), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[9] == res {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[9] == res {
 			o = append(o, c)
 		}
 	}
@@ -218,7 +218,7 @@ func TestJournalSpecWaitEarlyRoundAndOrder(t *testing.T) {
 	}
 	var order []string
 	for _, l := range strings.Split(jdump(), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[2] == "b" {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[2] == "b" {
 			order = append(order, c[9])
 		}
 	}

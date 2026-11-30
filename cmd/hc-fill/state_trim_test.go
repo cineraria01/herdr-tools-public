@@ -33,48 +33,69 @@ func jrow(at time.Time, lane, res, cand, why string, sec int) string {
 	return strings.Join([]string{u(at), "1795000000-" + lane, lane, "id", "-", "-", "1", u(at.Add(-time.Duration(sec) * time.Second)), u(at), res, cand, why}, "\t")
 }
 
-// ⑤ 이 기계 병합기: 일지가 있으면 최근 착지 시간(이력)을 채우고 「아직 안 모음」 까닭은 없다. 마지막 바퀴는 일지 마지막 줄이 아니라
-// 병합기 기록의 마지막 진행 시각(ht-merger-state-record — 일지 마지막 줄 2분 전, 기록 진행 40분 전 → 40분)
-func TestStateMergeLocalJournal(t *testing.T) {
+// maAliveRec: 병합기 살아 있음 줄(프로젝트 app, 병합기 기계 mach)에 run 바퀴가 받아 둔 병합기 기록 한 장(hist는 JSON 조각, 빈 값이면 없음 —
+// 옛 판 hc-merger)
+func maAliveRec(t *testing.T, mach, hist string) {
+	t.Helper()
+	n := time.Now().Unix()
+	rec := `{"v":1,"at":` + itoa(n) + `,"progress_at":` + itoa(n-2400) + `,"phase":"round","phase_since":` + itoa(n-2400)
+	if hist != "" {
+		rec += `,"hist":` + hist
+	}
+	if err := os.WriteFile(DATA+"/merger-alive.tsv", []byte(strings.Join([]string{"app", mach, "alive", itoa(n - 600), "-", "1", "-", itoa(n - 30), "-", "-", "-", "-",
+		rec + `}`, "-"}, "\t")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ⑤ 병합기 기록의 일지 요약(병합기가 그 기계 일지의 자기 줄로 센 것)으로 이력을 채운다 — 병합기가 다른 기계(w)여도 같은 길이고, 이 기계에
+// 남은 묵은 일지(병합기를 옮기기 전 것)는 읽지 않는다(ht-merger-record-one). 마지막 바퀴는 기록의 마지막 진행 시각(40분)
+func TestStateMergeHist(t *testing.T) {
+	for _, mach := range []string{"w", "m"} {
+		jf := stMerge(t, mach)
+		now := time.Now()
+		// 이 기계의 묵은 일지: 쓰이면 착지 시간 60·건너뜀 0이 나온다
+		os.WriteFile(jf, []byte(jrow(now.Add(-10*time.Hour), "lane-old", "착지", "c0", "착지, 직접 검증(추측 없음)", 60)+"\n"), 0o644)
+		maAliveRec(t, mach, `{"n":20,"why":"최근 착지 1번","lands":1,"skipped":1,"delegated":1,"verify_s":300,"last":`+itoa(now.Unix()-120)+`}`)
+		s := stateCollect(now)
+		if len(s.Merge) != 1 {
+			t.Fatalf("병합 줄: %+v", s.Merge)
+		}
+		g := s.Merge[0]
+		if g.LastRoundAgeS == nil || *g.LastRoundAgeS < 2390 || *g.LastRoundAgeS > 2410 || g.RecentVerifyS == nil || *g.RecentVerifyS != 300 ||
+			g.SkipRatio == nil || *g.SkipRatio != 1 || g.Lands == nil || *g.Lands != 1 || g.Delegated == nil || *g.Delegated != 1 || strings.Contains(g.Why, "모름") {
+			t.Errorf("병합기 %s 기록의 일지 요약: %+v", mach, g)
+		}
+	}
+}
+
+// ⑤ 기록은 있는데 일지 요약이 없음(그 기계 hc-merger가 옛 판) — 수는 모름(nil)과 까닭, 이 기계 일지가 있어도 쓰지 않는다. 일지를 못 읽었으면
+// 그 까닭. 프로젝트 모르는 옛 줄을 뺐으면 그 수
+func TestStateMergeHistUnknown(t *testing.T) {
 	jf := stMerge(t, "m")
-	now := time.Now()
-	n := now.Unix()
-	if err := os.WriteFile(DATA+"/merger-alive.tsv", []byte(strings.Join([]string{"app", "m", "alive", itoa(n - 600), "-", "1", "-", itoa(n - 30), "-", "-", "-", "-",
-		`{"v":1,"at":` + itoa(n) + `,"progress_at":` + itoa(n-2400) + `,"phase":"round","phase_since":` + itoa(n-2400) + `}`, "-"}, "\t")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ls := jrow(now.Add(-20*time.Minute), "lane-a", "착지", "c1", "착지, 검증 건너뜀(추측 abcd1234 · w)", 300) + "\n" +
-		jrow(now.Add(-2*time.Minute), "lane-a", "추측 기다림", "-", "추측 검증 기다림 2바퀴, 검증 맡김(w) 60초 — 구성원 lane-a", 60) + "\n"
-	if err := os.WriteFile(jf, []byte(ls), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s := stateCollect(now)
-	if len(s.Merge) != 1 {
-		t.Fatalf("병합 줄: %+v", s.Merge)
-	}
-	g := s.Merge[0]
-	if g.LastRoundAgeS == nil || *g.LastRoundAgeS < 2390 || *g.LastRoundAgeS > 2410 || g.RecentVerifyS == nil || *g.RecentVerifyS != 300 ||
-		g.SkipRatio == nil || *g.SkipRatio != 1 || strings.Contains(g.Why, "아직 안 모음") {
-		t.Errorf("이 기계 병합기 일지: %+v", g)
-	}
-}
-
-// ⑤ 이 기계 병합기인데 일지가 없으면 모름 + 까닭(일지 없음)
-func TestStateMergeLocalNoJournal(t *testing.T) {
-	stMerge(t, "m")
+	os.WriteFile(jf, []byte(jrow(time.Now(), "lane-a", "착지", "c1", "착지", 60)+"\n"), 0o644)
+	maAliveRec(t, "m", "")
 	g := stateCollect(time.Now()).Merge[0]
-	if g.LastRoundAgeS != nil || g.RecentVerifyS != nil || !strings.Contains(g.Why, "일지 없음") {
-		t.Errorf("일지 없음: %+v", g)
+	if g.Lands != nil || g.RecentVerifyS != nil || !strings.Contains(g.Why, "이력 모름") || !strings.Contains(g.Why, "옛 판") {
+		t.Errorf("요약 없음: %+v", g)
+	}
+	maAliveRec(t, "m", `{"n":20,"err":"병합기 일지 못 읽음: 권한"}`)
+	if g := stateCollect(time.Now()).Merge[0]; g.Lands != nil || !strings.Contains(g.Why, "이력 모름(병합기 일지 못 읽음: 권한)") {
+		t.Errorf("일지 못 읽음: %+v", g)
+	}
+	maAliveRec(t, "w", `{"n":20,"why":"최근 착지 0번","old":3}`)
+	if g := stateCollect(time.Now()).Merge[0]; g.Lands == nil || *g.Lands != 0 || !strings.Contains(g.Why, "옛 일지 줄 3개 뺌(병합기 기계 w에 병합기가 여럿)") {
+		t.Errorf("옛 줄 뺌: %+v", g)
 	}
 }
 
-// 다른 기계 병합기는 지금처럼 모름 + 까닭(그 기계 일지에만 — 원격으로 안 읽음), 이 기계 일지가 있어도 쓰지 않는다
-func TestStateMergeRemote(t *testing.T) {
-	jf := stMerge(t, "w")
+// 기록을 못 읽은 병합기(이 기계 일지가 있어도)는 이력도 모름 — 까닭은 기록 쪽 하나(stateRec)
+func TestStateMergeNoRec(t *testing.T) {
+	jf := stMerge(t, "m")
 	os.WriteFile(jf, []byte(jrow(time.Now(), "lane-a", "착지", "c1", "착지", 60)+"\n"), 0o644)
 	g := stateCollect(time.Now()).Merge[0]
-	if g.LastRoundAgeS != nil || g.RecentVerifyS != nil || !strings.Contains(g.Why, "병합기 기계") {
-		t.Errorf("다른 기계 병합기: %+v", g)
+	if g.LastRoundAgeS != nil || g.RecentVerifyS != nil || g.Lands != nil || !strings.Contains(g.Why, "기록") {
+		t.Errorf("기록 없음: %+v", g)
 	}
 }
 

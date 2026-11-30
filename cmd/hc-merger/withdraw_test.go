@@ -56,7 +56,7 @@ func (s *sfx) jresults(lane string) []string {
 	b, _ := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	var o []string
 	for _, l := range strings.Split(string(b), "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 12 && c[2] == lane {
+		if c := strings.Split(l, "\t"); len(c) >= 12 && c[2] == lane {
 			o = append(o, c[9])
 		}
 	}

@@ -110,6 +110,9 @@ func statsCmd(a []string) int {
 		ev, jr = append(ev, mev...), append(jr, mjr...)
 	}
 	line := fmt.Sprintf("수집: %d/%d대", got, want)
+	if !e.all && len(e.ons) == 0 { // 기본 범위를 밝힌다 — 병합기가 다른 기계면 그 착지는 이 기계 파일에 없다(ht-merger-record-one)
+		line += " · 이 기계만 — 다른 기계(병합기 기계 포함)의 착지는 --all"
+	}
 	if len(bad) > 0 {
 		line += " · 수집 못 한 기계: " + strings.Join(bad, " ") + " — 그 기계 것은 하나도 세지 않았다"
 	}

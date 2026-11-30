@@ -297,14 +297,14 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		}
 	}
 
-	// 병합 줄: run 바퀴의 병합기 살아 있음 기록과 그 줄에 받아 둔 병합기 기록 한 장(지금 상태 — mergerrec.go). 검증 시간·건너뜀
-	// 이력은 병합기 기계 일지에만 — 이 기계 병합기면 로컬 일지에서 읽고(statemerge.go), 다른 기계면 모름
+	// 병합 줄: run 바퀴의 병합기 살아 있음 기록과 그 줄에 받아 둔 병합기 기록 한 장(지금 상태와 일지 요약 — mergerrec.go·statemerge.go,
+	// 병합기가 어느 기계든 같은 길)
 	var ps []string
 	for p := range mr {
 		ps = append(ps, p)
 	}
 	sort.Strings(ps)
-	mj := stateMergeJournal(mr, rows, hterms, htermsOK)
+	mj := stateMergeHist(hterms, htermsOK)
 	for _, p := range ps {
 		x := mr[p]
 		g := opsstate.MergeLine{Project: p, Merger: x.St}
@@ -355,7 +355,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 }
 
 // stateLandedToday: 오늘 착지한 레인과 재료 landed — 바퀴가 사건에서 적은 착지 장부(landedrec.go — 병합기가 어느 기계든, 한 번 적히면
-// 그날 안 빠짐)에 이 기계 병합기 일지(stateMergeJournal과 같은 파일)와 last.tsv의 착지 사건(9칸 시각)을 더한다. 프로젝트는 대기열 줄로.
+// 그날 안 빠짐)가 정본이고 last.tsv의 착지 사건(9칸 시각)을 더한다. 이 기계 병합기 일지는 읽지 않는다(ht-merger-record-one — 병합기가
+// 다른 기계면 묵은 몫이었고, 같은 기계면 장부와 같은 사실이다). 프로젝트는 대기열 줄로.
 // 장부가 없거나 마지막 바퀴가 착지 사건을 다 못 읽었으면 재료 why에 까닭(수는 아는 만큼 — 화면은 「모름」)
 func stateLandedToday(rows []Row, last map[string]Row, now time.Time) ([]opsstate.Landed, opsstate.Source) {
 	proj := map[string]string{}
@@ -367,7 +368,7 @@ func stateLandedToday(rows []Row, last map[string]Row, now time.Time) ([]opsstat
 	more, at, why := opsstate.LedgerRead(lines(string(b)))
 	switch {
 	case os.IsNotExist(err):
-		src.Why = "착지 장부 없음(run 바퀴가 아직 안 씀 — 옛 판 바퀴) — 병합기가 다른 기계면 그 착지 모름"
+		src.Why = "착지 장부 없음(run 바퀴가 아직 안 씀 — 옛 판 바퀴) — 병합기 착지 모름"
 	case err != nil:
 		src.Why = "착지 장부 못 읽음: " + err.Error()
 	default:
@@ -381,11 +382,7 @@ func stateLandedToday(rows []Row, last map[string]Row, now time.Time) ([]opsstat
 			more = append(more, opsstate.Landed{Lane: n, Project: proj[n], At: time.Unix(int64(atoi10(at)), 0)})
 		}
 	}
-	var jl []string
-	if b, err := os.ReadFile(stateDir() + "/hc-lane/merger-journal.tsv"); err == nil {
-		jl = lines(string(b))
-	} // 없음·못 읽음은 일지 몫 없음 — 못 읽은 까닭은 병합 줄 why가 이미 싣는다(statemerge.go)
-	return opsstate.LandedOn(jl, more, func(l string) string { return proj[l] }, now), src
+	return opsstate.LandedOn(nil, more, func(l string) string { return proj[l] }, now), src
 }
 
 // stateJournal: 최근 조치 — 일지 24시간을 f.Acts(손댈 것의 조치함)에, 꼬리 5줄을 s.Journal에. 못 읽으면 재료 journal의 까닭

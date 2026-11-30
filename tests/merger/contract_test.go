@@ -369,12 +369,12 @@ func TestMergerContractA(t *testing.T) {
 		return false
 	}(), sent, strings.Join(m.ev("l-live", "착지"), "\n"))
 
-	// 병합기 일지: 제출마다 12칸 한 줄
-	k.check("병합기 일지: 착지는 후보 40자·묶음 크기·착지 시작/끝·작업 ID, 돌려보냄은 후보 -", func() bool {
+	// 병합기 일지: 제출마다 13칸 한 줄(13칸 = 그 병합기의 기록 폴더 — ht-merger-record-one)
+	k.check("병합기 일지: 착지는 후보 40자·묶음 크기·착지 시작/끝·작업 ID·기록 폴더, 돌려보냄은 후보 -", func() bool {
 		a, l, d := false, false, false
 		for _, r := range rows(m.MJ) {
 			switch {
-			case col(r, 3) == "l-a" && len(r) == 12 && col(r, 10) == "착지" && grepE(col(r, 11), `^[0-9a-f]{40}$`) && col(r, 7) == "1" && col(r, 8) != "-" && col(r, 9) != "-":
+			case col(r, 3) == "l-a" && len(r) == 13 && strings.HasSuffix(col(r, 13), "/hc-merger") && col(r, 10) == "착지" && grepE(col(r, 11), `^[0-9a-f]{40}$`) && col(r, 7) == "1" && col(r, 8) != "-" && col(r, 9) != "-":
 				a = true
 			}
 			if col(r, 3) == "l-live" && col(r, 5) == "j1120-abc" && col(r, 4) != "-" {

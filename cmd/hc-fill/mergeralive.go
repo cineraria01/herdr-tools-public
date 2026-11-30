@@ -504,6 +504,18 @@ func mergerCmd(args []string) {
 		}
 		exit(0)
 	}
+	if len(args) >= 1 && args[0] == "why" { // 일지 요약(mergerwhy.go — hc-lane merger --why)
+		n := 0
+		if len(args) > 2 {
+			usage()
+		}
+		if len(args) == 2 {
+			if n = atoi10(args[1]); !isDigits(args[1]) || n < 1 {
+				usage()
+			}
+		}
+		exit(mergerWhy(n))
+	}
 	args, why := takeWhy(args)
 	if len(args) != 2 || args[0] != "restart" || args[1] == "" {
 		usage()

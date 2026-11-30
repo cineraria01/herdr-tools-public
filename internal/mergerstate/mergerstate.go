@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Version: 기록 판. 읽는 쪽이 모르는 판이면 Parse가 오류(모름)
@@ -67,6 +70,107 @@ type Rec struct {
 	Agents []Wait `json:"agents,omitempty"`
 	// Fails: 레인 → 지금 줄에 선 그 제출이 든 묶음이 실패한 바퀴 수(병합기 일지 「묶음 실패」, 1 이상만). 거둘 수 있음 알림의 재료(ht-merger-withdraw)
 	Fails map[string]int `json:"fails,omitempty"`
+	// Hist: 이 병합기의 일지 요약(이력) — 파일에는 없고 hc-merger --state가 내보낼 때 그 기계 일지에서 붙인다(ht-merger-record-one). 옛 판
+	// hc-merger의 출력에는 없다(nil — 읽는 쪽은 모름)
+	Hist *Hist `json:"hist,omitempty"`
+}
+
+// Hist: 병합기 일지 요약 — 이 병합기(클론) 줄만(Mine). 최근 N번 착지의 검증 길 한 줄(Why — hc-lane merger --why), 착지·건너뜀·맡김 수와
+// 마지막 착지 시간(hc-fill state 병합 줄), 최근 착지 걸린 시간(hc-fill status 착지 예상), 이 병합기 일지 마지막 줄 시각.
+// Err가 있으면 일지를 못 읽음(나머지는 빈 값 — 모름)
+type Hist struct {
+	N         int      `json:"n"`
+	Why       string   `json:"why"`
+	Lands     int      `json:"lands"`
+	Skipped   int      `json:"skipped"`
+	Delegated int      `json:"delegated"`
+	VerifyS   *float64 `json:"verify_s,omitempty"`
+	Runs      []Run    `json:"runs,omitempty"`
+	RunEnd    int64    `json:"run_end,omitempty"`
+	Last      int64    `json:"last,omitempty"`
+	Old       int      `json:"old,omitempty"` // 클론 칸이 없는 옛 줄 가운데 뺀 수(이 기계 병합기가 여럿이라 누구 것인지 모름)
+	Err       string   `json:"err,omitempty"`
+}
+
+// Run: 착지 한 번의 걸린 시간(초)과 묶음 크기
+type Run struct {
+	Sec int64 `json:"sec"`
+	N   int64 `json:"n"`
+}
+
+// RunsKeep: Hist.Runs에 싣는 최근 착지 수(hc-fill status 착지 예상이 최근 6번의 중앙값을 쓴다)
+const RunsKeep = 6
+
+// CloneCol: 병합기 일지(hc-merger result.go jline) 13칸 — 그 줄을 적은 병합기의 기록 폴더(실제 경로). 한 기계의 병합기들이 일지 파일
+// 하나를 함께 쓰므로 이 칸으로 가른다. 이 칸이 없는 줄(옛 판 12칸)은 누가 적었는지 모른다
+const CloneCol = 12
+
+// Mine <일지 줄> <기록 폴더> <alone>: 그 병합기가 적은 줄 — 13칸이 dir인 줄, alone(이 기계 병합기가 이것 하나)이면 13칸 없는 옛 줄도.
+// old = alone이 아니라 뺀 옛 줄 수
+func Mine(lines []string, dir string, alone bool) (o []string, old int) {
+	for _, l := range lines {
+		c := strings.Split(l, "\t")
+		switch {
+		case len(c) < 12:
+		case len(c) > CloneCol:
+			if c[CloneCol] == dir {
+				o = append(o, l)
+			}
+		case alone:
+			o = append(o, l)
+		default:
+			old++
+		}
+	}
+	return o, old
+}
+
+// Runs: 일지 줄 → 착지마다 걸린 시간과 묶음 크기, 마지막 착지·돌려보냄의 끝(초). 걸린 시간 = 착지 끝 − 병합기가 그 묶음을 맡은 때(맨 앞
+// 구성원의 제출 시각과 그 앞 착지·돌려보냄이 끝난 때 중 늦은 것 — 줄에서 앞 레인을 기다린 시간은 빼고, 착지 시작 칸은 일지 쓰는 때라
+// 쓰지 않는다). 후보 SHA로 한 번, 「이미 … 에 있음」 정리는 뺀다(hc-fill status가 쓰던 stRuns — 2026-11-30 ht-alert-smalls)
+func Runs(lines []string) (runs []Run, last int64) {
+	ts := func(s string) int64 {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return 0
+		}
+		return t.Unix()
+	}
+	seen := map[string]bool{}
+	for _, l := range lines {
+		c := strings.Split(l, "\t")
+		if len(c) < 12 || (c[9] != "착지" && c[9] != "돌려보냄") {
+			continue
+		}
+		end := ts(c[8])
+		if end == 0 {
+			continue
+		}
+		if c[9] == "착지" && !seen[c[10]] && !(strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음")) {
+			seen[c[10]] = true
+			st := ts(c[5]) // 묶음의 첫 줄 = 맨 앞 구성원(가장 이른 제출)
+			if st == 0 {
+				st = ts(c[7])
+			}
+			n, err := strconv.ParseInt(c[6], 10, 64)
+			if err != nil || n < 1 {
+				n = 1
+			}
+			runs = append(runs, Run{max(0, end-max(st, last)), n})
+		}
+		last = max(last, end)
+	}
+	return runs, last
+}
+
+// LineAt: 일지 줄의 적은 시각(1칸, 초). 못 읽으면 0
+func LineAt(l string) int64 {
+	h, _, _ := strings.Cut(l, "\t")
+	t, err := time.Parse(time.RFC3339, h)
+	if err != nil {
+		return 0
+	}
+	return t.Unix()
 }
 
 // Landing: 착지 단계인가(병합기 기계·워커)
