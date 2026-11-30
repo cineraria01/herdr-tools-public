@@ -116,17 +116,22 @@ func ownerFP(status, name, owner string) string {
 	if status == "" || status == "-" {
 		st = "-"
 	}
-	dir := os.Getenv("XDG_STATE_HOME")
-	if dir == "" {
-		dir = HOME + "/.local/state"
-	}
 	ci := "-"
-	if b, err := os.ReadFile(dir + "/hc-lane/coord." + ckeyOf(owner)); err == nil {
+	if b, err := os.ReadFile(hcLaneDir() + "/coord." + ckeyOf(owner)); err == nil {
 		ci = strings.Join(strings.Fields(string(b)), " ")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		ci = "?"
 	}
 	return st + "/" + orDash(name) + "/" + ci
+}
+
+// hcLaneDir: 이 기계 hc-lane 상태 폴더(<XDG_STATE_HOME 또는 ~/.local/state>/hc-lane — cmd/hc-lane evdir와 같은 곳)
+func hcLaneDir() string {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		dir = HOME + "/.local/state"
+	}
+	return dir + "/hc-lane"
 }
 
 // ckeyOf: hc-lane이 주소로 파일·이름을 짓는 열쇠(cmd/hc-lane/hcx.go ckey와 같은 규칙 — 글자·숫자·_·- 밖은 _)

@@ -270,6 +270,25 @@ func TestSeatWorkMergerAgents(t *testing.T) {
 	}
 }
 
+// ⑩ 받은편지 결과를 보낸(sent) 줄의 쉬는 터미널은 대기열 것(쉼) — 「대기열 밖」으로 셌다(ht-smalls-1130, slots.md 「대기열 밖 = 대기열
+// 기록에 없는 터미널」과 다름). 자리는 둘 다 안 센다
+func TestSeatWorkSentRowResting(t *testing.T) {
+	x := swSetup(t, "3", "-")
+	x.q = append(x.q, swRow("inq-x", x.d+"/brief.md", "-", "sent", "here", "here/t4", "normal", "-", "q-inq"))
+	x.term("inq-x", "here/t4", "claude-code", "done", x.d)
+	x.round()
+	if r, o, n := cnt(SREST, "here"), cnt(SOUT, "here"), agentsOn("here"); r != 1 || o != 0 || n != 0 {
+		t.Fatalf("쉼 %d · 대기열 밖 %d · 자리 %d, 바람 1·0·0", r, o, n)
+	}
+	// 보낸 뒤에도 일하는 그 터미널은 대기열이 띄운 일하는 에이전트 — 자리를 쓴다(전에는 대기열 밖 → 안 셈)
+	TERMS = nil
+	x.term("inq-x", "here/t4", "claude-code", "working", x.d)
+	x.round()
+	if r, o, n := cnt(SREST, "here"), cnt(SOUT, "here"), agentsOn("here"); r != 0 || o != 0 || n != 1 {
+		t.Fatalf("일함: 쉼 %d · 대기열 밖 %d · 자리 %d, 바람 0·0·1", r, o, n)
+	}
+}
+
 // ⑧ 상태 한 장(바퀴 기록 load.tsv free·used)·advise가 읽는 빈 자리가 띄우기 판정과 같은 함수 — ② 차림에서
 func TestSeatWorkStateSameAsPlace(t *testing.T) {
 	x := swSetup(t, "3", "-")

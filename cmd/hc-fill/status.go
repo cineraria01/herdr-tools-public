@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +24,8 @@ type stIn struct {
 	Live   string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
 	Last   Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
 	Aud    string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
-	Pos    int     // 병합기 줄 차례(1부터) · 0 줄에 없음 · -1 줄을 못 읽음
+	Pos    int     // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
+	BySub  bool    // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
 	Batch  string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
 	Pin    string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
 	Ovl    string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
@@ -74,8 +76,11 @@ func stStep(in stIn) (string, string) {
 	}
 	ls, sha, msg := in.Last.F(lsState), in.Last.F(lsSHA), in.Last.F(lsMsg)
 	bat := ""
+	if in.BySub {
+		bat = " · 제출 순"
+	}
 	if in.Batch != "" {
-		bat = " · " + in.Batch
+		bat += " · " + in.Batch
 	}
 	switch {
 	case in.Pos == 1: // 우선·병합기 쉼은 안 보니 「지금 넣는 중」이라 하지 않는다(감사 낮음 1)
@@ -118,7 +123,7 @@ var mqNameRe = regexp.MustCompile(`^refs/merge-queue/([0-9]{10})-(.+)$`)
 var landedRe = regexp.MustCompile(`^refs/hc-landed/[^/]+/([0-9]+)$`)
 
 // stRemote: ls-remote 출력에서 병합기 줄(레인 이름, 제출 시각 순)과 그 제출 시각(초, 같은 차례)
-// ponytail: 줄 차례는 제출 시각만 — 병합기는 제출 기록의 우선을 먼저 본다(기록을 받아야 해서 빼 둠). 우선이 엇갈리면 차례가 다를 수 있다
+// 병합기 차례(우선 반영)는 부르는 쪽이 mqOrder로 다시 세운다 — 이 순서는 기록이 없을 때만 쓴다
 func stRemote(out string) (queue []string, sub []int64) {
 	type q struct {
 		name, lane string
@@ -393,7 +398,8 @@ func statusCmd(args []string) {
 	// 병합기 줄·착지 표식: 떠 있는 줄이 있는 프로젝트마다 ls-remote 한 번
 	type rem struct {
 		ok     bool
-		queue  []string
+		queue  []string          // 줄 차례(mqOrder)
+		bySub  bool              // 병합기 기록이 없어 차례가 제출 순
 		subs   []int64           // queue마다 제출 초
 		marks  map[string]stMark // 레인마다 가장 늦은 착지 표식(stMarks — 끝난 줄 가리기)
 		failed map[string]int64  // 레인마다 가장 늦은 반송 참조의 초(stFailed — 반송 뒤 끝남)
@@ -415,7 +421,11 @@ func statusCmd(args []string) {
 		if repo := repoOf(p, LOCAL); repo != "" {
 			if out, rc := run("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/hc-landed/*", "refs/merge-failed/*"); rc == 0 {
 				x.ok = true
-				x.queue, x.subs = stRemote(out)
+				q, subs := stRemote(out)
+				x.queue, x.bySub = mqOrder(q, mr[p]) // 차례는 병합기 기록(state와 한 곳) — 제출 초는 레인으로 다시 맞춘다
+				for _, l := range x.queue {
+					x.subs = append(x.subs, subs[slices.Index(q, l)])
+				}
 				x.marks, x.failed = stMarks(out), stFailed(out)
 			}
 		}
@@ -469,7 +479,7 @@ func statusCmd(args []string) {
 			}
 			for i, l := range x.queue {
 				if l == name {
-					in.Pos = i + 1
+					in.Pos, in.BySub = i+1, x.bySub
 					break
 				}
 			}

@@ -37,18 +37,33 @@ type maRow struct {
 	Rec, RecWhy     string // 병합기 기록 한 장(JSON 그대로 — mergerrec.go maReadRec)과 못 읽은 까닭. 살아 있지 않으면 둘 다 빈 값
 }
 
-// maPos <기록> <기록 있나> <레인>: 병합기 줄 차례(1부터, 줄에 없으면 0). known=false면 줄을 모름(기록 없음·큐 못 읽음·옛 기록).
-// ponytail: 차례는 제출 초만(stRemote와 같음) — 병합기의 우선은 보지 않는다
-func maPos(x maRow, ok bool, lane string) (pos int, known bool) {
+// maPos <기록> <기록 있나> <레인>: 병합기 줄 차례(1부터, 줄에 없으면 0 — 차례는 mqOrder). known=false면 줄을 모름(기록 없음·큐 못 읽음·옛 기록),
+// bySub면 병합기 기록이 없어 제출 순
+func maPos(x maRow, ok bool, lane string) (pos int, known, bySub bool) {
 	if !ok || !x.LanesOK {
-		return 0, false
+		return 0, false, false
 	}
-	for i, l := range x.Lanes {
-		if l == lane {
-			return i + 1, true
+	o, bySub := mqOrder(x.Lanes, x)
+	if i := slices.Index(o, lane); i >= 0 {
+		return i + 1, true, bySub
+	}
+	return 0, true, bySub
+}
+
+// mqOrder <원격 줄(제출 초 순)> <병합기 살아 있음 줄>: 줄 차례 한 곳(state·status). 병합기 기록(살아 있고 판이 맞음)이 있으면 그 queue(우선
+// 반영) 차례로 — 다만 줄에 있나는 원격 큐가 사실이라 기록에만 있는 레인(그 뒤 착지)은 빼고 기록에 없는 제출(그 뒤 제출)은 뒤에 제출 순.
+// 기록이 없으면 원격 그대로(bySub)
+func mqOrder(lanes []string, x maRow) (o []string, bySub bool) {
+	r, ok := maRecOf(x)
+	if !ok {
+		return lanes, true
+	}
+	for _, l := range append(slices.Clone(r.Queue), lanes...) {
+		if slices.Contains(lanes, l) && !slices.Contains(o, l) {
+			o = append(o, l)
 		}
 	}
-	return 0, true
+	return o, false
 }
 
 func maFile() string { return DATA + "/merger-alive.tsv" }

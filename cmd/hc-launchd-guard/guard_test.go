@@ -176,8 +176,11 @@ func TestGuard(t *testing.T) {
 	c.Ok("--log: 지킴이 줄이 그 파일로(hc run 실패 → 75와 까닭 한 줄)",
 		e.gArgs([]string{"--log", jl, "job1", "--", "faketool", "z"}, "HC_FAKE_RUN_RC=1") == "rc 75" && strings.Contains(lastLine(clitest.Read(jl)), "job1: hc run 실패(종료 1)이고 터미널도 없음"))
 	e.gArgs([]string{"--log", jl, "job1", "--", "faketool", "z"})
-	c.Ok("--log: 띄울 때 출력을 그 파일로 잇는 sh 포장", clitest.HasLine(e.log(),
-		runLine(e.home, append([]string{"/bin/sh", "-c", `exec "$@" >>"$0" 2>&1`, jl}, e.envCmd(filepath.Join(e.stub, "faketool"), "z")...)...)))
+	// 기록 파일·상한은 도구 환경으로도 — 같은 터미널에서 새 판으로 이어 도는 상주 도구가 넘겨줌 직전에 돌린다(selfexec rotateLog, ht-smalls-1130)
+	ec := e.envCmd(filepath.Join(e.stub, "faketool"), "z")
+	ec = append(append(ec[:7:7], "HC_LAUNCHD_GUARD_LOG="+jl, "HC_LAUNCHD_GUARD_LOG_MAX=8388608"), ec[7:]...)
+	c.Ok("--log: 띄울 때 출력을 그 파일로 잇는 sh 포장, 도구 환경에 그 파일·상한", clitest.HasLine(e.log(),
+		runLine(e.home, append([]string{"/bin/sh", "-c", `exec "$@" >>"$0" 2>&1`, jl}, ec...)...)))
 	c.Ok("이름이 hc 꼴(a-z 0-9 - _, 32자)이 아니면 2", e.gArgs([]string{"Job.1", "--", "faketool"}) == "rc 2")
 	c.Ok("-- 뒤 도구가 없으면 2", e.gArgs([]string{"job1", "--"}) == "rc 2")
 	c.Ok("도구를 못 찾으면 127", e.gArgs([]string{"job1", "--", "없는도구"}) == "rc 127")

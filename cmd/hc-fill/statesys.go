@@ -5,8 +5,11 @@ package main
 // 한 번에 수 ms), NAS는 이 기계가 보관 기계(손잡이 nas_retention_host)일 때만 hc-sweep이 쓴 nas-usage 한 장(원격은 안 읽는다)
 
 import (
+	"cmp"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,7 +181,7 @@ func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, 
 	w := opsstate.Work{Name: t.Name}
 	named := t.Name != ""
 	if !named {
-		w.Name = filepath.Base(t.Cwd) + " (" + t.Address + ")"
+		w.Name = cmp.Or(coordRepoNames(t.Address), filepath.Base(t.Cwd)) + " (" + t.Address + ")"
 	}
 	st, isLane := lanes[t.Name]
 	mg, isMerge := merges[t.Address]
@@ -195,6 +198,31 @@ func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, 
 		w.Kind, w.Stage = "agent", statusKo(t.Status)
 	}
 	return w, true
+}
+
+// coordRepoNames <주소>: 이 기계 hc-lane 지휘 기록이 그 지휘가 다룬다고 적은 저장소 이름들(「,」 — coordrepo.<주소>에서 coord.<주소>의
+// 지금 pid 줄만, cmd/hc-lane/coord.go coordRepos와 같은 규칙). 기록이 없으면 빈 값 — hc ls의 cwd는 띄운 글자 그대로라 지운 레인 작업
+// 트리 이름으로 지휘를 불렀다(ht-smalls-1130). 다른 기계 터미널(주소에 /)은 그 기계 기록이라 안 봄
+func coordRepoNames(addr string) string {
+	if strings.Contains(addr, "/") {
+		return ""
+	}
+	dir := hcLaneDir()
+	var c []string
+	if ls := readLines(dir + "/coord." + ckeyOf(addr)); len(ls) > 0 {
+		c = strings.Fields(ls[0])
+	}
+	if len(c) < 2 {
+		return ""
+	}
+	var o []string
+	for _, l := range readLines(dir + "/coordrepo." + ckeyOf(addr)) {
+		if p, r, ok := strings.Cut(l, "\t"); ok && p == c[1] && r != "" && !has(o, path.Base(r)) {
+			o = append(o, path.Base(r))
+		}
+	}
+	sort.Strings(o)
+	return strings.Join(o, ",")
 }
 
 func statusKo(s string) string {

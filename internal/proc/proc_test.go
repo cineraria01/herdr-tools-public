@@ -218,6 +218,27 @@ func TestChildBusyPsUnknown(t *testing.T) {
 	}
 }
 
+// ps가 0으로 끝나고 줄 끝(\n)까지 썼는데 관이 마감(WaitDelay) 안에 안 닫힘(부하) — 그 출력을 쓴다. 전에는 「모름 … 띄우지 않음」으로
+// 바깥 명령을 거절했다(ops.tsv 7줄). 줄이 덜 왔으면(줄 끝 없음) 그대로 모름. 가짜 ps는 손자가 관을 쥐어 마감을 흉내 낸다
+func TestStartTimeWaitDelayOutput(t *testing.T) {
+	old := psPath
+	defer func() { psPath = old }()
+	d := t.TempDir()
+	for _, c := range []struct {
+		out  string
+		want string
+	}{{`printf 'Mon Nov 30 20:22:01 2026\n'`, "Mon Nov 30 20:22:01 2026"}, {`printf 'Mon Nov 30'`, ""}} {
+		psPath = d + "/ps"
+		if err := os.WriteFile(psPath, []byte("#!/bin/sh\n"+c.out+"\nsleep 1 &\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, err := StartTime(1)
+		if got != c.want || (c.want == "") != (err != nil) {
+			t.Errorf("%s: %q %v, 기대 %q", c.out, got, err, c.want)
+		}
+	}
+}
+
 // T01: StopCurrent는 지금 기다리는 무리를 끄고, 그 뒤 Wait는 돌아오지 않는다 — 하위 프로세스에서
 func TestWaitRecordAndStopCurrent(t *testing.T) {
 	d := t.TempDir()

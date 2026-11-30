@@ -9,8 +9,10 @@ package selfexec
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,9 +136,53 @@ func (s *Self) Check() {
 		old = version.Commit + " " + old
 	}
 	s.log(fmt.Sprintf("넘겨줌 %s 새 판이 깔렸다(옛 판 %s → 새 판 %s %s) — 새 판으로 이어 돈다", s.path, old, v, st.ModTime().Format(time.DateTime)))
+	s.rotateLog()
 	err = s.exec(s.path, os.Args, os.Environ())
 	s.log(fmt.Sprintf("새 판으로 exec 실패(%v) — 이 판으로 계속", err))
 	s.st, s.next = st, nil
+}
+
+// rotateLog: 넘겨줌 직전 지킴이 기록 돌리기 — 지킴이(hc-launchd-guard)는 터미널이 살아 있으면 기록을 안 돌려, 같은 터미널에서 새 판으로
+// 이어 도는 상주 도구의 기록이 상한을 넘어 자랐다(ht-smalls-1130 — watch.log 26MB). 표준 출력이 지킴이가 준 기록(HC_LAUNCHD_GUARD_LOG)이고
+// 상한(HC_LAUNCHD_GUARD_LOG_MAX, 지킴이와 같은 값·뜻 — 0이면 안 돌림)을 넘었으면 <파일>.1로 복사하고 비운다(copytruncate — 쓰는 fd는
+// O_APPEND라 그대로 비운 끝에 잇는다). 지킴이처럼 한 세대, 실패하면 한 줄 남기고 그대로 넘어간다
+func (s *Self) rotateLog() {
+	p := os.Getenv("HC_LAUNCHD_GUARD_LOG")
+	max, err := strconv.ParseInt(os.Getenv("HC_LAUNCHD_GUARD_LOG_MAX"), 10, 64)
+	if p == "" || err != nil || max <= 0 {
+		return
+	}
+	st, err := os.Stat(p)
+	out, err2 := os.Stdout.Stat()
+	if err != nil || err2 != nil || !os.SameFile(st, out) || st.Size() <= max {
+		return
+	}
+	if err := copyFile(p, p+".1"); err != nil {
+		s.log(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)인데 옮기지 못해 그대로 잇는다: %v", p, st.Size(), max, err))
+		return
+	}
+	if err := os.Truncate(p, 0); err != nil {
+		s.log(fmt.Sprintf("기록 %s을 %s.1로 복사했는데 비우지 못했다: %v", p, p, err))
+		return
+	}
+	s.log(fmt.Sprintf("기록 %s이 %d바이트(상한 %d)라 %s.1로 옮기고 비웠다", p, st.Size(), max, p))
+}
+
+func copyFile(from, to string) error {
+	r, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	w, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, r); err != nil {
+		w.Close()
+		return err
+	}
+	return w.Close()
 }
 
 func same(a, b os.FileInfo) bool {

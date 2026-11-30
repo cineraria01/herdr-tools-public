@@ -222,13 +222,13 @@ func afterOK(lane, p, list string) int {
 func agentsOn(m string) int { return cnt(SEATS, m) + cnt(NOW, m) }
 
 // fillTerms: 대기열이 띄운 터미널 「주소<TAB>이름」 — 띄울 때 도구가 적은 기록만 본다(이름·폴더로 짐작하지 않는다, slots.md):
-// 떠 있는(up) 줄의 주소(쓰기 레인·감사 줄), 줄 남긴것의 <기계>=<주소>, 미확정 시도가 받은 주소, 도는 운영 에이전트 실행 주소,
+// 떠 있는(up)·결과를 보낸(sent — 받은편지) 줄의 주소(쓰기 레인·감사 줄), 줄 남긴것의 <기계>=<주소>, 미확정 시도가 받은 주소, 도는 운영 에이전트 실행 주소,
 // 병합기 기록의 agents(충돌 풀이·풀이 감사)
 func fillTerms() map[string]bool {
 	k := map[string]bool{}
 	for _, r := range ROWS {
 		n := r.F(qName)
-		if r.F(qState) == "up" && r.F(qAddr) != "" {
+		if st := r.F(qState); (st == "up" || st == "sent") && r.F(qAddr) != "" { // sent: 결과를 보낸 받은편지 줄 — 그 터미널도 대기열 것
 			k[r.F(qAddr)+"\t"+n] = true
 		}
 		for _, s := range strings.Split(r.F(qStuck), ",") {

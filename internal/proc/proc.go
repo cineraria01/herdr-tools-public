@@ -279,6 +279,10 @@ func startTimeBy(pid int, deadline time.Time) (string, error) {
 	c.WaitDelay = 200 * time.Millisecond
 	b, err := c.Output()
 	s := strings.TrimSpace(string(b))
+	// ErrWaitDelay는 ps가 0으로 끝난 뒤 관이 마감 안에 안 닫힌 것(부하 속 200ms) — 줄 끝까지 왔으면 그 출력이 답이다(ps는 손자가 없다)
+	if errors.Is(err, exec.ErrWaitDelay) && strings.HasSuffix(string(b), "\n") && s != "" {
+		err = nil
+	}
 	if err != nil || s == "" {
 		if ctx.Err() != nil {
 			err = ErrTimeout

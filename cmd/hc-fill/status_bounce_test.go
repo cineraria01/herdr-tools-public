@@ -111,7 +111,7 @@ func TestStatusBounceEnd(t *testing.T) {
 	if l := line(out, "alive"); !strings.Contains(l, asubAud) || strings.Contains(l, "반송됨") {
 		t.Errorf("살아서 고치는 줄은 그대로: %q", l)
 	}
-	if l := line(out, "resub"); !strings.Contains(l, "제출됨(병합기 줄 맨 앞)") || strings.Contains(l, "반송됨") {
+	if l := line(out, "resub"); !strings.Contains(l, "제출됨(병합기 줄 맨 앞 · 제출 순)") || strings.Contains(l, "반송됨") {
 		t.Errorf("다시 제출한 줄은 그대로: %q", l)
 	}
 	if l := line(out, "stale"); strings.Contains(l, "반송됨") {

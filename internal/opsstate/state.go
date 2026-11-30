@@ -401,6 +401,22 @@ func or(s, d string) string {
 }
 
 // Human: 사람용 표. json과 같은 사실을 담는다
+// laneAge: 레인 절의 「n째」 — 단계 나이(stage_age_s, 마지막 사건부터). 사건이 아직 없으면 같은 한 장의 그 레인 터미널을 띄운 때
+// (machines[].work[].since)부터 「n째(띄운 뒤)」 — 표시만, 판정(advise 「같은 단계에 오래」)은 stage_age_s 그대로
+func laneAge(s State, l Lane) string {
+	if l.StageAgeS == nil {
+		for _, m := range s.Machines {
+			for _, w := range m.Work {
+				if m.Name == l.Machine && w.Kind == "lane" && w.Name == l.Name && w.Since != nil {
+					a := int(max(0, s.At.Sub(*w.Since).Seconds()))
+					return age(&a) + "째(띄운 뒤)"
+				}
+			}
+		}
+	}
+	return age(l.StageAgeS) + "째"
+}
+
 func Human(w io.Writer, s State) error {
 	var b strings.Builder
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
@@ -485,7 +501,7 @@ func Human(w io.Writer, s State) error {
 		if l.PR != "" {
 			pr = "  " + l.PR
 		}
-		p("  %s  %s  %s  %s째  마지막 %s%s", l.Name, or(l.Machine, "-"), l.Stage, age(l.StageAgeS), or(l.LastEvent, "없음"), pr)
+		p("  %s  %s  %s  %s  마지막 %s%s", l.Name, or(l.Machine, "-"), l.Stage, laneAge(s, l), or(l.LastEvent, "없음"), pr)
 	}
 	if hid.Lanes > 0 {
 		p("  끝난 레인 %d줄 숨김(--all)", hid.Lanes)

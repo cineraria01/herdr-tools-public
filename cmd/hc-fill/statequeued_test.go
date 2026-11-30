@@ -104,7 +104,7 @@ func TestStateSubmittedQueued(t *testing.T) {
 	for _, it := range adviseNow(now).Items {
 		merger = merger || it.Key == "merger:app"
 	}
-	if st != "제출됨(병합기 줄 2번째)" || q || !long || !merger {
+	if st != "제출됨(병합기 줄 2번째 · 제출 순)" || q || !long || !merger { // 죽은 병합기는 기록이 없어 차례가 제출 순(ht-smalls-1130)
 		t.Errorf("⑤ 병합기 죽음: %q queued=%v long=%v merger=%v", st, q, long, merger)
 	}
 }
@@ -124,7 +124,7 @@ func TestMaQueueRequeuedOrder(t *testing.T) {
 	DATA = t.TempDir()
 	sqWr(t, maFile(), x.line()+"\n")
 	r, ok := maLoad()["app"]
-	pos := func(x maRow, ok bool, l string) string { p, k := maPos(x, ok, l); return fmt.Sprint(p, k) }
+	pos := func(x maRow, ok bool, l string) string { p, k, _ := maPos(x, ok, l); return fmt.Sprint(p, k) }
 	if !ok || pos(r, true, "lane-a") != "3 true" || pos(r, true, "ln-x") != "1 true" || pos(r, true, "nope") != "0 true" || pos(r, false, "lane-a") != "0 false" {
 		t.Errorf("다시 읽은 차례: %+v", r)
 	}

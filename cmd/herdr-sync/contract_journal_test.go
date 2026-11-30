@@ -31,22 +31,36 @@ func TestContractJournal(t *testing.T) {
 	n0, d0 := len(read()), logRows(s.T)
 	s.ok("준비의 배포마다 일지 한 줄(배포 기록과 같은 수)", n0 == d0 && n0 > 0)
 
+	land := func(subj string) string { // 범용 저장소 판만 바꾼다(레인 착지 흉내)
+		ct.Append(s.t, s.T+"/repo/journal-note.txt", subj+"\n")
+		s.git(s.T+"/repo", "add", "journal-note.txt")
+		s.git(s.T+"/repo", "commit", "-qm", subj)
+		s.gitLand(s.T+"/repo", "push", "-q", "origin", "main")
+		return ct.Git(s.T+"/repo", "rev-parse", "HEAD")[:12]
+	}
+	c0 := ct.Git(s.T+"/repo", "rev-parse", "HEAD")[:12]
+	c := land("ln-journal")
 	s.run("--why", "새 판 시험")
 	es := read()
-	c := ct.Git(s.T+"/repo", "rev-parse", "HEAD")[:12]
+	conf := ct.Git(s.T+"/conf", "rev-parse", "HEAD")[:12]
 	s.ok("배포: 종료 0, 일지·배포 기록 한 줄씩", s.r.RC == 0 && len(es) == n0+1 && logRows(s.T) == d0+1)
 	e := es[len(es)-1]
-	s.ok("배포 줄: 도구·조치·대상·왜·결과·되돌리기·상태", e.Tool == "herdr-sync" && e.Action == "배포" && e.Target == "모든 기계" &&
-		e.Why == "새 판 시험" && e.Result == "됨" && strings.HasPrefix(e.Undo, "herdr-sync --at ") && e.By != "" &&
+	s.ok("배포 줄: 도구·조치·대상·왜·결과·되돌리기(앞 성공 배포의 범용 판)·상태", e.Tool == "herdr-sync" && e.Action == "배포" && e.Target == "모든 기계" &&
+		e.Why == "새 판 시험" && e.Result == "됨" && e.Undo == "herdr-sync --at "+c0 && e.By != "" &&
 		strings.HasPrefix(e.State, "판 "+c+" · 맥=") && strings.Contains(e.State, "w1=") && strings.HasSuffix(e.State, "(자세히 herdr-sync --log)"))
-	s.ok("배포 줄: 되풀이를 가르는 값은 깐 판(ht-alert-sources)", e.Same == c)
+	s.ok("배포 줄: 되풀이를 가르는 값은 (범용 판, 개인 판) 짝(ht-smalls-1130)", e.Same == c+" "+conf)
 
 	s.run("--check")
 	s.ok("--check는 일지에 적지 않음", len(read()) == n0+1)
 
 	s.run("w1")
 	es = read()
-	s.ok("고른 기계: 대상·되돌리기에 그 기계", len(es) == n0+2 && es[len(es)-1].Target == "w1" && strings.HasSuffix(es[len(es)-1].Undo, " w1"))
+	s.ok("같은 짝을 다시 깖: 되돌릴 것 없음 -", len(es) == n0+2 && es[len(es)-1].Target == "w1" && es[len(es)-1].Undo == "-" && es[len(es)-1].Same == e.Same)
+	land("ln-journal-2")
+	s.run("w1")
+	es = read()
+	s.ok("고른 기계: 대상·되돌리기에 그 기계", len(es) == n0+3 && es[len(es)-1].Undo == "herdr-sync --at "+c+" w1")
+	n0++ // 아래 --auto 줄 수는 배포 한 줄을 더 센다
 
 	s.run("--auto", "on", "--why", "밤사이 착지 따라")
 	s.run("--auto", "on")

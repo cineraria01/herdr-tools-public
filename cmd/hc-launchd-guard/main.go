@@ -115,11 +115,14 @@ func run(args []string) int {
 	case unknown:
 		return g.unknown("hc ls를 못 읽음(" + why + ")")
 	}
-	cmd := append([]string{"/usr/bin/env", "-u", "HC_TERMINAL_ID", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_SOCKET", tool}, rest...)
+	cmd := []string{"/usr/bin/env", "-u", "HC_TERMINAL_ID", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_SOCKET"}
 	if log != "" {
-		g.rotate(log, lf, logMax())
-		cmd = append([]string{"/bin/sh", "-c", `exec "$@" >>"$0" 2>&1`, log}, cmd...)
+		mx := logMax()
+		g.rotate(log, lf, mx)
+		// 도구 환경에도 — 같은 터미널에서 새 판으로 이어 도는 상주 도구는 넘겨줌 직전에 같은 상한으로 돌린다(selfexec rotateLog)
+		cmd = append([]string{"/bin/sh", "-c", `exec "$@" >>"$0" 2>&1`, log}, append(cmd, "HC_LAUNCHD_GUARD_LOG="+log, "HC_LAUNCHD_GUARD_LOG_MAX="+strconv.FormatInt(mx, 10))...)
 	}
+	cmd = append(append(cmd, tool), rest...)
 	c := exec.Command("hc", append([]string{"run", "--bg", "--no-parent", "--outlive-parent", "--rm", "--name", name, "--cwd", home, "--"}, cmd...)...)
 	rc := proc.WaitMax(c, "", g.runMax)
 	if rc == 0 {

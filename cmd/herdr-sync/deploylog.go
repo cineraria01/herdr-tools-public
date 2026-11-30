@@ -139,7 +139,7 @@ func deployEndOnce(code int, sig bool) {
 		}
 	}
 	prev, _ := readLog() // 되돌리는 명령을 이번 줄을 붙이기 전에
-	defer deployJournal(code, sig, c12, strings.Join(rs, " "), prev)
+	defer deployJournal(code, sig, c12, conf, strings.Join(rs, " "), prev)
 	line := strings.Join([]string{time.Now().Format(time.RFC3339), deployKind, strconv.Itoa(code), c12, deploySrc, conf,
 		deployBy(), strings.Join(rs, " ")}, "\t") + "\n"
 	f, err := os.OpenFile(deployLogFile(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)

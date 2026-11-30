@@ -112,11 +112,11 @@ func stateThresholds() opsstate.Thresholds {
 // (반송 뒤 끝남 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다. 그 글은 끝남이 아니다)
 func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led []Row, see stSee, now time.Time) opsstate.Lane {
 	name := r.F(qName)
-	pos, known := maPos(ma, maOK, name)
+	pos, known, bySub := maPos(ma, maOK, name)
 	if !known {
 		pos = -1 // stIn.Pos: −1 = 줄을 못 읽음
 	}
-	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, Batch: bat, Bg: hangBgWait(name, r.F(qAddr)), Live: live}
+	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, BySub: bySub, Batch: bat, Bg: hangBgWait(name, r.F(qAddr)), Live: live}
 	var wait *opsstate.WaitOn // 대기열이 세워 둔 정상 기다림 — 이 한 곳이 정한다(lane-long은 이 칸만 본다)
 	var ar Row                // 마지막 감사 차수 줄 — 정상 기다림이 끝난 때(aWaitEnd)도 여기서
 	if r.F(qAudit) == "auto" {
@@ -537,17 +537,34 @@ func stateWaitWhy(r Row) string {
 	return "자리·차례"
 }
 
-// stateEvents: 마지막 보고(last.tsv — run 바퀴가 적음) 가운데 사건 있는 것, 늦은 시각 먼저 10개
-// ponytail: last.tsv 시각은 시:분만이라 자정을 넘으면 23:50 사건이 00:10 사건보다 앞에 선다(stateClockAge와 같은 뿌리) — 날짜가 생기면 그것으로
+// stateEvents: 마지막 보고(last.tsv — run 바퀴가 적음) 가운데 사건 있는 것, 늦은 시각(9칸 lsAt 유닉스 초) 먼저 10개.
+// 9칸 없는 옛 줄은 뒤로 — 4칸 시:분 글자로 정렬하면 며칠 전 23:5x 사건이 늘 오늘 사건 위에 섰다
 func stateEvents(last map[string]Row) []string {
-	var o []string
+	type ev struct {
+		at int64
+		s  string
+	}
+	var es []ev
 	for n, x := range last {
 		if x.F(lsState) == "-" || x.F(lsWhen) == "?" {
 			continue
 		}
-		o = append(o, strings.Join(strings.Fields(strings.ReplaceAll(x.F(lsWhen)+" "+n+" "+x.F(lsState)+" "+x.F(lsSHA)+" "+x.F(lsMsg), " -", "")), " "))
+		at := int64(-1)
+		if v, err := strconv.ParseInt(x.F(lsAt), 10, 64); err == nil {
+			at = v
+		}
+		es = append(es, ev{at, strings.Join(strings.Fields(strings.ReplaceAll(x.F(lsWhen)+" "+n+" "+x.F(lsState)+" "+x.F(lsSHA)+" "+x.F(lsMsg), " -", "")), " ")})
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(o)))
+	sort.Slice(es, func(i, j int) bool {
+		if es[i].at != es[j].at {
+			return es[i].at > es[j].at
+		}
+		return es[i].s > es[j].s
+	})
+	var o []string
+	for _, e := range es {
+		o = append(o, e.s)
+	}
 	if len(o) > 10 {
 		o = o[:10]
 	}

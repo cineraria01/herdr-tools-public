@@ -153,7 +153,7 @@ func TestStatusDoneCmd(t *testing.T) {
 		strings.Contains(l, "제출함") {
 		t.Errorf("① 착지 줄(넣은 뒤는 착지까지 1h00m, 제출함 아님): %q", l)
 	}
-	if l := line(out, "queued"); !strings.Contains(l, "제출됨(병합기 줄 맨 앞) · 대기열이 제출함") {
+	if l := line(out, "queued"); !strings.Contains(l, "제출됨(병합기 줄 맨 앞 · 제출 순) · 대기열이 제출함") {
 		t.Errorf("② 줄에서 기다리는 제출: %q", l)
 	}
 	if l := line(out, "sentnew"); !strings.Contains(l, "1h50m") || !strings.Contains(l, "되돌려줌") {
