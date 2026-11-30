@@ -56,6 +56,8 @@ func TestStatusBounceEnd(t *testing.T) {
 	ledger := "#since\t" + utc(10000) + "\n" +
 		strings.Join([]string{fs(50, "rl"), "rl", "rl", "넣음", "rl-reland", utc(40), "t9", "자동 다시 맞춤 넣음 rl-reland"}, "\t") + "\n" +
 		strings.Join([]string{fs(50, "rl"), "rl", "rl", "알림", "넣음", utc(40)}, "\t") + "\n" +
+		// ht-bounce-one-owner B: 넣음만으로는 끝이 아니다 — 그 -reland 줄이 착지해 bounceEndTick이 끝을 적어야 끝난 줄
+		strings.Join([]string{fs(50, "rl"), "rl", "rl", "끝", "착지 rl-reland", utc(40)}, "\t") + "\n" +
 		strings.Join([]string{fs(45, "im"), "im", "im", "이미 main", "-", utc(42)}, "\t") + "\n" +
 		strings.Join([]string{fs(400, "stale"), "stale", "stale", "넣음", "stale-reland", utc(390)}, "\t") + "\n" // 이 줄 접수 전의 옛 반송
 	remote := fmt.Sprintf("aaaaaaaaaa11\trefs/merge-failed/%s\nbbbbbbbbbb22\trefs/merge-failed/%s\ncccccccccc33\trefs/merge-failed/%s\n"+
@@ -90,7 +92,7 @@ func TestStatusBounceEnd(t *testing.T) {
 	}
 	out := call() // 기본 표(숨김 규칙이 먹는다)
 	for n, want := range map[string]string{
-		"rl":    "반송됨 → rl-reland",
+		"rl":    "반송됨 → rl-reland 착지",
 		"im":    "반송됨 — 이미 main",
 		"old":   nolog, // 옛 줄 — 글만 사실대로, 숨기지 않음
 		"fresh": nolog, // 반송 직후 장부 처리 전 — 같은 글, 숨기지 않음
@@ -116,12 +118,12 @@ func TestStatusBounceEnd(t *testing.T) {
 		t.Errorf("이 줄 접수 전의 옛 반송 기록은 안 본다: %q", l)
 	}
 	// 끝난 줄의 한 정의(opsstate.Ended)가 그 글을 끝난 줄로 읽는다 — 손댈 것·상태 한 장이 같은 답
-	for _, s := range []string{"반송됨 → rl-reland", "반송됨 — 이미 main"} {
+	for _, s := range []string{"반송됨 → rl-reland 착지", "반송됨 — 이미 main"} {
 		if !opsstate.Ended(opsstate.Lane{Stage: s}) {
 			t.Errorf("Ended(%q) = 거짓", s)
 		}
 	}
-	for _, s := range []string{"반송됨 — 다시 띄움 대기", nolog} {
+	for _, s := range []string{"반송됨 — 다시 띄움 대기", nolog, "반송됨 — rl-reland 가 다시 맞춤 중"} {
 		if opsstate.Ended(opsstate.Lane{Stage: s}) {
 			t.Errorf("Ended(%q) = 참 — 끝난 줄이 아니다", s)
 		}
@@ -137,13 +139,20 @@ func TestStatusBounceEnd(t *testing.T) {
 	if o := call(); !strings.Contains(line(o, "old"), nolog) || !strings.Contains(line(o, "fresh"), nolog) || strings.Contains(o, "숨김") {
 		t.Errorf("장부 없음:\n%s", o)
 	}
-	// 장부가 넣음을 적은 뒤 → 끝남
+	// 장부가 넣음을 적은 뒤 → 다시 맞춤 중(끝 아님 — 넣은 뒤도 지금까지), 그 줄 착지로 끝을 적은 뒤 → 끝남(넣은 뒤는 끝 시각까지)
 	led2 := ledger + strings.Join([]string{fs(30, "fresh"), "fresh", "fresh", "넣음", "fresh-reland", utc(5)}, "\t") + "\n"
 	if err := os.WriteFile(DATA+"/reland.tsv", []byte(led2), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if l := line(call(), "fresh"); !strings.Contains(l, "반송됨 → fresh-reland") || !strings.Contains(l, "4h55m") {
+	if l := line(call(), "fresh"); !strings.Contains(l, "반송됨 — fresh-reland 가 다시 맞춤 중") || !strings.Contains(l, " 5h0") {
 		t.Errorf("장부가 넣음을 적은 뒤: %q", l)
+	}
+	led2 += strings.Join([]string{fs(30, "fresh"), "fresh", "fresh", "끝", "착지 fresh-reland", utc(5)}, "\t") + "\n"
+	if err := os.WriteFile(DATA+"/reland.tsv", []byte(led2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l := line(call("--all"), "fresh"); !strings.Contains(l, "반송됨 → fresh-reland 착지") || !strings.Contains(l, "4h55m") {
+		t.Errorf("장부가 끝을 적은 뒤: %q", l)
 	}
 	// 원격을 못 읽음 → 지금 글 그대로
 	if err := os.WriteFile(bin+"/remote-bad", nil, 0o644); err != nil {

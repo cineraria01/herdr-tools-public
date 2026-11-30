@@ -72,3 +72,55 @@ printf 'y\n' >cf && git commit -qam main-cf && git push -q origin main`)
 	k.check("미리 훑기: 클론에 남은 rebase·작업 트리 없음", !exists(f.mclone+"/.git/rebase-merge") && !exists(f.mclone+"/.git/rebase-apply") &&
 		countNonEmpty(f.git(f.mclone, "worktree", "list")) == 1)
 }
+
+// ht-bounce-one-owner A(2026-11-30 — 반송 한 건에 병합기 직접 알림 「다시 맞추기 … 다시 낸다」와 hc-fill의 다시 맞춤이 함께 서서 같은 충돌을
+// 둘이 풀었다): 병합기는 반송을 알리기만 한다. 제출한 레인 터미널에 가는 글은 「반송됨(<반송 참조>, 까닭) — 고칠 실행은 hc-fill이 정해
+// 알린다 …」 한 줄이고 고치라는 지시(다시 맞추기·rebase·다시 낸다)가 없다. 사건 글(hc-fill relandRe가 읽는 꼴)은 그대로다
+func TestMergerBounceNotice(t *testing.T) {
+	k := newRK(t)
+	f := k.fixture("bnotice")
+	k.stub(k.T+"/bin/hc", `#!/bin/sh
+case $1 in
+  ls) echo '{"terminals":[]}' ;;
+  get) [ "$2" = t-b ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }
+       echo '{"name":"lb","state":"live","created_ms":77,"status":{"app":"claude-code","state":"working"}}' ;;
+  send) printf '%s\t%s\n' "$2" "$3" >>"$HOME/hc.send" ;;
+  *) exit 3 ;;
+esac
+`)
+	f.enable()
+	f.commitFile("shared", "lane")
+	cmust(k, "submit lb", f.submit("lb", "HC_TERMINAL_ID=t-b"))
+	f.w(`git checkout -q main && printf 'main\n' >shared && git commit -qam main-shared && git push -q origin main`)
+	r := f.tick()
+	k.check("바퀴: 종료 0", r.RC == 0, clog(r))
+	ev := ""
+	for _, row := range f.events() {
+		if col(row, 4) == "lb" && col(row, 5) == "막힘" {
+			ev = col(row, 7)
+		}
+	}
+	k.check("사건 글은 그대로: 다시 맞춤 꼴(충돌 shared)", regexp.MustCompile(`^병합기: 착지 실패\(종료 3, 충돌 shared\) — .* — 원본 `).MatchString(ev), ev)
+	sent := read(f.home + "/hc.send")
+	k.check("레인 터미널에 한 줄", strings.Count(sent, "\n") == 1 && strings.HasPrefix(sent, "t-b\t"), sent)
+	k.check("글: 반송됨(반송 참조, 까닭) — 고칠 실행은 hc-fill이 정함", regexp.MustCompile(`^t-b\thc-lane merger: lb 반송됨\(refs/merge-failed/[0-9]{10}-lb, 착지 실패\(종료 3, 충돌 shared\)\) — 고칠 실행은 hc-fill\(대기열 밖 레인·다시 맞춤 꺼짐이면 주인 지휘\)이 정해 알린다\. 그 알림 전에는 작업 트리를 만들거나 다시 내지 않는다\n$`).MatchString(sent), sent)
+	for _, s := range []string{"다시 맞추기", "rebase", "다시 낸다", "원본 "} {
+		k.check("글에 고치라는 지시·사건 꼬리 없음: "+s, !strings.Contains(sent, s), sent)
+	}
+	// 검증 실패 반송: 사건 글의 「거짓 실패면 … requeue …, 진짜 실패면 고쳐 다시 제출」은 사건에만, 터미널 글은 까닭 머리까지
+	f.w(`git checkout -qB lv origin/main && printf 'exit 1\n' >.claude/herdr-verify.sh && git commit -qam lv-verify`)
+	cmust(k, "submit lv", f.submit("lv", "HC_TERMINAL_ID=t-b"))
+	k.stub(k.T+"/bin/hc", strings.Replace(read(k.T+"/bin/hc"), `"name":"lb"`, `"name":"lv"`, 1))
+	r = f.tick()
+	ev = ""
+	for _, row := range f.events() {
+		if col(row, 4) == "lv" && col(row, 5) == "막힘" {
+			ev = col(row, 7)
+		}
+	}
+	k.check("검증 실패: 사건 글은 그대로(고치는 법 꼬리까지)", strings.HasPrefix(ev, "병합기: 착지 실패(종료 1") && strings.Contains(ev, "진짜 실패면 고쳐 다시 제출"), ev, clog(r))
+	sent = read(f.home + "/hc.send")
+	last := sent[strings.LastIndex(strings.TrimSuffix(sent, "\n"), "\n")+1:]
+	k.check("검증 실패: 터미널 글은 반송됨(…, 착지 실패(종료 1)…) 한 줄 — 고치는 법 없음", regexp.MustCompile(`^t-b\thc-lane merger: lv 반송됨\(refs/merge-failed/[0-9]{10}-lv, 착지 실패\(종료 1\)[^\n]*\) — 고칠 실행은 hc-fill\(대기열 밖 레인·다시 맞춤 꺼짐이면 주인 지휘\)이 정해 알린다\.`).MatchString(last) &&
+		!strings.Contains(last, "requeue") && !strings.Contains(last, "다시 제출") && !strings.Contains(last, "원본 "), last)
+}

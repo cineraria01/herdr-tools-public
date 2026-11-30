@@ -6,7 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 func init() { reg(80, "h", secH) }
@@ -222,6 +224,26 @@ func secHBounce(k *K) {
 			hasF(rf, "git fetch origin refs/merge-failed/900-bq ") && hasF(rf, "## 감사·착지 (hc-fill 자동)") && k.col14("bq") == "-", read(Q)+k.out+read(rf))
 	k.lj()
 	k.unset("HC_FAKE_LS_LANE", "HC_FAKE_GONE")
+
+	// 반송의 끝(ht-bounce-one-owner B): 장부에 그 반송이 끝(같은 이름 착지)으로 적힌 반송됨 대기 줄은 띄우지 않고 같은 줄 ID로 끝난 줄(떠 있음·주소 -·
+	// 14칸 -, 기계는 마지막 실행의 기계 — 시도 기록이 없으면 이 기계 here, 감사 atpb2z8 중간 1)로 — 줄을 바꾸기 전에 끊긴 바퀴를 다음 바퀴가 잇는다.
+	// 옛 실행도 닫지 않는다
+	k.fresh()
+	k.cpConf()
+	k.add("bz", "--only", "box-1")
+	k.hSetQ("bz", map[int]string{14: "bounced"})
+	rid := k.qcol("bz", 17)
+	write(k.t, k.DATA+"/bounce/bz.md", "## 반송 — 병합기가 이 레인의 제출을 돌려보냈다 (hc-fill, 시험)\n")
+	n := strconv.FormatInt(time.Now().Unix()+5, 10) + "-bz"
+	write(k.t, k.DATA+"/reland.tsv", "#since\t2026-11-22T00:00:00Z\n"+n+"\tbz\tbz\t다시 띄움\tbz\t2026-11-30T00:00:00Z\n"+n+"\tbz\tbz\t끝\t착지 bz\t2026-11-30T00:05:00Z\n")
+	write(k.t, lane, "")
+	k.run("run")
+	k.check("반송 끝: 반송됨 대기 줄을 띄우지 않고 같은 줄 ID로 끝난 줄(떠 있음·기계 here·주소 -·14칸 -)",
+		k.where("bz") == "up here -" && k.col14("bz") == "-" && k.qcol("bz", 17) == rid && !nonEmpty(lane), read(Q)+k.out)
+	k.run("status")
+	k.check("반송 끝: status 기본 표는 끝난 줄로 숨김", strings.Contains(k.out, "끝난 레인 1개 숨김") && !strings.Contains(k.out, "bz "), k.out)
+	k.run("status", "--all")
+	k.check("반송 끝: status --all은 「반송됨 → bz 착지」", strings.Contains(k.out, "반송됨 → bz 착지"), k.out)
 }
 
 // secHPark: 주차 — 먼저 띄운 레인은 준비 뒤 hc-lane park로 가지를 원격에 두고 끝낸다 → hc-fill이 줄을 주차로 되돌려 자리를 비우고 →

@@ -91,7 +91,9 @@ func launchRows() {
 
 // syncOwners: 쓰기 소유 실행 기록(OREC) 채움·지움·입양, 기다림 사슬(QEDGES·THENMAP), 소유 키(OWN)
 func syncOwners() {
+	bounceEndTick() // 반송의 끝(bounce.go) — 아래 쓰기 소유 풂·띄우기가 같은 바퀴에 그 장부를 읽는다
 	rows := qRows()
+	rmAt := ownRmTimes()
 	notAudit := func(r Row) bool { return !strings.HasPrefix(r.F(qAudit), "audit=") }
 	if OSEED { // own.tsv가 없거나 옛 꼴이면 대기열 쓰기 up 줄 주소와 끊긴 기계에 남긴 주소
 		for _, r := range rows {
@@ -125,6 +127,19 @@ func syncOwners() {
 			continue
 		}
 		if ownPending(rn, rm, ra) {
+			continue
+		}
+		if ownBounceOver(rn, rs) { // 그 실행 뒤 반송이 끝남 — 실행이 살아 있어도(bounceEndTick이 알림)
+			ownRel(rn, ra)
+			continue
+		}
+		if ownRmGone(rn, rp, rs, rows, rmAt) { // 지휘가 대기열에서 뺌 — 살아 있는 실행에 한 줄(풀면 기록이 없어 한 번)
+			say("겹침: %s 대기열에서 빠짐(rm) — 쓰기 소유 풂", rn)
+			if lalive(ra, rn) && !dry {
+				t, found, gerr := hcGet(ra)
+				auSendTo(ra, "hc-fill: "+rn+" 는 대기열에서 빠졌다(hc-fill rm) — 다시 내지 마라(고치던 것은 멈추고, 작업 트리가 남았으면 정리 절차만)", t, found, gerr)
+			}
+			ownRel(rn, ra)
 			continue
 		}
 		if lalive(ra, rn) {
@@ -273,6 +288,9 @@ func waitRow(r Row) {
 			say("건너뜀 %s: 감사 %s 넘기기 중 — 끝난 뒤에", name, a.F(atID))
 			return
 		}
+	}
+	if em == mBounced && bounceHold(r) { // 반송이 끝났거나 다시 낸 제출이 병합기에 있으면 옛 실행을 닫지도 띄우지도 않는다(bounce.go)
+		return
 	}
 	NEED = ""
 	LIGHT, LIGHTWHY = false, ""

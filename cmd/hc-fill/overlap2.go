@@ -11,6 +11,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+
+	"herdr-tools/internal/journal"
 )
 
 // ruleDocs: 모든 지시문이 규칙으로 적는 문서 — 본문 언급(M)은 겹침 근거로 세지 않는다(예약 R·실제 A는 그대로).
@@ -185,6 +188,9 @@ func ownAdd(lane, p, m, addr, start, brief, after, ovk string) {
 
 // own_done <레인> <주소> <시작UTC>: 그 실행이 착지했으면 참. 사건을 못 읽었으면 거짓(유지)
 func ownDone(n, a, start string) bool {
+	if ownBounceOver(n, start) { // 그 실행 뒤 마지막 반송이 끝남(bounceEnd — 다른 이름·다른 실행이 넣었어도)
+		return true
+	}
 	if EVBAD {
 		return false
 	}
@@ -218,6 +224,47 @@ func ownDone(n, a, start string) bool {
 		}
 	}
 	return false
+}
+
+// ownBounceOver <레인> <시작UTC>: 그 실행 시작 뒤 그 레인의 마지막 반송이 끝났나(bounce.go bounceOver — 이 바퀴 장부). 시작을 모르면 거짓
+func ownBounceOver(n, start string) bool {
+	t, err := time.Parse("2006-01-02T15:04:05Z", start)
+	return err == nil && bounceOver(n, t.Unix())
+}
+
+// ownRmGone <레인> <프로젝트> <시작UTC> <대기열 줄> <rm 시각>: 그 실행을 띄운 줄을 지휘가 뺐나 — 대기열에 그 프로젝트의 그 이름 줄이 없고,
+// 일지의 rm 됨이 그 실행 시작 뒤(rm은 대기열 줄만 지워 쓰기 소유가 남아 뒤 레인을 막았다 — ht-bounce-one-owner B)
+func ownRmGone(n, p, start string, rows []Row, rmAt func(string) time.Time) bool {
+	for _, r := range rows {
+		if r.F(qName) == n && r.F(qProj) == p {
+			return false
+		}
+	}
+	t, err := time.Parse("2006-01-02T15:04:05Z", start)
+	return err == nil && !rmAt(n).Before(t)
+}
+
+// ownRmTimes: 일지의 hc-fill rm 됨 — 레인 → 마지막 시각(없으면 영 시각). 일지를 못 읽으면 모두 영 시각(풀지 않음)
+func ownRmTimes() func(string) time.Time {
+	var m map[string]time.Time
+	return func(n string) time.Time {
+		if m == nil {
+			m = map[string]time.Time{}
+			es, _, err := journal.Read(journal.Filter{Action: "rm"})
+			if err != nil {
+				say("겹침: 일지를 못 읽음(%v) — 대기열에서 뺀 레인의 쓰기 소유 유지", err)
+			}
+			for _, e := range es {
+				if e.Tool == "hc-fill" && e.Result == "됨" && e.Time.After(m[e.Target]) {
+					m[e.Target] = e.Time
+				}
+			}
+		}
+		if t, ok := m[n]; ok {
+			return t
+		}
+		return time.Time{}
+	}
 }
 
 // tmap <이름>: 이어 붙인 이름이면 받은 줄

@@ -163,6 +163,34 @@ func sameRun(js, ln, born string) (same, ok bool) {
 	return name == ln && cm == born, true
 }
 
+// laneNote: 레인 터미널에 보내는 한 줄. 반송(막힘)은 알리기만 한다(ht-bounce-one-owner, 2026-11-30 — 병합기 직접 알림의 「다시 맞추기 … 다시
+// 낸다」와 hc-fill의 다시 맞춤·반송 다시 띄움이 따로 서서 한 반송을 둘·넷이 고쳤다): 「고쳐라」는 hc-fill의 맡김 글 하나뿐이다. 사건 글은 그대로
+func laneNote(n, st, sha, msg, ln string) string {
+	if st != "막힘" {
+		return fmt.Sprintf("hc-lane merger: %s %s %s — %s", ln, st, strings.TrimPrefix(sha, "-"), msg)
+	}
+	return fmt.Sprintf("hc-lane merger: %s 반송됨(refs/merge-failed/%s, %s) — 고칠 실행은 hc-fill(대기열 밖 레인·다시 맞춤 꺼짐이면 주인 지휘)이 정해 알린다. 그 알림 전에는 작업 트리를 만들거나 다시 내지 않는다",
+		ln, n, bounceWhyHead(msg))
+}
+
+// bounceWhyHead <반송 사건 글>: 「병합기: 」 뒤 까닭의 머리 — 괄호 밖 첫 「 — 」 앞까지(쌓인 충돌의 「다시 맞추기 …」, 검증 실패의 「거짓 실패면 …」
+// 같은 고치는 법은 사건 글에만 남는다. 괄호 안 「 — 」는 까닭의 일부)
+func bounceWhyHead(msg string) string {
+	s := strings.TrimPrefix(msg, "병합기: ")
+	d := 0
+	for i, r := range s {
+		switch {
+		case r == '(':
+			d++
+		case r == ')' && d > 0:
+			d--
+		case d == 0 && strings.HasPrefix(s[i:], " — "):
+			return s[:i]
+		}
+	}
+	return s
+}
+
 // send: 사건(--name <레인>, 제출 때 적은 지휘가 있으면 --to)을 — 같은 열쇠의 사건이 아직 없을 때만 — 적고, 제출한 레인 터미널이
 // 살아 있고 같은 실행이면 hc send로도 알린다(이 기계면 <터미널>, 다른 기계면 <기계>/<터미널>). 알림이 끊기면 보낼 함에 두고 다음
 // 바퀴에 다시, 세 번까지. 터미널이 없거나(not_found) 이 기계가 그 기계를 모르면(machine_unknown — 워커 기계는 지휘 맥을 모른다,
@@ -221,7 +249,7 @@ func (m *M) send(n string) {
 				if why := sendBlockedJSON(js, gr); why != "" {
 					fmt.Fprintf(os.Stderr, "hc-lane merger: %s 레인 터미널(%s)에 보내지 않음 — 받는 쪽 %s\n", ln, ad, why)
 					retry = true
-				} else if _, sr, _ := hcRun(5*time.Second, "send", ad, fmt.Sprintf("hc-lane merger: %s %s %s — %s", ln, st, strings.TrimPrefix(sha, "-"), msg)); sr != 0 {
+				} else if _, sr, _ := hcRun(5*time.Second, "send", ad, laneNote(n, st, sha, msg, ln)); sr != 0 {
 					retry = true
 				}
 			}

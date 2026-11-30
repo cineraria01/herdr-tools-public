@@ -64,8 +64,9 @@ func stFailed(out string) map[string]int64 {
 }
 
 // stBounce: 떠 있는(up) 줄의 반송 뒤 글·끝난 초·끝남, 아니면 빈 값. 병합기 줄에 없음이 확인됐고(pos 0 — 줄에 있음·줄을 못 읽음 = 모름이면
-// 빈 값) 이 줄 접수 뒤의 반송이 ① 장부(reland.tsv)의 그 레인 마지막 판정 줄이 다른 줄이 이어 받음(넣음 → 「반송됨 → <줄>」)이나 「이미 main」
-// (→ 「반송됨 — 이미 main」)이면 끝난 줄(opsstate.Ended가 이 글을 끝으로 읽는다) — 보냄·다시 냄 등(원래 레인이 고침)은 빈 값
+// 빈 값) 이 줄 접수 뒤의 반송이 ① 장부(reland.tsv)의 그 레인 마지막 반송(bnLast — 끝은 bounceEnd 한 곳이 적는다, bounce.go)이 끝 「착지 <이름>」
+// (→ 「반송됨 → <이름> 착지」)이나 이미 main(→ 「반송됨 — 이미 main」)이면 끝난 줄(opsstate.Ended가 이 글을 끝으로 읽는다), 옛 판이 넣은 다시 맞춤
+// 줄(넣음)은 그 줄이 착지하기 전까지 「반송됨 — <줄> 가 다시 맞춤 중」(끝 아님 — 겹침 소유와 같은 뜻), 보냄·다시 냄 등(원래 레인이 고침)은 빈 값
 // ② 장부에 그 레인 줄이 없는 반송(방금 반송돼 처리 전·다시 맞춤 꺼짐·옛 줄 — failed가 nil이면 안 봄): 원격 반송 참조가 있고 마지막 사건이
 // 정리됨이고 터미널이 없으면 글만 사실대로 「반송됨(이어 받은 줄 기록 없음)」 — 끝난 줄로 세지도 숨기지도 않는다(모름을 끝남으로 읽지 않는다)
 func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live string) (string, int64, bool) {
@@ -74,22 +75,18 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 		return "", 0, false
 	}
 	name, since := r.F(qName), int64(num(s))
-	var lr Row
-	for _, x := range led {
-		if sec, _, _ := strings.Cut(x.F(rlFailed), "-"); x.F(rlLane) == name && x.F(rlWhat) != "알림" && isDigits(sec) && int64(num(sec)) >= since {
-			lr = x
-		}
-	}
-	if lr != nil {
+	if b, ok := bnLast(bnLedger(led), name, since); ok && b.What != "" {
 		var end int64
-		if t, err := time.Parse("2006-01-02T15:04:05Z", lr.F(rlAt)); err == nil {
+		if t, err := time.Parse("2006-01-02T15:04:05Z", b.LastAt); err == nil {
 			end = t.Unix()
 		}
-		switch lr.F(rlWhat) {
-		case "넣음":
-			return "반송됨 → " + lr.F(rlArg), end, true
-		case "이미 main":
+		switch {
+		case b.What == "끝" && strings.HasPrefix(b.Arg, "착지 "):
+			return "반송됨 → " + strings.TrimPrefix(b.Arg, "착지 ") + " 착지", end, true
+		case b.over():
 			return "반송됨 — 이미 main", end, true
+		case b.What == "넣음": // 옛 판 다시 맞춤 줄 — 그 줄이 착지해야 끝(bounceEnd)
+			return "반송됨 — " + b.Arg + " 가 다시 맞춤 중", 0, false
 		}
 		return "", 0, false
 	}
