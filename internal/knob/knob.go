@@ -108,6 +108,11 @@ var Defs = []Def{
 	{Name: "ops_agent_tries", Tool: "hc-fill", Default: "2", Min: 1, Max: 20, Unit: "번", Desc: "같은 손댈 것으로 띄우는 상한(떠서 시간 넘김·결과 없이 끝남) — 넘으면 「사람이 정한다」 사건 한 번. 못 띄움이 이만큼 이어지면 운영 사건 한 번"},
 	{Name: "ops_agent_close", Tool: "hc-fill", Default: "1", Min: 0, Max: 1, Desc: "끝난 운영 에이전트 실행의 터미널을 그 주소로 닫는다(0이면 안 닫음 — 같은 이름으로 다시 띄우면 실패한다)"},
 	{Name: "ops_agent_scope", Tool: "hc-fill", Default: "-", List: true, Unit: "프로젝트", Desc: "운영 에이전트가 볼 프로젝트(쉼표, - = 전부 — 프로젝트를 모르는 항목은 늘 본다)"},
+	// 자리 자동 계산(2026-11-30 ht-seats-auto, docs/hc-fill/config.md) — 설정 machine 줄 상한이 auto인 기계만. 기본은 그날 손으로 적은 레인 수에 가장 가깝게 맞춘 실측 값
+	{Name: "seat_cores", Tool: "hc-fill", Default: "3", Min: 1, Max: 256, Unit: "코어", Desc: "auto 기계 레인 하나에 드는 코어 수(레인 수 ≤ 코어 ÷ 이 값)"},
+	{Name: "seat_mem_gb", Tool: "hc-fill", Default: "4", Min: 1, Max: 1024, Unit: "GB", Desc: "auto 기계 레인 하나에 드는 메모리(레인 수 ≤ (메모리 − seat_mem_reserve_gb) ÷ 이 값)"},
+	{Name: "seat_mem_reserve_gb", Tool: "hc-fill", Default: "4", Min: 0, Max: 1024, Unit: "GB", Desc: "auto 기계에서 레인 몫으로 안 치는 메모리(운영체제·코어·사람 몫)"},
+	{Name: "seat_max", Tool: "hc-fill", Default: "5", Min: 2, Max: 99, Unit: "자리", Desc: "auto 기계 자리 상한의 최댓값(레인 수 ≤ 이 값 − 1, 감사 여유 1 — 「기계마다 동시 5개」)"},
 	{Name: "seats@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 99, Unit: "자리", Desc: "그 기계 자리 상한(설정 machine 줄 상한을 덮음 — hc-fill machine <기계> --seats)"},
 	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"1"}, Desc: "그 기계에 새 레인을 안 띄움(떠 있는 레인·그 레인의 감사는 그대로 — hc-fill machine <기계> --pause)"},
 	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},

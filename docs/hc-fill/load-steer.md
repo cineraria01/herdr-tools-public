@@ -46,7 +46,8 @@
 ## 손잡이 (실행 중에 바로 먹음)
 
 - 저장은 공통 손잡이 저장([손잡이](../ops/knobs.md)) — 설정 파일을 고치지 않는다. `hc-fill knob ls`에 누가·왜·언제까지가 보인다.
-- `hc-fill machine <기계> --seats <n> --why <까닭> [--for <분>]` — 그 기계 자리 상한(손잡이 `seats@<기계>`, 설정 `machine` 줄 상한을 덮음). `--seats -`면 설정 값으로.
+- `hc-fill machine <기계> --seats <n> --why <까닭> [--for <분>]` — 그 기계 자리 상한(손잡이 `seats@<기계>`, 설정 `machine` 줄 상한을 덮음 — `auto` 줄의 계산 값도). `--seats -`면 설정 값으로.
+  `auto` 줄은 조정 칸 맨 앞에 계산 값과 근거 「자리 4(자동: 코어 12·메모리 16GB)」가 늘 보인다(덮었으면 그 뒤에 「자리 2(손잡이 …)」, [설정 「자리 자동 계산」](config.md)).
 - `hc-fill machine <기계> --pause --why <까닭> [--for <분>]` · `--resume` — 새 레인을 안 띄움(손잡이 `pause@<기계>`). 떠 있는 레인과 그 레인의 자동 감사는 그대로이고, 놀고 있음 알림에서도 빠진다.
 - `hc-fill machine <기계> --pinned-only --why <까닭> [--for <분>]` · `--all-lanes --why <까닭>` — 지목한 레인만 받음(손잡이 `pinned_only@<기계>` 1 · 0, [기계 능력](machine-caps.md) 「지목만 받는 기계」).
 - `--for`가 지나면 설정 값으로 돌아간다. 조정마다 `~/.local/share/hc-fill/machine.log`에 한 줄(시각·누가·기계·무엇·기한·왜).

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode"
@@ -48,17 +49,26 @@ func confRaw(k string) string {
 	return ""
 }
 
-// Machine: machine 줄 — 이름 상한 레인상한(-) 셈(-)
-type Machine struct{ Name, Cap, LCap, All string }
+// Machine: machine 줄 — 이름 상한 레인상한(-) 셈(-). Auto: 상한 칸이 auto면 계산 근거(「자동: 코어 c·메모리 mGB」), 숫자 줄이면 빈 값
+type Machine struct{ Name, Cap, LCap, All, Auto string }
 
 func machines() []Machine {
 	var ms []Machine
+	var recs map[string]loadRec // auto 줄이 있을 때만 한 번 읽는다
 	for _, l := range confLines {
 		f := fields(l)
 		if len(f) == 0 || f[0] != "machine" {
 			continue
 		}
-		m := Machine{F1(f, 1), F1(f, 2), dash(F1(f, 3)), dash(F1(f, 4))}
+		m := Machine{Name: F1(f, 1), Cap: F1(f, 2), LCap: dash(F1(f, 3)), All: dash(F1(f, 4))}
+		if m.Cap == "auto" {
+			if recs == nil {
+				recs = loadRecs()
+			}
+			r := recs[m.Name]
+			n, why := seatsAuto(r.l.Cores, r.l.Sys.MemT)
+			m.Cap, m.LCap, m.Auto = strconv.Itoa(n+1), strconv.Itoa(n), why
+		}
 		if v, ok := knobConf("seats@" + m.Name); ok { // 실행 중 자리 조정(hc-fill machine <기계> --seats, loadsteer.go)
 			m.Cap = v
 		}

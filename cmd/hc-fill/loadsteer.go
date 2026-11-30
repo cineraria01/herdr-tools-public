@@ -310,7 +310,7 @@ func machAdj(m string) string {
 func machAdjTags(m string) ([]string, string) {
 	es, cf := knobEntries(), knobFile()
 	now := time.Now()
-	var o, tags []string
+	o, tags := seatsAutoTag(m) // auto 기계의 계산 값과 근거(slots.go)
 	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@"} {
 		e, ok := es[k+m]
 		if !ok || !e.Live(now) { // 손잡이가 없으면 설정 파일에 정해 둔 값

@@ -71,6 +71,7 @@
 - 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 사건에 주인을 `--to`로 싣나만 정한다 — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
   watch의 「기다렸다 판단」(병합기 맨 앞 못 맡김·충돌 반송) 문턱은 `advise_wait`(분, 기본 15)를 함께 쓴다.
 - 상수에서 올린 정책(ht-config-knobs, 2026-11-26 — 기본은 그때 값 그대로): `light_guess`(0·1, 기본 1 — 무게 안 정한 레인을 지시문 「파일:」 줄로 가벼움 추정, [부하](../hc-fill/load-steer.md)), `hang_shell_grace`(초, 기본 180 — [멈춘 레인](../hc-fill/hang.md)의 셸 기다림), `unsure_warn`(바퀴, 기본 5 — 띄움 미확정 막힘 사건), `orphan_alarm`(바퀴, 기본 10 — 남은 무리로 건너뛴 바퀴 막힘 사건), `pr_open_max`(분, 기본 15 — 착지 뒤 OPEN인 PR 닫기), 병합기 `merger_defer_alarm`(바퀴, 기본 10 — 같은 까닭으로 쉰 바퀴 막힘 사건).
+- 자리 자동 계산(ht-seats-auto, 2026-11-30 — 설정 `machine <이름> auto` 줄만): `seat_cores`(코어, 기본 3)·`seat_mem_gb`(GB, 기본 4)·`seat_mem_reserve_gb`(GB, 기본 4)·`seat_max`(자리 2~99, 기본 5) — 레인 수 = min(코어 ÷ seat_cores, (메모리 − 예비) ÷ seat_mem_gb, seat_max − 1), [설정 「자리 자동 계산」](../hc-fill/config.md).
 - 묶음 손잡이: 표 줄의 이름이 `접두@`이고 `Per`가 있으면 저장 이름은 `접두@<값>`이다 — `seats@<기계>`·`pause@<기계>`·`light_only@<기계>`·`pinned_only@<기계>`(지목한 레인만 받음 — [기계 능력](../hc-fill/machine-caps.md), 값 부분은 설정 `machine` 줄 이름만 받는다, `hc-fill machine`이 쓰는 길).
   표 기본은 없고(설정 줄 값이 기본), `knob ls`에는 둔 값만 한 줄씩 나온다.
 
