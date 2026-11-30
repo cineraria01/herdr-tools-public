@@ -314,7 +314,7 @@ func aSendEsc(aid string) {
 
 // s_vput: VPUT <aid> <sha256> <크기>(표준 입력 = 지시). 찍는 것 「WROTE|ALREADY <표시> <끝> <표시 시각>」 · CONFLICT · BADINPUT.
 // 표시는 첫 칸, 대기열이 시작한 착지(다섯째 칸 fill — autosubmit.go)면 「landing+fill」. 표시 시각은 둘째 칸(레인이 표시를 만든 레인 기계
-// UTC — 수거 시각 tk=, takenfix.go), 없으면 -
+// UTC — 수거 표시 시각 seen=, takenfix.go auSeen), 없으면 -
 const sVput = `mkdir -p "$d" || exit 1; v=$d/$1.md; x=$d/$1.ack; t=$(mktemp "$d/.put.XXXXXX") || exit 1
 cat >"$t" || { rm -f "$t"; exit 1; }
  hs() { shasum -a 256 "$1" | cut -d " " -f 1; }

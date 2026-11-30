@@ -113,15 +113,20 @@ func aQueued() {
 		aEsc(auAid, "parent-ended", auLn+" 감사 "+auRnd+"번째 판정이 왔는데 부모 실행("+auPrun+")이 끝났다 — 지휘 판단 ("+head(auSha, 8)+", "+auAn+" @"+qm+" "+rep+")")
 		return
 	}
-	// 그 사이 새 완료를 적었어도 판정은 받는다 — 레인에 먼저 전할지(이어 쓰기)는 aDeliver의 aCover가 정한다(auditcarry.go)
-	if runlast(auLn, auPa, auPrun, "완료") == "" {
+	// 그 사이 새 완료를 적었어도 판정은 받는다 — 레인에 먼저 전할지(이어 쓰기)는 aDeliver의 aCover가 정한다(auditcarry.go). 다만 레인이
+	// 보지 못한 판정은 상한·못 읽음으로 지휘에 보내지 않고, 레인 몫이 바뀐 통과는 판정 수·낮음을 적기 전에 버린다(aStale)
+	le := runlast(auLn, auPa, auPrun, "완료")
+	if le == "" {
 		fmt.Println("감사 판정 미룸 " + auAn + ": 부모 실행의 완료 사건을 못 찾았다")
 		return
 	}
+	stale := !auSameSha(auSha, evF(le, evSHA))
 	msg := evF(v, evMsg)
 	mm := regexp.MustCompile(`^감사 완료 ` + regexp.QuoteMeta(auAid) + ` 높음 ([0-9]+)·중간 ([0-9]+)·낮음 ([0-9]+)$`).FindStringSubmatch(msg)
 	if mm == nil {
-		aEsc(auAid, "unreadable", auLn+" 감사 "+auRnd+"번째 판정 줄을 못 읽음(「"+msg+"」) — 지휘 판단 ("+auAn+" @"+qm+" "+rep+")")
+		if !stale || aStale(le, false) {
+			aEsc(auAid, "unreadable", auLn+" 감사 "+auRnd+"번째 판정 줄을 못 읽음(「"+msg+"」) — 지휘 판단 ("+auAn+" @"+qm+" "+rep+")")
+		}
 		return
 	}
 	h, md, lw := mm[1], mm[2], mm[3]
@@ -129,7 +134,7 @@ func aQueued() {
 	switch {
 	case strings.Trim(h+md, "0") == "":
 		auAv = "pass"
-	case atoi10(auAfx) < AMAX:
+	case atoi10(auAfx) < AMAX || stale:
 		auAv, auAfx = "fix", strconv.Itoa(atoi10(auAfx)+1)
 	default:
 		aupd(auAid, cv{atFlags, addFlag(auAfl, hml)})
@@ -138,6 +143,9 @@ func aQueued() {
 	}
 	if dry {
 		fmt.Println(P + "넘길 판정 " + auAn + " → " + auLn + " " + auPa + " (" + auAv + ", 높음 " + h + "·중간 " + md + "·낮음 " + lw + ")")
+		return
+	}
+	if stale && !aStale(le, true) {
 		return
 	}
 	auAfl = addFlag(auAfl, hml)
@@ -428,7 +436,8 @@ func aOpen(n, p, m, la string) {
 		}
 	}
 	for _, r := range mine {
-		if r.F(atRun) == PRUN && r.F(atAddr) == la && auSameRound(r, s) {
+		// 같은 sha 차수가 있으면 다룬 커밋 — 이어 쓴 지적을 받고 같은 커밋으로 다시 완료한 것만 빼고(그 커밋은 감사받은 적이 없다, auditcarry.go)
+		if r.F(atRun) == PRUN && r.F(atAddr) == la && auSameRound(r, s) && !auUnaudited(r, lc) {
 			return
 		}
 		// 옮긴 옛 기록이 같은 sha를 이미 다뤘으면 다시 열지 않는다(이미 보낸 판정)
@@ -496,7 +505,7 @@ func aOpen(n, p, m, la string) {
 		aadd(aid, n, rnd, PRUN, s, m, la, "escalate:nosha", afx, "-", "0", "0", "-", "-", "0", "-", "자동 감사 못 함 "+n+": 완료 sha "+s+" 가 작업 트리("+cw+")에 없다 — 지휘 판단 ("+la+")")
 		aSendEsc(aid)
 		return
-	case aSeenGate(n, la, s40, p, m, cw): // 수거한 판정을 레인 몫이 같은 새 완료에 이어 씀(auditcarry.go)
+	case aSeenGate(n, la, s40, p, m, cw, lc): // 수거한 판정을 레인 몫이 같은 새 완료에 이어 씀(auditcarry.go)
 		return
 	}
 	if dry {

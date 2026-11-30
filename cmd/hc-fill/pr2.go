@@ -257,17 +257,16 @@ func prBody(lane, sum, brief string) string {
 		"\n\n이 PR은 도구(hc-fill PR 거울)가 관리한다 — 여기서 손으로 머지하지 않는다. 감사·검증·병합 결과가 이 PR에 댓글·커밋 상태로 남고, 병합기가 착지하면 Merged로 표시된다."
 }
 
-// verdicts: 받은 감사 판정(차수마다 한 번) — PR 작성자가 다른 계정(토큰으로 엶)이면 진짜 리뷰, 아니면 댓글. 커밋 상태는 둘 다
+// verdicts: 받은 감사 판정(차수마다 한 번) — PR 작성자가 다른 계정(토큰으로 엶)이면 진짜 리뷰, 아니면 댓글. 커밋 상태는 둘 다.
+// 이어 쓴 차수(carry=, 판정 수를 싣지 않음)는 출처의 판정 수로 그 커밋(이어 쓴 새 완료)에 커밋 상태만 — 리뷰·보고서는 출처 차수가 올렸다
 func (r *prRun) verdicts() {
 	for _, a := range readRows(AT) {
 		if r.stop {
 			return
 		}
-		v, hml := a.F(atVerdict), ""
-		for _, f := range strings.Split(a.F(atFlags), ",") {
-			if x, ok := strings.CutPrefix(f, "hml="); ok {
-				hml = x
-			}
+		v, hml, src := a.F(atVerdict), flagVal(a.F(atFlags), "hml"), flagVal(a.F(atFlags), "carry")
+		if src != "" && hml == "" {
+			hml = flagVal(arow(src).F(atFlags), "hml")
 		}
 		e := r.entOf(a.F(atLane))
 		if a.NF() < atNF || (v != "pass" && v != "fix") || hml == "" || e == nil || e.State != "open" {
@@ -286,7 +285,10 @@ func (r *prRun) verdicts() {
 		if r.sent["audit-st:"+id] == "sent" && r.sent["audit:"+id] == "sent" { // 이미 올렸다 — 레인 기계의 보고서를 다시 읽지 않는다(pr-mirror-gaps)
 			continue
 		}
-		if !r.status(e, "audit-st:"+id, a.F(atSHA), st, "audit", cnt) {
+		if src != "" {
+			cnt += " · 앞 감사 " + src + " 이어 씀"
+		}
+		if !r.status(e, "audit-st:"+id, a.F(atSHA), st, "audit", cnt) || src != "" {
 			continue
 		}
 		// 보고서 읽기(레인 기계)도 바퀴당 상한에 한 번으로 센다 — 읽고 올릴 자리(앞 시도가 응답 없이 끝났으면 표식 확인까지)가 없으면 다음 바퀴에.

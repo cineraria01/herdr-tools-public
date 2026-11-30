@@ -338,6 +338,16 @@ func myRun() (string, bool) {
 	return lastSeg(tid) + "@" + strconv.FormatInt(t.Created, 10), true
 }
 
+// repID <보고서 경로> <판정 ID>: hc-lane audit-report로 찾는 차수 ID — 보고서 이름(audit-<ID>.md)의 ID. hc-fill이 앞 판정을 새 완료에
+// 이어 쓴 차수(carry=)는 보고서가 출처 이름으로만 있다(2026-12-01 재감사 L9 — 판정 ID로 찾으면 「없다」 종료 1). 꼴이 다르면 판정 ID
+func repID(rep, aid string) string {
+	b := filepath.Base(rep)
+	if id, ok := strings.CutPrefix(b, "audit-"); ok && strings.HasSuffix(id, ".md") && len(id) > len(".md") {
+		return strings.TrimSuffix(id, ".md")
+	}
+	return aid
+}
+
 func verdictCmd(a []string) int {
 	vn, aid := os.Getenv("HC_LANE"), ""
 	for i := 0; i < len(a); i++ {
@@ -383,7 +393,7 @@ func verdictCmd(a []string) int {
 		fmt.Printf("hc-lane verdict: 판정 %s 는 다른 실행(%s)의 것 — 손대지 않았다(이 실행 %s)\n", aid, vd.run, me)
 		return 1
 	}
-	fixMsg := fmt.Sprintf("감사 지적 %s%s — %s. %s(이 기계에 없으면 hc-lane audit-report %s)를 읽고 높음·중간을 고치고, 지적마다 「고친 자리·그 시험」을 ~/.local/share/hc-fill/reports/%s.precheck.md에 덧붙이고 고침이 건드린 함수의 호출자를 다시 본 뒤 다시 검증하고 hc-lane report 완료 <새 sha>, 그리고 기다린다", vd.round(), aid, vd.sha, vd.rep, aid, vn)
+	fixMsg := fmt.Sprintf("감사 지적 %s%s — %s. %s(이 기계에 없으면 hc-lane audit-report %s)를 읽고 높음·중간을 고치고, 지적마다 「고친 자리·그 시험」을 ~/.local/share/hc-fill/reports/%s.precheck.md에 덧붙이고 고침이 건드린 함수의 호출자를 다시 본 뒤 다시 검증하고 hc-lane report 완료 <새 sha>, 그리고 기다린다", vd.round(), aid, vd.sha, vd.rep, repID(vd.rep, aid), vn)
 	switch vd.state() {
 	case "void":
 		fmt.Printf("판정 %s 는 hc-fill이 취소했다 — 아무것도 하지 않는다. 다음 지시를 기다린다\n", aid)

@@ -26,7 +26,7 @@ func auTaken(at string) {
 }
 
 // auSeen <표시> <표시 시각>: 레인이 수거 표시를 만든 때(표시 둘째 칸, 레인 기계 UTC — 사건 시각과 같은 시계)를 16칸 seen=<초>로. 못 읽으면
-// 그대로(새 차수 문은 tk=로 — auditcarry.go aBeforeSeen)
+// 그대로 — seen=이 없는 줄은 새 차수 문이 가리지 않는다(auditcarry.go aBeforeSeen·auUnaudited는 seen=만 본다)
 func auSeen(fl, at string) string {
 	t, err := time.Parse("2006-01-02T15:04:05Z", at)
 	if err != nil || t.Unix() <= 0 {
