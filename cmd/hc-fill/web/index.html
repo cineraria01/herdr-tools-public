@@ -253,6 +253,11 @@ const ago = (iso) => has(iso) ? (Date.now() - Date.parse(iso)) / 1000 : null;
 const hm = (d) => d.toLocaleTimeString("ko-KR", { hour12: false, hour: "2-digit", minute: "2-digit" });
 const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+// 하는 일 한 줄의 시간(사람 표 opsstate.WorkAge와 같은 규칙): agent·audit는 지금 상태가 이어진 시간(since = hc status_ms)과 연 지(opened)를 따로
+// — 며칠 열어 둔 지휘 세션이 「작업 중 8일」로 보였다. lane·merge는 전처럼 띄운 뒤(since). unk: since를 모를 때 글
+const wAge = (w, unk) => (w.kind === "agent" || w.kind === "audit")
+  ? (has(w.since) ? dur(ago(w.since)) + "째" : "모름") + (has(w.opened) ? " · 연 지 " + (ago(w.opened) >= 86400 ? Math.floor(ago(w.opened) / 86400) + "일" : dur(ago(w.opened))) : "")
+  : has(w.since) ? dur(ago(w.since)) : unk;
 const LV = { crit:"위험", warn:"주의", unk:"모름" };
 const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
 
@@ -304,7 +309,7 @@ function machine(x) {
   const doing = off ? `<span class="ws">${esc(x.why || "닿지 않음")}</span>`
     : !x.work ? `<span class="ws">하는 일 모름(hc ls 못 읽음)</span>`
     : w ? `<span class="wn">${esc(w.name)}</span><span class="ws">${esc(w.stage)}</span>${ws.length > 1 ? `<span class="more">+${ws.length - 1}</span>` : ""}` : `<span class="ws">쉬는 중</span>`;
-  const el = !off && w && has(w.since) ? `<span class="el">${dur(ago(w.since))}</span>` : `<span class="el"></span>`;
+  const el = `<span class="el">${!off && w ? esc(wAge(w, "")) : ""}</span>`;
   const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
   const ssdUsed = has(x.disk_total) && has(x.disk_free) ? x.disk_total - x.disk_free : null;
   const gs = off ? gauge("CPU", 0, "unk", "모름") + gauge("메모리", 0, "unk", "모름") + gauge("SSD", 0, "unk", "모름")
@@ -315,7 +320,7 @@ function machine(x) {
   const why = cs.filter(([t, full]) => full && full !== t).map(([t, full]) => `${t}: ${full}`).filter((v, i, a) => a.indexOf(v) === i)
     .map((v) => `<p class="why">${esc(v)}</p>`).join("") + (x.skip_why ? `<p class="why">안 띄운 까닭: ${esc(x.skip_why)}</p>` : "");
   const detail = off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${why}` : `
-    <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${has(k.since) ? dur(ago(k.since)) : "모름"}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
+    <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
     <div><h3>자원</h3><ul>
       <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름"}${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}</span></li>
       <li><span class="k">메모리</span><span class="num">${gib(memUsed)} / ${gib(x.mem_total)} · 남음 ${gib(x.mem_free)}</span></li>

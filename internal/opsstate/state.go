@@ -446,12 +446,12 @@ func Human(w io.Writer, s State) error {
 		}
 		if m.NoQueue {
 			p("  %s  %s  레인 없음(대기열 기계 아님)%s", m.Name, ld, steer(m))
-			p("  %s %s", strings.Repeat(" ", len(m.Name)), SysNote(m, s.At))
+			p("%s", sysLines(m, s.At))
 			continue
 		}
 		p("  %s  %s  에이전트 %s/%s  레인 %s/%s%s  빈 자리 %s%s%s",
 			m.Name, ld, ival(m.Live), ival(m.Seats), ival(m.Lanes), ival(m.LaneCap), VerNote(m.Verifies, m.MergeVerifies), ival(m.Free), ht, steer(m))
-		p("  %s %s", strings.Repeat(" ", len(m.Name)), SysNote(m, s.At)) // 수치는 그 기계 줄 바로 아래 한 줄
+		p("%s", sysLines(m, s.At)) // 수치는 그 기계 줄 바로 아래 한 줄, 그 아래 하는 일
 	}
 	if trim && !anyH && len(s.Machines) > 0 {
 		p("  건강 값 없음 — 점검이 아직 안 남김")

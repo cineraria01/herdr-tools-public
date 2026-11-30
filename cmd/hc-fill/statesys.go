@@ -1,11 +1,12 @@
 package main
 
 // 상태 한 장의 기계 수치·지금 하는 일·NAS 사용량(2026-11-30 ht-web-board, docs/ops/web.md). 수치는 바퀴 기록(load.tsv — sysm.go)을 다시 쓰고,
-// 지금 하는 일은 이번 hc ls(stateCollectF가 이미 부름)의 이름 붙은 에이전트 터미널 + 그 터미널마다 hc get 한 번(띄운 때 — 이 기계 코어에 묻는 것,
+// 지금 하는 일은 이번 hc ls(stateCollectF가 이미 부름)의 이름 붙은 에이전트 터미널 + 그 터미널마다 hc get 한 번(띄운 때·마지막 상태 바뀜 — 이 기계 코어에 묻는 것,
 // 한 번에 수 ms), NAS는 이 기계가 보관 기계(손잡이 nas_retention_host)일 때만 hc-sweep이 쓴 nas-usage 한 장(원격은 안 읽는다)
 
 import (
 	"cmp"
+	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -160,7 +161,13 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 			}
 			if g.Created > 0 {
 				c := time.UnixMilli(g.Created)
-				j.w.Since = &c
+				j.w.Opened = &c
+				if j.w.Kind == "lane" || j.w.Kind == "merge" { // 대기열·병합기가 띄운 터미널은 띄운 때가 곧 그 일을 시작한 때
+					j.w.Since = &c
+				}
+			}
+			if j.w.Kind == "agent" || j.w.Kind == "audit" { // 단계가 hc 상태 그대로인 줄 — 그 상태가 이어진 시간(지휘·사람 세션은 며칠씩 열려 있다)
+				j.w.Since = statusSince(g.Raw["status_ms"])
 			}
 			if vw := vwText(g.Labels["verify_wait"], time.Now()); vw != "" { // 검증 부하 관문 기다림(같은 hc get — 호출이 늘지 않는다)
 				j.w.Stage += " · " + vw
@@ -223,6 +230,16 @@ func coordRepoNames(addr string) string {
 	}
 	sort.Strings(o)
 	return strings.Join(o, ",")
+}
+
+// statusSince: hc get status_ms(마지막 상태 바뀜, 밀리초) — 없음·null·0·꼴 틀림은 모름(nil)
+func statusSince(raw json.RawMessage) *time.Time {
+	var ms float64
+	if json.Unmarshal(raw, &ms) != nil || ms <= 0 {
+		return nil
+	}
+	t := time.UnixMilli(int64(ms))
+	return &t
 }
 
 func statusKo(s string) string {

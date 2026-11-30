@@ -146,7 +146,8 @@
 | `machines[].work[].name` | 터미널 이름 |
 | `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(그 터미널 주소가 `merge[].waits[].addr`에 있음 — 단계는 「병합 검증 · <역할> (<프로젝트>)」) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
 | `machines[].work[].stage` | 단계 — 레인은 `lanes[].stage`와 같은 글, 그 밖은 상태(작업 중·쉼·끝남·막힘) |
-| `machines[].work[].since` | 터미널을 띄운 때(`hc get`의 `created_ms` — 터미널마다 이 기계 코어에 한 번, `sources[]`의 `hc` 호출 수에 셈), 모르면 `null` |
+| `machines[].work[].since` | 그 줄의 지금 단계가 시작된 때 — `agent`·`audit`(단계 = hc 상태)는 그 상태가 마지막으로 바뀐 때(`hc get`의 `status_ms`), `lane`·`merge`는 터미널을 띄운 때(`created_ms` — 대기열·병합기가 띄운 때가 곧 일을 시작한 때). 모르면 `null`. 며칠씩 열어 둔 지휘·사람 세션이 「작업 중 8일째」로 보였다(만든 때를 일한 시간으로 썼다, 2026-11-30 ht-board-session-age) |
+| `machines[].work[].opened` | 터미널을 만든 때(`hc get`의 `created_ms`), 모르면 `null`. `hc get`은 터미널마다 이 기계 코어에 한 번(`sources[]`의 `hc` 호출 수에 셈) |
 | `queue` | 대기열 |
 | `queue.counts` | 상태별 줄 수 |
 | `queue.oldest` | 가장 오래 기다린 줄, 없으면 `null` |
