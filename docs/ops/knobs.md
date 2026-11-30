@@ -16,7 +16,7 @@
 - 우선순위(모든 도구 같다): 실행 중 손잡이 > 설정 파일 > 도구별 옛 설정(`hc-fill.tsv` 같은 이름 키·병합기 일지 폴더 파일·환경 변수) > 기본. 프로젝트별은 손잡이(`이름@프로젝트` → `이름`) 다음 설정 파일(같은 차례).
 - 표에 없는 이름·범위 밖 값·값 없음·같은 이름 두 번(뒤 줄)은 그 줄만 버리고(아래 층으로) 한 줄씩 알린다(hc-fill·hc-sweep·hc-lane watch·herdr-sync — 병합기는 바퀴마다 새 프로세스라 알리지 않는다).
   미리 잡기: `herdr-tools-config knobs-lint [<파일>]` — 버릴 줄을 「파일:줄: 까닭」으로, 있으면 종료 1.
-- 읽는 곳: hc-fill(`conf` — 바퀴마다 새로), 병합기(바퀴마다 참조 위에), hc-sweep(쓸기마다), hc-lane watch(`coord_digest*` 보낼 때마다), selfexec(`resident_reexec`), herdr-sync(`sweep_resident_grace`), 검증(`verify_scope` — 참조에 값이 없을 때).
+- 읽는 곳: hc-fill(`conf` — 바퀴마다 새로), 병합기(바퀴마다 참조 위에), hc-sweep(쓸기마다), hc-lane watch(`coord_digest*` 보낼 때마다), hc-lane 띄우기(`lane_nice*` 띄울 때마다), selfexec(`resident_reexec`), herdr-sync(`sweep_resident_grace`), 검증(`verify_scope` — 참조에 값이 없을 때).
 - 옮기기: `hc-fill knob save <이름> [--why <까닭>] [--dry-run]` — 실행 중 손잡이 값을 설정 파일에 정해 두고 손잡이는 지운다(먹는 값은 그대로, 고정 손잡이도). 같은 이름 줄이 있으면 그 자리를 바꾸고 없으면 끝에 더한다. 까닭을 안 주면 손잡이의 까닭. 기한은 옮기지 않는다(이제 계속). git 커밋은 하지 않는다 — 「다음:」 줄의 명령으로 개인 저장소에서 커밋한다. 일지에 한 줄. 운영 에이전트 실행 안에서는 사람에게 넘긴다(미리 보기만 된다).
 
 ## 쓰는 법
@@ -67,6 +67,7 @@
 - 목록 손잡이 `stack`(쌓아 띄움을 켤 프로젝트, `-` = 끔)과 사슬 깊이 `stack_depth`(겹, 1~5, 기본 2) — [쌓아 띄움](../hc-fill/stack.md).
 - 목록 손잡이 `pr`(PR 거울을 켤 프로젝트, `-` = 끔)과 `pr_max`(바퀴당 gh 호출)·`pr_fail`(바퀴)·`pr_timeout`(초)·`pr_inbox`(완료 없는 레인의 PR, 0·1), 사람 리뷰의 `pr_human`(읽을 작성자 목록, `me` = gh 로그인, `-` = 끔)·`pr_human_block`(착지를 막는 글 종류)·`pr_human_approve`(재승인 기다림, 0·1) — [PR 거울](../hc-fill/pr.md).
 - 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 이 저장 파일을 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
+- 레인 우선순위 `lane_nice`(0~19, 기본 0 = 끔)와 기계 줄 `lane_nice@<기계>`(공통을 덮음) — 읽는 도구 hc-lane(띄울 때마다), 0보다 크면 그 기계 레인·감사를 `nice -n <값>`으로(2026-11-30 ht-lane-nice — 지휘 맥 과부하 세 번째, 「cpu 가 왜 이렇게 많이 들어가지?」), [레인 띄우기](../hc-lane/launch.md) 「낮은 우선순위로 띄우기」.
 - 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 사건에 주인을 `--to`로 싣나만 정한다 — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
   watch의 「기다렸다 판단」(병합기 맨 앞 못 맡김·충돌 반송) 문턱은 `advise_wait`(분, 기본 15)를 함께 쓴다.
 - 상수에서 올린 정책(ht-config-knobs, 2026-11-26 — 기본은 그때 값 그대로): `light_guess`(0·1, 기본 1 — 무게 안 정한 레인을 지시문 「파일:」 줄로 가벼움 추정, [부하](../hc-fill/load-steer.md)), `hang_shell_grace`(초, 기본 180 — [멈춘 레인](../hc-fill/hang.md)의 셸 기다림), `unsure_warn`(바퀴, 기본 5 — 띄움 미확정 막힘 사건), `orphan_alarm`(바퀴, 기본 10 — 남은 무리로 건너뛴 바퀴 막힘 사건), `pr_open_max`(분, 기본 15 — 착지 뒤 OPEN인 PR 닫기), 병합기 `merger_defer_alarm`(바퀴, 기본 10 — 같은 까닭으로 쉰 바퀴 막힘 사건).

@@ -82,7 +82,7 @@ if [ "$1" = send ]; then   # 「<터미널><탭><글>」을 $HCLOG.send에. $HCL
   printf '%s\t%s\n' "$2" "$3" >>"$HCLOG.send"; exit 0
 fi
 f=$HCLOG; [ "$1" = exec ] && f=$HCLOG.exec
-{ echo "--- $PWD"; for a in "$@"; do echo "$a"; done; } >>"$f"
+{ echo "--- $PWD"; for a in "$@"; do printf '%s\n' "$a"; done; } >>"$f"   # printf: echo는 인자 -n·-e를 먹는다(nice -n)
 case $1 in
   run) n_=; l_=; p_=; for a_ in "$@"; do [ "$p_" != --name ] || n_=$a_; [ "$p_ $a_" != "--label hc-lane=1" ] || l_=1; p_=$a_; done   # 레인 run(라벨 hc-lane=1)의 이름만
        [ -z "$n_" ] || [ -z "$l_" ] || printf '%s' "$n_" >"$HCLOG.runname"

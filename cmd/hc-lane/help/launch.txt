@@ -37,6 +37,8 @@
                 되돌리고 종료 1. 쓰기 레인만(hc-fill이 지시문의 지휘 기계 .qa 자료를 싣는다)
   설정 lane.notify no면 hc run --no-notify(hc가 지휘 입력에 종료·막힘을 넣지 않음 — 지휘가 hc-lane wait를 늘 걸 때만)
   HC_LANE_FILL=1(hc-fill)이면 hc run --no-parent(대기열 레인·감사 줄은 부른 터미널이 끝나도 함께 꺼지지 않게)
+  손잡이 lane_nice@<기계>(없으면 lane_nice, 0~19)가 0보다 크면 실행 명령 앞에 nice -n <값>(레인·--read·--revive, 그 기계에 nice가
+                없으면 알림 뒤 그대로. 기계는 --on, 없으면 hc-fill.tsv local 줄. docs/hc-lane/launch.md 「낮은 우선순위로 띄우기」)
   띄운 뒤       화면에 Claude 폴더 신뢰 질문(「❯ No, exit」·「Yes, I trust this folder」)이 보이면 그 터미널에만 신뢰를 고른다
                 (설정 lane.auto_trust off면 안 함). 글자가 다르면 건드리지 않고 「모름 — 시작 화면 확인」.
                 외부 가져오기 질문(「Allow external CLAUDE.md file imports?」)은 목록 경로가 모두 작업 폴더의 git 저장소

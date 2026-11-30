@@ -24,3 +24,26 @@ func TestFamilyFind(t *testing.T) {
 		t.Error("pause@ 값 범위")
 	}
 }
+
+// lane_nice(ht-lane-nice): 공통·기계 줄 모두 0~19 정수만 — 음수·20 이상·글자는 손잡이 단계(set·설정 파일)에서 거절
+func TestLaneNiceRange(t *testing.T) {
+	for _, n := range []string{"lane_nice", "lane_nice@box-1"} {
+		d, ok := Find(n)
+		if !ok {
+			t.Fatalf("%s가 없다", n)
+		}
+		for _, v := range []string{"0", "10", "19"} {
+			if d.Check(v) != nil {
+				t.Errorf("%s %s 거절됨", n, v)
+			}
+		}
+		for _, v := range []string{"-1", "20", "x", "05", ""} {
+			if d.Check(v) == nil {
+				t.Errorf("%s %q 받아짐", n, v)
+			}
+		}
+	}
+	if d, _ := Find("lane_nice@box-1"); d.Default != "" || d.Per != "기계" {
+		t.Errorf("기계 줄은 기본이 없어야(없으면 공통 lane_nice로): %+v", d)
+	}
+}
