@@ -15,13 +15,32 @@ import (
 )
 
 // landMark: 묶음 제출마다 착지 중 표식을 올린다
-func (m *M) landMark() {
+func (m *M) landMark() { markOf(m.b) }
+
+func markOf(b []entry) {
 	args := []string{"push", "-q", "--atomic", "origin"}
-	for _, e := range m.b {
+	for _, e := range b {
 		args = append(args, "+"+e.s+":"+landing.Prefix+strings.TrimPrefix(e.q, "refs/merge-queue/"))
 	}
 	if run(args...) != 0 {
 		fmt.Fprintln(os.Stderr, "hc-lane merger: 착지 중 표식을 올리지 못했다(git push) — 착지는 그대로 한다")
+	}
+}
+
+// landRemark: 착지 중 바퀴(landfly.go) — 큐가 그대로인 묶음 제출의 표식이 이번 목록(m.qs)에 없으면 다시 올린다. 착지를 띄운 바퀴의
+// landMark가 실패했거나 착지 중을 차례에서 다시 세운 바퀴면 착지 내내 표식이 없어, 같은 레인의 새 커밋 재제출이 받아져 감사받은 착지가
+// 큐 lease에 막혀 헛되었다(형식 검증 분석 CR-2). 큐가 바뀐 제출은 건드리지 않는다(갈아 끼움 표식을 덮지 않게 — 착지는 큐 lease가 막는다)
+func (m *M) landRemark() {
+	var miss []entry
+	for _, e := range m.b {
+		n := strings.TrimPrefix(e.q, "refs/merge-queue/")
+		if refsha(m.qs, e.q) == e.s && refsha(m.qs, landing.Prefix+n) != e.s {
+			miss = append(miss, e)
+		}
+	}
+	if len(miss) > 0 {
+		fmt.Printf("hc-lane merger: 착지 중인 %s 의 착지 중 표식이 없다 — 다시 올린다\n", lanesOf(miss))
+		markOf(miss)
 	}
 }
 

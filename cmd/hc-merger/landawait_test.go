@@ -242,11 +242,11 @@ func TestLandFlyOrderTable(t *testing.T) {
 		cells [7]string
 	}{
 		{"착지 중", [7]string{
-			"판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·미리 검증한 판 그대로 착지) `TestLandFlyBehindSpec`",
+			"판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·미리 검증한 판 그대로 착지 — 혼자 맨 앞도) `TestLandFlyBehindSpec` `TestLandFenceSoloFrontBehindTree`",
 			"판정(반송·줄이기·일시 실패) → 다음 맨 앞, 뒤 추측은 길 밖이라 치움 `TestLandFlyFailStalesBehind`",
-			"끊김 — 그 기계를 빼고 차례를 치우고 일지로 판정 → 다음 바퀴 다른 기계(같은 기준이면 뒤 추측 그대로) `TestLandFlyWorkerDies`",
-			"착지 중 그대로(착지가 새 기준에 rebase — main CAS), 끝난 뒤 뒤 추측은 길 밖 `TestLandFlyBaseMoved`",
-			"착지 중 이어받음 — 그 실행 하나만 판정 `TestLandFlyRestartLandsOnce`",
+			"끊김 — 그 기계를 빼고 차례를 치우고 일지로 판정 → 다음 바퀴 다른 기계(같은 기준이면 뒤 추측 그대로), 차례를 못 치우면 착지 중 그대로 `TestLandFlyWorkerDies` `TestLandFenceUnclaimFails` `TestLandFenceLateWorkerAfterUnclaim`",
+			"착지 중 그대로(줄 미리 훑기는 착지 중 묶음을 안 봄 — 착지가 새 기준에 rebase, main CAS), 끝난 뒤 뒤 추측은 길 밖 `TestLandFlyBaseMoved` `TestLandFencePrescanSkipsFlight`",
+			"착지 중 이어받음 — 그 실행 하나만 판정(기록을 잃었으면 착지 차례에서 다시 세움) `TestLandFlyRestartLandsOnce` `TestLandFenceRestartBeforeSave` `TestLandFenceSaveFail`",
 			"착지 중 + 뒤 추측(부모 = 착지 후보, 착지 기계 빼고 — 착지 스크립트 저장소는 짓지 않음) `TestLandFlyBehindSpec` `TestLandFlyLandScriptNoBehind`",
 			"착지 중 그대로 — 기록은 착지 뒤 바퀴가 씀 `TestLandFlyBehindSpec`",
 		}},
@@ -270,7 +270,7 @@ func TestLandFlyOrderTable(t *testing.T) {
 		{"쉼", [7]string{
 			"—", "—", "—",
 			"쉼 — 미리 줄 추측은 낡음 `TestPreSpecBaseMovedVerifies`",
-			"쉼",
+			"쉼 `TestLandFenceIdleRestart`",
 			"맨 앞 — 추측 중, 또는 직접 검증 착지(워커면 착지 중) `TestSpecChainLandsInOrder` `TestLandFlyBehindSpec`",
 			"쉼 — 미리 줄 기록만(같은 sha 제출이 오면 검증 건너뜀) `TestPreSpecLandsWithoutVerify`",
 		}},

@@ -287,7 +287,10 @@ main에 쓰는 프로세스를 하나로 하면 그 다툼이 통째로 없어�
 - 착지 중 바퀴: 일지 정리(`recover`)와 착지 중 표식 치우기를 건너뛰고, 결과를 한 번 읽는다(`landStep` — 바퀴 안 기다림과 같은 판정).
   끝났으면 지금 길 그대로 판정(`judge`)하거나 끊김 길(`landLost`)로 가고 그 바퀴는 끝이다.
   못 읽음이 `landMiss`×`landPoll`(약 5분) 이어지거나 띄운 지 `HERDR_TIMEOUT_SETUP`+`HERDR_TIMEOUT_LAND`+5분을 넘기면 끊김이다.
-  도는 중이면 풀이 잇기·줄 미리 훑기를 하고, 맨 앞 자리에 그 착지의 후보(일지의 묶음을 기준 위에 얹은 후보 가지 끝)를 통과처럼 둔 채 뒤 무리 추측·미리 줄을 지금 규칙대로 짓는다(`flyRow`·`landBehind`).
+  도는 중이면 풀이 잇기·줄 미리 훑기를 하고, 맨 앞 자리에 그 착지가 넣을 트리(일지의 묶음을 일지 기준 위에 얹은 것 — 착지 전 바퀴가 지은 같은 아이디의 맨 앞 추측이 있으면 그것, 없으면 같은 명령으로 지금 얹음)를 통과처럼 둔 채 뒤 무리 추측·미리 줄을 지금 규칙대로 짓는다(`flyRow`·`landBehind`).
+  쌓이지 않은 혼자 맨 앞의 후보 가지는 제출 원본이라(기준 위로 다시 얹지 않음) 그 끝을 쓰면 제출이 옛 기준 위일 때 착지 뒤 트리와 달라, 착지 전에 통과한 뒤 추측을 치우고 쓰일 수 없는 추측을 지었다(형식 검증 분석 T-1 — 손잡이 0보다 퇴행, `TestLandFenceSoloFrontBehindTree`).
+  줄 미리 훑기는 착지 중 묶음을 견주지 않고 반송·풀이 글의 기준도 그 훑기 안에서만 쓴다 — 기준이 밖에서 움직여도 넣는 중인 제출은 착지 결과(새 기준에 rebase해 넣음, 충돌이면 판정이 반송·풀이)가 정한다(T-2 — 전에는 넣는 중인 제출을 「차례 전」으로 반송하고 이어지는 착지 실패를 기계 죽음으로 셌다).
+  착지 중 표식이 빠졌으면(띄운 바퀴의 `landMark` 실패·다시 세운 착지 중) 큐가 그대로인 제출의 표식을 다시 올린다(`landRemark` — 재제출 안내 계약).
   병합기 줄 「착지 중 — <레인> (<기계>, 차례 <8>) 결과를 기다리는 동안 뒤 무리 추측·미리 줄을 챙긴다」, 끝나면 「착지 끝 — …」.
 - 뒤 추측의 부모: 추측 아이디는 「부모 트리 + 무리」라, 착지가 후보를 그대로 넣는 저장소는 기준이 그대로면 착지가 끝난 바퀴의 기준 트리가 그 후보 트리와 같아 같은 아이디로 그대로 쓰인다(통과면 지금 규칙대로 묶음·검증 건너뜀).
   착지 스크립트 저장소(기준에 `.claude/herdr-land.sh`)는 착지 중에 뒤 추측을 짓지 않는다 — 스크립트가 후보 위에 커밋을 더 얹어(문서 자동 커밋 등) 착지 뒤 기준 트리가 후보 트리와 달라, 그 추측은 쓰이지 못하고 워커 검증 자리만 쥔다(감사 atpbq7h 중간 1). 그 저장소의 착지 중 바퀴는 풀이 잇기·줄 미리 훑기만 하고 병합기 줄 「… 착지 스크립트 저장소라 뒤 무리 추측은 착지 뒤에(풀이 잇기·줄 미리 훑기만)」.
@@ -296,7 +299,14 @@ main에 쓰는 프로세스를 하나로 하면 그 다툼이 통째로 없어�
 - 기계 배정: 앞 레인의 고르기 한 곳(`specPick`) 그대로이고, 착지 중인 기계는 그 바퀴들에 뒤 무리에 주지 않는다(`specBusy`).
   착지 중인 맨 앞에는 혼자·앞 무리(범인 가리기)·맨 앞 다시 맡김을 하지 않는다.
 - 병합기 재시작: 바퀴는 매번 새 일꾼이라 다시 띄운 병합기도 같은 길이다 — `landrun`과 일지가 맞으면 착지 중으로 이어받아 그 실행 하나의 결과만 판정한다(다시 띄우지 않는다 — 두 번 넣기는 차례 lease도 막는다).
-  `landrun`이 깨졌거나 일지·후보 가지(차례 커밋의 부모)와 안 맞으면 버리고 일지로 정리한다(`recover`, 남은 차례는 위 「착지 차례」대로 기다리거나 치움).
+- 원격의 착지 차례가 사실이고 `landrun`은 그 사본이다(2026-12-01 ht-merger-fly-fence — 형식 검증 분석 MC-1·MC-2).
+  `landrun`이 없거나(쓰기 실패·띄운 뒤 쓰기 전에 죽음) 깨졌거나 일지와 안 맞아도, 일지가 있고 부모가 후보 가지 끝인 착지 차례가 원격에 살아 있으면 일지를 버리지 않고 그 차례 커밋 글(machine·at·path)로 착지 중을 다시 세운다(`flyFind` → `flyClaim`, `landrun`도 다시 씀 — 다음 바퀴는 그것을 읽는다).
+  전에는 그 바퀴의 `recover`가 차례를 모른 채 일지를 「처음부터」로 버려, 살아 있던 워커가 넣으면 일지 「착지」 줄·레인 알림·레인 표식이 영영 빠졌다(main에는 들어감).
+  차례가 없거나 남의 후보 것이거나 글이 옛 꼴·깨짐이면 다시 세우지 않고 일지로 정리한다(`recover`, 남은 차례는 위 「착지 차례」대로 기다리거나 치움).
+  `rev-parse`·`ls-remote`·차례 받기가 일시 실패(종료 1 「없음」이 아님)면 기록·일지를 두고 쉰다(모름을 「안 맞음」으로 읽지 않는다).
+  끊김 판정은 차례를 지운 뒤에 `landrun`을 지운다 — 차례를 못 지우면 기록을 두고 다음 바퀴가 그 실행을 다시 읽는다.
+  일지의 제출 기록 객체가 없으면 그 정리 앞에서 제출 기록을 한 번 받는다(`jload` — 바퀴의 받기는 그 뒤라 전에는 스스로 안 풀렸다).
+  시험 `cmd/hc-merger/landfence_test.go`.
 - 상태 한 장: 착지 중 바퀴마다 단계 `land-on`(기다리는 착지 실행 하나, `probeEvery`마다 그 워커를 잼) — 바퀴 끝에도 그대로 둔다.
 - 병합기 기계에서 도는 착지(추측 통과로 검증을 건너뛰는 착지·모두 검증 중일 때의 직접 검증)는 그 일꾼의 자식이라 지금처럼 바퀴 안에서 기다린다(이 길의 밖).
 - 손잡이 `merger_land_async`(프로젝트별 `@<프로젝트>`, `HC_LANE_MERGER_LAND_ASYNC`, 기본 1): 0이면 옛 동기 길(바퀴 안 `landAwait`)이다.
@@ -308,12 +318,13 @@ main에 쓰는 프로세스를 하나로 하면 그 다툼이 통째로 없어�
 
 | 상태 \ 사건 | 착지 끝 통과 | 착지 끝 실패 | 기계 죽음 | 기준 움직임 | 병합기 재시작 | 새 제출 | 추측 끝 |
 |---|---|---|---|---|---|---|---|
-| 착지 중 | 판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·미리 검증한 판 그대로 착지) `TestLandFlyBehindSpec` | 판정(반송·줄이기·일시 실패) → 다음 맨 앞, 뒤 추측은 길 밖이라 치움 `TestLandFlyFailStalesBehind` | 끊김 — 그 기계를 빼고 차례를 치우고 일지로 판정 → 다음 바퀴 다른 기계(같은 기준이면 뒤 추측 그대로) `TestLandFlyWorkerDies` | 착지 중 그대로(착지가 새 기준에 rebase — main CAS), 끝난 뒤 뒤 추측은 길 밖 `TestLandFlyBaseMoved` | 착지 중 이어받음 — 그 실행 하나만 판정 `TestLandFlyRestartLandsOnce` | 착지 중 + 뒤 추측(부모 = 착지 후보, 착지 기계 빼고 — 착지 스크립트 저장소는 짓지 않음) `TestLandFlyBehindSpec` `TestLandFlyLandScriptNoBehind` | 착지 중 그대로 — 기록은 착지 뒤 바퀴가 씀 `TestLandFlyBehindSpec` |
+| 착지 중 | 판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·미리 검증한 판 그대로 착지 — 혼자 맨 앞도) `TestLandFlyBehindSpec` `TestLandFenceSoloFrontBehindTree` | 판정(반송·줄이기·일시 실패) → 다음 맨 앞, 뒤 추측은 길 밖이라 치움 `TestLandFlyFailStalesBehind` | 끊김 — 그 기계를 빼고 차례를 치우고 일지로 판정 → 다음 바퀴 다른 기계(같은 기준이면 뒤 추측 그대로), 차례를 못 치우면 착지 중 그대로 `TestLandFlyWorkerDies` `TestLandFenceUnclaimFails` `TestLandFenceLateWorkerAfterUnclaim` | 착지 중 그대로(줄 미리 훑기는 착지 중 묶음을 안 봄 — 착지가 새 기준에 rebase, main CAS), 끝난 뒤 뒤 추측은 길 밖 `TestLandFlyBaseMoved` `TestLandFencePrescanSkipsFlight` | 착지 중 이어받음 — 그 실행 하나만 판정(기록을 잃었으면 착지 차례에서 다시 세움) `TestLandFlyRestartLandsOnce` `TestLandFenceRestartBeforeSave` `TestLandFenceSaveFail` | 착지 중 + 뒤 추측(부모 = 착지 후보, 착지 기계 빼고 — 착지 스크립트 저장소는 짓지 않음) `TestLandFlyBehindSpec` `TestLandFlyLandScriptNoBehind` | 착지 중 그대로 — 기록은 착지 뒤 바퀴가 씀 `TestLandFlyBehindSpec` |
 | 추측 중 | — | — | 놓고 다른 기계에 다시 맡김(추측 중), 없으면 직접 검증 착지 `TestDeadUnreachMoves` | 추측 낡음 — 새 기준에서 다시 `TestSpecMainMovedDiscards` | 추측 중 이어 기다림(원격 참조가 일지) `TestFrontWaitUnderCapWaits` | 추측 중 + 뒤 추측(맨 앞 무리는 얼림) `TestFreezeNewBehind` | 통과 → 검증 건너뛰는 착지, 실패 → 한 번 더·반송·줄이기 `TestSpecChainLandsInOrder` `TestSpecFailRespeculates` |
 | 풀이 중 | 풀이 중 그대로 — 착지 판정은 착지 중 줄 `TestResolveOthersLand` | 풀이 중 그대로 — 착지 판정은 착지 중 줄 `TestResolveOthersLand` | 풀이 터미널 멈춤 → 사건 한 번, 상한 넘으면 반송 `TestResolveWatchStuck` `TestResolveTimeout` | 풀이 중 그대로 — 다시 넣은 뒤 차례의 착지가 새 기준에 rebase(충돌이면 다시 풀이) `TestResolveFromLanding` | 풀이 중 이어 감(상태 파일) `TestResolveAgentLands` | 풀이 중 + 나머지 줄은 앞으로 `TestResolveOthersLand` | 풀이 중 그대로 — 결과는 그 줄의 칸 `TestResolveOthersLand` |
-| 쉼 | — | — | — | 쉼 — 미리 줄 추측은 낡음 `TestPreSpecBaseMovedVerifies` | 쉼 | 맨 앞 — 추측 중, 또는 직접 검증 착지(워커면 착지 중) `TestSpecChainLandsInOrder` `TestLandFlyBehindSpec` | 쉼 — 미리 줄 기록만(같은 sha 제출이 오면 검증 건너뜀) `TestPreSpecLandsWithoutVerify` |
+| 쉼 | — | — | — | 쉼 — 미리 줄 추측은 낡음 `TestPreSpecBaseMovedVerifies` | 쉼 `TestLandFenceIdleRestart` | 맨 앞 — 추측 중, 또는 직접 검증 착지(워커면 착지 중) `TestSpecChainLandsInOrder` `TestLandFlyBehindSpec` | 쉼 — 미리 줄 기록만(같은 sha 제출이 오면 검증 건너뜀) `TestPreSpecLandsWithoutVerify` |
 
 - 가정: 상태는 병합기 하나의 맨 앞 기준이다(풀이 중은 줄의 다른 제출 하나가 병합 쪽에서 풀리는 중 — 맨 앞은 다른 줄의 상태를 함께 가질 수 있다).
   병합기 하나가 한 클론에서 돈다(클론 잠금 — 두 병합기가 한 줄을 함께 보지 않는다).
-  형식 검증(Specula)은 돌리지 않았다 — 표의 「병합기 재시작」·「기계 죽음」 칸의 정확성은 착지 차례 lease(두 기계·두 실행이 함께 넣지 않음)와 main CAS(기준이 움직이면 넣지 못함)에 기댄다.
+  표의 「병합기 재시작」·「기계 죽음」 칸의 정확성은 착지 차례 lease(두 기계·두 실행이 함께 넣지 않음)와 main CAS(기준이 움직이면 넣지 못함)에 기댄다.
+  2026-12-01 형식 검증(Specula)의 분석·모델 검사가 이 길을 보았다 — 명세·결과는 `formal/merger-land-fly/`(차례에서 다시 세우는 지금 구조는 모델의 `FixRebuild` 변형).
 - 시험 `cmd/hc-merger/landawait_test.go`(표 시험 `TestLandFlyOrderTable` — 문서 표 줄과 글자까지 같고 적은 시험이 있어야 함, 장면 시험은 워커 착지를 붙잡아 두는 가짜 `LAND_HOLD` — 옛 동기 길이면 바퀴가 멈춰 실패), 손잡이 0은 `TestLandFlyKnobOffWaits`.

@@ -134,7 +134,11 @@ var splits = []split{
 	}, 24},
 	{mod + "cmd/herdr-sync", []part{{run: "^TestContractA$", est: 38}, {run: "^TestContractB$", est: 56}, {run: "^TestContractC$", est: 35},
 		{run: "^TestContractD$", est: 36}, {run: "^TestContractE$", est: 34}, {run: "^TestContractF$", est: 40}}, 26},
-	{mod + "cmd/hc-merger", []part{{run: "^Test(Spec|Journal)", est: 82}}, 175},
+	// hc-merger 나머지 조각을 셋 더 뗌(2026-12-01 ht-merger-fly-fence, 지휘 결정): 리눅스 32스레드 기계에서 race 나머지 조각이
+	// 1134~2238초로 상한 2400초에 붙어 있다가 넘쳤다. 떼기 전 race 없는 실측(부하 속) 나머지 1965초 → Par 460 · Front|Land 457 ·
+	// Culprit…Freeze 410 · 나머지 639초. est는 옛 나머지 est 175를 그 비율로 나눈 값
+	{mod + "cmd/hc-merger", []part{{run: "^Test(Spec|Journal)", est: 82}, {run: "^TestPar", est: 41}, {run: "^Test(Front|Land)", est: 41},
+		{run: "^Test(Culprit|Sideline|Shard|Resolve|Freeze)", est: 37}}, 57},
 	{mod + "tests/util", nil, 104},
 	{mod + "cmd/herdr-tools-publish", nil, 52},
 	{mod + "tests/repo/verify", nil, 150},

@@ -222,6 +222,8 @@ func (m *M) deadJournal(d specDecision, now int64) {
 				next = "직접 검증"
 			case d == specWaitFront:
 				next = "기다림(" + m.vw.why + ")"
+			case d == specFly: // 맨 앞은 워커에서 착지 중 — 그 추측은 쓰이지 않고 착지 결과로 판정한다(landfly.go, CR-5)
+				next = "착지 중(맨 앞은 착지 결과로 판정)"
 			}
 		}
 		what := fmt.Sprintf("%s — %s (%s) → %s", jDead, x.lanes, x.why, next)

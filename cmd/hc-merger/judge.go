@@ -310,6 +310,7 @@ func (m *M) jload() (jC, jB string, has, ok bool) {
 		jC = strings.Join(strings.Fields(head)[2:], " ")
 	}
 	m.b = nil
+	fetched := false
 	for _, line := range strings.Split(rest, "\n") {
 		f := strings.Fields(line)
 		if len(f) == 0 {
@@ -320,6 +321,12 @@ func (m *M) jload() (jC, jB string, has, ok bool) {
 		}
 		e := entry{q: f[0], s: f[1], l: f[2], m: strings.Join(f[3:], " ")}
 		mt, ok := readMeta(strings.TrimPrefix(e.m, "-"), e.s)
+		if !ok && !fetched { // 기록 객체를 아직 안 받았을 수 있다 — 바퀴의 제출 기록 받기(round.go)는 이 정리 뒤라 여기서 한 번(CR-7 — 쉬기만 하면 스스로 안 풀림)
+			fetched = true
+			if fetchr(true, "-q", "origin", "+refs/merge-queue-meta/*:refs/hc-merger/meta/*") == 0 {
+				mt, ok = readMeta(strings.TrimPrefix(e.m, "-"), e.s)
+			}
+		}
 		if !ok {
 			fmt.Fprintf(os.Stderr, "hc-lane merger: 끊긴 앞 실행의 제출 기록(%s)을 읽지 못했다 — 일지를 두고 다음 바퀴에\n", e.l)
 			return jC, jB, true, false

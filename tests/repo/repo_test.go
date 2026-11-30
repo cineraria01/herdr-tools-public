@@ -95,7 +95,8 @@ func checkBudget(dir string, budget, base map[string]int, lane bool) ([]string, 
 	seen := map[string]bool{}
 	for _, p := range files {
 		// 문서·시험·기록 자료(testdata/ — 셸 판 골든처럼 다시 쓰지 않는 기록)는 줄 예산 밖
-		if strings.HasSuffix(p, ".md") || strings.HasPrefix(p, "tests/") || strings.Contains(p, "/tests/") || strings.Contains(p, "/testdata/") {
+		// 형식 명세(formal/)도 밖 — 2026-12-01 지휘 결정: 도구가 낸 모델이라 기능별로 나눌 대상이 아니고, 나누면 TLC로 다시 확인해야 한다
+		if strings.HasSuffix(p, ".md") || strings.HasPrefix(p, "tests/") || strings.HasPrefix(p, "formal/") || strings.Contains(p, "/tests/") || strings.Contains(p, "/testdata/") {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, p))
@@ -218,6 +219,14 @@ func TestLineBudgetSelf(t *testing.T) {
 		t.Error("예산 없는 새 거대 파일은 실패여야")
 	}
 	clitest.MustGit(t, R, "rm", "-q", "--cached", "new")
+	// 형식 명세(formal/ 아래)는 줄 예산 밖 — 그 밖의 새 긴 파일(이름에 formal이 들어가도)은 지금처럼 걸린다
+	clitest.Put(t, R+"/formal/x/spec/base.tla", lines(900))
+	clitest.Put(t, R+"/cmd/formal/big.go", lines(601))
+	clitest.MustGit(t, R, "add", "formal", "cmd/formal")
+	if v := chk(b, nil, false); has(v, "formal/x/spec/base.tla") || !has(v, "새 거대 파일 cmd/formal/big.go 601줄") {
+		t.Errorf("formal/ 아래 긴 명세는 통과·그 밖의 새 긴 파일은 실패여야: %v", v)
+	}
+	clitest.MustGit(t, R, "rm", "-q", "-r", "--cached", "formal", "cmd/formal")
 	if !has(chk(map[string]int{"big": 700, "gone": 10}, nil, false), "예산에 없는 파일 gone") {
 		t.Error("사라진 파일의 예산 줄은 실패여야")
 	}

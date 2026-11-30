@@ -50,9 +50,18 @@ func (m *M) prescan() {
 			}
 		}
 	}
+	// 착지 중 바퀴(landfly.go)의 묶음은 넣는 중이다 — 견주지 않는다(착지 결과가 정한다: 새 기준에 rebase해 넣거나 충돌이면 judge가 반송·풀이,
+	// 형식 검증 분석 T-2). 반송·풀이 글의 기준(m.B)은 이 훑기 안에서만 — 착지 중 바퀴는 뒤 추측의 부모를 m.B로 정한다(CR-3)
+	fly := map[string]bool{}
+	if m.fly != nil {
+		for _, e := range m.b {
+			fly[e.q] = true
+		}
+		defer func(b string) { m.B = b }(m.B) // 착지 중이 아닌 바퀴는 묶음을 고른 뒤 기준을 새로 읽는다(round.go)
+	}
 	var todo [][2]string
 	for _, e := range q {
-		if !seen[e[1]] {
+		if !seen[e[1]] && !fly[e[0]] {
 			todo = append(todo, e)
 		}
 	}

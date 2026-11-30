@@ -250,20 +250,12 @@ func (m *M) landPrep() bool {
 
 // claimHeld: 남은 차례 커밋 sha의 앞 실행이 아직 넣을 수 있나 — 살아 있거나 모르면(HERDR_TIMEOUT_LAND 안) wait. 까닭은 바퀴마다 같은 글
 func (m *M) claimHeld(sha string) (string, bool) {
-	if fetchr(true, "-q", "origin", m.claimRef()) != 0 {
+	c, got := m.claimRead(sha)
+	if !got {
 		return "차례를 못 받음", true
 	}
-	subj, rc := out("log", "-1", "--format=%s", sha)
-	f := map[string]string{}
-	head, path, _ := strings.Cut(subj, " path=")
-	for _, kv := range strings.Fields(head) {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			f[k] = v
-		}
-	}
-	at, err := strconv.ParseInt(f["at"], 10, 64)
-	mach := f["machine"]
-	if rc != 0 || err != nil || !addrOK(mach) || path == "" {
+	mach, at := c.mach, c.at
+	if !c.ok {
 		return "차례 꼴 모름", true
 	}
 	if time.Now().Unix()-at > landWait() {
@@ -358,10 +350,13 @@ func (m *M) landLost(mach, lost string) int {
 	}
 	m.ls1 = time.Now().Unix()
 	m.jround(jLandOn, fmt.Sprintf("%s 착지 실행 끊김(%s) — 일지로 판정하고 다음 바퀴에 다른 워커로", mach, lost), ", 로그 "+m.lgf)
-	if !m.unclaim(m.lclaim) { // 차례를 못 지움 — 그 실행이 아직 넣을 수 있다. 일지를 두고 다음 바퀴에(landPrep이 기다리거나 치운 뒤 recover)
+	if !m.unclaim(m.lclaim) { // 차례를 못 지움 — 그 실행이 아직 넣을 수 있다. 일지·착지 중 기록을 두고 다음 바퀴에(그 바퀴는 착지 중 — 기록이
+		// 있으면 그것, 없으면 차례에서 다시 세워 그 실행을 다시 읽는다 — landfly.go flyFind)
 		m.mer, m.mq = true, ""
 		return rcLost
 	}
+	// 차례를 지웠다 — 그 실행은 더 넣지 못하니 착지 중도 끝(바퀴 안 기다림에는 기록이 없다)
+	removeQuiet(m.mj + "/" + flyName)
 	if !m.recover() { // 그새 넣었으면 완료, 아니면 처음부터
 		m.mer, m.mq = true, ""
 	}
@@ -467,7 +462,7 @@ func (m *M) runRemote(v verified.Verifier) (int, string) {
 		if rc, lost, st := landStep(v.Machine, cm, res); st == stepDone {
 			return m.landFinish(v.Machine, cm, v.Path, rc, lost)
 		}
-		m.flySave(&flight{cm: cm, mach: v.Machine, path: v.Path, t0: time.Now().Unix(), lgf: m.lgf, why: m.vw.why})
+		m.flySave(&flight{cm: cm, mach: v.Machine, path: v.Path, t0: time.Now().Unix(), lgf: m.lgf, why: m.vw.why, vid: m.vw.id, vmach: m.vw.mach})
 		m.stLandFly()
 		return rcFly, ""
 	}

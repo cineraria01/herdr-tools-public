@@ -330,7 +330,12 @@ func (m *M) round() {
 		m.defer_("후보 작업 트리 정리 실패")
 		return
 	}
-	if m.flyLoad(); m.fly == nil && !m.recover() { // 워커에 맡긴 착지가 판정 전이면 일지를 그대로 둔다(landfly.go)
+	// 워커에 맡긴 착지가 판정 전이면(착지 중 기록, 없으면 살아 있는 착지 차례 — landfly.go flyFind) 일지를 그대로 둔다. 아니면 일지 정리
+	if !m.flyFind() {
+		m.mer = true
+		return
+	}
+	if m.fly == nil && !m.recover() {
 		return
 	}
 	m.fretry()
