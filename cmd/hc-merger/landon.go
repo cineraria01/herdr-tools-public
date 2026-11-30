@@ -41,7 +41,7 @@ const (
 	landClaims   = "refs/hc-merger/land/" // 착지 차례(+ <기본 브랜치>)
 	jLandOn      = "착지 실행"                // 일지 결과 칸 — 착지를 돌릴 기계를 정함
 	rcLandRunNot = 70                     // --land-run: 착지를 시작하지 못함(받기·차례 바뀜·작업 트리) — 병합기는 워커가 죽은 것과 같게
-	rcLost       = -2                     // landExec: 맡긴 워커가 죽어 일지로 판정했다 — 바퀴는 여기서 끝(round)
+	rcLost       = -2                     // landExec: 맡긴 워커가 죽어 일지로 판정했다(또는 병합기 기계 명령 없음으로 쉼 — runLocal) — 바퀴는 여기서 끝(round)
 	localTag     = "병합기 기계 · "            // 일지 까닭의 머리 — 병합기 기계에서 돌림(--why가 가른다)
 	lostNoCmd    = "준비 훅 명령 없음"           // landParse: 워커의 준비 훅이 127(그 기계에 도구 없음) — 끊김 길 + 사건 한 번
 )
@@ -287,12 +287,13 @@ func (m *M) unclaim(sha string) bool {
 
 // landExec: 착지 실행 — 직접 검증이면 기계를 골라(landPick) 일지에 한 줄, 워커면 그 클론에서(runRemote), 아니면 지금처럼(runCandidate)
 func (m *M) landExec() int {
-	if m.vw.id != "" { // 맨 앞 추측 통과 — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
-		return m.runCandidate()
+	nc := m.localNoCmd()
+	if m.vw.id != "" && nc == "" { // 맨 앞 추측 통과 — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
+		return m.runLocal("")
 	}
 	v, why, ev := m.landPick()
 	if why == "" {
-		return m.runCandidate()
+		return m.runLocal(nc)
 	}
 	mach := v.Machine
 	if mach == "" {
@@ -305,7 +306,7 @@ func (m *M) landExec() int {
 		m.landEvent(why)
 	}
 	if v.Machine == "" {
-		return m.runCandidate()
+		return m.runLocal(nc)
 	}
 	rc, lost := m.runRemote(v)
 	if lost == "" {
@@ -326,6 +327,55 @@ func (m *M) landExec() int {
 		m.mer, m.mq = true, ""
 	}
 	return rcLost
+}
+
+// runLocal: 병합기 기계에서 착지(runCandidate). 준비 훅이 명령 없음(127)이면 워커와 같이 기계 문제 — 일시 실패로 세지 않고 반송하지
+// 않는다. 이 맨 앞에서 처음이면(prev 빈 값) 운영 사건 한 번 + <일지 폴더>/landnocmd에 적어 다음 바퀴 다른 착지 실행 기계로(landPick —
+// 병합기 기계는 워커 후보가 아니다). 이미 그랬는데 또 여기면(갈 기계 없음 — 손잡이 local·닿는 워커 없음 등) 막힘 사건 한 번. 둘 다 큐를
+// 둔 채 쉬고(후보를 치우고 rcLost), 갈 기계가 없는 동안은 바퀴마다 이 기계에서 다시 해 본다(도구를 깔면 그 바퀴에 착지)
+func (m *M) runLocal(prev string) int {
+	rc, nc := m.runCandidate()
+	if nc == "" {
+		return rc
+	}
+	lost := lostNoCmd + "(" + nc + ")"
+	why := "착지 실행 기계 없음 — " + m.mme + " " + lost // 까닭은 바퀴마다 같은 글(deferNote가 센다)
+	defer func() {
+		if m.fin() {
+			m.defer_(why)
+		}
+	}()
+	if prev == "" {
+		if err := writeVia(m.mj+"/landnocmd", m.b[0].s+" "+nc+"\n"); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-lane merger: 병합기 기계 명령 없음을 적지 못했다(다음 바퀴도 이 기계에서 해 본다): %v\n", err)
+		}
+		reportBlockedKey(fmt.Sprintf("병합기 맨 앞 %s 착지 — 병합기 기계 %s 에서 %s — 이 제출은 다음 바퀴 다른 착지 실행 기계로(그 기계 셸 환경 ~/.zshrc의 PATH에 그 도구를)",
+			m.b[0].l, m.mme, lost), "hc-merger-land-nocmd:"+m.mme+":"+m.b[0].s)
+		m.jround(jLandOn, fmt.Sprintf("%s 착지 실행 끊김(%s) — 다음 바퀴에 다른 착지 실행 기계로", m.mme, lost), ", 로그 "+m.lgf)
+		why = m.mme + " " + lost + " — 다음 바퀴 다른 착지 실행 기계로"
+		return rcLost
+	}
+	if b, _ := os.ReadFile(m.mj + "/landnocmd"); len(strings.Fields(string(b))) < 3 && // 「sent」가 붙었으면 이미 냈다
+		reportBlockedKey(fmt.Sprintf("병합기 맨 앞 %s 착지를 돌릴 기계가 없다 — 병합기 기계 %s 에서 %s, 맡길 워커 없음 — 줄에 둔 채 기다린다(그 기계 ~/.zshrc의 PATH에 그 도구를, 또는 손잡이 merger_land_on)",
+			m.b[0].l, m.mme, lost), "hc-merger-land-nowhere:"+m.b[0].s) {
+		if err := writeVia(m.mj+"/landnocmd", m.b[0].s+" "+nc+" sent\n"); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-lane merger: 갈 기계 없음 사건을 낸 것을 적지 못했다: %v\n", err)
+		}
+	}
+	return rcLost
+}
+
+// localNoCmd: 이 맨 앞 제출에서 병합기 기계 준비 훅이 명령 없음이었으면 그 명령(<일지 폴더>/landnocmd 「<맨 앞 SHA> <명령>[ sent]」 —
+// sent는 갈 기계 없음 사건을 냄), 아니면 빈 값
+func (m *M) localNoCmd() string {
+	b, err := os.ReadFile(m.mj + "/landnocmd")
+	if err != nil {
+		return ""
+	}
+	if f := strings.Fields(string(b)); len(f) >= 2 && f[0] == m.b[0].s {
+		return f[1]
+	}
+	return ""
 }
 
 // landEvent: 병합기 기계에서 돌리는 까닭(닿는 워커 없음 등)을 운영 사건 한 번(맨 앞 제출마다 — 사건 열쇠)

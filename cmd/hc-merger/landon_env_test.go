@@ -30,7 +30,7 @@ func TestLandOnWorkerShellEnv(t *testing.T) {
 	tools := s.dir + "/shell-only"
 	os.MkdirAll(tools, 0o777)
 	os.WriteFile(tools+"/only-in-shell", []byte("#!/bin/sh\necho \"$PATH\" >\"$HOME/setup-path\"\n"), 0o777)
-	cbm := s.dir + "/cbm" // 코드 색인 도구는 셸 환경에 있어도 준비 훅 PATH에서 뺀다(병합기 기계·추측 일꾼과 같은 규칙)
+	cbm := s.dir + "/cbm" // 색인 도구가 든 폴더도 준비 훅 PATH에 그대로(병합기는 PATH를 바꾸지 않는다 — 2026-11-30 색인 도구 걷어 냄)
 	os.MkdirAll(cbm, 0o777)
 	os.WriteFile(cbm+"/codebase-memory-mcp", []byte("#!/bin/sh\n"), 0o777)
 	os.WriteFile(s.dir+"/.zshrc", []byte("export PATH=\""+tools+":"+cbm+":$PATH\"\nexport LANDON_SHELL=zshrc\n"), 0o666)
@@ -41,8 +41,8 @@ func TestLandOnWorkerShellEnv(t *testing.T) {
 	if r := runs(); len(r) != 1 || r[0] != "v1" || !s.onMain("a.txt") {
 		t.Fatalf("① 셸 환경의 도구로 준비 훅 통과 → v1에서 착지: 실행 %v 사건 %v\n%s", r, s.evs(), jdump())
 	}
-	if p, _ := os.ReadFile(s.dir + "/setup-path"); strings.Contains(string(p), cbm) {
-		t.Fatalf("① 준비 훅 PATH에서 코드 색인 도구 폴더를 빼야: %s", p)
+	if p, _ := os.ReadFile(s.dir + "/setup-path"); !strings.Contains(string(p), cbm) {
+		t.Fatalf("① 준비 훅 PATH는 셸 환경 그대로(색인 도구 폴더도): %s", p)
 	}
 	if e, _ := os.ReadFile(s.dir + "/land-env"); strings.TrimSpace(string(e)) != "zshrc" {
 		t.Fatalf("① 착지도 ~/.zshrc를 읽은 셸에서: %q", e)

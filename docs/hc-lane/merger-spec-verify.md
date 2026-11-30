@@ -50,7 +50,7 @@
     손잡이 0이면 옛 길(추측 실패는 한가한 다른 기계에 한 번 더 뒤 묶음째 착지 스크립트로, 묶음 줄이기는 착지 스크립트의 실패로만).
   - 통과는 지금처럼 쓴다(통과 기록을 넘기고, 건너뛸지는 검증 스크립트가 HEAD 트리·깨끗한 작업 트리로 정한다). 상한 넘김·실패·모름은 착지 스크립트로 넘기기 전에 한가한 다른 검증 기계에 한 번 더 맡긴다(위 「직접 검증 전에 한가한 워커에」 — 그 기계가 통과하면 착지 스크립트는 통과 기록으로 검증을 줄인다).
   - 내장 착지 저장소의 `front_local`·반송 동작은 그대로다.
-  - **추측 준비 훅** `.claude/herdr-spec-prepare.sh`(선택): 일꾼이 추측 작업 트리에서 `herdr-setup.sh` 뒤·`herdr-verify.sh` 앞에 `bash`로 한 번 돌린다(셸 환경·코드 색인 도구 빼기·시간 상한은 setup과 같다). 저장소가 「얹은 뒤 다시 만들어야 하는 파생 파일」을 여기서 만든다.
+  - **추측 준비 훅** `.claude/herdr-spec-prepare.sh`(선택): 일꾼이 추측 작업 트리에서 `herdr-setup.sh` 뒤·`herdr-verify.sh` 앞에 `bash`로 한 번 돌린다(셸 환경·시간 상한은 setup과 같다). 저장소가 「얹은 뒤 다시 만들어야 하는 파생 파일」을 여기서 만든다.
     환경: setup과 같은 `LANE_REPO`·`LANE_BASE`에 더해 `HERDR_SPEC_BASE`(기준 가지 이름) · `HERDR_SPEC_BASE_SHA`(추측이 얹힌 기준 커밋 — 추측 커밋과 `origin/<기준>`의 merge-base) · `HERDR_SPEC_MEMBERS`(이 추측에 든 제출 SHA, 큐 차례, 빈칸으로).
     훅 실패(0 아닌 종료)·시간 넘김·기준·구성원을 못 읽음은 **환경 문제(모름, `state=lost`)** — 실패 참조를 쓰지 않으니 시험 실패·반송 근거가 아니다.
     훅이 고친 추적 파일은 「검증이 트리를 바꿈」으로 세지 않는다 — 훅 뒤 작업 트리 상태(`git stash create`의 트리)를 적고 검증 뒤 같은지 본다(훅이 없으면 지금처럼 깨끗해야 한다).
@@ -107,7 +107,8 @@
   제출 뒤 기다림: 혼자 제출·기준 그대로·미리 검증 통과면 0(검증 없이 착지), 미리 검증이 도는 중이면 그 남은 시간, 기준이 움직였거나·묶음에 함께 들었거나·모름이면 맨 앞으로 다시 맡긴 검증 한 번(빈 검증 기계가 없으면 손잡이 `front_local`대로), 미리 검증이 시험 실패면 한 번 더 확인.
   시험 `cmd/hc-merger/specpre_test.go`(①~⑧·끄기), `cmd/hc-merger/specfrontwait_test.go`(다시 짓기·나이 상한·solo), `cmd/hc-lane/reportpre_test.go`, `cmd/hc-lane/cleanpre_test.go`, `cmd/hc-fill/specverifiers_pre_test.go`.
 - **셸 환경**(2026-11-23 merger-journal-rounds B — 한 검증 기계에서 준비 훅이 `bun: command not found`(종료 127)로 「모름」이었다. 일꾼은 hc 코어가 물려준 PATH로 돌았고, 같은 기계에서 hc-lane이 띄우는 레인은 zsh·`~/.zshrc`를 읽고 돌아 괜찮았다): 일꾼의 준비 훅과 검증은 hc-lane 레인의 준비 단계와 같은 길(`internal/shx`의 `ZX` — zsh·`~/.zshrc`가 있으면 로그인 zsh로 그걸 읽은 셸, 없으면 지금 환경)로 돈다.
-  준비 훅은 `~/.zshrc`가 PATH를 짠 뒤 코드 색인 도구(`codebase-memory-mcp`)가 든 폴더를 PATH에서 뺀다(그 전과 같이 색인을 건너뜀). 시험 `TestSpecSetupUsesShellEnv`.
+  병합기 기계 착지·워커 착지도 이 한 길이다(2026-11-30 ht-merger-hook-env — [병합기 「셸 환경·명령 없음」](merger.md)).
+  2026-11-30 사용자 결정으로 색인 도구를 걷어 내 병합기는 PATH를 바꾸지 않는다(준비 훅은 `~/.zshrc`가 짠 PATH 그대로). 시험 `TestSpecSetupUsesShellEnv`·`TestHookSharedDirSpec`.
 - **맡길 기계 고르기**(2026-11-24 merger-verifier-pick — 「맨 앞도 검증 기계에」 첫 실사용에서 병합기가 레인이 전체 검증을 잇달아 돌리던 목록 첫 기계에 맨 앞을 맡겨 600초를 기다린 뒤 직접 검증, 제출 → 착지 21분. 그때 「빈 기계」는 병합기의 추측이 안 도는 기계였고 레인의 검증·부하는 몰랐다): 설계는 `cmd/hc-merger/verifierpick.go` 머리말.
   - **맡기기 전 한가함 확인**: 바퀴에 처음 고를 때 후보 기계(병합기 기계·추측이 도는 기계 뺌) 전부에 함께 `hc exec --on <기계> --json --timeout <HC_LANE_SPEC_IDLE_MAX, 기본 15초> -- hc-lane merger --spec-idle`(읽기만 — 그 기계의 1분 부하·코어 수·도는 저장소 검증 수 = 검증 나무 수, 출력 `load=… cpus=… verifies=…`)을 부르고 그 바퀴 동안 그 값을 쓴다.
     검증 나무 = 명령 줄에 `.claude/herdr-verify.sh`가 든 프로세스, 또는 검증하는 동안 살아 있는 부모(추측 일꾼 `--spec-verify`·착지 일꾼 `--land-run`·`hc-lane land`) — 조상이 이미 표식이면 같은 나무, 재는 프로세스 자신과 조상은 안 셈(`verifyCount`).

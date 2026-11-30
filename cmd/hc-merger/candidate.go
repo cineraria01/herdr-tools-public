@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -105,58 +104,70 @@ func (m *M) stack() bool {
 }
 
 // runCandidate: 준비 훅(.claude/herdr-setup.sh — 실패는 일시 실패 75) 뒤 hc-lane land를 후보 작업 트리에서. 둘 다 새 프로세스 무리로,
-// 출력은 로그 뒤에. 준비 훅의 코드 색인은 색인 도구를 PATH에서 빼 건너뛰게 한다(곧 지울 폴더를 색인하면 검증과 CPU를 다툰다)
-func (m *M) runCandidate() int {
+// 출력은 로그 뒤에. 워커 착지(landrun.go)·추측 일꾼과 같은 길 — 이 기계의 셸 환경(shellCmd)에서. 둘째 값은 준비 훅이
+// 명령 없음(127)으로 끝났을 때 그 명령(착지는 안 돎 — landExec가 기계 문제로 다룬다)
+func (m *M) runCandidate() (int, string) {
 	lf, err := os.OpenFile(m.lgf, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hc-lane merger: 착지 로그를 열지 못했다: %v\n", err)
-		return 75
+		return 75, ""
 	}
 	defer lf.Close()
 	pf, stop := m.stLandLocal() // 착지하는 동안 상태 한 장을 이어 씀(staterec.go)
 	defer stop()
-	if rc, _ := setupHook(m.mwt, m.top, m.base, lf, m.mj+"/child", false); rc != 0 {
-		return rc
+	if rc, nc := setupHook(m.mwt, m.top, m.base, lf, m.mj+"/child"); rc != 0 {
+		return rc, nc
 	}
-	c := exec.Command(gSelf, "land", m.base)
-	c.Dir, c.Stdout, c.Stderr = m.mwt, lf, lf
+	// 셸 환경의 PATH가 다른 hc-lane을 먼저 찾지 않게 지금 것의 절대 경로로
+	self, err := exec.LookPath(gSelf)
+	if err != nil {
+		fmt.Fprintf(lf, "hc-lane merger: %s 를 못 찾았다: %v\n", gSelf, err)
+		return rcNotRun, ""
+	}
+	c := shellCmd(m.mwt, self, "land", m.base)
+	c.Stdout, c.Stderr = lf, lf
 	c.Env = append(append(os.Environ(), "HERDR_MERGER=1", "HERDR_LAND_PHASE="+pf), m.landEnv(lf, m.ex, "HERDR_VERIFY_PARTS_FROM="+m.sparts)...)
 	// 착지에도 상한(재감사 3바퀴 merger/R-3M07 — 검증·착지 훅이 끝나지 않으면 일꾼·상주가 사건 없이 끝없이 기다렸다). 넘으면 무리째 거두고
 	// 124(모름 — 일시 실패, judge가 원격부터 본다). keep: 이 일꾼이 죽으면 상한을 걸 쪽이 없지만 그 착지는 끝까지 가게 둔다(다음 바퀴가
 	// 기다리다 상한을 넘기면 쉰 바퀴로 센다 — childWait)
 	rc, ran := proc.WaitFor(c, m.mj+"/child", landMax(), true)
 	if !ran {
-		return rcNotRun
+		return rcNotRun, ""
 	}
-	return rc
+	return rc, ""
 }
 
-// setupHook: 작업 트리 wt에 준비 훅이 있으면 돌린다(상한 HERDR_TIMEOUT_SETUP, 자식 기록 rec). 0 통과·없음 · 75 실패 · rcNotRun 못 띄움,
-// 둘째 값은 훅 자신의 종료 코드. shell이면 그 기계의 셸 환경에서(워커 착지 — 추측 일꾼과 같은 shellCmd, hc 코어 PATH에는 npm·bun 등이 없다)
-func setupHook(wt, top, base string, lf *os.File, rec string, shell bool) (int, int) {
+// setupHook: 작업 트리 wt에 준비 훅이 있으면 이 기계의 셸 환경에서 돌린다(shellCmd — 병합기 기계·워커 착지가 같은 길, 상한
+// HERDR_TIMEOUT_SETUP, 자식 기록 rec). 0 통과·없음 · 75 실패 · rcNotRun 못 띄움. 둘째 값은 훅이 명령 없음(127)으로 끝났을 때 그 명령
+// (이 훅 출력의 「command not found」 줄에서, 모르면 「?」) — 되풀이해도 같은 기계 문제라 부른 쪽이 일시 실패로 세지 않는다
+func setupHook(wt, top, base string, lf *os.File, rec string) (int, string) {
 	if _, err := os.Stat(wt + "/.claude/herdr-setup.sh"); err != nil {
-		return 0, 0
+		return 0, ""
 	}
-	var c *exec.Cmd
-	if shell {
-		c = shellCmd(wt, "sh", "-c", noIndexSh, "hc-merger", "bash", ".claude/herdr-setup.sh")
-		c.Env = append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
-	} else {
-		c = exec.Command("bash", ".claude/herdr-setup.sh")
-		c.Dir = wt
-		c.Env = append(os.Environ(), "PATH="+pathWithout("codebase-memory-mcp"), "LANE_REPO="+top, "LANE_BASE="+base)
+	var off int64 // 이 훅의 출력만 본다(로그에 앞 실행이 남았을 수 있다)
+	if fi, err := lf.Stat(); err == nil {
+		off = fi.Size()
 	}
+	c := shellCmd(wt, "bash", ".claude/herdr-setup.sh") // PATH는 그 셸 환경 그대로(병합기가 손대지 않는다)
+	c.Env = append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
 	c.Stdout, c.Stderr = lf, lf
 	// 준비 훅에도 상한(E11·G1 — 의존성 설치가 망에서 멈추면 main에 쓰는 유일한 프로세스가 선다). 넘으면 무리째 거두고 큐를 둔 채 쉰다
 	rc, ran := proc.WaitFor(c, rec, setupMax(), setupMax() <= 0)
 	if !ran {
-		return rcNotRun, 0
+		return rcNotRun, ""
 	}
-	if rc != 0 {
-		fmt.Fprintf(lf, "hc-lane merger: 준비 훅(.claude/herdr-setup.sh) 실패(종료 %d)\n", rc)
-		return 75, rc
+	if rc == 0 {
+		return 0, ""
 	}
-	return 0, 0
+	nc := ""
+	if rc == 127 {
+		nc = "?"
+		if b, err := os.ReadFile(lf.Name()); err == nil && int64(len(b)) >= off {
+			nc = missingCmd(string(b[off:]))
+		}
+	}
+	fmt.Fprintf(lf, "hc-lane merger: 준비 훅(.claude/herdr-setup.sh) 실패(종료 %d)\n", rc)
+	return 75, nc
 }
 
 // noLoadGate: 병합기가 띄우는 검증(직접 착지·워커 착지 실행·추측 일꾼)은 검증 부하 관문(hc-lane verify-gate)을 끈다 — 기계는 병합기가
@@ -228,18 +239,6 @@ func setupMax() time.Duration {
 // landMax: 착지(hc-lane land) 상한 HERDR_TIMEOUT_LAND(초, 기본 10800 — 검증 자리·착지 차례 기다림과 전체 검증을 넉넉히). 0이면 상한 없음
 func landMax() time.Duration {
 	return time.Duration(intSetting("HERDR_TIMEOUT_LAND", os.Getenv("HERDR_TIMEOUT_LAND"), 10800, 0)) * time.Second
-}
-
-// ponytail: 도구 이름 하나로 거름, 준비 훅이 다른 색인 길을 쓰면 그때 LANE_MERGER 같은 표시로
-func pathWithout(tool string) string {
-	var keep []string
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		if st, err := os.Stat(filepath.Join(d, tool)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			continue
-		}
-		keep = append(keep, d)
-	}
-	return strings.Join(keep, ":")
 }
 
 // mktempDir: <폴더>/c-XXXXXX(6글자 — 남은 빈 폴더를 wtclean이 이 꼴로 거둔다)

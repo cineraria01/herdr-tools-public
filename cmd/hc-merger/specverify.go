@@ -128,7 +128,7 @@ func specRunVerify(wt, lg, top, base, id, shard, tree string, ev *specEvidence) 
 	}()
 	env := append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
 	if _, err := os.Stat(wt + "/.claude/herdr-setup.sh"); err == nil {
-		c := shellCmd(wt, "sh", "-c", noIndexSh, "hc-merger", "bash", ".claude/herdr-setup.sh")
+		c := shellCmd(wt, "bash", ".claude/herdr-setup.sh")
 		c.Stdout, c.Stderr = lf, lf
 		c.Env = env
 		if rc := proc.WaitMax(c, "", setupMax()); rc != 0 {
@@ -213,7 +213,7 @@ func specPrepare(wt string, lf *os.File, base string, env []string) (string, boo
 			mem = append(mem, strings.Split(r.group, "+")...)
 		}
 	}
-	c := shellCmd(wt, "sh", "-c", noIndexSh, "hc-merger", "bash", prepareHook)
+	c := shellCmd(wt, "bash", prepareHook)
 	c.Stdout, c.Stderr = lf, lf
 	c.Env = append(env[:len(env):len(env)], "HERDR_SPEC_BASE="+base, "HERDR_SPEC_BASE_SHA="+bs, "HERDR_SPEC_MEMBERS="+strings.Join(mem, " "))
 	if rc := proc.WaitMax(c, "", setupMax()); rc != 0 {
@@ -249,12 +249,6 @@ func shellCmd(wt string, args ...string) *exec.Cmd {
 	c.Dir = wt
 	return c
 }
-
-// noIndexSh: 코드 색인 도구(codebase-memory-mcp)가 든 폴더를 PATH에서 빼고 exec — 준비 훅의 색인을 건너뛰게(곧 지울 폴더를 색인하면
-// 검증과 CPU를 다툰다). ~/.zshrc가 PATH를 다시 짠 뒤에 빼야 해서 셸 안에서 한다(병합기 기계 쪽은 pathWithout과 같은 규칙)
-const noIndexSh = `p=; IFS=:; set -f
-for d in $PATH; do [ -f "$d/codebase-memory-mcp" ] && [ -x "$d/codebase-memory-mcp" ] && continue; p=${p:+$p:}$d; done
-PATH=$p; export PATH; exec "$@"`
 
 // specWrite: 결과를 원격에. spec 참조가 그대로일 때만
 func specWrite(top string, r specRow, res specResult, ev specEvidence, lg string) int {

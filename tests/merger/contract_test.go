@@ -1049,7 +1049,8 @@ HERDR_LAND=1 git push -q --atomic origin "${pa[@]}"
 		m.ogOK("merge-base", "--is-ancestor", hs[0][strings.Index(hs[0], " ")+1:], "main"), m.og("for-each-ref", "refs/hc-landed/"))
 	opush(".claude/herdr-land.sh", T+"/land-main.sh") // 다음 시험을 위해 기본 브랜치 판으로 되돌림
 
-	// 새 임시 작업 트리마다 준비 훅(.claude/herdr-setup.sh)을 먼저 — 메인 폴더(LANE_REPO)는 병합기 클론, 코드 색인 도구는 PATH에서 빠짐.
+	// 새 임시 작업 트리마다 준비 훅(.claude/herdr-setup.sh)을 먼저 — 메인 폴더(LANE_REPO)는 병합기 클론, PATH는 그대로(2026-11-30 사용자
+	// 결정으로 색인 도구를 걷어 내 병합기는 PATH를 바꾸지 않는다 — 옛 판은 그 도구가 든 폴더를 빼 같은 폴더의 npm까지 가렸다).
 	// 실패하면 일시 실패(큐에 그대로)
 	write(t, T+"/setup.sh", "#!/bin/bash\necho \"$LANE_REPO $LANE_BASE cbm=$(command -v codebase-memory-mcp || echo none)\" >>\"$T/setup.log\"\nprintf \"%s\\n\" \"$PWD\" >\"$T/setup.pwd\"\n[ ! -e \"$T/setupfail\" ]\n")
 	opush(".claude/herdr-setup.sh", T+"/setup.sh")
@@ -1064,9 +1065,9 @@ HERDR_LAND=1 git push -q --atomic origin "${pa[@]}"
 	// 후보 작업 트리는 클론 옆 <클론>.merger-wt/ 아래 — 경로에 .git 마디·점으로 시작하는 마디 없음(Vite fs.deny 403)
 	sp := strings.TrimSpace(read(T + "/setup.pwd"))
 	sl := lines(read(T + "/setup.log"))
-	k.check("후보 작업 트리: 클론 옆 <클론>.merger-wt/ 아래 — 경로에 .git 마디·점으로 시작하는 마디 없음, 준비 훅에 색인 도구 안 보임",
+	k.check("후보 작업 트리: 클론 옆 <클론>.merger-wt/ 아래 — 경로에 .git 마디·점으로 시작하는 마디 없음, 준비 훅 PATH는 그대로(색인 도구 폴더도)",
 		strings.HasPrefix(sp, mtop+".merger-wt/") && !strings.Contains("/"+strings.TrimPrefix(sp, filepath.Dir(mtop)+"/"), "/.") &&
-			len(sl) > 0 && strings.Contains(sl[len(sl)-1], "cbm=none"), sp, read(T+"/setup.log"))
+			len(sl) > 0 && strings.HasSuffix(sl[len(sl)-1], "cbm="+T+"/cbm/codebase-memory-mcp"), sp, read(T+"/setup.log"))
 	os.Remove(T + "/setupfail")
 	m.merge()
 	k.check("준비 훅 성공: 착지", m.mrc == 0 && m.inMain("l-su") && m.qrefs() == "", m.dm())

@@ -103,13 +103,11 @@ func landRun(a []string) (int, string) {
 		fmt.Fprintf(lf, "hc-lane merger: --land-run — %s 를 못 찾았다: %v\n", gSelf, err)
 		return rcLandRunNot, ""
 	}
-	switch rc, hrc := setupHook(wt, top, base, lf, "", true); {
+	switch rc, nc := setupHook(wt, top, base, lf, ""); {
 	case rc == rcNotRun:
 		return rcLandRunNot, ""
-	case hrc == 127: // 그 기계에 준비 훅의 도구가 없다 — 되풀이해도 같다. 병합기가 이 기계를 빼고 사건 한 번(landExec)
-		lf.Sync()
-		b, _ := os.ReadFile(lg)
-		return rc, "nocmd " + missingCmd(string(b))
+	case nc != "": // 그 기계에 준비 훅의 도구가 없다(127) — 되풀이해도 같다. 병합기가 이 기계를 빼고 사건 한 번(landExec)
+		return rc, "nocmd " + nc
 	case rc != 0:
 		return rc, strconv.Itoa(rc)
 	}

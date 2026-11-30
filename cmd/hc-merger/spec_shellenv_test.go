@@ -24,7 +24,7 @@ func TestSpecSetupUsesShellEnv(t *testing.T) {
 	tools := s.dir + "/shell-only"
 	os.MkdirAll(tools, 0o777)
 	os.WriteFile(tools+"/only-in-shell", []byte("#!/bin/sh\necho \"$PATH\" >\"$HOME/setup-path\"\n"), 0o777)
-	// 코드 색인 도구는 셸 환경에 있어도 준비 훅 PATH에서 뺀다(지금 동작 그대로)
+	// 색인 도구가 든 폴더도 준비 훅 PATH에 그대로(병합기는 PATH를 바꾸지 않는다 — 2026-11-30 색인 도구 걷어 냄)
 	cbm := s.dir + "/cbm"
 	os.MkdirAll(cbm, 0o777)
 	os.WriteFile(cbm+"/codebase-memory-mcp", []byte("#!/bin/sh\n"), 0o777)
@@ -48,7 +48,7 @@ func TestSpecSetupUsesShellEnv(t *testing.T) {
 		t.Fatalf("셸 환경의 도구로 준비 훅이 돌아 통과해야(모름이면 기록 없음): %v\n%s", v, lg)
 	}
 	p, _ := os.ReadFile(s.dir + "/setup-path")
-	if strings.Contains(string(p), cbm) {
-		t.Fatalf("준비 훅 PATH에서 코드 색인 도구 폴더를 빼야: %s", p)
+	if !strings.Contains(string(p), cbm) {
+		t.Fatalf("준비 훅 PATH는 셸 환경 그대로(색인 도구 폴더도): %s", p)
 	}
 }

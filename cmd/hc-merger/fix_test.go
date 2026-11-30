@@ -238,7 +238,7 @@ func TestSetupHookLimit(t *testing.T) {
 	os.WriteFile(m.mwt+"/.claude/herdr-setup.sh", []byte("sleep 30 & echo $! >"+m.mwt+"/bg\nwait\n"), 0o666)
 	t.Setenv("HERDR_TIMEOUT_SETUP", "1")
 	t0 := time.Now()
-	if rc := m.runCandidate(); rc != 75 || time.Since(t0) > 15*time.Second {
+	if rc, _ := m.runCandidate(); rc != 75 || time.Since(t0) > 15*time.Second {
 		t.Fatalf("준비 훅 상한: rc %d %v", rc, time.Since(t0))
 	}
 	b, _ := os.ReadFile(m.mwt + "/bg")
