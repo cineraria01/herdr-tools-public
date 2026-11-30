@@ -18,7 +18,7 @@
   macOS에서는 `MAC_CHROMIUM_TMPDIR`도 같게(둘 다 끝 「/」) — Chrome은 macOS에서 `TMPDIR`을 보지 않는다(실측: `TMPDIR`만 주면 `SingletonSocket`이 `/var/folders/…/T/com.google.Chrome.*`에 생김).
   Go는 `GOTMPDIR`이 없으면 `TMPDIR`을 따른다 — `GOTMPDIR`은 건드리지 않는다(누가 일부러 정한 값).
 - `$HC_TERMINAL_ID`가 없으면(hc 터미널 밖) 감싸지 않은 것과 같다 — 주인을 모르는 폴더는 만들지 않는다.
-- 쓰는 곳: hc-lane이 띄우는 레인·`--read` 감사(hc-fill이 띄우는 것도 이 길)는 `exec` 꼴(에이전트가 그대로 터미널의 프로그램), 병합기 추측 일꾼·몫·워커 착지는 `run` 꼴(명령이 끝나거나 HUP·TERM·INT를 받으면 폴더를 지우고 끝).
+- 쓰는 곳: hc-lane이 띄우는 레인·`--read` 감사(hc-fill이 띄우는 것도 이 길)는 `exec` 꼴(에이전트가 그대로 터미널의 프로그램), 병합기가 돌리는 검증 명령(추측 일꾼·몫·병합기 기계 착지·워커 착지의 준비 훅·검증·착지 — 한 곳 `shellCmd`, [병합기 「검증 환경」](../hc-lane/merger.md))은 `run` 꼴(명령마다 폴더 하나, 명령이 끝나거나 HUP·TERM·INT를 받으면 폴더를 지우고 끝).
 - 이미 TMPDIR을 따로 잡는 것(검증 프로그램의 실행별 램 디스크)은 그대로 — 그 바깥 껍질만 작업 폴더다.
 - Windows(cwd가 `C:\…` 꼴)는 감싸지 않는다.
 
@@ -52,4 +52,4 @@
 - `hc-disk-low` 글에 뿌리 크기를 함께 적는다.
 - 되돌리기: 설정 `jobtmp.root off` — 감싸지 않고 쓸지도 않는다(지금 그대로). 남은 폴더는 손으로 지운다.
 - 합격 기준(착지 뒤 지휘가 잰다): 일주일 뒤 워커 사용자 임시 폴더에 48시간 넘은 hc 작업 찌꺼기 거의 0, 뿌리에는 살아 있는 작업 것만, 레인 도중 임시 파일이 사라져 실패한 일 0.
-- 시험: `internal/jobtmp`(감싸개·run 꼴 지움·TERM·길이 계산·끄기·한 줄·dash 문법), `tests/hclane/jobtmp_test.go`(레인·`--read`·off), `cmd/hc-merger/jobtmp_test.go`(추측 일꾼·몫·워커 착지·off), `tests/util/hcsweepjobtmp_test.go`(닫으면 지움·고아·hc ls 실패·안전띠 둘·배경 실행·off·한 번 치우기).
+- 시험: `internal/jobtmp`(감싸개·run 꼴 지움·TERM·길이 계산·끄기·한 줄·dash 문법), `tests/hclane/jobtmp_test.go`(레인·`--read`·off), `cmd/hc-merger/tmpenv_test.go`(추측 일꾼·병합기 기계 착지·워커 착지·off·이름 모름), `tests/util/hcsweepjobtmp_test.go`(닫으면 지움·고아·hc ls 실패·안전띠 둘·배경 실행·off·한 번 치우기).

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"herdr-tools/internal/gitx"
@@ -243,12 +244,44 @@ type specEvidence struct {
 }
 
 // shellCmd: 이 기계의 셸 환경에서 wt 안의 명령 — 일꾼은 hc run --on으로 떠 hc 코어 PATH(bun 등이 없다)를 물려받으니, 같은 기계에서
-// hc-lane이 레인의 준비 단계를 돌리는 길(shx.ZX — zsh·~/.zshrc가 있으면 그걸 읽은 셸)을 그대로 쓴다(merger-journal-rounds B, 2026-11-23)
+// hc-lane이 레인의 준비 단계를 돌리는 길(shx.ZX — zsh·~/.zshrc가 있으면 그걸 읽은 셸)을 그대로 쓴다(merger-journal-rounds B, 2026-11-23).
+// 병합기가 돌리는 검증(추측 일꾼·병합기 기계 착지·워커 착지의 준비 훅·검증·prepare·hc-lane land)이 모두 지나는 한 곳이라, 레인과 같은
+// 작업별 임시 폴더(jobtmp — 같은 설정 키·뿌리, run 꼴: 실행마다 따로·끝나면 지움)도 여기서만 씌운다(ht-merger-same-tmp, docs/hc-lane/merger.md 「검증 환경」)
 func shellCmd(wt string, args ...string) *exec.Cmd {
-	c := exec.Command("sh", append([]string{"-c", shx.ZX, "hc-merger", wt, "1"}, args...)...)
+	argv := append([]string{"sh", "-c", shx.ZX, "hc-merger", wt, "1"}, args...)
+	if n := termName(); n != "" {
+		argv = jobWrap(n, wt, argv)
+	}
+	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir = wt
 	return c
 }
+
+// termName: 이 프로세스가 도는 hc 터미널의 이름(작업 폴더 표식 — hc-sweep은 표식의 주소·이름이 같은 터미널이 살아 있는 동안 남긴다).
+// hc 터미널 밖이면 빈 값(감싸개도 주인 모르는 폴더를 만들지 않는다). 못 읽으면 빈 값 = 감싸지 않음 — 틀린 이름은 도는 검증의 폴더를
+// 고아로 지우게 한다. 읽은 이름만 담아 둔다(못 읽으면 다음 검증에 다시)
+var termName = func() string {
+	id := os.Getenv("HC_TERMINAL_ID")
+	if id == "" {
+		return ""
+	}
+	termMu.Lock()
+	defer termMu.Unlock()
+	if termNameV == "" {
+		t, found, err := hcGet(id, id)
+		if err != nil || !found || t.Name == "" {
+			fmt.Fprintf(os.Stderr, "hc-lane merger: 이 터미널(%s) 이름을 못 읽어 이 검증은 작업 임시 폴더 없이(기본 TMPDIR) 돈다\n", id)
+			return ""
+		}
+		termNameV = t.Name
+	}
+	return termNameV
+}
+
+var (
+	termMu    sync.Mutex
+	termNameV string
+)
 
 // specWrite: 결과를 원격에. spec 참조가 그대로일 때만
 func specWrite(top string, r specRow, res specResult, ev specEvidence, lg string) int {
