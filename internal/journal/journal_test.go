@@ -154,6 +154,34 @@ func TestRotateKeeps(t *testing.T) {
 	}
 }
 
+// 제어 기계 넘기기가 이름을 바꿔 둔 보낸 쪽 사본(.moved-)은 읽지 않는다 — 같은 줄이 새 제어 기계에 있다. 회전본·받는 쪽 옛 일지(.before-)는 읽는다
+func TestMovedNotRead(t *testing.T) {
+	p := tmp(t)
+	if err := Append(Entry{Tool: "t", Action: "a", Target: "moved"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p, p+".moved-20261201T000000Z"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{".20261130T000000Z", ".before-20261201T000000Z"} {
+		if err := Append(Entry{Tool: "t", Action: "a", Target: s}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(p, p+s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	es, _, err := Read(Filter{Action: "a"})
+	if err != nil || len(es) != 2 {
+		t.Fatalf("읽은 줄 %d개(2여야 — .moved- 뺌): %v %v", len(es), es, err)
+	}
+	var w bytes.Buffer
+	Record(&w, Entry{Tool: "t", Action: "a", Target: "moved"})
+	if w.Len() != 0 {
+		t.Fatalf(".moved- 사본의 줄을 되풀이로 셌다: %q", w.String())
+	}
+}
+
 // 읽기 실패는 「없음」이 아니다
 func TestReadErrorNotEmpty(t *testing.T) {
 	p := tmp(t)

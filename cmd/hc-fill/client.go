@@ -34,6 +34,15 @@ var carryIn, carryAt string
 // ctlFwdSec: 넘긴 명령 상한(hc exec --timeout 최대)
 const ctlFwdSec = 600
 
+// thenWait: run 바퀴 잠금 기다림(edit·add --then·revive — HC_FILL_THEN_WAIT 초). 기본은 넘긴 명령 상한보다 1분 짧게 — 클라이언트가 넘긴
+// 명령이 기다리다 hc exec 상한에 먼저 끊겨 「결과 모름」(124)이 되지 않고 「다시 부른다」 75로 끝나게(재감사 L30)
+func thenWait() time.Duration {
+	if v := os.Getenv("HC_FILL_THEN_WAIT"); isDigits(v) {
+		return time.Duration(atoi10(v)) * time.Second
+	}
+	return (ctlFwdSec - 60) * time.Second
+}
+
 // 명령 종류(ctlKind) — 결정표의 첫 입력
 const (
 	ctlUsage    = iota // 사용법: 명령 없음·모르는 명령(--help·help 등)·--version·--skill·인자에 -h|--help — 기계 판정보다 먼저(목록을 읽지 않는다)
@@ -49,7 +58,11 @@ const (
 	ctlRefuse         // 「제어 기계 아님 — <local>에서 돈다」 한 줄·종료 0
 	ctlUnknown        // 「제어 기계인지 모름」·종료 75(돌지도 넘기지도 않는다)
 	ctlHanded         // 「제어 기계를 넘겼다 — <표식 글>」·종료 75(설정 local을 바꾸기 전 묵은 대기열을 읽거나 돌지 않게)
+	ctlCrossed        // 「설정 local이 두 기계에서 다르다」·종료 75(넘겨받은 명령을 다시 넘기거나 거절하지 않는다 — 재감사 H2)
 )
+
+// ctlFwdEnv: 넘긴 명령에 싣는 표식 — 값은 보낸 기계 이름. 받은 쪽이 다시 넘기려 하면(두 기계 설정 local이 서로를 가리킴) 끝없이 오가지 않게 75
+const ctlFwdEnv = "HC_FILL_FWD"
 
 // ctlKind <명령> <인자>: 결정표의 명령 종류
 func ctlKind(cmd string, args []string) int {
@@ -59,10 +72,8 @@ func ctlKind(cmd string, args []string) int {
 	if _, ok := cmds[cmd]; !ok || cmd == "--version" || cmd == "--skill" {
 		return ctlUsage
 	}
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			return ctlUsage
-		}
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") { // 하위 명령 바로 뒤만 — 글 인자의 「-h」(tell x -h)를 사용법으로 읽어 판정 없이 이 기계에서 돌았다(재감사 L25)
+		return ctlUsage
 	}
 	if cmd == "watch" || cmd == "run" || cmd == "web" {
 		return ctlResident
@@ -76,26 +87,31 @@ func ctlKind(cmd string, args []string) int {
 // ctlRule — 제어 기계 판정의 결정표 한 곳(2026-11-30 지휘 결정: 세 번째 고침이라 덧대지 않고 표로, docs/ops/control-host.md 「판정」).
 // 입력: kind(ctlKind) · read(이 기계 hc machine ls를 읽었나) · listed(local이 그 원격 목록에 있나 — read일 때만 뜻이 있다) ·
 // selfLocal(이 기계 이름 toolcfg.Self가 local과 같나 — !read일 때만 본다: 목록을 읽었으면 Self는 목록 이름을 버리니 listed가 이미 답이다) ·
-// marked(이 기계 대기열 폴더에 넘김 표식이 있나 — control handoff가 둔다, ctlMark).
+// marked(이 기계 대기열 폴더에 넘김 표식이 있나 — control handoff가 둔다, ctlMark) · fwd(다른 기계가 넘긴 명령인가 — ctlFwdEnv).
 // 차례대로 첫 칸이 이긴다:
 //
 //	kind=사용법                       → 여기서(목록을 읽지 않는다)
+//	kind=control                       → 여기서(친 기계의 사실을 보이고, 넘겨받은 기계가 설정을 바꾸기 전에 되돌려 보내는 길 — 재감사 M14·L24.
+//	                                     제어 기계인지는 control.go가 판정한다: 모르면 75, 아니면 거절)
+//	fwd · read · listed                → 75(설정 local 엇갈림 — 보낸 기계도 이 기계도 서로를 제어 기계로 본다)
 //	read · listed · kind=상주          → 거절
 //	read · listed                      → 넘김(클라이언트 — 표식은 보지 않는다)
 //	!read · !selfLocal(다른 이름·모름) → 75(두 곳에서 돌지 않게)
 //	marked · kind≠control              → 넘김 표식 75(아직 제어 기계로 판정되지만 넘겼다 — 설정 local을 바꿀 때까지)
 //	그 밖(read · !listed, !read · selfLocal) → 여기서(기본 설치·한 대 설치·hc 없는 환경)
-func ctlRule(kind int, read, listed, selfLocal, marked bool) int {
+func ctlRule(kind int, read, listed, selfLocal, marked, fwd bool) int {
 	switch {
-	case kind == ctlUsage:
+	case kind == ctlUsage || kind == ctlControl:
 		return ctlHere
+	case fwd && read && listed:
+		return ctlCrossed
 	case read && listed && kind == ctlResident:
 		return ctlRefuse
 	case read && listed:
 		return ctlFwd
 	case !read && !selfLocal:
 		return ctlUnknown
-	case marked && kind != ctlControl:
+	case marked:
 		return ctlHanded
 	}
 	return ctlHere
@@ -116,9 +132,14 @@ func ctlGate(cmd string, args []string) {
 	read := st != tri.Unknown
 	selfLocal := !read && toolcfg.Self(LOCAL, nil, err, toolcfg.TailscaleSelf) == LOCAL // Tailscale은 목록을 못 읽었을 때만 묻는다
 	mark := ctlMark()
-	switch ctlRule(kind, read, st == tri.No, selfLocal, mark != "") {
+	from := os.Getenv(ctlFwdEnv)
+	os.Unsetenv(ctlFwdEnv) // 이 명령이 띄우는 자식(hc-lane·속 명령)은 넘겨받은 것이 아니다
+	switch ctlRule(kind, read, st == tri.No, selfLocal, mark != "", from != "") {
 	case ctlHere:
 		return
+	case ctlCrossed:
+		fmt.Fprintf(os.Stderr, "hc-fill: 설정 local이 두 기계에서 다르다 — %s가 이 기계를 제어 기계로 보고 %s 를 넘겼는데, 이 기계 설정은 local %s다. 돌리지도 다시 넘기지도 않았다: 두 기계의 hc-fill.tsv local 줄을 맞춘 뒤 다시 부른다\n", from, cmd, LOCAL)
+		exit(75)
 	case ctlHanded:
 		fmt.Fprintf(os.Stderr, "hc-fill: 이 기계는 제어 기계를 넘겼다 — %s 를 돌리지 않았다. %s\n", cmd, mark)
 		exit(75)
@@ -133,16 +154,13 @@ func ctlGate(cmd string, args []string) {
 	var in []byte
 	switch cmd {
 	case "add":
-		args = append([]string(nil), args...)
-		for i := 0; i+1 < len(args); i++ {
-			if args[i] == "--coord" && args[i+1] != "" && !strings.Contains(args[i+1], "/") { // 터미널 ID는 기계마다 따로 — HC_TERMINAL_ID와 같은 꼴로
-				args[i+1] = carryAt + "/" + args[i+1]
-			}
-		}
+		args = ctlOwnerArg(args, "--coord")
 		in, args = ctlBrief(args, "", argOf(args, "--name"), argOf(args, "--project"))
+	case "status":
+		args = ctlOwnerArg(args, "--owner") // 재감사 L26 — 접두 없이 넘기면 제어 기계 터미널로 읽혀 빈 표
 	case "edit":
-		if len(args) > 0 && argOf(args, "--brief") != "" {
-			in, args = ctlBrief(args, args[0], args[0], ctlProject(args[0]))
+		if rest, _ := takeWhy(args); len(rest) > 0 && argOf(args, "--brief") != "" { // 레인은 --why를 뗀 첫 인자(editCmd와 같게 — 재감사 L27)
+			in, args = ctlBrief(args, rest[0], rest[0], ctlProject(rest[0]))
 		}
 	case "note":
 		if len(args) == 2 && isFile(args[1]) { // 셋째 인자가 이 기계 파일이면 그 내용을(제어 기계에는 그 파일이 없다)
@@ -174,6 +192,17 @@ func ctlGate(cmd string, args []string) {
 	exit(r.Code)
 }
 
+// ctlOwnerArg <인자> <깃발>: 그 깃발의 주인 주소가 접두 없는 터미널 ID면 <이 기계>/ID로(터미널 ID는 기계마다 따로 — HC_TERMINAL_ID와 같은 꼴)
+func ctlOwnerArg(args []string, flag string) []string {
+	args = append([]string(nil), args...)
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag && args[i+1] != "" && !strings.Contains(args[i+1], "/") {
+			args[i+1] = carryAt + "/" + args[i+1]
+		}
+	}
+	return args
+}
+
 // ctlSelf: 이 기계 이름(클라이언트 — 주인 주소 앞에 붙이고 .qa 자료를 이 기계 저장소에서 찾는다). 모르면 75
 func ctlSelf(rem []string) string {
 	s := toolcfg.Self(LOCAL, rem, nil, toolcfg.TailscaleSelf)
@@ -187,7 +216,7 @@ func ctlSelf(rem []string) string {
 // ctlExec <인자> <표준 입력|nil>: 제어 기계에서 hc-fill <인자>. hc 자신이 실패하면(닿지 않음·결과를 못 읽음) 분명한 오류와 75 — 이 기계에서
 // 대신 돌지 않는다. 주인 주소(HC_TERMINAL_ID)는 <이 기계>/<ID>로
 func ctlExec(args []string, in []byte) hcjson.Exec {
-	a := []string{"exec", "--json", "--timeout", fmt.Sprint(ctlFwdSec), "--on", LOCAL}
+	a := []string{"exec", "--json", "--timeout", fmt.Sprint(ctlFwdSec), "--on", LOCAL, "--env", ctlFwdEnv + "=" + carryAt}
 	if in != nil {
 		a = append(a, "-i")
 	}

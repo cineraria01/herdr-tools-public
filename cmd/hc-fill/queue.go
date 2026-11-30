@@ -54,6 +54,10 @@ func withQ(fn func()) (rc int) {
 		next("다른 hc-fill이 대기열을 고치는 중이다 — 잠시 뒤 같은 줄을 다시(잠금 파일은 지우지 않는다)") // agent-skill-guides
 		return 75
 	}
+	if ctlLateMark() {
+		f.Close()
+		return 75
+	}
 	qHeld = true
 	defer func() {
 		qHeld = false

@@ -12,7 +12,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/tri"
@@ -47,11 +46,7 @@ func reviveCmd(args []string) {
 	if err := os.MkdirAll(DATA, 0o755); err != nil {
 		die("%v", err)
 	}
-	wait := 600
-	if v := os.Getenv("HC_FILL_THEN_WAIT"); isDigits(v) {
-		wait = atoi10(v)
-	}
-	rf := lockWait(DATA+"/run.lock", time.Duration(wait)*time.Second)
+	rf := lockWait(DATA+"/run.lock", thenWait())
 	if rf == nil {
 		fmt.Fprintln(os.Stderr, "hc-fill: run 바퀴가 끝나지 않아 그만뒀다, 다시 부른다")
 		exit(75)

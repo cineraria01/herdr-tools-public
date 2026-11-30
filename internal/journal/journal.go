@@ -163,7 +163,8 @@ func (f Filter) ok(e Entry) bool {
 		(f.Same == "" || e.Same == f.Same)
 }
 
-// files: 읽을 파일 — 넘긴 옛 파일(이름 순 = 시각 순) 뒤에 지금 파일. 없으면 빈 목록
+// files: 읽을 파일 — 넘긴 옛 파일(이름 순 = 시각 순) 뒤에 지금 파일. 없으면 빈 목록. 제어 기계 넘기기가 이름을 바꿔 둔 보낸 쪽 사본
+// (.moved-<시각>)은 뺀다 — 같은 줄이 새 제어 기계 일지에 있어, 세면 넘긴 「시작」 줄이 「같은 조치 2번째」로 다시 셌다(재감사 운영 2-아)
 func files() ([]string, error) {
 	p, err := Path()
 	if err != nil {
@@ -172,9 +173,15 @@ func files() ([]string, error) {
 	if p == os.DevNull {
 		return nil, nil
 	}
-	old, err := filepath.Glob(globEscape(p) + ".*")
+	all, err := filepath.Glob(globEscape(p) + ".*")
 	if err != nil {
 		return nil, err
+	}
+	var old []string
+	for _, o := range all {
+		if !strings.Contains(filepath.Base(o), ".moved-") {
+			old = append(old, o)
+		}
 	}
 	sort.Strings(old)
 	return append(old, p), nil

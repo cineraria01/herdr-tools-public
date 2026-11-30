@@ -20,6 +20,7 @@ import (
 	"herdr-tools/internal/lockx"
 )
 
+// 입력(-i)은 진짜 hc(0.1.22 실측)처럼 8MB까지만 받고 넘으면 그 오류 글·종료 6. FAKE_XLOG가 있으면 exec마다 「in=<0|1> <받은 바이트>」 한 줄
 const ctlFakeHC = `#!/bin/sh
 case "$1" in
 machine) [ -n "${FAKE_MLS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_MLS"; exit 0;;
@@ -27,7 +28,14 @@ ls) [ -n "${FAKE_LS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_LS"; exit 0;;
 exec) [ -n "${FAKE_EXEC_FAIL-}" ] && exit 1;;
 *) exit 2;;
 esac
-while [ "$1" != -- ]; do shift; done; shift
+in=0; n=0
+while [ "$1" != -- ]; do [ "$1" = -i ] && in=1; shift; done; shift
+if [ $in = 1 ]; then
+  f=$(mktemp) || exit 1; cat >"$f"; n=$(wc -c <"$f" | tr -d ' ')
+  if [ "$n" -gt 8388608 ]; then rm -f "$f"; echo '{"error":{"kind":"invalid_params","message":"at most 8 MB piped in"}}' >&2; exit 6; fi
+  exec <"$f"; rm -f "$f"
+fi
+[ -z "${FAKE_XLOG-}" ] || echo "in=$in $n" >>"$FAKE_XLOG"
 case "${FAKE_MODE-}" in
 corrupt) tr a b | HOME="$FAKE_HOME" "$@";;
 cut) head -c 64 | HOME="$FAKE_HOME" "$@" >/dev/null 2>&1; exit 255;;
@@ -56,7 +64,8 @@ func ctlSetup(t *testing.T) (src, dst string) {
 		".local/share/hc-fill/queue.tsv":            "a\tb\tqueued\n",
 		".local/share/hc-fill/briefs/added/x.md":    "지시문 aaaa\n",
 		".local/share/hc-fill/runs/x-run.md":        "run\n",
-		".local/state/hc-fill/watch.log":            "--- 바퀴\n",
+		".local/state/hc-fill/watch.log":            "--- 바퀴\n", // 바퀴 로그 — 묶지 않고 이 기계 .moved- 사본에 남는다(ctlSkip)
+		".local/state/hc-fill/seen.tsv":             "x\t1\n",
 		".local/state/herdr-ops/knobs.tsv":          "idle 20\n",
 		".local/state/herdr-tools/journal.jsonl":    "{\"a\":1}\n",
 		".local/state/herdr-tools/journal.jsonl.20": "{\"a\":0}\n",
@@ -129,7 +138,7 @@ func TestControlHandoffAndBack(t *testing.T) {
 	if rc := ctlHandoff("ctl1", false); rc != 0 {
 		t.Fatalf("넘김 종료 %d", rc)
 	}
-	for r, want := range map[string]string{"state/hc-fill/watch.log": "--- 바퀴\n", "state/herdr-ops/knobs.tsv": "idle 20\n"} {
+	for r, want := range map[string]string{"state/hc-fill/seen.tsv": "x\t1\n", "state/herdr-ops/knobs.tsv": "idle 20\n"} {
 		if got := ctlRead(t, dst+"/.local/"+r); got != want {
 			t.Errorf("%s: %q", r, got)
 		}

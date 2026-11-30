@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -73,11 +72,12 @@ func ctlIsCtl() (tri.State, []string) {
 }
 
 // ctlAddrVal: 넘길 때 주소 칸 값 하나(칸 꼴은 rename.go 표). 상태 파일은 이 기계 터미널을 기계 없이 적으니(recAddr) 접두 없는 주소는
-// <from>/값으로, 받는 기계 것(<to>/값)은 그 기계에서 자기 터미널이 되니 접두를 뗀다. -·빈 값·pending:<기계>·다른 기계 주소는 그대로
+// <from>/값으로, 받는 기계 것(<to>/값)은 그 기계에서 자기 터미널이 되니 접두를 뗀다. -·빈 값·?(시도 기록의 미확정 — launch2.go가 띄우기
+// 전에 적는다, 재감사 M15)·pending:<기계>·다른 기계 주소는 그대로
 func ctlAddrVal(v string, how int, from, to string) string {
 	switch how {
 	case rnAddr, rnRelandAddr:
-		if v == "" || v == "-" || strings.HasPrefix(v, "pending:") {
+		if v == "" || v == "-" || v == "?" || strings.HasPrefix(v, "pending:") {
 			return v
 		}
 		if r, ok := strings.CutPrefix(v, to+"/"); ok {
@@ -99,7 +99,7 @@ func ctlAddrVal(v string, how int, from, to string) string {
 }
 
 // ctlFixed: DATA 아래 상태 파일이면(rename.go rnFiles 표) 주소 칸을 고친 내용과 바뀐 줄 수. 표에 없는 파일은 ok 거짓(바이트 그대로 보낸다)
-func ctlFixed(p, to string) (b []byte, n int, ok bool, err error) {
+func ctlFixed(p, from, to string) (b []byte, n int, ok bool, err error) {
 	rel, err := filepath.Rel(DATA, p)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return nil, 0, false, nil
@@ -114,7 +114,7 @@ func ctlFixed(p, to string) (b []byte, n int, ok bool, err error) {
 		}
 		ls := strings.Split(string(raw), "\n")
 		for i, l := range ls {
-			if v, ch := rnRowBy(l, f, func(v string, how int) string { return ctlAddrVal(v, how, LOCAL, to) }); ch {
+			if v, ch := rnRowBy(l, f, func(v string, how int) string { return ctlAddrVal(v, how, from, to) }); ch {
 				ls[i], n = v, n+1
 			}
 		}
@@ -166,6 +166,9 @@ func ctlStatus() int {
 		say("이 기계: 제어 기계다")
 	case tri.No:
 		say("이 기계: 제어 기계가 아니다 — 대기열은 %s에서 돈다", LOCAL)
+		if ctlReceived() && ctlMark() == "" {
+			say("이 기계에 넘겨받은 대기열 상태가 있다 — 설정 local을 이 기계로 바꿔 맞추거나, 되돌리려면 이 기계에서 hc-fill control handoff %s", LOCAL)
+		}
 	default:
 		say("이 기계: 모름(hc machine ls를 읽지 못함)")
 	}
@@ -194,11 +197,11 @@ func ctlStatus() int {
 	return 0
 }
 
-// ctlRecv: 받는 기계에서 sh로. $1 크기 $2 sha256 $3 시각 $4… 자리(~/.local 아래). 묶음을 .part로 받아 크기·sha를 대조하고, 풀어서 자리마다
-// 있던 것은 .before-<시각>으로 이름을 바꾼 뒤 옮긴다. 받은 묶음은 지우지 않는다. 끝까지 가면 마지막 줄 ok
+// ctlRecv: 받는 기계에서 sh로(입력 없음). $1 크기 $2 sha256 $3 시각 $4… 자리(~/.local 아래). 조각으로 받은 .part(ctlChunk)의 크기·sha를
+// 대조하고, 풀어서 자리마다 있던 것은 .before-<시각>으로 이름을 바꾼 뒤 옮긴다. 받은 묶음은 지우지 않는다. 끝까지 가면 마지막 줄 ok
 const ctlRecv = `set -u
-d="$HOME/.local/share/hc-fill-handoff"; mkdir -p "$d" || exit 1
-p="$d/$3.tar.part"; cat >"$p" || exit 1
+d="$HOME/.local/share/hc-fill-handoff"; p="$d/$3.tar.part"
+[ -f "$p" ] || { echo "받은 묶음이 없다: $p" >&2; exit 3; }
 [ "$(wc -c <"$p" | tr -d ' ')" = "$1" ] || { echo "받은 크기가 다르다: $p" >&2; exit 3; }
 s=$({ shasum -a 256 "$p" 2>/dev/null || sha256sum "$p"; } | cut -d' ' -f1)
 [ "$s" = "$2" ] || { echo "받은 sha256이 다르다: $p" >&2; exit 3; }
@@ -222,9 +225,9 @@ type ctlCount struct{ n int64 }
 
 func (c *ctlCount) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
 
-// ctlTar: 자리 이름으로 묶는다(보통 파일·폴더·심볼릭 링크만 — 소켓 등은 상태가 아니다). 읽는 동안 파일이 바뀌면 오류(넘기지 않는다).
-// 상태 파일의 주소 칸은 받는 기계 to 기준으로 고쳐 싣는다(ctlFixed — 이 기계 원본은 그대로)
-func ctlTar(w io.Writer, items []ctlItem, to string) error {
+// ctlTar: 자리 이름으로 묶는다(보통 파일·폴더·심볼릭 링크만 — 소켓 등은 상태가 아니다, 바퀴 로그는 ctlSkip). 읽는 동안 파일이 바뀌면
+// 오류(넘기지 않는다). 상태 파일의 주소 칸은 받는 기계 to 기준으로 고쳐 싣는다(ctlFixed — 이 기계 원본은 그대로)
+func ctlTar(w io.Writer, items []ctlItem, from, to string) error {
 	tw := tar.NewWriter(w)
 	for _, it := range items {
 		err := filepath.WalkDir(it.src, func(p string, d fs.DirEntry, err error) error {
@@ -240,7 +243,7 @@ func ctlTar(w io.Writer, items []ctlItem, to string) error {
 				if link, err = os.Readlink(p); err != nil {
 					return err
 				}
-			} else if !fi.Mode().IsRegular() && !fi.IsDir() {
+			} else if !fi.Mode().IsRegular() && !fi.IsDir() || fi.Mode().IsRegular() && ctlSkip(it, p) {
 				return nil
 			}
 			h, err := tar.FileInfoHeader(fi, link)
@@ -249,7 +252,7 @@ func ctlTar(w io.Writer, items []ctlItem, to string) error {
 			}
 			var fixed []byte
 			if fi.Mode().IsRegular() {
-				b, _, ok, err := ctlFixed(p, to)
+				b, _, ok, err := ctlFixed(p, from, to)
 				if err != nil {
 					return err
 				}
@@ -291,14 +294,23 @@ func ctlTar(w io.Writer, items []ctlItem, to string) error {
 func ctlHandoff(to string, dry bool) int {
 	knobLoad() // 손잡이 저장 파일은 넘기며 옮겨진다 — 끝의 준비 줄(pr_human·nas_retention_host)이 옮기기 전 값을 읽게(감사 atpbd7b 중간 1)
 	st, names := ctlIsCtl()
+	// 되돌려 보냄(재감사 M14): 넘겨받은 기계가 설정 local을 바꾸기 전(아직 클라이언트로 판정)에 받은 상태를 local로 돌려보낸다 — 이 기계
+	// 이름(from)은 Self로, 설정은 그대로다
+	from, back := LOCAL, st == tri.No && to == LOCAL && ctlReceived()
+	if back {
+		from = toolcfg.Self(LOCAL, names, nil, toolcfg.TailscaleSelf)
+	}
 	switch {
 	case st == tri.Unknown:
 		fmt.Fprintln(os.Stderr, "hc-fill: hc machine ls를 읽지 못해 이 기계가 제어 기계인지 모른다 — 넘기지 않는다")
 		return 75
-	case st == tri.No:
-		fmt.Fprintf(os.Stderr, "hc-fill: 이 기계는 제어 기계가 아니다 — 넘기기는 제어 기계 %s에서 한다\n", LOCAL)
+	case st == tri.No && !back:
+		fmt.Fprintf(os.Stderr, "hc-fill: 이 기계는 제어 기계가 아니다 — 넘기기는 제어 기계 %s에서 한다(넘겨받은 상태를 설정을 바꾸기 전에 돌려보낼 때만 이 기계에서 control handoff %s)\n", LOCAL, LOCAL)
 		return 1
-	case to == LOCAL || !has(names, to):
+	case back && from == "":
+		fmt.Fprintln(os.Stderr, "hc-fill: 이 기계 이름을 모른다(HC_LANE_MACHINE·Tailscale 자기 이름 모두 없음) — 돌려보내지 않는다")
+		return 75
+	case to == LOCAL && !back || !has(names, to):
 		fmt.Fprintf(os.Stderr, "hc-fill: %s는 이 기계의 원격 기계(hc machine ls)가 아니다\n", to)
 		return 1
 	}
@@ -314,8 +326,8 @@ func ctlHandoff(to string, dry bool) int {
 	// .moved-·.before-로 이름이 바뀐다(감사 atpasb9 중간 1). 다른 기계의 레인은 그 기계 자리를 안 건드리니 그대로 돈다. 떠 있음은
 	// status·ls와 같은 사실(liveOn — 터미널 목록에 그 주소·이름), 모르면 떠 있는 것으로 센다
 	live := func() string {
-		l, u := liveOn(nil, LOCAL, to)
-		return ctlLiveText(to, l, u)
+		l, u := liveOn(nil, from, to)
+		return ctlLiveText(from, to, l, u)
 	}
 	if dry {
 		if b := ctlBusy(); b != "" {
@@ -335,11 +347,11 @@ func ctlHandoff(to string, dry bool) int {
 			defer f.Close()
 		}
 		if l := live(); l != "" {
-			fmt.Fprintf(os.Stderr, "hc-fill: %s — 끝나거나 거둔 뒤 넘긴다(그 레인 보고·판정 파일 자리가 이름이 바뀐다)\n", l)
+			fmt.Fprintf(os.Stderr, "hc-fill: %s — 끝나거나 거둔 뒤 넘긴다(그 레인 보고·판정 파일 자리가 이름이 바뀌고, 도는 착지 뒤 명령·운영 에이전트 실행은 받는 기계가 한 번 더 돌린다)\n", l)
 			return 75
 		}
 		// 넘김 줄은 묶기 전에 — 일지가 묶음에 들어 새 제어 기계의 일지에 남는다(감사 atpasb9 낮음 1)
-		jot("control handoff", to, "", "시작", "hc-fill control handoff "+LOCAL+" (그 기계에서)", "")
+		ctlJot(to, "시작", "시작", "hc-fill control handoff "+from+" (그 기계에서)", "")
 	}
 	var items []ctlItem
 	for _, it := range ctlItems() {
@@ -349,8 +361,10 @@ func ctlHandoff(to string, dry bool) int {
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
 	line := fmt.Sprintf("바꿀 설정 한 줄(%s): local %s → local %s", CONF, LOCAL, to)
-	if c := confRaw("coord"); c != "" {
-		if v := ctlAddrVal(c, rnAddr, LOCAL, to); v != c {
+	if back {
+		line = fmt.Sprintf("설정은 그대로 둔다(%s — 이미 local %s)", CONF, to)
+	} else if c := confRaw("coord"); c != "" {
+		if v := ctlAddrVal(c, rnAddr, from, to); v != c {
 			line += fmt.Sprintf(", coord %s → coord %s", c, v)
 		}
 	}
@@ -362,12 +376,18 @@ func ctlHandoff(to string, dry bool) int {
 		for _, f := range rnFiles {
 			ps, _ := filepath.Glob(DATA + "/" + f.name)
 			for _, p := range ps {
-				if _, n, _, err := ctlFixed(p, to); err != nil {
+				if _, n, _, err := ctlFixed(p, from, to); err != nil {
 					say("주소 고침: %s 못 읽음(%v) — 실제 넘기기는 실패한다", p, err)
 				} else if n > 0 {
-					say("주소 고침: %s %d줄(접두 없는 주소 → %s/…, %s/… → 접두 뗌)", p, n, LOCAL, to)
+					say("주소 고침: %s %d줄(접두 없는 주소 → %s/…, %s/… → 접두 뗌)", p, n, from, to)
 				}
 			}
+		}
+		cw := &ctlCount{}
+		if err := ctlTar(cw, items, from, to); err != nil {
+			say("묶음: 못 묶음(%v) — 실제 넘기기는 실패한다", err)
+		} else {
+			ctlBundleSay(cw.n)
 		}
 		say("받는 쪽: ~/.local/share/hc-fill-handoff/%s.tar.part로 받아 크기·sha256 대조 뒤 풂, 같은 자리에 있던 것은 .before-%s", stamp, stamp)
 		say("이 기계: 대조가 맞으면 보낸 것마다 이름을 <경로>.moved-%s로 바꿈(지우지 않음)", stamp)
@@ -384,7 +404,7 @@ func ctlHandoff(to string, dry bool) int {
 	defer os.Remove(tf.Name()) // 보낸 묶음의 이 기계 쪽 임시 사본(상태 원본은 그대로)
 	defer tf.Close()
 	h, cw := sha256.New(), &ctlCount{}
-	if err := ctlTar(io.MultiWriter(tf, h, cw), items, to); err != nil {
+	if err := ctlTar(io.MultiWriter(tf, h, cw), items, from, to); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: 상태를 묶지 못했다 — 이 기계 상태는 그대로다: %v\n", err)
 		return 1
 	}
@@ -393,15 +413,14 @@ func ctlHandoff(to string, dry bool) int {
 		return 1
 	}
 	size, sha := cw.n, hex.EncodeToString(h.Sum(nil))
-	// --timeout은 hc exec 상한 600초(그 위는 hc가 거절)
-	a := []string{"exec", "-i", "--timeout", "600", "--on", to, "--", "sh", "-c", ctlRecv, "_", strconv.FormatInt(size, 10), sha, stamp}
+	var rels []string
 	for _, it := range items {
-		a = append(a, it.rel)
+		rels = append(rels, it.rel)
 	}
-	out, rc := Cmd{Name: "hc", Args: a, In: tf, Err: errPass}.Run()
-	if rc != 0 || lastLine(sub(out)) != "ok" {
-		fmt.Fprintf(os.Stderr, "hc-fill: %s가 받아 대조하지 못했다(종료 %d) — 이 기계 상태는 그대로다. 그 기계의 반쯤 온 묶음은 ~/.local/share/hc-fill-handoff/%s.tar.part\n", to, rc, stamp)
-		jot("control handoff", to, "", fmt.Sprintf("실패(종료 %d) — 이 기계 상태 그대로", rc), "", "")
+	// 조각마다 hc exec -i(한 번 한도 8MB — controlxfer.go), --timeout은 hc exec 상한 600초(그 위는 hc가 거절)
+	if rc := ctlSend(to, tf, size, sha, stamp, rels); rc != 0 {
+		fmt.Fprintln(os.Stderr, ctlFailText(to, rc, stamp))
+		ctlJot(to, "결과", fmt.Sprintf("실패(종료 %d) — 이 기계 상태 그대로", rc), "", "")
 		return 1
 	}
 	for _, it := range items {
@@ -413,7 +432,11 @@ func ctlHandoff(to string, dry bool) int {
 	// 넘김 표식: 빈 대기열 폴더 안 파일 하나(DATA/handed-off). 폴더는 폴더라 이 기계에서 도는 레인 쪽 파일(runs·reports·verdicts·after.tsv)은
 	// 그대로 쓰고, 대기열 명령은 입구 ctlGate가 표식을 보고 막는다(지휘 t3yx 결정 — 감사 atpasb9 중간 2·atpat2b 중간 1). 되돌려 받으면
 	// ctlRecv가 폴더째 .before-로 비켜 표식이 사라진다
-	mark := fmt.Sprintf("제어 기계를 %s로 넘겼다(%s). 다음: 설정 %s의 local %s 줄을 local %s로 바꿔 모든 기계에 맞춘다. 되돌리기: %s에서 hc-fill control handoff %s", to, stamp, CONF, LOCAL, to, to, LOCAL)
+	mark := fmt.Sprintf("제어 기계를 %s로 넘겼다(%s). 다음: 설정 %s의 local %s 줄을 local %s로 바꿔 모든 기계에 맞춘다. 되돌리기: %s",
+		to, stamp, CONF, LOCAL, to, ctlUndoText(from, to))
+	if back {
+		mark = fmt.Sprintf("제어 기계 상태를 %s로 돌려보냈다(%s). 설정은 그대로(local %s) — 바꿀 것 없다. 다시 넘기려면 %s에서 hc-fill control handoff %s", to, stamp, to, to, from)
+	}
 	err = os.MkdirAll(DATA, 0o755)
 	if err == nil {
 		err = os.WriteFile(ctlMarkPath(), []byte(mark+"\n"), 0o644)
@@ -422,17 +445,26 @@ func ctlHandoff(to string, dry bool) int {
 		fmt.Fprintf(os.Stderr, "hc-fill: 넘김 표식을 못 씀(%v) — 설정 줄을 바꾸기 전에 이 기계에서 대기열 명령을 치지 않는다\n", err)
 	}
 	// 넘김 끝 줄은 이 기계 새 일지에(옛 일지는 묶음째 갔다 — 그 기계 일지에는 「시작」)
-	jot("control handoff", to, "", "됨", "hc-fill control handoff "+LOCAL+" ("+to+"에서)", fmt.Sprintf("%d바이트 sha256 %s", size, sha))
+	ctlJot(to, "결과", "됨", "hc-fill control handoff "+from+" ("+to+"에서)", fmt.Sprintf("%d바이트 sha256 %s", size, sha))
 	say("넘김 끝: %d곳 %d바이트 sha256 %s → %s", len(items), size, sha, to)
 	say("이 기계 사본: 이름 끝에 .moved-%s, 넘김 표식 %s", stamp, ctlMarkPath())
 	say("%s", line)
 	ctlAfterSay(to)
-	say("다음: 이 기계의 대기열 지킴이는 내린 채로 두고, 설정 줄을 바꿔 깐 뒤 %s에서 대기열 지킴이를 띄운다. 그때까지 이 기계의 대기열 명령은 표식에 막힌다(75). 되돌리기는 %s에서 hc-fill control handoff %s", to, to, LOCAL)
+	if back {
+		say("다음: %s에서 대기열 지킴이를 다시 띄운다(설정은 그대로)", to)
+		return 0
+	}
+	say("다음: 이 기계의 대기열 지킴이는 내린 채로 두고, 설정 줄을 바꿔 깐 뒤 %s에서 대기열 지킴이를 띄운다. 그때까지 이 기계의 대기열 명령은 표식에 막힌다(75). 되돌리기: %s", to, ctlUndoText(from, to))
 	return 0
 }
 
+// ctlUndoText: 넘긴 뒤 되돌리는 법 — 같은 명령을 반대로. 설정 local을 이미 바꿨으면 되돌린 뒤 local도 옛 이름으로
+func ctlUndoText(from, to string) string {
+	return fmt.Sprintf("%s에서 hc-fill control handoff %s — 설정 local을 바꾸기 전이면 그것뿐, 바꾼 뒤면 이어서 local을 %s로 되돌려 모든 기계에 맞춘다", to, from, from)
+}
+
 // ctlLiveText: 넘김을 막는 줄의 글(없으면 빈 글) — 「<이 기계>·<받는 기계>에 떠 있는 줄 n개(…) · 모름 n줄(…)」, 이름은 앞 다섯과 「외 N」
-func ctlLiveText(to string, live, unk []string) string {
+func ctlLiveText(from, to string, live, unk []string) string {
 	names := func(xs []string) string {
 		if len(xs) <= 5 {
 			return strings.Join(xs, ",")
@@ -449,7 +481,7 @@ func ctlLiveText(to string, live, unk []string) string {
 	if len(p) == 0 {
 		return ""
 	}
-	return LOCAL + "·" + to + "에 " + strings.Join(p, " · ")
+	return from + "·" + to + "에 " + strings.Join(p, " · ")
 }
 
 // ctlMarkPath: 넘김 표식 자리(대기열 폴더 안)

@@ -317,11 +317,7 @@ func thenAdd(tl, pre, prj, brief string) int {
 	if err := os.MkdirAll(DATA, 0o755); err != nil {
 		die("%v", err)
 	}
-	wait := 600
-	if v := os.Getenv("HC_FILL_THEN_WAIT"); v != "" {
-		wait, _ = strconv.Atoi(v)
-	}
-	rf := lockWait(DATA+"/run.lock", time.Duration(wait)*time.Second)
+	rf := lockWait(DATA+"/run.lock", thenWait())
 	if rf == nil {
 		fmt.Fprintln(os.Stderr, "hc-fill: run 바퀴나 대기열 잠금이 끝나지 않아 그만뒀다, 다시 부른다")
 		return 75
