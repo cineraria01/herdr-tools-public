@@ -1,18 +1,23 @@
 package main
 
 // 제어 기계 판정 결정표(ctlRule, 2026-11-30 지휘 결정 — 세 번째 고침이라 표로)의 모든 칸. 반송 실패 셋(hc-fill --help가 75, 한 대 틀이
-// hc machine ls를 못 읽어 75)은 ①「사용법은 판정보다 먼저」·②「local = 이 기계 이름이면 목록을 못 읽어도 여기서」 칸이다
+// hc machine ls를 못 읽어 75)은 ①「사용법은 판정보다 먼저」·②「local = 이 기계 이름이면 목록을 못 읽어도 여기서」 칸이다.
+// 넘김 표식 칸(ht-ctl-handoff — 지휘 결정: 막는 문턱은 이 표 한 곳)은 TestCtlRuleMarked
 
 import "testing"
 
+var ctlRuleNames = map[int]string{ctlHere: "여기서", ctlFwd: "넘김", ctlRefuse: "거절", ctlUnknown: "75", ctlHanded: "넘김 표식 75"}
+
 func TestCtlRuleTable(t *testing.T) {
-	names := map[int]string{ctlHere: "여기서", ctlFwd: "넘김", ctlRefuse: "거절", ctlUnknown: "75"}
-	// 사용법은 나머지 입력이 무엇이든 여기서
+	names := ctlRuleNames
+	// 사용법은 나머지 입력이 무엇이든 여기서(넘김 표식이 있어도)
 	for _, read := range []bool{false, true} {
 		for _, listed := range []bool{false, true} {
 			for _, sl := range []bool{false, true} {
-				if g := ctlRule(ctlUsage, read, listed, sl); g != ctlHere {
-					t.Errorf("사용법 read=%v listed=%v selfLocal=%v: %s, 여기서여야", read, listed, sl, names[g])
+				for _, mk := range []bool{false, true} {
+					if g := ctlRule(ctlUsage, read, listed, sl, mk); g != ctlHere {
+						t.Errorf("사용법 read=%v listed=%v selfLocal=%v marked=%v: %s, 여기서여야", read, listed, sl, mk, names[g])
+					}
 				}
 			}
 		}
@@ -38,9 +43,44 @@ func TestCtlRuleTable(t *testing.T) {
 		{ctlResident, false, true, true, ctlHere},
 		{ctlResident, false, false, false, ctlUnknown},
 		{ctlResident, false, true, false, ctlUnknown},
+		{ctlControl, true, true, false, ctlFwd}, // 표식이 없으면 control은 그 밖 명령과 같다
+		{ctlControl, true, false, false, ctlHere},
+		{ctlControl, false, false, true, ctlHere},
+		{ctlControl, false, false, false, ctlUnknown},
 	} {
-		if g := ctlRule(c.kind, c.read, c.listed, c.selfLocal); g != c.want {
+		if g := ctlRule(c.kind, c.read, c.listed, c.selfLocal, false); g != c.want {
 			t.Errorf("kind=%d read=%v listed=%v selfLocal=%v: %s, %s여야", c.kind, c.read, c.listed, c.selfLocal, names[g], names[c.want])
+		}
+	}
+}
+
+// 넘김 표식 있음 × 제어 기계 판정(예·아니오·모름) × 명령 종류
+func TestCtlRuleMarked(t *testing.T) {
+	type in struct{ read, listed, selfLocal bool }
+	verdicts := []struct {
+		name string
+		ins  []in
+		want map[int]int // 명령 종류 → 결과
+	}{
+		// 예: 아직 이 기계가 제어 기계로 판정됨(설정 local을 안 바꿈) — 대기열 명령은 모두(읽기만 하는 status도) 막고 control만 돈다
+		{"예(목록에 local 없음)", []in{{true, false, false}, {true, false, true}},
+			map[int]int{ctlUsage: ctlHere, ctlResident: ctlHanded, ctlCmd: ctlHanded, ctlControl: ctlHere}},
+		{"모름·이 기계 이름 = local", []in{{false, false, true}, {false, true, true}},
+			map[int]int{ctlUsage: ctlHere, ctlResident: ctlHanded, ctlCmd: ctlHanded, ctlControl: ctlHere}},
+		// 아니오: 설정을 바꿔 클라이언트가 됨 — 표식과 상관없이 넘기거나 거절
+		{"아니오(목록에 local 있음)", []in{{true, true, false}, {true, true, true}},
+			map[int]int{ctlUsage: ctlHere, ctlResident: ctlRefuse, ctlCmd: ctlFwd, ctlControl: ctlFwd}},
+		// 모름·이 기계 이름이 다르거나 모름 — 표식 전에 75(돌지도 넘기지도 않음)
+		{"모름·이 기계 이름 다름", []in{{false, false, false}, {false, true, false}},
+			map[int]int{ctlUsage: ctlHere, ctlResident: ctlUnknown, ctlCmd: ctlUnknown, ctlControl: ctlUnknown}},
+	}
+	for _, v := range verdicts {
+		for _, c := range v.ins {
+			for kind, want := range v.want {
+				if g := ctlRule(kind, c.read, c.listed, c.selfLocal, true); g != want {
+					t.Errorf("표식 있음·%s %+v kind=%d: %s, %s여야", v.name, c, kind, ctlRuleNames[g], ctlRuleNames[want])
+				}
+			}
 		}
 	}
 }
@@ -59,6 +99,7 @@ func TestCtlKind(t *testing.T) {
 		{"--skill", nil, ctlUsage},
 		{"add", []string{"--help"}, ctlUsage},
 		{"status", []string{"-h"}, ctlUsage},
+		{"control", []string{"--help"}, ctlUsage},
 		{"watch", nil, ctlResident},
 		{"run", nil, ctlResident},
 		{"web", nil, ctlResident},
@@ -68,6 +109,8 @@ func TestCtlKind(t *testing.T) {
 		{"status", nil, ctlCmd},
 		{"add", []string{"--name", "x"}, ctlCmd},
 		{"rm", []string{"nope"}, ctlCmd},
+		{"control", []string{"status"}, ctlControl},
+		{"control", []string{"handoff", "m"}, ctlControl},
 	} {
 		if g := ctlKind(c.cmd, c.args); g != c.want {
 			t.Errorf("ctlKind(%q, %q) = %d, %d여야", c.cmd, c.args, g, c.want)

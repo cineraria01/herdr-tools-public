@@ -110,6 +110,11 @@ func rnVal(v string, how int, o, n string) string {
 
 // rnRow: 탭 줄 하나(바뀌었으면 참). 고칠 칸 말고는 바이트 그대로
 func rnRow(l string, f rnFile, o, n string) (string, bool) {
+	return rnRowBy(l, f, func(v string, how int) string { return rnVal(v, how, o, n) })
+}
+
+// rnRowBy: rnRow의 칸 고르기를 값 바꾸기 fn으로(제어 기계 넘기기 ctlAddrVal도 같은 칸을 고친다)
+func rnRowBy(l string, f rnFile, fn func(v string, how int) string) (string, bool) {
 	if l == "" || strings.HasPrefix(l, "#") {
 		return l, false
 	}
@@ -125,7 +130,7 @@ func rnRow(l string, f rnFile, o, n string) (string, bool) {
 		if x.how == rnRelandAddr && (rlWhat > len(c) || (c[rlWhat-1] != "보냄" && c[rlWhat-1] != "다시 냄")) {
 			continue
 		}
-		if v := rnVal(c[x.col-1], x.how, o, n); v != c[x.col-1] {
+		if v := fn(c[x.col-1], x.how); v != c[x.col-1] {
 			c[x.col-1], ch = v, true
 		}
 	}

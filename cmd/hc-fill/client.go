@@ -39,6 +39,7 @@ const (
 	ctlUsage    = iota // 사용법: 명령 없음·모르는 명령(--help·help 등)·--version·--skill·인자에 -h|--help — 기계 판정보다 먼저(목록을 읽지 않는다)
 	ctlResident        // 상주·속 명령: watch·run·web·_… — 두 기계에서 돌면 안 되는 것
 	ctlCmd             // 그 밖(읽기·바꾸기를 가르지 않는다 — 모를 때 읽기를 이 기계에서 돌리면 옛 사본·빈 상태를 진짜 대기열처럼 보인다)
+	ctlControl         // control status·handoff — 넘김 표식이 있어도 돈다(표식을 보이고, 되돌려 받는 길이다, control.go)
 )
 
 // 판정 결과(ctlRule)
@@ -47,6 +48,7 @@ const (
 	ctlFwd            // 제어 기계(local)로 넘긴다
 	ctlRefuse         // 「제어 기계 아님 — <local>에서 돈다」 한 줄·종료 0
 	ctlUnknown        // 「제어 기계인지 모름」·종료 75(돌지도 넘기지도 않는다)
+	ctlHanded         // 「제어 기계를 넘겼다 — <표식 글>」·종료 75(설정 local을 바꾸기 전 묵은 대기열을 읽거나 돌지 않게)
 )
 
 // ctlKind <명령> <인자>: 결정표의 명령 종류
@@ -65,21 +67,25 @@ func ctlKind(cmd string, args []string) int {
 	if cmd == "watch" || cmd == "run" || cmd == "web" {
 		return ctlResident
 	}
+	if cmd == "control" {
+		return ctlControl
+	}
 	return ctlCmd
 }
 
 // ctlRule — 제어 기계 판정의 결정표 한 곳(2026-11-30 지휘 결정: 세 번째 고침이라 덧대지 않고 표로, docs/ops/control-host.md 「판정」).
 // 입력: kind(ctlKind) · read(이 기계 hc machine ls를 읽었나) · listed(local이 그 원격 목록에 있나 — read일 때만 뜻이 있다) ·
-// selfLocal(이 기계 이름 toolcfg.Self가 local과 같나 — !read일 때만 본다: 목록을 읽었으면 Self는 목록 이름을 버리니 listed가 이미 답이다).
+// selfLocal(이 기계 이름 toolcfg.Self가 local과 같나 — !read일 때만 본다: 목록을 읽었으면 Self는 목록 이름을 버리니 listed가 이미 답이다) ·
+// marked(이 기계 대기열 폴더에 넘김 표식이 있나 — control handoff가 둔다, ctlMark).
 // 차례대로 첫 칸이 이긴다:
 //
 //	kind=사용법                       → 여기서(목록을 읽지 않는다)
 //	read · listed · kind=상주          → 거절
-//	read · listed                      → 넘김
-//	read · !listed                     → 여기서(제어 기계는 자기를 목록에 올리지 않는다 — 기본 설치)
-//	!read · selfLocal                  → 여기서(한 대 설치·hc 없는 환경)
+//	read · listed                      → 넘김(클라이언트 — 표식은 보지 않는다)
 //	!read · !selfLocal(다른 이름·모름) → 75(두 곳에서 돌지 않게)
-func ctlRule(kind int, read, listed, selfLocal bool) int {
+//	marked · kind≠control              → 넘김 표식 75(아직 제어 기계로 판정되지만 넘겼다 — 설정 local을 바꿀 때까지)
+//	그 밖(read · !listed, !read · selfLocal) → 여기서(기본 설치·한 대 설치·hc 없는 환경)
+func ctlRule(kind int, read, listed, selfLocal, marked bool) int {
 	switch {
 	case kind == ctlUsage:
 		return ctlHere
@@ -87,10 +93,12 @@ func ctlRule(kind int, read, listed, selfLocal bool) int {
 		return ctlRefuse
 	case read && listed:
 		return ctlFwd
-	case read, selfLocal:
-		return ctlHere
+	case !read && !selfLocal:
+		return ctlUnknown
+	case marked && kind != ctlControl:
+		return ctlHanded
 	}
-	return ctlUnknown
+	return ctlHere
 }
 
 // ctlGate <명령> <인자>: main — 결정표(ctlRule)가 「여기서」면 그대로 돌아온다. 아니면 넘기거나 거절·75로 끝낸다(돌아오지 않는다)
@@ -107,9 +115,13 @@ func ctlGate(cmd string, args []string) {
 	st := toolcfg.IsControl(LOCAL, rem, err)
 	read := st != tri.Unknown
 	selfLocal := !read && toolcfg.Self(LOCAL, nil, err, toolcfg.TailscaleSelf) == LOCAL // Tailscale은 목록을 못 읽었을 때만 묻는다
-	switch ctlRule(kind, read, st == tri.No, selfLocal) {
+	mark := ctlMark()
+	switch ctlRule(kind, read, st == tri.No, selfLocal, mark != "") {
 	case ctlHere:
 		return
+	case ctlHanded:
+		fmt.Fprintf(os.Stderr, "hc-fill: 이 기계는 제어 기계를 넘겼다 — %s 를 돌리지 않았다. %s\n", cmd, mark)
+		exit(75)
 	case ctlUnknown:
 		fmt.Fprintf(os.Stderr, "hc-fill: 제어 기계(local %s)인지 모름 — hc machine ls를 읽지 못했다(%v). 이 기계에서 돌지도 넘기지도 않았다, 다시 부른다\n", LOCAL, err)
 		exit(75)

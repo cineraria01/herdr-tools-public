@@ -32,6 +32,7 @@
 - `hc-fill machine --json` — 기계마다 부하·자리·조정·안 띄운 까닭. `outside`(줄 「대기열 밖 m」)·`resting`은 자리에 안 드는 에이전트 수이지 부하의 까닭이 아니다(대개 쉬는 지휘·점검 세션) — 부하는 그 기계에서 도는 레인·검증부터 본다.
 - `hc-fill journal --json --since 2h` — 누가 무엇을 왜 바꿨는지(되돌리는 명령 포함).
 - `hc-fill knob ls --json` — 손잡이 지금 값·출처.
+- `hc-fill control status` — 제어 기계(대기열이 도는 기계)와 이 기계가 그것인지. 넘기기 `hc-fill control handoff <기계>`는 지휘가 단계별로만 한다(먼저 `--dry-run`, docs/ops/control-host.md).
 - 한 바퀴 미리 보기: `hc-fill run --dry-run`(아무것도 안 띄움).
 
 ## 조정과 되돌리기
