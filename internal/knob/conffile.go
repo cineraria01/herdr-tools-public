@@ -12,9 +12,11 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"herdr-tools/internal/atomic"
+	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/lockx"
 	"herdr-tools/internal/toolcfg"
 )
@@ -125,16 +127,72 @@ func Resolve(d Def, es map[string]Entry, cf Conf, legacy string, now time.Time) 
 	return d.Default, FromDefault, nil
 }
 
-// Local: 이 기계의 값 — 저장 파일(home) 손잡이 > 설정 파일 > 기본. 저장 파일이 깨졌으면 err와 함께 설정 파일·기본 값
-// (그때 어떻게 돌지는 부르는 쪽이 정한다). 설정 파일의 거절한 줄은 w에 한 줄씩(nil이면 말 없이)
+// Local: 이 기계의 값 — 저장 파일(home)이 있으면(제어 기계·기계 하나인 설치) 그 손잡이, 없으면 개인 설정 sweep.knobs_repo 클론의
+// 원격 참조(대기열을 옮긴 뒤의 지휘 기계 — hc-sweep knobVals·verify-gate vgKnobs와 같은 차례), 그다음 설정 파일 > 기본.
+// 저장 파일이 깨졌으면 err와 함께 설정 파일·기본 값(그때 어떻게 돌지는 부르는 쪽이 정한다). 설정 파일의 거절한 줄·참조를 못 읽음은 w에 한 줄씩(nil이면 말 없이)
 func Local(home, name string, w io.Writer, now time.Time) (string, error) {
 	d, ok := Find(name)
 	if !ok {
 		return "", fmt.Errorf("모르는 손잡이 %s", name)
 	}
-	es, err := Load(Path(home))
+	var es map[string]Entry
+	var err error
+	if _, serr := os.Stat(Path(home)); errors.Is(serr, os.ErrNotExist) {
+		if d.Remote { // 참조에는 Remote 손잡이만 실린다 — 다른 것(lane_nice·resident_reexec)은 망을 부르지 않는다
+			es = remoteEntries(w, now)
+		}
+	} else {
+		es, err = Load(Path(home))
+	}
 	v, _, _ := Resolve(d, es, LoadConf(ConfPath(), w), "", now)
 	return v, err
+}
+
+// remoteTTL: 원격 참조를 다시 읽는 간격 — hc-lane watch는 바퀴마다 손잡이를 읽으니 ls-remote(망)를 바퀴마다 하지 않게
+const remoteTTL = time.Minute
+
+// remoteMemo: 마지막으로 읽은 참조 메시지(기한은 부를 때마다 ParseRemote가 다시 본다)
+var remoteMemo struct {
+	sync.Mutex
+	dir, msg string
+	at       time.Time
+}
+
+// remoteEntries: 개인 설정 sweep.knobs_repo 클론 origin의 원격 참조를 손잡이 줄 꼴로. 클론을 안 정했으면 nil(지금과 같이 설정 파일·기본)
+func remoteEntries(w io.Writer, now time.Time) map[string]Entry {
+	dir, ok, err := toolcfg.Get(toolcfg.Dir(), "sweep.knobs_repo")
+	if err != nil || !ok || dir == "" {
+		return nil
+	}
+	m := &remoteMemo
+	m.Lock()
+	defer m.Unlock()
+	if m.dir != dir || now.Before(m.at) || now.Sub(m.at) >= remoteTTL {
+		if m.dir != dir {
+			m.msg = ""
+		}
+		start := time.Now()
+		r, st := gitx.LsRemote(dir, "origin", io.Discard, Ref)
+		switch {
+		case st == gitx.No: // 참조 없음(실을 것이 없어 지움) — 기본으로
+			m.msg = ""
+		case st == gitx.Yes:
+			var msg string
+			if msg, st = ReadMsg(dir, r[Ref], io.Discard); st == gitx.Yes {
+				m.msg = msg
+			}
+		}
+		if st == gitx.Unknown && w != nil { // 못 읽으면 마지막으로 읽은 글(기한은 ParseRemote가 부를 때마다 다시 본다)
+			fmt.Fprintf(w, "알림: 손잡이 참조를 못 읽어 마지막으로 읽은 값·설정 파일·기본으로(%s)\n", dir)
+		}
+		// 기억 시각은 망 호출이 끝난 때 — 상한(HERDR_TIMEOUT_REMOTE)이 TTL보다 길면 시작 시각으로는 같은 바퀴의 다음 읽기가 또 멈춘다(감사 atpbh28 중간 1)
+		m.dir, m.at = dir, now.Add(time.Since(start))
+	}
+	es := map[string]Entry{}
+	for n, v := range ParseRemote(m.msg, now) {
+		es[n] = Entry{Name: n, Value: v}
+	}
+	return es
 }
 
 // Entries: 설정 파일 줄을 손잡이 줄 꼴로(기한 없음) — 원격 참조에 실을 때 손잡이와 같은 길(ForProject·FormatRemote)로 푼다

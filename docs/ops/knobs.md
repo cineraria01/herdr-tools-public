@@ -2,7 +2,7 @@
 
 - 사람과 지휘 에이전트가 같은 명령으로 「지금 이 값만 잠깐 바꾸기」를 한다(2026-11-24 ops-knobs, 방향은 [설계안](agent-managed-design.md) 머리).
 - 왜: 설정 `hc-fill.tsv`는 개인 git 저장소 안이라 고치면 저장소가 더러워져 herdr-sync가 멈추고, 병합기 값은 시작 때 읽는 환경 변수라 다시 띄워야 바뀌었다.
-- 저장은 지휘 기계의 git 밖 파일 `~/.local/state/herdr-ops/knobs.tsv`(줄 = 이름·값·누가·왜·언제·언제까지·고정)이고, 개인 설정 파일은 건드리지 않는다(`knob save`만 아래 설정 파일에 쓴다).
+- 저장은 제어 기계([대기열이 도는 기계](control-host.md) — 기계 하나인 설치면 그 기계)의 git 밖 파일 `~/.local/state/herdr-ops/knobs.tsv`(줄 = 이름·값·누가·왜·언제·언제까지·고정)이고, 개인 설정 파일은 건드리지 않는다(`knob save`만 아래 설정 파일에 쓴다).
 - 손잡이는 「잠깐 바꾼 값」이다. 「정해 둔 값」은 아래 [설정 파일](#설정-파일-정해-둔-값)에 둔다.
 
 ## 설정 파일 (정해 둔 값)
@@ -12,7 +12,7 @@
   - 꼴: 한 줄에 `이름[@대상]  값  # 까닭`(공백·탭으로 나눔). 묶음 손잡이(`seats@<기계>` 등)와 병합기 프로젝트별(`merger_front_wait@<프로젝트>`)도 같은 이름 꼴이다.
   - 범용 틀은 `config.example/knobs.tsv` — 등록 표에서 만든 것이고(모든 손잡이가 주석 처리된 기본값·범위·설명), 손으로 고치지 않는다: `go run ./cmd/herdr-tools-config knobs-template > config.example/knobs.tsv`. 시험(`TestConfTemplate`)이 표와 바이트까지 맞춘다.
 - 모든 기계가 같은 값: herdr-sync가 개인 저장소의 그 파일을 모든 기계의 같은 자리에 맞춘다(`config.example/sync.list`의 `손잡이` 줄 — 개인 `sync.list`에 같은 줄을 둔다).
-  원격 참조(`refs/herdr/knobs`)에도 지휘 기계의 hc-fill이 손잡이 > 설정 파일로 푼 값을 싣는다 — 참조만 읽는 도구(병합기·검증·`sweep.knobs_repo`를 둔 정리 도구)도 같은 값이다.
+  원격 참조(`refs/herdr/knobs`)에도 제어 기계의 hc-fill이 손잡이 > 설정 파일로 푼 값을 싣는다 — 참조만 읽는 도구(병합기·검증·`sweep.knobs_repo`를 둔 정리 도구)도 같은 값이다.
 - 우선순위(모든 도구 같다): 실행 중 손잡이 > 설정 파일 > 도구별 옛 설정(`hc-fill.tsv` 같은 이름 키·병합기 일지 폴더 파일·환경 변수) > 기본. 프로젝트별은 손잡이(`이름@프로젝트` → `이름`) 다음 설정 파일(같은 차례).
 - 표에 없는 이름·범위 밖 값·값 없음·같은 이름 두 번(뒤 줄)은 그 줄만 버리고(아래 층으로) 한 줄씩 알린다(hc-fill·hc-sweep·hc-lane watch·herdr-sync — 병합기는 바퀴마다 새 프로세스라 알리지 않는다).
   미리 잡기: `herdr-tools-config knobs-lint [<파일>]` — 버릴 줄을 「파일:줄: 까닭」으로, 있으면 종료 1.
@@ -66,10 +66,15 @@
 - 목록 손잡이 `auto_submit`(프로젝트 이름을 쉼표로, `-` = 끔)과 그 시간 상한 `auto_submit_max`(초) — [자동 감사](../hc-fill/audit.md) 「대기열이 제출」.
 - 목록 손잡이 `stack`(쌓아 띄움을 켤 프로젝트, `-` = 끔)과 사슬 깊이 `stack_depth`(겹, 1~5, 기본 2) — [쌓아 띄움](../hc-fill/stack.md).
 - 목록 손잡이 `pr`(PR 거울을 켤 프로젝트, `-` = 끔)과 `pr_max`(바퀴당 gh 호출)·`pr_fail`(바퀴)·`pr_timeout`(초)·`pr_inbox`(완료 없는 레인의 PR, 0·1), 사람 리뷰의 `pr_human`(읽을 작성자 목록, `me` = gh 로그인, `-` = 끔)·`pr_human_block`(착지를 막는 글 종류)·`pr_human_approve`(재승인 기다림, 0·1) — [PR 거울](../hc-fill/pr.md).
-- 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 이 저장 파일을 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
+- 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 아래 「지휘 쪽 손잡이」의 차례로 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
 - 레인 우선순위 `lane_nice`(0~19, 기본 0 = 끔)와 기계 줄 `lane_nice@<기계>`(공통을 덮음) — 읽는 도구 hc-lane(띄울 때마다), 0보다 크면 그 기계 레인·감사를 `nice -n <값>`으로(2026-11-30 ht-lane-nice — 지휘 맥 과부하 세 번째, 「cpu 가 왜 이렇게 많이 들어가지?」), [레인 띄우기](../hc-lane/launch.md) 「낮은 우선순위로 띄우기」.
 - 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 사건에 주인을 `--to`로 싣나만 정한다 — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
   watch의 「기다렸다 판단」(병합기 맨 앞 못 맡김·충돌 반송) 문턱은 `advise_wait`(분, 기본 15)를 함께 쓴다.
+- 지휘 쪽 손잡이 (hc-lane watch): `coord_digest`·`coord_digest_max`·`alert_route`·`alert_coord`(`@<프로젝트>` 포함)·`alert_escalate_min`은 `Remote`다(2026-11-30 ht-knob-remote-alert).
+  - 왜: 대기열을 제어 기계로 옮기면 저장 파일도 그 기계로 가고 지휘 기계의 옛 사본은 이름을 바꿔 둔다([제어 기계](control-host.md) 「옮기는 차례」 4). 지휘 기계의 watch가 저장 파일만 읽어, 손잡이로 정한 대표 지휘가 조용히 사라졌다(`knob ls`에는 그대로 보임).
+  - 읽는 차례(`knob.Local`): 이 기계에 저장 파일이 있으면 그 파일(기계 하나인 설치·제어 기계 — 전과 같다), 없으면 개인 설정 `sweep.knobs_repo` 클론 origin의 `refs/herdr/knobs`(지난번 읽기가 끝난 지 1분이 지나면 다시 읽음 — origin이 멈춰도 한 바퀴에 한 번만 기다린다, 못 읽으면 마지막으로 읽은 값, 기한은 부를 때마다), 그다음 손잡이 설정 파일, 기본. `Remote`가 아닌 손잡이(`lane_nice`·`resident_reexec`)는 참조를 읽지 않는다.
+  - 대기열을 옮긴 지휘 기계에는 `sweep.knobs_repo`(그 기계의 아무 저장소 클론 — 제어 기계 `repo` 줄의 프로젝트)를 둔다. 없으면 설정 파일·기본으로 돈다.
+  - `alert_coord@<프로젝트>`는 어느 저장소 참조에도 이름 그대로 실린다 — watch는 저장소 하나에 묶이지 않고 모든 프로젝트의 사건을 보낸다. 병합기 손잡이처럼 그 저장소 몫으로 접지 않는다(접으면 그 저장소 참조의 공통 `alert_coord`가 프로젝트 값으로 바뀐다).
 - 상수에서 올린 정책(ht-config-knobs, 2026-11-26 — 기본은 그때 값 그대로): `light_guess`(0·1, 기본 1 — 무게 안 정한 레인을 지시문 「파일:」 줄로 가벼움 추정, [부하](../hc-fill/load-steer.md)), `hang_shell_grace`(초, 기본 180 — [멈춘 레인](../hc-fill/hang.md)의 셸 기다림), `unsure_warn`(바퀴, 기본 5 — 띄움 미확정 막힘 사건), `orphan_alarm`(바퀴, 기본 10 — 남은 무리로 건너뛴 바퀴 막힘 사건), `pr_open_max`(분, 기본 15 — 착지 뒤 OPEN인 PR 닫기), 병합기 `merger_defer_alarm`(바퀴, 기본 10 — 같은 까닭으로 쉰 바퀴 막힘 사건).
 - 자리 자동 계산(ht-seats-auto, 2026-11-30 — 설정 `machine <이름> auto` 줄만): `seat_cores`(코어, 기본 3)·`seat_mem_gb`(GB, 기본 4)·`seat_mem_reserve_gb`(GB, 기본 4)·`seat_max`(자리 2~99, 기본 5) — 레인 수 = min(코어 ÷ seat_cores, (메모리 − 예비) ÷ seat_mem_gb, seat_max − 1), [설정 「자리 자동 계산」](../hc-fill/config.md).
 - 묶음 손잡이: 표 줄의 이름이 `접두@`이고 `Per`가 있으면 저장 이름은 `접두@<값>`이다 — `seats@<기계>`·`pause@<기계>`·`light_only@<기계>`·`pinned_only@<기계>`(지목한 레인만 받음 — [기계 능력](../hc-fill/machine-caps.md), 값 부분은 설정 `machine` 줄 이름만 받는다, `hc-fill machine`이 쓰는 길).
@@ -82,7 +87,7 @@
 
 ## 다른 기계의 도구가 읽는 길
 
-- 표에서 `Remote`인 손잡이는 지휘 기계의 hc-fill이 바퀴마다 원격 참조 `refs/herdr/knobs`로 올린다.
+- 표에서 `Remote`인 손잡이는 제어 기계의 hc-fill이 바퀴마다 원격 참조 `refs/herdr/knobs`로 올린다.
   - 꼴: 빈 트리 커밋, 날짜 0(같은 내용이면 같은 SHA), 제목 `hc-knobs`, 빈 줄 뒤 줄마다 `이름\t값\t언제까지(초|-)`.
   - 대상: 이 기계 `repo` 줄의 프로젝트마다.
   - 올린 내용의 지문을 `~/.local/share/hc-fill/knobs-remote.tsv`에 두어, 바뀌지 않은 바퀴는 git을 부르지 않는다. 손잡이를 지우거나 기한이 지나 실을 것이 없어지면 참조를 지운다.
@@ -96,7 +101,7 @@
 - 바퀴 일꾼이 바퀴마다 하는 ls-remote 한 번에 `refs/herdr/knobs`를 함께 싣는다 — 조회 수는 그대로다.
   SHA가 바뀐 바퀴에만 그 커밋을 읽고(클론에 없으면 fetch 한 번), 바뀌면 병합기 화면에 「손잡이 …」 한 줄.
   바퀴 일꾼은 바퀴마다 새 프로세스라 바꾼 값은 **다음 바퀴**에 먹는다(병합기를 다시 띄우지 않는다).
-- 우선순위: 손잡이(참조 — 지휘 기계의 설정 파일 값도 실림) > 이 기계의 손잡이 설정 파일 > 병합기 일지 폴더의 옛 손잡이 파일(`front_dispatch`·`front_local`·`idle_load`·`busy_wait`·`busy_max`·`conflict`·`resolve_max`) > 환경 변수(·`--tick`) > 기본.
+- 우선순위: 손잡이(참조 — 제어 기계의 설정 파일 값도 실림) > 이 기계의 손잡이 설정 파일 > 병합기 일지 폴더의 옛 손잡이 파일(`front_dispatch`·`front_local`·`idle_load`·`busy_wait`·`busy_max`·`conflict`·`resolve_max`) > 환경 변수(·`--tick`) > 기본.
   - 옛 파일을 손잡이 아래에 둔 까닭: 병합기 기계에서 손으로 둔 값은 그 기계 사람의 뜻이지만, 지휘가 공통 손잡이로 바꾼 값이 먹지 않으면 「한 화면에서 조정」이 깨진다. 옛 파일은 손잡이가 없을 때만 먹는다.
   - 환경 변수와 `--tick`은 병합기를 띄울 때의 값이라 손잡이 아래다.
 - 손잡이: `merger_batch`(개 — 묶음 크기), `merger_tick`(초 — 빈 바퀴 쉼), `merger_spec_start`·`merger_spec_timeout`·`merger_front_wait`·`merger_pre_max`(초), `merger_pre_rebuild`(번),
@@ -108,22 +113,22 @@
   기계별 묶음 손잡이 `merger_gate@<기계>`(`0`|`1`, 기본 0 — 1이면 그 검증 기계는 레인 검증이 돌아도 병합 검증 자리로 맡김, [추측 검증 「병합 검증 자리」](../hc-lane/merger-spec-verify.md) — 프로젝트별 덮어쓰기가 아니라 기계 이름이고, 원격 참조에 그 이름 그대로 실린다).
   각 손잡이가 덮는 환경 변수는 `knob ls`의 설명 끝 괄호.
 - 프로젝트별 덮어쓰기(merger-knob-per-project, 2026-11-24): 저장소마다 검증 시간이 크게 달라 병합기 손잡이를 저장소 하나에만 다르게 줄 수 있다.
-  - 꼴: `hc-fill knob set <병합기 손잡이>@<프로젝트> <값> --why …` — 위 `merger_*` 손잡이만 받고, 프로젝트는 이 기계(지휘 기계)에 설정 `repo` 줄이 있는 이름만 받는다(오타·원격에 올릴 클론이 없는 프로젝트는 거절). 범위·`--for`·`--until`·`--pin`·`--force`는 낱개와 같다.
+  - 꼴: `hc-fill knob set <병합기 손잡이>@<프로젝트> <값> --why …` — 위 `merger_*` 손잡이만 받고, 프로젝트는 이 기계(제어 기계)에 설정 `repo` 줄이 있는 이름만 받는다(오타·원격에 올릴 클론이 없는 프로젝트는 거절). 범위·`--for`·`--until`·`--pin`·`--force`는 낱개와 같다.
   - 병합기가 읽는 차례: `<이름>@<그 병합기의 프로젝트>` → `<이름>`(공통) → 일지 폴더 파일 → 환경 변수 → 기본. 프로젝트별 값의 기한이 지나면 공통으로 돌아간다.
-  - 원격 참조에는 지휘 기계의 hc-fill이 **그 저장소 몫으로 푼 값**을 이름 그대로 올린다(프로젝트 이름은 싣지 않는다) — 병합기·검증 일꾼의 읽기 코드는 그대로이고, 다른 프로젝트의 값은 그 저장소 원격에 새지 않는다.
+  - 원격 참조에는 제어 기계의 hc-fill이 **그 저장소 몫으로 푼 값**을 이름 그대로 올린다(프로젝트 이름은 싣지 않는다) — 병합기·검증 일꾼의 읽기 코드는 그대로이고, 다른 프로젝트의 병합기 값은 그 저장소 원격에 새지 않는다. 예외: 지휘 쪽 `alert_coord@<프로젝트>`는 모든 저장소 참조에 이름 그대로 실린다(위 「지휘 쪽 손잡이」).
     프로젝트별 값이 없으면 올라가는 내용은 전과 바이트까지 같다.
   - `hc-fill knob unset <이름>@<프로젝트>` — 그 프로젝트도 공통 값으로 돌아간다. `knob ls`에는 공통 줄 바로 밑에 둔 프로젝트별 값만 한 줄씩(설명 끝 「프로젝트 … 몫」).
   - 본보기 — 검증이 긴 저장소만 맨 앞 기다림 상한을 길게: `hc-fill knob set merger_front_wait@<검증이 긴 프로젝트> 1500 --why "전체 추측 검증 10~15분"`, 공통 `merger_front_wait`는 기본 600 그대로.
 - 빈 바퀴 쉼은 상주 부모가 정하므로, 일꾼이 읽은 참조를 `<일지 폴더>/knobs.remote`(SHA 한 줄 + 메시지)에 두고 부모가 쉬기 전마다 읽는다(기한은 그때 다시 본다).
 - 참조가 없거나 못 읽은 바퀴는 손잡이 없이(옛 파일·환경 변수·기본) 돈다.
 - 옮기지 않은 것: 충돌 풀이를 띄울 명령 `resolve_launch`(명령 글이라 범위로 거를 수 없다 — 옛 파일·환경 변수 그대로), 기술 상한(`HC_LANE_SPEC_IDLE_MAX`·`HERDR_TIMEOUT_*`·`HC_LANE_FETCH_WAITS`).
-  병합기 일지 폴더의 옛 파일은 병합기 기계에만 있어 지휘 기계의 `knob ls`에는 안 보인다.
+  병합기 일지 폴더의 옛 파일은 병합기 기계에만 있어 제어 기계의 `knob ls`에는 안 보인다.
 
 ## 정리 도구 (`sweep_r1`·`sweep_r2`·`sweep_r3`, 모든 기계)
 
 - 닫는 문턱(분): R1 턴 0인 채 띄운 지(기본 30), R2 worker가 쉰 지(기본 30, 제출했으면 0), R3 쉰 지(기본 360). 보호 규칙은 손잡이가 아니다.
 - 읽는 곳은 쓸기마다 하나:
-  - 이 기계에 저장 파일이 있으면(지휘 기계) 그 파일.
+  - 이 기계에 저장 파일이 있으면(제어 기계) 그 파일.
   - 없으면 개인 설정 `sweep.knobs_repo`(이 기계의 클론 경로)가 있을 때만 그 origin의 `refs/herdr/knobs`(ls-remote 한 번, 바뀐 때만 fetch).
   - 거기 없는 값은 이 기계의 손잡이 설정 파일(herdr-sync로 맞춘 같은 파일), 그것도 없으면 기본이다.
 - `sweep_resident_grace`(분, 기본 5): 상주 판 점검의 유예 — 새 판이 깔린 지도, 상주가 뜬 지도 이만큼 지나야 옛 판·판 모름을 알린다([상주 판 점검](../hc-sweep/resident.md)). 같은 곳에서 읽는다. `herdr-sync --check`의 상주 확인도 이 유예를 쓴다(맥 저장 파일).
@@ -138,13 +143,13 @@
 ## 검증 범위 (`verify_scope`, 검증하는 모든 기계)
 
 - `verify_scope`(`observe`|`on`|`off`, 기본 `on`): 검증이 통과 기록과 같은 조각을 건너뛸지([시험](../repo/tests.md) 「검증의 범위」). 환경 변수 `HERDR_VERIFY_SCOPE`가 앞선다.
-- 검증마다 읽는다 — 이 기계 저장 파일(지휘 기계)에 살아 있는 값이 있으면 그것, 없으면 검증하는 클론 origin의 `refs/herdr/knobs`(다른 기계는 hc-fill 다음 바퀴가 올린 뒤부터), 참조에 값이 없으면 손잡이 설정 파일. 못 읽으면 `observe`(전부 돈다).
+- 검증마다 읽는다 — 이 기계 저장 파일(제어 기계)에 살아 있는 값이 있으면 그것, 없으면 검증하는 클론 origin의 `refs/herdr/knobs`(다른 기계는 hc-fill 다음 바퀴가 올린 뒤부터), 참조에 값이 없으면 손잡이 설정 파일. 못 읽으면 `observe`(전부 돈다).
 
 ## 검증 부하 관문 (`verify_load_*`, 검증하는 모든 기계)
 
 - `verify_load_max`(%, 0~10000, 기본 200): 저장소 검증은 이 기계의 1분 부하가 코어 수의 이만큼 밑일 때 시작한다 — 0이면 끔(바로 시작). 환경 변수 `HERDR_VERIFY_LOAD_MAX`가 앞선다.
 - `verify_load_wait`(분, 1~1440, 기본 20): 기다림 상한 — 넘으면 까닭 한 줄 뒤 그대로 시작.
-- 관문(`hc-lane verify-gate`)을 부를 때마다 읽는다 — 이 기계 저장 파일(지휘 기계) > 저장소 origin의 `refs/herdr/knobs` > 손잡이 설정 파일 > 기본. 뜻·기본값 근거는 [검증 부하 관문](../hc-lane/verify-load-gate.md).
+- 관문(`hc-lane verify-gate`)을 부를 때마다 읽는다 — 이 기계 저장 파일(제어 기계) > 저장소 origin의 `refs/herdr/knobs` > 손잡이 설정 파일 > 기본. 뜻·기본값 근거는 [검증 부하 관문](../hc-lane/verify-load-gate.md).
 
 ## 옮기지 않은 앞 레인 스위치
 

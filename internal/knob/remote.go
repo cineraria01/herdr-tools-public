@@ -22,16 +22,18 @@ const (
 	CordonPre = "cordon@"
 )
 
-// remoteLive: 원격에 싣고 읽는 줄 — 등록 표의 Remote 손잡이(프로젝트별 덮어쓰기 뺌)로 살아 있는 값, 또는 기한 안의 격리 줄
+// remoteLive: 원격에 싣고 읽는 줄 — 등록 표의 Remote 손잡이로 살아 있는 값(병합기 프로젝트별 덮어쓰기는 뺌 — ForProject가 푼다), 또는 기한 안의 격리 줄.
+// Proj 손잡이(alert_coord@<프로젝트>)는 이름 그대로 싣는다 — 읽는 지휘 기계의 hc-lane watch는 저장소 하나에 묶이지 않고 모든 프로젝트 몫을 본다
 func remoteLive(n string, e Entry, now time.Time) bool {
 	if m, ok := strings.CutPrefix(n, CordonPre); ok {
 		return m != "" && e.Value == "1" && now.Unix() < e.Until
 	}
 	d, ok := Find(n)
-	return ok && d.Remote && d.Per != PerProject && e.Live(now)
+	return ok && d.Remote && (d.Per != PerProject || d.Proj) && e.Live(now)
 }
 
-// FormatRemote: 원격 커밋 메시지. 실을 것이 없으면 빈 글(참조를 지움). 「이름@<프로젝트>」 줄은 싣지 않는다 — 프로젝트별 값은 ForProject로 먼저 푼다.
+// FormatRemote: 원격 커밋 메시지. 실을 것이 없으면 빈 글(참조를 지움). 병합기 손잡이의 「이름@<프로젝트>」 줄은 싣지 않는다 — 프로젝트별 값은
+// ForProject로 먼저 푼다. Proj 손잡이(alert_coord@<프로젝트>)는 모든 저장소 참조에 이름 그대로 실린다(remoteLive).
 // 기계별 묶음 손잡이(merger_gate@<기계>)는 그 이름 그대로 싣는다
 func FormatRemote(es map[string]Entry, now time.Time) string {
 	var ns []string
@@ -57,14 +59,15 @@ func FormatRemote(es map[string]Entry, now time.Time) string {
 }
 
 // ForProject: 프로젝트 p의 저장소 원격에 올릴 몫 — 살아 있는 「<이름>@p」가 공통 「<이름>」을 덮는다(기한은 그 줄 것).
-// 다른 프로젝트의 「<이름>@…」은 FormatRemote가 싣지 않으니 새지 않고, 프로젝트별 값이 없으면 es 그대로(원격 내용이 바이트까지 같다)
+// 다른 프로젝트의 「<이름>@…」은 FormatRemote가 싣지 않으니 새지 않고, 프로젝트별 값이 없으면 es 그대로(원격 내용이 바이트까지 같다).
+// Proj 손잡이(alert_coord)는 접지 않는다 — 공통 값이 그 저장소 몫으로 바뀌면 참조를 읽는 지휘가 전역 대표를 잘못 읽는다(remoteLive가 이름 그대로 싣는다)
 func ForProject(es map[string]Entry, p string, now time.Time) map[string]Entry {
 	o := make(map[string]Entry, len(es))
 	for n, e := range es {
 		o[n] = e
 	}
 	for n, e := range es {
-		if d, ok := Find(n); ok && d.Per == PerProject && d.Of() == p && e.Live(now) {
+		if d, ok := Find(n); ok && d.Per == PerProject && !d.Proj && d.Of() == p && e.Live(now) {
 			e.Name = d.Base()
 			o[e.Name] = e
 		}

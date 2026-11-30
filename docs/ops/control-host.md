@@ -50,6 +50,7 @@
    - 이 일은 아래 [넘기기 명령](#넘기기-명령)이 묶음 안에서 한다(옛 기계 원본은 그대로). 손으로 옮기면 먼저 옛 제어 기계에서 도는 레인·감사·병합기를 0개로 만든다(`hc-fill ls --json`의 `address`에 `/` 없는 떠 있는 줄 0개, `hc ls`에 `merger-*` 없음) — 그래도 주인 칸(`owner`)은 고쳐야 한다.
    - 확인(새 제어 기계에서): `hc-fill ls --json`의 `owner`·`address`에 `/` 없는 값(`-` 빼고)이 그 기계 터미널뿐.
 4. 상태를 옮긴다: `~/.local/share/hc-fill`·`~/.local/state/hc-fill`·`~/.local/state/herdr-ops/knobs.tsv`·`~/.local/state/herdr-tools/journal.jsonl*`. [넘기기 명령](#넘기기-명령)이 3과 함께 한다. 옛 사본은 **꼭** 이름을 바꿔 둔다 — 옛 기계의 다른 도구가 묵은 손잡이·대기열을 읽지 않게.
+   - 지휘 기계(hc-lane watch가 도는 기계)에는 개인 설정 `sweep.knobs_repo`(그 기계의 저장소 클론 하나)를 둔다. 저장 파일이 없는 기계의 watch는 알림 손잡이(`alert_*`·`coord_digest*`)를 그 클론의 원격 참조로 읽는다 — 없으면 손잡이로 정한 대표 지휘가 설정 파일·기본으로 돌아간다([손잡이](knobs.md) 「지휘 쪽 손잡이」).
 5. 설정 `local <옛 기계>` → `local <새 기계>` 한 줄을 바꿔 모든 기계에 맞춘다. 주인 없는 줄의 `coord tN`은 `coord <지휘 기계>/tN`으로 고친다(넘기기 명령이 바꿀 줄을 찍는다).
    같은 커밋에서 [받는 기계 준비](#받는-기계-준비)의 「준비 안 됨」 줄을 모두 고친다(그 기계에 깔거나 설정 값을 그 기계 것으로). 그대로 두면 넘긴 뒤 처음 착지에서야 드러난다.
 6. 새 기계에 `launchd/com.herdr-tools.hc-fill.plist`를 깔고 bootstrap한다([늘 돌리기](../hc-fill/service.md)).

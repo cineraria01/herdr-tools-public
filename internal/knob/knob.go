@@ -173,17 +173,18 @@ var Defs = []Def{
 	{Name: "merger_resolve_max", Tool: "hc-merger", Default: "3600", Min: 60, Max: 86400, Unit: "초", Remote: true, Desc: "충돌 풀이·풀이 감사 한 단계의 상한(HC_LANE_MERGER_RESOLVE_MAX)"},
 	{Name: "merger_defer_alarm", Tool: "hc-merger", Default: "10", Min: 1, Max: 1000, Unit: "바퀴", Remote: true, Desc: "같은 까닭의 「다음 바퀴에」가 이만큼 이어지면 막힘 사건 한 번(시작 단계는 늘 기본)"},
 	{Name: "merger_resolve_stuck", Tool: "hc-merger", Default: "3", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "풀이·풀이 감사 에이전트가 blocked·error로 이만큼 머물면 운영 사건 한 번(0이면 끔, HC_LANE_MERGER_RESOLVE_STUCK)"},
-	// 지휘 알림 묶기(2026-11-24 coord-digest, docs/hc-lane/watch.md) — 지휘 기계의 hc-lane watch가 보낼 때마다 읽는다
-	{Name: "coord_digest", Tool: "hc-lane", Default: "0", Min: 0, Max: 120, Unit: "분", Desc: "지휘에게 가는 묶음 사건(완료·판정·제출·착지…)을 이 주기마다 한 메시지로(0이면 하나씩 — 막힘 등 즉시 사건은 늘 바로)"},
-	{Name: "coord_digest_max", Tool: "hc-lane", Default: "20", Min: 1, Max: 1000, Unit: "개", Desc: "모인 묶음 사건이 이만큼을 넘으면 주기 전이라도 보냄"},
+	// 지휘 알림 묶기(2026-11-24 coord-digest, docs/hc-lane/watch.md) — 지휘 기계의 hc-lane watch가 보낼 때마다 읽는다. 아래 alert_*와 함께 Remote
+	// (2026-11-30 ht-knob-remote-alert): 대기열을 제어 기계로 옮기면 저장 파일이 지휘 기계에 없어, watch는 원격 참조로 읽는다(knob.Local)
+	{Name: "coord_digest", Tool: "hc-lane", Default: "0", Min: 0, Max: 120, Unit: "분", Remote: true, Desc: "지휘에게 가는 묶음 사건(완료·판정·제출·착지…)을 이 주기마다 한 메시지로(0이면 하나씩 — 막힘 등 즉시 사건은 늘 바로)"},
+	{Name: "coord_digest_max", Tool: "hc-lane", Default: "20", Min: 1, Max: 1000, Unit: "개", Remote: true, Desc: "모인 묶음 사건이 이만큼을 넘으면 주기 전이라도 보냄"},
 	// 레인 우선순위(2026-11-30 ht-lane-nice, docs/hc-lane/launch.md) — 사용자 「그런데 지금도 그렇고 cpu 가 왜 이렇게 많이 들어가지?」: 지휘 맥 부하의
 	// 절반이 레인 하나의 검증이라 자리 수로는 안 막힌다. 업계 표준 프로세스 우선순위(nice) — 한가하면 코어를 다 쓰고 보통 일이 오면 양보
 	{Name: "lane_nice", Tool: "hc-lane", Default: "0", Min: 0, Max: 19, Desc: "hc-lane이 띄우는 레인·감사 터미널을 nice -n <값>으로(안의 빌드·시험이 물려받음, 0이면 끔 — 기계 줄 lane_nice@<기계>가 앞선다)"},
 	{Name: "lane_nice@", Per: "기계", Tool: "hc-lane", Min: 0, Max: 19, Desc: "그 기계에서 띄우는 레인·감사의 nice 값(공통 lane_nice를 덮음, 0이면 그 기계만 끔)"},
 	// 알림 받는 쪽(2026-11-27 ht-alert-route → 2026-11-28 ht-alert-gate 한 문, docs/hc-lane/watch.md) — 지휘 watch가 바퀴마다, hc-fill이 사건 보낼 때 읽는다
-	{Name: "alert_route", Tool: "hc-lane", Default: "all", Enum: []string{"all", "one"}, Desc: "hc-fill이 운영 에이전트 사건에 글에 든 대기열 레인 주인을 --to로 싣나 — one 싣기 · all 안 싣기. hc-lane watch는 이 값과 상관없이 사건마다 받는 쪽 한 명(한 문)"},
-	{Name: "alert_coord", Tool: "hc-lane", Default: "-", List: true, Proj: true, Unit: "지휘 주소", Desc: "대표 지휘 — 주인이 없거나 받을 수 없는 사건의 받는 쪽(쉼표면 앞에서부터 받을 수 있는 것, - = 저장소를 맡는다고 적힌 지휘 가운데 가장 먼저 뜬 것). alert_coord@<프로젝트>(저장소 ID 마지막 마디)가 그 프로젝트 몫"},
-	{Name: "alert_escalate_min", Tool: "hc-lane", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "놓침 막기 — 판단 필요 사건을 받는 쪽이 이만큼 안 받으면(공용 보냄 기록에 없음) 받는 쪽 차례의 다음 한 명에게 한 번(0이면 끔)"},
+	{Name: "alert_route", Tool: "hc-lane", Default: "all", Enum: []string{"all", "one"}, Remote: true, Desc: "hc-fill이 운영 에이전트 사건에 글에 든 대기열 레인 주인을 --to로 싣나 — one 싣기 · all 안 싣기. hc-lane watch는 이 값과 상관없이 사건마다 받는 쪽 한 명(한 문)"},
+	{Name: "alert_coord", Tool: "hc-lane", Default: "-", List: true, Proj: true, Unit: "지휘 주소", Remote: true, Desc: "대표 지휘 — 주인이 없거나 받을 수 없는 사건의 받는 쪽(쉼표면 앞에서부터 받을 수 있는 것, - = 저장소를 맡는다고 적힌 지휘 가운데 가장 먼저 뜬 것). alert_coord@<프로젝트>(저장소 ID 마지막 마디)가 그 프로젝트 몫"},
+	{Name: "alert_escalate_min", Tool: "hc-lane", Default: "30", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "놓침 막기 — 판단 필요 사건을 받는 쪽이 이만큼 안 받으면(공용 보냄 기록에 없음) 받는 쪽 차례의 다음 한 명에게 한 번(0이면 끔)"},
 	// 정리 도구(모든 기계 — 지휘 기계는 저장 파일, 다른 기계는 개인 설정 sweep.knobs_repo 클론의 원격 참조로 읽음)
 	{Name: "sweep_r1", Tool: "hc-sweep", Default: "30", Min: 1, Max: 10080, Unit: "분", Remote: true, Desc: "R1: 턴 0인 채 띄운 지 이만큼이면 닫음"},
 	{Name: "sweep_r2", Tool: "hc-sweep", Default: "30", Min: 0, Max: 10080, Unit: "분", Remote: true, Desc: "R2: worker가 쉰 지 이만큼이면 닫음(제출했으면 0)"},
