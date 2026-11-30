@@ -52,6 +52,7 @@ func launchRows() {
 			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 		}
 	}
+	snap := tableSnap() // 띄우기(revive·launch) 전의 표 — 바퀴 끝 watchOwners가 「표에 없음」을 이것으로 본다
 	tickMark("revive")
 	reviveAutoTick() // 다시 닿은 기계의 꺼져 죽은 줄을 같은 작업 트리에서 이어 띄움(revive.go) — 표를 믿을 수 있는 동안, 빈 자리 띄우기 앞
 	tickMark("launch")
@@ -79,7 +80,7 @@ func launchRows() {
 	ownFinish()
 	tickMark("watchown")
 	if !dry {
-		watchOwners()
+		watchOwners(snap)
 	}
 	tickMark("after")
 	afterTick()

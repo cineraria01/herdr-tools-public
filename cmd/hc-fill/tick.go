@@ -194,25 +194,43 @@ func tickStatus() string {
 }
 
 // LSSNAP: 이번 바퀴 터미널 표(TERMS·CONN, readTables)를 「그 주소에 터미널 없음」의 근거로 써도 되는 동안 — 표를 읽은 뒤부터
-// 이 바퀴가 새 레인을 띄우기 전까지(띄운 주소는 표에 없다)
+// 이 바퀴가 새 레인을 띄우기 전까지(띄운 주소는 표에 없다). 띄운 뒤에 판정하는 단계는 이 깃발을 읽지 않고 띄우기 전에 받은 tableSnap 값으로 본다
 var LSSNAP bool
+
+// lsSnap: 표를 읽은 때의 터미널 목록과 연결 기계 — nil은 「없음」을 믿을 수 없는 표(읽기 전·띄운 뒤)
+type lsSnap struct {
+	terms []Term
+	conn  []string
+}
+
+// tableSnap: 지금 표를 「없음」의 근거로 쓸 수 있으면 그 목록을 값으로(아니면 nil). watch-own-snap(2026-11-30): watchOwners는 바퀴 끝(띄운 뒤)에
+// 돌아 LSSNAP가 늘 꺼져 있었다 — 사라진 지휘를 매 분 불렀다(watch-need-live 11-24 고침이 한 번도 안 먹음). 띄우기 전에 받아 넘긴다
+func tableSnap() *lsSnap {
+	if !LSSNAP {
+		return nil
+	}
+	return &lsSnap{TERMS, CONN}
+}
 
 // lsGone: 표를 믿을 수 있는 동안, 주소의 기계가 이 기계이거나 목록 앞뒤로 연결이었는데(CONN) 표에 그 주소가 없으면 참 — joblast가 hc get 없이
 // 주소·이름으로 사건을 고른다(hc get이 끝남·모름일 때와 같은 길). 표에 「없음」은 alive()의 gone과 같은 근거다. 종료를 확정해야 하는 곳
 // (받은편지 회신 — 「hc ls에 없어도 not_found가 아니면 실패를 쓰지 않음」)은 pget을 직접 불러 이것을 쓰지 않는다.
 // 2026-11-24 fill-tick-cost: 끝난 떠 있음 줄마다 사건·멈춤 단계가 hc get을 한 번씩 불러(줄 200개에 433번) 바퀴가 줄 수에 비례해 늘었다
-func lsGone(addr string) bool {
-	if !LSSNAP || addr == "" || addr == "-" {
+func lsGone(addr string) bool { return tableSnap().gone(addr) }
+
+// gone: 그 표로 본 lsGone — 표가 nil이면 거짓(모름)
+func (s *lsSnap) gone(addr string) bool {
+	if s == nil || addr == "" || addr == "-" {
 		return false
 	}
 	m := LOCAL
 	if i := strings.IndexByte(addr, '/'); i >= 0 {
 		m = addr[:i]
 	}
-	if m != LOCAL && !connHas(m) {
+	if m != LOCAL && !has(s.conn, m) {
 		return false
 	}
-	for _, t := range TERMS {
+	for _, t := range s.terms {
 		if t.Addr == addr {
 			return false
 		}

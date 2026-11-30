@@ -99,7 +99,7 @@ func (f *wnlFx) tick() []string {
 	}
 	CONN, LSSNAP = []string{"w"}, true
 	before, _ := os.ReadFile(f.dir + "/calls")
-	watchOwners()
+	watchOwners(tableSnap())
 	after, _ := os.ReadFile(f.dir + "/calls")
 	return strings.Fields(strings.ReplaceAll(strings.TrimSpace(string(after[len(before):])), "coord --watch ", ""))
 }

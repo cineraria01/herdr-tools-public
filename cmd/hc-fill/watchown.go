@@ -13,8 +13,10 @@ import (
 // 감사 줄은 그 레인 줄이 센다. 지휘 확인·에이전트 확인·같은 지휘로 하나만은 hc-lane이 한다. 결과는 띄웠을 때만 한 줄.
 // watch-need-live(2026-11-24): 지휘 터미널이 이 바퀴 표에 없으면(사라진 흔적) 부르지 않고, hc-lane이 「지휘 아님」(종료 1 — coordCheck
 // 없음: 에이전트가 끝나 셸만 남음·pid·이름 다름 등)으로 거절한 지휘는 그 터미널의 hc ls 지문이 그대로인 동안 다시 부르지 않는다(watchDead) —
-// 며칠 전 끝난 셸만 남은 지휘마다 매 분 헛호출이 났다
-func watchOwners() {
+// 며칠 전 끝난 셸만 남은 지휘마다 매 분 헛호출이 났다.
+// watch-own-snap(2026-11-30): 「표에 없음」은 띄우기 전에 받은 표 snap(tableSnap)으로 본다 — 바퀴 끝에 도는 이 단계에서 깃발(LSSNAP)은 이미 꺼져
+// 위 거름이 한 번도 안 걸렸다. 이 바퀴에 띄운 레인은 snap에 없어 닫힘으로 보이나, 그 지휘의 watch는 띄우기(launch → hc-lane)가 걸었다
+func watchOwners(snap *lsSnap) {
 	last := watchLast()
 	dead := watchDead()
 	keep := map[string]string{}
@@ -24,7 +26,7 @@ func watchOwners() {
 		if o == "" || o == "-" || seen[o] || strings.HasPrefix(r.F(qAudit), "audit=") {
 			continue
 		}
-		if !watchOpen(r, last[[2]string{r.F(qName), r.F(qRID)}], tickLive(r.F(qAddr), r.F(qName))) {
+		if !watchOpen(r, last[[2]string{r.F(qName), r.F(qRID)}], tickLive(snap, r.F(qAddr), r.F(qName))) {
 			continue
 		}
 		seen[o] = true
@@ -35,7 +37,7 @@ func watchOwners() {
 			}
 		}
 		switch {
-		case !there && lsGone(o): // 사라진 흔적 — hc-lane도 「터미널이 없거나 끝남」으로 거절한다
+		case !there && snap.gone(o): // 사라진 흔적 — hc-lane도 「터미널이 없거나 끝남」으로 거절한다
 			continue
 		case there && dead[o] == fp:
 			keep[o] = fp
@@ -86,8 +88,8 @@ func watchLast() map[[2]string]Row {
 }
 
 // tickLive: run 바퀴 표(TERMS)로 본 그 줄 터미널 — stLive와 같은 뜻(빈 값 끝남, 「?」 모름, 그 밖 살아 있음의 상태).
-// 주소가 표에 있는데 이름이 다르면 재사용된 남의 터미널(끝남). 표에 없으면 표를 믿을 수 있을 때만 끝남(lsGone — 띄운 뒤·끊긴 기계는 모름)
-func tickLive(addr, name string) string {
+// 주소가 표에 있는데 이름이 다르면 재사용된 남의 터미널(끝남). 표에 없으면 띄우기 전에 받은 표(snap)로 끝남(nil·끊긴 기계는 모름)
+func tickLive(snap *lsSnap, addr, name string) string {
 	for _, t := range TERMS {
 		if t.Addr == addr {
 			if t.Name == name {
@@ -96,7 +98,7 @@ func tickLive(addr, name string) string {
 			return ""
 		}
 	}
-	if lsGone(addr) {
+	if snap.gone(addr) {
 		return ""
 	}
 	return "?표에 없음"

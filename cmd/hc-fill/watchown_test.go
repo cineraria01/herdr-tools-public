@@ -40,11 +40,44 @@ func TestWatchOwners(t *testing.T) {
 	if err := os.WriteFile(DATA+"/last.tsv", []byte(last), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	watchOwners()
+	// 표를 읽은 때의 목록: 지휘 t-up·t-park·t-wait는 있고 t-gone은 없다(사라진 흔적 — 부르지 않음). 레인 주소 「-」는 모름이라 열림
+	ot := TERMS
+	t.Cleanup(func() { TERMS = ot })
+	TERMS = []Term{{Addr: "t-up", Name: "c1", Status: "working"}, {Addr: "t-park", Name: "c2", Status: "working"}, {Addr: "t-wait", Name: "c3", Status: "working"}}
+	watchOwners(&lsSnap{terms: TERMS})
 	b, _ := os.ReadFile(dir + "/calls")
 	got := strings.TrimSpace(string(b))
-	want := "coord --watch t-up\ncoord --watch t-park\ncoord --watch t-gone"
+	want := "coord --watch t-up\ncoord --watch t-park"
 	if got != want {
 		t.Fatalf("부른 것:\n%s\n바람:\n%s", got, want)
+	}
+}
+
+// watch-own-snap(2026-11-30): 실제 바퀴 순서(run 한 바퀴) — 띄우기 단계가 표의 「없음」을 더 믿지 않게 한(LSSNAP 끔) 뒤에 watchown 단계가
+// 돈다. 표를 읽은 때의 목록에 없던 지휘(t-gone)는 부르지 않고, 목록에 있는 지휘(t5)는 부른다. 두 줄 다 끊긴 기계의 레인이라 열림(모름)
+func TestWatchOwnersRunTick(t *testing.T) {
+	k := rnSetup(t, rnBin(t))
+	k.tickEnv(t)
+	q, err := os.ReadFile(k.data + "/queue.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := k.root + "/b.md"
+	q = append(q, []byte("lane-g\tapp\t"+b+"\t-\t-\tup\tfar\tfar/t2\t-\tt\t-\tt-gone\tnormal\t-\tno-audit\t-\tr8\n"+
+		"lane-l\tapp\t"+b+"\t-\t-\tup\tfar\tfar/t3\t-\tt\t-\tt5\tnormal\t-\tno-audit\t-\tr9\n")...)
+	if err := os.WriteFile(k.data+"/queue.tsv", q, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, se, rc := k.run(t, "run")
+	c, err := os.ReadFile(k.root + "/calls.log")
+	if rc != 0 || err != nil {
+		t.Fatalf("run: %d %v\n%s\n%s", rc, err, out, se)
+	}
+	calls := string(c)
+	if !strings.Contains(calls, "hc-lane coord --watch t5\n") {
+		t.Errorf("목록에 있는 지휘 t5를 불러야:\n%s", calls)
+	}
+	if strings.Contains(calls, "coord --watch t-gone") {
+		t.Errorf("표를 읽은 때 없던 지휘 t-gone을 불렀다:\n%s", calls)
 	}
 }
