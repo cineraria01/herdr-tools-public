@@ -46,7 +46,7 @@ func tierOrder(ms []Machine, ld map[string]mLoad, band, tbusy float64, tierOf fu
 	top := -1 // 과부하 아닌 기계의 가장 뒤 등급
 	for _, t := range ts {
 		for _, m := range loadOrder(by[t], ld, band) {
-			if l := ld[m.Name]; tbusy > 0 && l.OK && l.Per() > tbusy {
+			if busyFor(m.Name, ld[m.Name], tbusy) { // 과부하 판정 하나 — 부하 여유를 켠 기계는 넘침(seatflex.go)
 				hot = append(hot, m)
 				continue
 			}
@@ -126,7 +126,11 @@ func tierSteer(lane string, cs []Machine, band float64) []Machine {
 		say("부하 차례 %s: %s", lane, strings.Join(d, ","))
 	}
 	for _, m := range skip {
-		say("앞 등급 과부하 %s: %s(코어당 %s, tier_busy %.2f 넘음) — 이 바퀴는 다음 등급 먼저", lane, m, per(m), tb)
+		why := fmt.Sprintf("코어당 %s, tier_busy %.2f 넘음", per(m), tb)
+		if h := flexHot(m); h != "" {
+			why = h
+		}
+		say("앞 등급 과부하 %s: %s(%s) — 이 바퀴는 다음 등급 먼저", lane, m, why)
 		mwhy(m, "앞 등급 과부하")
 	}
 	return out

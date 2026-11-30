@@ -280,18 +280,24 @@ func machRoom(mc Machine, isa bool) (int, string) {
 	if err != nil {
 		return 0, ""
 	}
-	n := c - agentsOn(m)
-	if n <= 0 {
-		return 0, "자리 참"
+	fx := flexHave(mc) // 부하 여유로 바닥 넘게 더 받은 레인 수(seatflex.go, 끈 기계 0) — 그만큼 상한·레인상한을 늘려 그 감사 여유를 지킨다
+	c += fx
+	n, why := c-agentsOn(m), "자리 참"
+	if n > 0 {
+		if isa || mc.LCap == "-" { // 자동 감사 줄은 레인상한을 보지 않고 레인 수에도 안 든다
+			return n, ""
+		}
+		lc, err := strconv.Atoi(mc.LCap)
+		if err == nil && lanesOn(m) < lc+fx {
+			return min(n, lc+fx-lanesOn(m)), ""
+		}
+		why = "레인상한 참"
 	}
-	if isa || mc.LCap == "-" { // 자동 감사 줄은 레인상한을 보지 않고 레인 수에도 안 든다
-		return n, ""
+	if !isa && agentsOn(m) <= c && flexAdmit(mc) { // 바닥이 찬 순간 — 켠 기계가 한가함이 이어지면 하나 더(seatflex.go)
+		flexOffer(m)
+		return 1, ""
 	}
-	lc, err := strconv.Atoi(mc.LCap)
-	if err != nil || lanesOn(m) >= lc {
-		return 0, "레인상한 참"
-	}
-	return min(n, lc-lanesOn(m)), ""
+	return 0, why
 }
 
 // lanes_on: hc-fill이 그 기계에 띄워 살아 있는 레인 수. 자동 감사 줄은 빼고 센다. 감사를 기다리는 쓰기 레인은 센다

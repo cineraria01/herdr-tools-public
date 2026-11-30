@@ -33,18 +33,23 @@ func seatKnob(k string) int {
 	return v
 }
 
-// seatsAutoTag: auto 기계의 조정 칸 낱말 「자리 n(자동: 코어 c·메모리 mGB)」(machAdjTags 맨 앞 — 숫자 줄이면 없음)
+// seatsAutoTag: auto 기계의 조정 칸 낱말 「자리 n(자동: 코어 c·메모리 mGB)」(machAdjTags 맨 앞 — 숫자 줄이면 없음). 부하 여유를 켠 기계(숫자 줄도)는
+// 「자리 7(바닥 5 + 부하 여유 2 · CPU 6%)」(auto면 끝에 「· 자동: …」 — seatflex.go flexTag)
 func seatsAutoTag(m string) (o, tags []string) {
 	for _, mc := range machines() {
-		if mc.Name == m && mc.Auto != "" {
-			c := mc.Cap
-			if _, ok := knobConf("seats@" + m); ok { // 손잡이가 덮었으면 계산 값을 보인다(덮은 값은 뒤 「자리 n(손잡이 …)」)
-				n, _ := strconv.Atoi(mc.LCap)
-				c = strconv.Itoa(n + 1)
-			}
-			t := "자리 " + c + "(" + mc.Auto + ")"
-			return []string{t}, []string{t}
+		if mc.Name != m || mc.Auto == "" && !flexOn(m) {
+			continue
 		}
+		c := mc.Cap
+		if _, ok := knobConf("seats@" + m); ok && mc.Auto != "" { // 손잡이가 덮었으면 계산 값을 보인다(덮은 값은 뒤 「자리 n(손잡이 …)」)
+			n, _ := strconv.Atoi(mc.LCap)
+			c = strconv.Itoa(n + 1)
+		}
+		t := "자리 " + c + "(" + mc.Auto + ")"
+		if flexOn(m) {
+			t = flexTag(mc, c)
+		}
+		return []string{t}, []string{t}
 	}
 	return nil, nil
 }

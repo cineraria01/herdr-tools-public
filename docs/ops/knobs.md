@@ -77,6 +77,7 @@
   - `alert_coord@<프로젝트>`는 어느 저장소 참조에도 이름 그대로 실린다 — watch는 저장소 하나에 묶이지 않고 모든 프로젝트의 사건을 보낸다. 병합기 손잡이처럼 그 저장소 몫으로 접지 않는다(접으면 그 저장소 참조의 공통 `alert_coord`가 프로젝트 값으로 바뀐다).
 - 상수에서 올린 정책(ht-config-knobs, 2026-11-26 — 기본은 그때 값 그대로): `light_guess`(0·1, 기본 1 — 무게 안 정한 레인을 지시문 「파일:」 줄로 가벼움 추정, [부하](../hc-fill/load-steer.md)), `hang_shell_grace`(초, 기본 180 — [멈춘 레인](../hc-fill/hang.md)의 셸 기다림), `unsure_warn`(바퀴, 기본 5 — 띄움 미확정 막힘 사건), `orphan_alarm`(바퀴, 기본 10 — 남은 무리로 건너뛴 바퀴 막힘 사건), `pr_open_max`(분, 기본 15 — 착지 뒤 OPEN인 PR 닫기), 병합기 `merger_defer_alarm`(바퀴, 기본 10 — 같은 까닭으로 쉰 바퀴 막힘 사건).
 - 자리 자동 계산(ht-seats-auto, 2026-11-30 — 설정 `machine <이름> auto` 줄만): `seat_cores`(코어, 기본 3)·`seat_mem_gb`(GB, 기본 4)·`seat_mem_reserve_gb`(GB, 기본 4)·`seat_max`(자리 2~99, 기본 5) — 레인 수 = min(코어 ÷ seat_cores, (메모리 − 예비) ÷ seat_mem_gb, seat_max − 1), [설정 「자리 자동 계산」](../hc-fill/config.md).
+- 부하 여유(ht-seat-flex, 2026-12-01 — 사용자 「자리수가 5개라도 시피유가 낮다면 … 더 추가로 … 90% 이상이면 갯수를 뺀다던지」 → 「WSL 두 대부터 (추천)」): `seat_flex@<기계>`(0|1, 없으면 끔)·`seat_flex_ceil`(%, 기본 200 — 천장 = 바닥 × 이 값)·`seat_flex_low`(%, 기본 50 — 한가함)·`seat_flex_high`(%, 기본 90 — 넘침)·`seat_flex_hold`(분, 기본 3 — 이어짐)·`seat_flex_cool`(분, 기본 5 — 더 받은 뒤 다음까지), [설정 「부하 여유」](../hc-fill/config.md).
 - 묶음 손잡이: 표 줄의 이름이 `접두@`이고 `Per`가 있으면 저장 이름은 `접두@<값>`이다 — `seats@<기계>`·`pause@<기계>`·`light_only@<기계>`·`pinned_only@<기계>`(지목한 레인만 받음 — [기계 능력](../hc-fill/machine-caps.md), 값 부분은 설정 `machine` 줄 이름만 받는다, `hc-fill machine`이 쓰는 길).
   표 기본은 없고(설정 줄 값이 기본), `knob ls`에는 둔 값만 한 줄씩 나온다.
 

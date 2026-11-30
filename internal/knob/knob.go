@@ -124,6 +124,15 @@ var Defs = []Def{
 	{Name: "seat_mem_gb", Tool: "hc-fill", Default: "4", Min: 1, Max: 1024, Unit: "GB", Desc: "auto 기계 레인 하나에 드는 메모리(레인 수 ≤ (메모리 − seat_mem_reserve_gb) ÷ 이 값)"},
 	{Name: "seat_mem_reserve_gb", Tool: "hc-fill", Default: "4", Min: 0, Max: 1024, Unit: "GB", Desc: "auto 기계에서 레인 몫으로 안 치는 메모리(운영체제·코어·사람 몫)"},
 	{Name: "seat_max", Tool: "hc-fill", Default: "5", Min: 2, Max: 99, Unit: "자리", Desc: "auto 기계 자리 상한의 최댓값(레인 수 ≤ 이 값 − 1, 감사 여유 1 — 「기계마다 동시 5개」)"},
+	// 부하 여유(2026-12-01 ht-seat-flex, docs/hc-fill/config.md 「부하 여유」 — 사용자 「wsl 의 경우 부하가 적은데도 자리 5개로 고정이라 더이상 진행 안하고
+	// cpu 가 9 밖에 사용 안할때도 있는데 자리수가 5개라도 시피유가 낮다면 … 더 추가로 한 5개 정도 더 한다던지 … 90% 이상이면 갯수를 뺀다던지」 → 「WSL 두 대부터 (추천)」).
+	// make -j N -l 부하 꼴 — 자리 계산 값(레인상한)이 바닥, 한가하면 천장까지 하나씩 더 받고 넘치면 새로 안 받는다(도는 레인은 그대로)
+	{Name: "seat_flex@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계는 자리(바닥 = 레인상한)가 차도 한가함이 이어지면 천장까지 하나씩 더 받고, 넘침이 이어지면 바닥 아래여도 새 보통 레인을 안 받음(사용자 「자리수가 5개라도 시피유가 낮다면 … 더 추가로 … 90% 이상이면 갯수를 뺀다던지」, 없거나 0이면 끔)"},
+	{Name: "seat_flex_ceil", Tool: "hc-fill", Default: "200", Min: 100, Max: 1000, Unit: "%", Desc: "부하 여유 천장 — 살아 있는 쓰기 레인 수가 바닥(레인상한) × 이 값 아래일 때만 더 받음"},
+	{Name: "seat_flex_low", Tool: "hc-fill", Default: "50", Min: 0, Max: 100, Unit: "%", Desc: "부하 여유 한가함 — CPU %가 이 아래이고 코어당 부하가 이 값/100 아래"},
+	{Name: "seat_flex_high", Tool: "hc-fill", Default: "90", Min: 1, Max: 100, Unit: "%", Desc: "부하 여유 넘침 — CPU %가 이 이상이거나 코어당 부하 1.0 이상(켠 기계의 등급 건너뜀·모두 바쁨도 이 판정)"},
+	{Name: "seat_flex_hold", Tool: "hc-fill", Default: "3", Min: 0, Max: 60, Unit: "분", Desc: "한가함·넘침이 이만큼 이어져야(그동안 잰 값이 모두) 더 받거나 막음"},
+	{Name: "seat_flex_cool", Tool: "hc-fill", Default: "5", Min: 0, Max: 120, Unit: "분", Desc: "그 기계에 부하 여유로 띄운 뒤 다음 더 받기까지(방금 띄운 레인의 부하가 수치에 잡히게)"},
 	{Name: "seats@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 99, Unit: "자리", Desc: "그 기계 자리 상한(설정 machine 줄 상한을 덮음 — hc-fill machine <기계> --seats)"},
 	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"1"}, Desc: "그 기계에 새 레인을 안 띄움(떠 있는 레인·그 레인의 감사는 그대로 — hc-fill machine <기계> --pause)"},
 	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},

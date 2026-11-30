@@ -227,20 +227,28 @@ func loadOrder(ms []Machine, ld map[string]mLoad, band float64) []Machine {
 
 // loadGate: 후보가 모두 코어당 부하 busy를 넘으면(하나라도 모르거나 안 넘으면 그대로) 이번 바퀴는 안 띄움 — 다만 starve만큼
 // 기다린 줄은 가장 덜 바쁜 기계 하나에(굶지 않게). busy 0이면 끔. 까닭이 빈 글이면 관문을 안 탔다.
-// 그 순간 남은 후보가 하나여도(다른 기계는 자리 참·멈춤·연결 안 됨) 관문을 탄다 — 정적 후보가 하나뿐인 줄은 steer가 부르지 않는다
+// 그 순간 남은 후보가 하나여도(다른 기계는 자리 참·멈춤·연결 안 됨) 관문을 탄다 — 정적 후보가 하나뿐인 줄은 steer가 부르지 않는다.
+// 바쁨은 busyFor 하나(부하 여유를 켠 기계는 넘침 — seatflex.go). 모두 바쁘지는 않으면 켠 기계의 넘침만 후보에서 뺀다(안 켠 기계는 지금처럼 그대로)
 func loadGate(ms []Machine, ld map[string]mLoad, busy float64, waited, starve time.Duration) ([]Machine, string) {
-	if busy <= 0 || len(ms) == 0 {
+	if len(ms) == 0 {
 		return ms, ""
 	}
-	best := -1
+	best, all := -1, true
+	var keep []Machine
 	for i, m := range ms {
 		l := ld[m.Name]
-		if !l.OK || l.Per() <= busy {
-			return ms, ""
+		if !busyFor(m.Name, l, busy) {
+			all = false
+		}
+		if flexHot(m.Name) == "" {
+			keep = append(keep, m)
 		}
 		if best < 0 || l.Per() < ld[ms[best].Name].Per() {
 			best = i
 		}
+	}
+	if !all {
+		return keep, ""
 	}
 	b := ms[best]
 	bp := ld[b.Name].Per()
@@ -463,12 +471,8 @@ func steer(lane string, cs []Machine, gate bool) []Machine {
 	}
 	if why != "" {
 		say("부하 %s: %s", lane, why)
-		if len(g) == 0 {
-			for _, m := range out {
-				mwhy(m.Name, "모두 바쁨")
-			}
-		}
 	}
+	gateWhy(out, g, why) // 안 띄운 까닭 — 「모두 바쁨」·켠 기계의 「부하 높음 CPU 93%」(seatflex.go)
 	return g
 }
 
@@ -540,6 +544,7 @@ func loadEnd(now time.Time) {
 			cnt(SREST, m), cnt(SOUT, m), sysCols(x.l.Sys))
 	}
 	b.WriteString(loadNoQueueRows(old, now))
+	flexEnd(now) // 부하 여유 이어짐 상태·판정 로그(seatflex.go) — dry면 상태는 안 쓴다
 	if dry {
 		return
 	}
