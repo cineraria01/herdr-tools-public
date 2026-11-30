@@ -33,6 +33,9 @@ func stStage(in stIn) string {
 	if in.Mode == mStacked && in.Lane != "" && !end { // stack.go
 		s += " · " + stackNote(in.Lane)
 	}
+	if in.VWait != "" && !end { // 검증 부하 관문(stVWait) — 감사 통과 뒤 착지 검증이든 완료 전 검증이든 단계 글 뒤에
+		s += " · " + in.VWait
+	}
 	return s
 }
 

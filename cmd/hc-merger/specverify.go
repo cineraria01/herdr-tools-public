@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -152,7 +151,7 @@ func specRunVerify(wt, lg, top, base, id, shard, tree string, ev *specEvidence) 
 	pp = specPartsSeed(id, shardOwn(id, shard), tree, wt+".parts", lf)
 	c := shellCmd(wt, "bash", verified.Script)
 	c.Stdout, c.Stderr = lf, lf
-	c.Env = append(env, "HC_LANE=spec-"+id[:8], "HERDR_SPEC_VERIFY=1", "HERDR_VERIFIED_TREE=", "HERDR_VERIFY_PARTS="+pp.file,
+	c.Env = append(env, "HC_LANE=spec-"+id[:8], "HERDR_SPEC_VERIFY=1", "HERDR_VERIFIED_TREE=", "HERDR_VERIFY_PARTS="+pp.file, noLoadGate,
 		"HERDR_VERIFY_SHARD="+shard,     // 나눔 몫(없으면 빈 값 — 전체)
 		"HERDR_LAND_PHASE="+wt+".phase") // 안쪽 단계 한 줄(착지와 같은 계약 — 예: 부하 기다림. 병합기가 진행을 잴 때 읽는다, staterec.go)
 	defer os.Remove(wt + ".phase")
@@ -335,20 +334,4 @@ func specWriteBusy(r specRow, waited string) int {
 	}
 	fmt.Printf("hc-lane merger: 추측 검증 바쁨 — %s\n", waited)
 	return 0
-}
-
-// load1: 1분 부하(리눅스 /proc/loadavg, macOS sysctl vm.loadavg). 못 읽으면 ok=false
-func load1() (float64, bool) {
-	s := ""
-	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
-		s = string(b)
-	} else if o, err := exec.Command("sysctl", "-n", "vm.loadavg").Output(); err == nil {
-		s = strings.Trim(strings.TrimSpace(string(o)), "{} ")
-	}
-	f := strings.Fields(s)
-	if len(f) == 0 {
-		return 0, false
-	}
-	v, err := strconv.ParseFloat(f[0], 64)
-	return v, err == nil
 }

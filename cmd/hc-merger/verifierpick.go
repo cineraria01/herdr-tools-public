@@ -34,6 +34,7 @@ import (
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/verified"
+	"herdr-tools/internal/workermac"
 )
 
 // idleInfo: 한 기계의 한가함 재기
@@ -55,7 +56,7 @@ func (i idleInfo) String() string {
 
 // idle: 도는 검증이 없고 부하가 코어 수의 pct% 밑
 func (i idleInfo) idle(pct int) bool {
-	return i.verifies == 0 && i.load*100 < float64(pct*i.cpus)
+	return i.verifies == 0 && workermac.Below(i.load, i.cpus, pct)
 }
 
 // gateFree: 병합 검증 자리가 빔 — 도는 병합 검증 0(gates 칸을 모르면 false)
@@ -100,7 +101,7 @@ var idleProbe = localIdle
 
 // localIdle: 1분 부하·코어 수·도는 저장소 검증 수(ps — verifyCount). 못 재면 ok=false
 func localIdle() (idleInfo, bool) {
-	l, ok := load1()
+	l, ok := workermac.Load1()
 	if !ok {
 		return idleInfo{}, false
 	}

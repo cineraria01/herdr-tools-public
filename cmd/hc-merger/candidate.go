@@ -159,6 +159,11 @@ func setupHook(wt, top, base string, lf *os.File, rec string, shell bool) (int, 
 	return 0, 0
 }
 
+// noLoadGate: 병합기가 띄우는 검증(직접 착지·워커 착지 실행·추측 일꾼)은 검증 부하 관문(hc-lane verify-gate)을 끈다 — 기계는 병합기가
+// 이미 골랐고(한가함·병합 검증 자리·「모두 검증 중 — 가장 덜 바쁨」·닿는 워커 없음), 병합 줄은 한 줄 차례라 관문이 다시 기다리면 뒤 제출이
+// 모두 선다(감사 atpajgb 중간 1, docs/hc-lane/verify-load-gate.md)
+const noLoadGate = "HERDR_VERIFY_LOAD_MAX=0"
+
 // landEnv: 착지(hc-lane land)에 줄 환경(HERDR_MERGER 빼고) — ex는 HERDR_LAND_PUSH_EXTRA, parts는 통과 조각 「키=값」(병합기 기계는
 // HERDR_VERIFY_PARTS_FROM, 워커는 HC_MERGER_LAND_SPEC — landon.go, 빈 값이면 안 넣음). 워커에는 이 값이 env 인자로 간다
 func (m *M) landEnv(lf *os.File, ex, parts string) []string {
@@ -181,7 +186,7 @@ func (m *M) landEnv(lf *os.File, ex, parts string) []string {
 		}
 	}
 	env := []string{"HC_LANE=" + m.br, "HERDR_LAND_PUSH_EXTRA=" + strings.TrimSpace(ex),
-		"HERDR_LAND_VERDICT=" + v, "HERDR_LAND_PATCHID=" + p, "HERDR_LAND_SHA=" + m.C0, "HERDR_SPEC_TREE=" + m.stree}
+		"HERDR_LAND_VERDICT=" + v, "HERDR_LAND_PATCHID=" + p, "HERDR_LAND_SHA=" + m.C0, "HERDR_SPEC_TREE=" + m.stree, noLoadGate}
 	if parts != "" {
 		env = append(env, parts)
 	}

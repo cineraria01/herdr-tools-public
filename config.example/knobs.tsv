@@ -296,3 +296,7 @@
 ## verify
 # — 검증이 통과 기록과 같은 조각을 건너뜀 — on 건너뜀 · observe 전부 돌고 알림만 · off 지문 없이 전부(환경 변수 HERDR_VERIFY_SCOPE가 앞섬, 못 읽으면 observe — docs/repo/tests.md) (범위 observe|on|off)
 # verify_scope	on
+# — 저장소 검증은 이 기계의 1분 부하가 코어 수의 이만큼 밑으로 내려올 때 시작(0이면 끔 — 바로 시작, 환경 변수 HERDR_VERIFY_LOAD_MAX가 앞섬) (범위 0~10000 %)
+# verify_load_max	200
+# — 부하 관문 기다림 상한 — 넘으면 까닭 한 줄 뒤 그대로 시작(영영 못 도는 일은 없다) (범위 1~1440 분)
+# verify_load_wait	20

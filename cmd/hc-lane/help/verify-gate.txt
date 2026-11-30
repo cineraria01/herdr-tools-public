@@ -1,0 +1,4 @@
+       hc-lane verify-gate   (저장소 검증 스크립트가 무거운 검증 직전에 저장소 뿌리에서)
+  verify-gate   검증 부하 관문: 이 기계의 1분 부하가 코어 수의 verify_load_max %(기본 200, 0이면 끔) 밑이 될 때까지 15초마다 보며 기다린다.
+                verify_load_wait 분(기본 20)을 넘기거나 부하를 못 읽으면 까닭 한 줄 뒤 그대로. HERDR_VERIFY_GATE=1(병합 검증 자리)은 바로.
+                기다리는 동안 이 터미널 꼬리표 verify_wait(hc-fill 단계 글 「검증 대기」). 종료 0 시작, 128+신호 끊김 — docs/hc-lane/verify-load-gate.md

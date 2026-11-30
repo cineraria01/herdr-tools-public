@@ -16,7 +16,7 @@
 - 우선순위(모든 도구 같다): 실행 중 손잡이 > 설정 파일 > 도구별 옛 설정(`hc-fill.tsv` 같은 이름 키·병합기 일지 폴더 파일·환경 변수) > 기본. 프로젝트별은 손잡이(`이름@프로젝트` → `이름`) 다음 설정 파일(같은 차례).
 - 표에 없는 이름·범위 밖 값·값 없음·같은 이름 두 번(뒤 줄)은 그 줄만 버리고(아래 층으로) 한 줄씩 알린다(hc-fill·hc-sweep·hc-lane watch·herdr-sync — 병합기는 바퀴마다 새 프로세스라 알리지 않는다).
   미리 잡기: `herdr-tools-config knobs-lint [<파일>]` — 버릴 줄을 「파일:줄: 까닭」으로, 있으면 종료 1.
-- 읽는 곳: hc-fill(`conf` — 바퀴마다 새로), 병합기(바퀴마다 참조 위에), hc-sweep(쓸기마다), hc-lane watch(`coord_digest*` 보낼 때마다), hc-lane 띄우기(`lane_nice*` 띄울 때마다), selfexec(`resident_reexec`), herdr-sync(`sweep_resident_grace`), 검증(`verify_scope` — 참조에 값이 없을 때).
+- 읽는 곳: hc-fill(`conf` — 바퀴마다 새로), 병합기(바퀴마다 참조 위에), hc-sweep(쓸기마다), hc-lane watch(`coord_digest*` 보낼 때마다), hc-lane 띄우기(`lane_nice*` 띄울 때마다), selfexec(`resident_reexec`), herdr-sync(`sweep_resident_grace`), 검증(`verify_scope` — 참조에 값이 없을 때), 검증 부하 관문(`verify_load_*` — 관문을 부를 때마다).
 - 옮기기: `hc-fill knob save <이름> [--why <까닭>] [--dry-run]` — 실행 중 손잡이 값을 설정 파일에 정해 두고 손잡이는 지운다(먹는 값은 그대로, 고정 손잡이도). 같은 이름 줄이 있으면 그 자리를 바꾸고 없으면 끝에 더한다. 까닭을 안 주면 손잡이의 까닭. 기한은 옮기지 않는다(이제 계속). git 커밋은 하지 않는다 — 「다음:」 줄의 명령으로 개인 저장소에서 커밋한다. 일지에 한 줄. 운영 에이전트 실행 안에서는 사람에게 넘긴다(미리 보기만 된다).
 
 ## 쓰는 법
@@ -135,6 +135,12 @@
 
 - `verify_scope`(`observe`|`on`|`off`, 기본 `on`): 검증이 통과 기록과 같은 조각을 건너뛸지([시험](../repo/tests.md) 「검증의 범위」). 환경 변수 `HERDR_VERIFY_SCOPE`가 앞선다.
 - 검증마다 읽는다 — 이 기계 저장 파일(지휘 기계)에 살아 있는 값이 있으면 그것, 없으면 검증하는 클론 origin의 `refs/herdr/knobs`(다른 기계는 hc-fill 다음 바퀴가 올린 뒤부터), 참조에 값이 없으면 손잡이 설정 파일. 못 읽으면 `observe`(전부 돈다).
+
+## 검증 부하 관문 (`verify_load_*`, 검증하는 모든 기계)
+
+- `verify_load_max`(%, 0~10000, 기본 200): 저장소 검증은 이 기계의 1분 부하가 코어 수의 이만큼 밑일 때 시작한다 — 0이면 끔(바로 시작). 환경 변수 `HERDR_VERIFY_LOAD_MAX`가 앞선다.
+- `verify_load_wait`(분, 1~1440, 기본 20): 기다림 상한 — 넘으면 까닭 한 줄 뒤 그대로 시작.
+- 관문(`hc-lane verify-gate`)을 부를 때마다 읽는다 — 이 기계 저장 파일(지휘 기계) > 저장소 origin의 `refs/herdr/knobs` > 손잡이 설정 파일 > 기본. 뜻·기본값 근거는 [검증 부하 관문](../hc-lane/verify-load-gate.md).
 
 ## 옮기지 않은 앞 레인 스위치
 

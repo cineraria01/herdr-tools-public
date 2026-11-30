@@ -32,6 +32,7 @@ type stIn struct {
 	Bnc    string  // 반송 뒤 글(stBounce — 「반송됨 → <줄>」 등, status_done.go), 아니면 빈 값
 	BncEnd bool    // 그 반송이 끝난 줄(stBounce 셋째 값)
 	Rev    string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
+	VWait  string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
@@ -291,6 +292,40 @@ func stLive(terms []lsTerm, termsOK bool, conn []string, connKnown bool, addr, n
 	return ""
 }
 
+// vwFresh: 꼬리표 verify_wait의 잰 때가 이만큼 안일 때만 보인다 — 관문은 15초마다 고쳐 달고 끝나면 떼니, 죽어 남은 꼬리표·두 기계 시계
+// 틀림(몇십 초)을 넘는 묵은 값은 지금 일이 아니다
+const vwFresh = 180
+
+// vwText: 꼬리표 verify_wait 「<기다림 시작>:<잰 때>:<1분 부하>:<코어>」(유닉스 초 — hc-lane verify-gate, docs/hc-lane/verify-load-gate.md)
+// → 「검증 대기(부하 x/코어 — n분째)」. 없음·꼴 틀림·묵음이면 빈 값
+func vwText(v string, now time.Time) string {
+	f := strings.Split(v, ":")
+	if len(f) != 4 {
+		return ""
+	}
+	t0, e1 := strconv.ParseInt(f[0], 10, 64)
+	at, e2 := strconv.ParseInt(f[1], 10, 64)
+	l, e3 := strconv.ParseFloat(f[2], 64)
+	c, e4 := strconv.Atoi(f[3])
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || c <= 0 || l < 0 || now.Unix()-at > vwFresh {
+		return ""
+	}
+	return fmt.Sprintf("검증 대기(부하 %.1f/%d코어 — %d분째)", l, c, max(0, now.Unix()-t0)/60)
+}
+
+// stVWait: 떠 있는 레인 터미널(주소·이름이 함께 맞을 때)이 검증 부하 관문에서 기다리면 그 글(vwText), 아니면 빈 값. 꼬리표는 hc get으로 읽는다 —
+// hc ls는 원격 터미널의 꼬리표를 싣지 않는다(한 번에 십수 ms). 관문은 레인 터미널($HC_TERMINAL_ID)에 다니 대기열이 대신 돌린 착지도 같다
+func stVWait(addr, name, live string, now time.Time) string {
+	if live == "" || strings.HasPrefix(live, "?") {
+		return ""
+	}
+	g, found, err := hcGet(addr)
+	if err != nil || !found || g.Name != name {
+		return ""
+	}
+	return vwText(g.Labels["verify_wait"], now)
+}
+
 // stPad: 화면 폭으로 채움(ls의 padB는 셸 printf처럼 바이트라 한글 칸이 어긋난다 — status는 Go 판만이라 맞출 셸 출력이 없다)
 // ponytail: U+1100 이상은 두 칸으로 셈(한글·한자 기준). 「—」 같은 좁은 기호도 두 칸으로 쳐 한 칸 남을 수 있다
 func stPad(s string, n int) string {
@@ -423,7 +458,7 @@ func statusCmd(args []string) {
 		}
 		if in.State == "up" {
 			in.Live = stLive(terms, termsOK, conn, connKnown, addr, name)
-			in.Bg = hangBgWait(name, addr)
+			in.Bg, in.VWait = hangBgWait(name, addr), stVWait(addr, name, in.Live, now)
 			if r.F(qAudit) == "auto" {
 				in.Aud = anote(name)
 			}

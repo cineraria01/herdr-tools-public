@@ -181,6 +181,9 @@ var Defs = []Def{
 	{Name: "sweep_r3", Tool: "hc-sweep", Default: "360", Min: 1, Max: 43200, Unit: "분", Remote: true, Desc: "R3: 이만큼 쉬면 닫음"},
 	// 상주 고리가 새 판으로 스스로 넘어가기(2026-11-25 ht-resident-reexec, docs/go/selfexec.md) — 그 기계의 저장 파일만 읽는다(새 판을 본 바퀴에)
 	{Name: "verify_scope", Tool: "verify", Default: "on", Enum: []string{"observe", "on", "off"}, Remote: true, Desc: "검증이 통과 기록과 같은 조각을 건너뜀 — on 건너뜀 · observe 전부 돌고 알림만 · off 지문 없이 전부(환경 변수 HERDR_VERIFY_SCOPE가 앞섬, 못 읽으면 observe — docs/repo/tests.md)"},
+	// 검증 부하 관문(2026-11-30 ht-verify-load-gate, docs/hc-lane/verify-load-gate.md) — 검증 스크립트가 무거운 검증 앞에 부르는 hc-lane verify-gate가 그때마다 읽는다
+	{Name: "verify_load_max", Tool: "verify", Default: "200", Min: 0, Max: 10000, Unit: "%", Remote: true, Desc: "저장소 검증은 이 기계의 1분 부하가 코어 수의 이만큼 밑으로 내려올 때 시작(0이면 끔 — 바로 시작, 환경 변수 HERDR_VERIFY_LOAD_MAX가 앞섬)"},
+	{Name: "verify_load_wait", Tool: "verify", Default: "20", Min: 1, Max: 1440, Unit: "분", Remote: true, Desc: "부하 관문 기다림 상한 — 넘으면 까닭 한 줄 뒤 그대로 시작(영영 못 도는 일은 없다)"},
 	{Name: "resident_reexec", Tool: "selfexec", Default: "1", Min: 0, Max: 1, Desc: "상주 고리(hc-lane watch·merger, hc-fill watch, herdr-balance --watch, hc-job-server)가 새로 깔린 판으로 스스로 넘어간다(0이면 끔 — 손으로 다시 띄울 때까지 옛 판)"},
 	{Name: "sweep_resident_grace", Tool: "hc-sweep", Default: "5", Min: 1, Max: 1440, Unit: "분", Remote: true, Desc: "새 판이 깔리고(상주가 뜨고) 이만큼 지나도 옛 판·판 모름인 상주에 운영 사건 hc-stale-resident"},
 	{Name: "sweep_test_orphan", Tool: "hc-sweep", Default: "30", Min: 1, Max: 10080, Unit: "분", Remote: true, Desc: "부모 없는 시험 고아(시험 임시 경로 프로세스)가 이만큼 남아 있으면 운영 사건 hc-test-orphan 한 번(끄지 않음)"},

@@ -60,6 +60,12 @@ go test ./tests/hclane/ ./tests/merger/ ./tests/hcfill/ ./tests/util/ ./claude/h
 - 곁 도구(다른 도구가 부르는 것)면 `cmd/<곁>/OWNER`에 부르는 도구 이름, 바이너리 줄은 부르는 도구와 같은 대상(`config.example/sync.list` 머리 주석 — `sync-lint`가 본다).
 - 예외 목록(`docsElsewhere`·`versionOwn`)에 있는데 `cmd/`에 없는 도구는 실패한다(도구를 지우면 그 줄도 지운다).
 
+## 검증의 시작 — 부하 관문
+
+- 2026-11-30 ht-verify-load-gate: `.claude/herdr-verify.sh`는 추측 검증 기록 건너뛰기 뒤·검증 본문 짓기 앞에서 `hc-lane verify-gate`를 부른다 — 이 기계의 1분 부하가 코어 수의 `verify_load_max` %(기본 200) 밑일 때까지 기다린다(상한 `verify_load_wait` 분, 부하 모름·손잡이 0·`HERDR_VERIFY_GATE=1`은 바로).
+  `--cheap-only`·`--flaky`는 안 부른다. 같은 기계의 이 저장소 검증끼리는 그 뒤 검증 잠금(아래 「검증의 조각 실행」)이 차례를 정하고, 관문은 저장소를 가리지 않고 부하만 본다.
+  진짜 스크립트를 돌리는 시험은 `HERDR_VERIFY_LOAD_MAX=0`으로 관문을 끈다(검증 중인 기계의 부하를 기다리지 않게). 뜻·다른 저장소에서 쓰는 한 덩이는 [검증 부하 관문](../hc-lane/verify-load-gate.md).
+
 ## 검증의 조각 실행
 
 - 2026-11-23 verify-shard: 꾸러미 안 시험은 차례로 돌아, 검증 한 번(병합기 기계 970초)이 거의 `tests/hclane` 하나(927초)의 시간이었고 처음 5분쯤 뒤로는 코어 대부분이 놀았다.

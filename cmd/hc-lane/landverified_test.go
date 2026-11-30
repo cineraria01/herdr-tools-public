@@ -49,6 +49,7 @@ func TestVerifiedEnv(t *testing.T) {
 	t.Chdir(w)
 	cand := lvGit(t, w, "rev-parse", "HEAD")
 	tree := lvGit(t, w, "rev-parse", "HEAD^{tree}")
+	t.Setenv("HERDR_VERIFY_LOAD_MAX", "0") // 진짜 스크립트를 돌린다 — 부하 관문(verify-gate)이 검증 중인 이 기계의 부하를 기다리지 않게
 	t.Setenv("HERDR_VERIFIED_TREE", "stale")
 	t.Setenv("HERDR_SPEC_TREE", tree)
 	t.Setenv("HERDR_VERIFY_PARTS_FROM", "/x/direct.parts")

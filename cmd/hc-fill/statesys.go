@@ -151,9 +151,16 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 		wg.Add(1)
 		go func(j *job) {
 			defer wg.Done()
-			if g, found, err := hcGet(j.addr); err == nil && found && g.Created > 0 {
+			g, found, err := hcGet(j.addr)
+			if err != nil || !found {
+				return
+			}
+			if g.Created > 0 {
 				c := time.UnixMilli(g.Created)
 				j.w.Since = &c
+			}
+			if vw := vwText(g.Labels["verify_wait"], time.Now()); vw != "" { // 검증 부하 관문 기다림(같은 hc get — 호출이 늘지 않는다)
+				j.w.Stage += " · " + vw
 			}
 		}(&js[k])
 	}

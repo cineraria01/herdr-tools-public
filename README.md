@@ -94,6 +94,7 @@ README에는 아래 목차 줄만 둔다.
 - [hc-lane rerere (같은 충돌 다시 풀기)](docs/hc-lane/rerere.md)
 - [hc-lane 이어 띄우기 (--revive)](docs/hc-lane/revive.md)
 - [hc-lane stats (착지 통계)](docs/hc-lane/stats.md)
+- [hc-lane verify-gate: 검증 부하 관문](docs/hc-lane/verify-load-gate.md)
 - [hc-lane watch (늘 도는 감시)](docs/hc-lane/watch.md)
 - [launchd 작업: 지킴이(`hc-launchd-guard`)로 Herdr 터미널에서](docs/hc-launchd-guard/guard.md)
 - [hc-sweep: 정말 쉬는가 (상태는 쉼인데 안에서 일이 도는 터미널)](docs/hc-sweep/busy-idle.md)

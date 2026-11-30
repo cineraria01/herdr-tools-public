@@ -28,6 +28,13 @@ if [ -n "${HERDR_VERIFIED_TREE-}" ] && [ "${1-}" != --cheap-only ]; then
   fi
   echo "HERDR_VERIFIED_TREE가 지금 트리·작업 트리·원격 기록과 맞지 않다 — 그대로 검증한다"
 fi
+# 부하 관문(2026-11-30 ht-verify-load-gate, docs/hc-lane/verify-load-gate.md): 무거운 검증은 이 기계의 1분 부하가 코어 수의 손잡이
+# verify_load_max %(환경 HERDR_VERIFY_LOAD_MAX가 앞섬) 밑일 때 시작 — hc-lane verify-gate가 기다렸다 0으로 끝난다. 끊기면(128+신호) 검증도
+# 끝, hc-lane이 없거나 옛 판(그 명령을 모름 — 종료 1)이면 그대로 진행
+case ${1-} in --cheap-only | --flaky) ;; *)
+  g_=$(command -v hc-lane 2>/dev/null) || g_=$HOME/.local/bin/hc-lane
+  if [ -x "$g_" ]; then "$g_" verify-gate; r_=$?; [ "$r_" -lt 128 ] || exit "$r_"; fi ;;
+esac
 command -v go >/dev/null 2>&1 || PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH   # launchd의 짧은 PATH
 export GOTOOLCHAIN=local
 d=$(mktemp -d "${TMPDIR:-/tmp}/herdr-verify.XXXXXX") || exit 1
