@@ -69,7 +69,7 @@ func TestStateSubmittedQueued(t *testing.T) {
 	now := time.Now()
 	// 병합기 기록(ht-merger-state-record — 옛 재료는 클론의 specwait): 맨 앞 추측을 w에 맡겨 12분째 기다림, 구성원 ln-x·lane-a
 	rec := `{"v":1,"at":` + itoa(now.Unix()) + `,"progress_at":` + itoa(now.Add(-30*time.Second).Unix()) + `,"machine":"m","phase":"spec-wait","phase_since":` +
-		itoa(now.Add(-12*time.Minute).Unix()) + `,"members":["ln-x","lane-a"],"waits":[{"machine":"w","addr":"w/t3","role":"추측","at":0}]}`
+		itoa(now.Add(-12*time.Minute).Unix()) + `,"members":["ln-x","lane-a"],"queue":["ln-x","lane-a"],"waits":[{"machine":"w","addr":"w/t3","role":"추측","at":0}]}`
 
 	// ① 큐에 있고 도는 추측 묶음의 구성원 → 차례·묶음 검증 중, lane-long 없음
 	sqMA(t, "alive", "2", "ln-x,lane-a", rec, "-")
@@ -77,9 +77,14 @@ func TestStateSubmittedQueued(t *testing.T) {
 		t.Errorf("① 묶음 구성원: %q queued=%v long=%v", st, q, long)
 	}
 	// 큐에만 있음(묶음 아님 — 병합기가 쉼) → 차례, lane-long 없음
-	sqMA(t, "alive", "2", "ln-x,lane-a", `{"v":1,"phase":"idle"}`, "-")
+	sqMA(t, "alive", "2", "ln-x,lane-a", `{"v":1,"phase":"idle","queue":["ln-x","lane-a"]}`, "-")
 	if st, q, long := sqLane(t); st != "제출됨(병합기 줄 2번째)" || !q || long {
 		t.Errorf("큐에만 있음: %q queued=%v long=%v", st, q, long)
+	}
+	// 기록 차례가 비었는데 제출이 있음 → 차례는 제출 순 짐작(재감사 병합기 낮음 5)
+	sqMA(t, "alive", "2", "ln-x,lane-a", `{"v":1,"phase":"idle"}`, "-")
+	if st, _, _ := sqLane(t); st != "제출됨(병합기 줄 2번째 · 제출 순)" {
+		t.Errorf("빈 기록 차례: %q", st)
 	}
 	// ③ 큐에도 없고 결과도 없음(잃어버림) → lane-long
 	sqMA(t, "alive", "1", "ln-x")

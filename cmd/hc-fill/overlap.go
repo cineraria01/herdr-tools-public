@@ -320,8 +320,14 @@ func ovGlobEsc(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
 }
 
-// lkeys <프로젝트> <지시문>: 그 레인의 키 「R|M<TAB>키」(같은 키는 앞의 것 — R이 앞)
+// lkeys <프로젝트> <지시문>: 그 레인의 키 「R|M<TAB>키」(같은 키는 앞의 것 — R이 앞), 겹침 거름(ovDropped) 뒤
 func lkeys(p, brief string) []Row {
+	o := lkeysRaw(p, brief)
+	return ovKeep(o, ovDropped(p, rowKeys(o))) // overlap_ignore·.gitattributes(overlap_attr.go)
+}
+
+// lkeysRaw: lkeys의 거름 전 — 지시문 여럿을 거름 한 번으로 볼 때(dupWarn)
+func lkeysRaw(p, brief string) []Row {
 	lr := strings.TrimSuffix(repoOf(p, LOCAL), "/")
 	kp := kpre(p)
 	bl := readLines(brief)
@@ -390,18 +396,7 @@ func lkeys(p, brief string) []Row {
 			}
 		}
 	}
-	xs := make([]string, len(o))
-	for i, r := range o {
-		xs[i] = r.F(kyKey)
-	}
-	drop := ovDropped(p, xs) // overlap_ignore·.gitattributes(overlap_attr.go)
-	keep := o[:0]
-	for _, r := range o {
-		if _, ok := drop[r.F(kyKey)]; !ok {
-			keep = append(keep, r)
-		}
-	}
-	return keep
+	return o
 }
 
 // ovIgnores <프로젝트>: 설정 overlap_ignore 패턴

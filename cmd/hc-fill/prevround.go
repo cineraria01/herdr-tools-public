@@ -97,8 +97,10 @@ func noteCmd(args []string) {
 		noLane(lane)
 	}
 	m, addr := r.F(qMach), r.F(qAddr)
-	if r.F(qState) != "up" || m == "" || m == "-" || addr == "" || addr == "-" {
-		die("떠 있지 않은 레인이다(상태 %s): %s", r.F(qState), lane)
+	if st := r.F(qState); st == "wait" { // 막 뜨는 줄에 note → edit 헛걸음(재감사 L-3) — 다음 할 일을 정확히
+		die("%s: 아직 안 떴다(대기) — 지시문에 넣으려면 hc-fill edit %s --brief <파일>, 곧 뜰 줄이면 뜬 뒤(hc-fill ls 상태 떠 있음) 다시 note", lane, lane)
+	} else if st != "up" || m == "" || m == "-" || addr == "" || addr == "-" {
+		die("떠 있지 않은 레인이다(상태 %s): %s", st, lane)
 	}
 	nf := coordNotes(lane)
 	in := "## " + utcnow() + " 지휘\n" + text + "\n\n"

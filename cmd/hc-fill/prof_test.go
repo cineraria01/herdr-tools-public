@@ -18,7 +18,7 @@ func pofFix(t *testing.T) *prT {
 	k.ev("2026-11-24T01:00:00Z", "here", "w1", "완료", prSHA1, "끝")
 	prTick()
 	k.row("w1-fix")
-	if err := os.MkdirAll(k.dir+"/app.wt/w1-fix", 0o755); err != nil {
+	if err := prWt(k.dir + "/app.wt/w1-fix"); err != nil {
 		t.Fatal(err)
 	}
 	if err := prOfPut("w1-fix", "w1"); err != nil {

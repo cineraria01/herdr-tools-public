@@ -103,7 +103,7 @@ type Hist struct {
 	Runs      []Run    `json:"runs,omitempty"`
 	RunEnd    int64    `json:"run_end,omitempty"`
 	Last      int64    `json:"last,omitempty"`
-	Old       int      `json:"old,omitempty"` // 클론 칸이 없는 옛 줄 가운데 뺀 수(이 기계 병합기가 여럿이라 누구 것인지 모름)
+	Old       int      `json:"old,omitempty"` // 클론 칸이 없는 옛 줄 가운데 누구 것인지 몰라 뺀 수(Mine)
 	Err       string   `json:"err,omitempty"`
 }
 
@@ -120,19 +120,69 @@ const RunsKeep = 6
 // 하나를 함께 쓰므로 이 칸으로 가른다. 이 칸이 없는 줄(옛 판 12칸)은 누가 적었는지 모른다
 const CloneCol = 12
 
-// Mine <일지 줄> <기록 폴더> <alone>: 그 병합기가 적은 줄 — 13칸이 dir인 줄, alone(이 기계 병합기가 이것 하나)이면 13칸 없는 옛 줄도.
-// old = alone이 아니라 뺀 옛 줄 수
-func Mine(lines []string, dir string, alone bool) (o []string, old int) {
+// Mine <일지 줄> <기록 폴더> <alone> <in>: 그 병합기가 적은 줄 — 13칸이 dir인 줄과, 13칸 없는 옛 줄 가운데 후보 SHA(11칸)가 그 병합기
+// 클론에 있는 것(in: SHA들 → 클론에 있나, nil이면 못 봄), SHA 없는 옛 줄(돌려보냄 등)은 같은 큐 이름·레인의 내 줄이 있으면. 클론의 SHA를
+// 못 보면 옛 판정 — alone(이 기계 병합기가 이것 하나)이면 옛 줄 모두, 아니면 뺌. old = 누구 것인지 모르는 채 뺀 옛 줄 수(재감사 병합기
+// 낮음 1·2 — 여럿이면 옛 줄을 모두 빼 「최근 착지 0번」, 하나면 남의 저장소 줄까지 셌다)
+func Mine(lines []string, dir string, alone bool, in func([]string) map[string]bool) (o []string, old int) {
+	var shas []string
+	for _, l := range lines {
+		if c := strings.Split(l, "\t"); len(c) == 12 && len(c[10]) == 40 {
+			shas = append(shas, c[10])
+		}
+	}
+	var got map[string]bool
+	if in != nil {
+		if got = map[string]bool{}; len(shas) > 0 {
+			got = in(shas)
+		}
+	}
+	if got == nil { // 클론을 못 봄 — 옛 판정
+		for _, l := range lines {
+			switch c := strings.Split(l, "\t"); {
+			case len(c) < 12:
+			case len(c) > CloneCol:
+				if c[CloneCol] == dir {
+					o = append(o, l)
+				}
+			case alone:
+				o = append(o, l)
+			default:
+				old++
+			}
+		}
+		return o, old
+	}
+	q, ln, oq, oln := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{} // 내 줄·남의 줄의 큐 이름·레인
+	mine := func(c []string) bool {
+		if len(c) > CloneCol {
+			return c[CloneCol] == dir
+		}
+		return got[c[10]]
+	}
+	others := func(c []string) bool { return len(c) > CloneCol || len(c[10]) == 40 } // (mine이 아니면) 남의 병합기 줄 · 클론에 없는 SHA
+	for _, l := range lines {
+		switch c := strings.Split(l, "\t"); {
+		case len(c) < 12:
+		case mine(c):
+			q[c[1]], ln[c[2]] = true, true
+		case others(c):
+			oq[c[1]], oln[c[2]] = true, true
+		}
+	}
 	for _, l := range lines {
 		c := strings.Split(l, "\t")
 		switch {
 		case len(c) < 12:
-		case len(c) > CloneCol:
-			if c[CloneCol] == dir {
-				o = append(o, l)
-			}
-		case alone:
+		case mine(c):
 			o = append(o, l)
+		case others(c):
+			if alone && len(c) <= CloneCol { // 병합기가 하나뿐이면 클론에 없는 SHA는 남의 것이 아니라 gc된 내 것일 수도 — 모름으로 센다
+				old++
+			}
+		case q[c[1]] || ln[c[2]]:
+			o = append(o, l)
+		case oq[c[1]] || oln[c[2]]: // SHA 없는 줄인데 같은 큐·레인이 남의 것
 		default:
 			old++
 		}

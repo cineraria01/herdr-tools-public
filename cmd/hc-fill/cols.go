@@ -370,6 +370,7 @@ const (
 	hgKind  = 3
 	hgSince = 4
 	hgFP    = 5
+	hgCmd   = 6 // b-live 줄만: 배경 셸 명령 머리(hangCmdHead)
 
 	// 상대 판 점검 upstream.tsv(upstream.go) 「기계 상태(ok|hold|na) 점검할 묶음 띄운 수 띄운 초 띄운 묶음 상한 알림(1|-)」
 	usMach  = 1

@@ -64,7 +64,7 @@ func whyLine(p, m, rec, bad string, now time.Time) (string, bool) {
 		l += " · 일지에 이 병합기 줄 없음"
 	}
 	if h.Old > 0 {
-		l += fmt.Sprintf(" · 프로젝트 모르는 옛 일지 줄 %d개 뺌(그 기계에 병합기가 여럿)", h.Old)
+		l += fmt.Sprintf(" · 누구 것인지 모르는 옛 일지 줄 %d개 뺌(후보 커밋 없음·같은 큐·레인 줄 없음)", h.Old)
 	}
 	return l, true
 }

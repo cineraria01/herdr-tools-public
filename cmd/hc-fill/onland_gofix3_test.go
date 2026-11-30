@@ -85,7 +85,7 @@ func TestOnlandTickRunsCommandOnce(t *testing.T) {
 	d := t.TempDir()
 	ran := d + "/ran"
 	local, sha := onlandLanded(t, d)
-	rec := onlandReal(t, local, `echo "$HC_ONLAND_LANES $HC_ONLAND_SHA" >> `+ran)
+	rec := onlandReal(t, local, `echo "$HC_ONLAND_LANES $HC_ONLAND_SHA $HERDR_TOOLS_BY $HERDR_SYNC_BY" >> `+ran)
 	onlandQueue(t)
 	onlandTick()
 	clitest.WaitFile(t, ran, 60*time.Second)
@@ -94,7 +94,7 @@ func TestOnlandTickRunsCommandOnce(t *testing.T) {
 	onlandTick()
 	time.Sleep(500 * time.Millisecond) // 다음 바퀴가 (잘못) 띄운 실행기가 있다면 돌 틈
 	onlandSettled(t, ran, rec, 1, 1)
-	if r, _ := readFile(ran); r != "fix-a "+sha+"\n" {
+	if r, _ := readFile(ran); r != "fix-a "+sha+" hc-fill:착지뒤:dev hc-fill:착지뒤:dev\n" { // 누가를 넘긴다(일지·배포 기록이 「사람」이 아니게)
 		t.Fatalf("명령 = %q", r)
 	}
 	if e, _ := readFile(rec); !strings.HasPrefix(e, "report|중간|-|착지 뒤 dev 성공") || !strings.Contains(e, "|--name|on-land-dev|--to|t9|") {

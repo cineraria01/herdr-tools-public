@@ -58,7 +58,7 @@ func prSetup(t *testing.T, extra ...string) *prT {
 	k := &prT{t: t, dir: t.TempDir()}
 	k.log = k.dir + "/log"
 	repo := k.dir + "/app"
-	if err := os.MkdirAll(repo+".wt/w1", 0o755); err != nil {
+	if err := prWt(repo + ".wt/w1"); err != nil {
 		t.Fatal(err)
 	}
 	cfg := k.dir + "/cfg"
@@ -342,7 +342,7 @@ func TestPRReland(t *testing.T) {
 	k.ev("2026-11-24T01:00:00Z", "here", "w1", "완료", prSHA1, "끝")
 	prTick()
 	k.row("w1-reland")
-	if err := os.MkdirAll(k.dir+"/app.wt/w1-reland", 0o755); err != nil {
+	if err := prWt(k.dir + "/app.wt/w1-reland"); err != nil {
 		t.Fatal(err)
 	}
 	k.ev("2026-11-24T03:00:00Z", "here", "w1-reland", "완료", prSHA2, "다시 맞춤")

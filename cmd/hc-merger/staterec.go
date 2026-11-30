@@ -438,7 +438,7 @@ func stateMain(a []string) int {
 		d = p
 	}
 	n, alone := histArgs()
-	r.Hist = histFor(d, n, alone)
+	r.Hist = histFor(d, a[0], n, alone)
 	if b, err = json.Marshal(r); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-lane merger --state: %v\n", err)
 		return 1

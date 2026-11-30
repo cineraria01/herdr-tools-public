@@ -32,7 +32,7 @@ func TestPRGapsReland2(t *testing.T) {
 		"200-w1-reland\tw1-reland\tw1\t넣음\tw1-reland2\t2026-11-24T02:30:00Z\n")
 	for _, n := range []string{"w1-reland", "w1-reland2"} {
 		k.row(n)
-		if err := os.MkdirAll(k.dir+"/app.wt/"+n, 0o755); err != nil {
+		if err := prWt(k.dir + "/app.wt/" + n); err != nil {
 			t.Fatal(err)
 		}
 	}

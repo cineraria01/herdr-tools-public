@@ -163,9 +163,10 @@ type Lane struct {
 	Kind      string `json:"kind"`
 	StageAgeS *int   `json:"stage_age_s"`
 	LastEvent string `json:"last_event"`
-	Done      bool   `json:"done"`         // 더 할 일 없음: 대기열 줄의 끝 칸이 적혔다(hc-fill rowend.go — 착지·반송 끝·되돌려줌·끝남, 단계 글과 무관)
-	Open      bool   `json:"open"`         // 터미널이 살아 있다(또는 살아 있는지 모른다) — 단계 글이 착지·끝남이어도 끝난 레인이 아니다
-	PR        string `json:"pr,omitempty"` // PR 거울이 연 PR 「PR #n <주소>」(없으면 칸 없음 — docs/hc-fill/pr.md)
+	Done      bool   `json:"done"`             // 더 할 일 없음: 대기열 줄의 끝 칸이 적혔다(hc-fill rowend.go — 착지·반송 끝·되돌려줌·끝남, 단계 글과 무관)
+	Open      bool   `json:"open"`             // 터미널이 살아 있다(또는 살아 있는지 모른다) — 단계 글이 착지·끝남이어도 끝난 레인이 아니다
+	PR        string `json:"pr,omitempty"`     // PR 거울이 연 PR 「PR #n <주소>」(없으면 칸 없음 — docs/hc-fill/pr.md)
+	BgCmd     string `json:"bg_cmd,omitempty"` // 살아 있는 배경 실행을 기다림(hang.tsv b-live) — 그 명령 머리(모르면 「?」), 아니면 칸 없음
 	// Wait: 대기열이 스스로 세워 둔 정상 기다림 한 칸(lane.go) — 「같은 단계 오래」와 hc-fill 「완료 뒤 멈춤」이 이 칸만 본다
 	Wait *WaitOn `json:"wait"`
 }

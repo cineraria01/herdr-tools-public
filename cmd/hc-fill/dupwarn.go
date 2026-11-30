@@ -97,9 +97,12 @@ func dupJaccard(a, b map[string]bool) (float64, int) {
 }
 
 // dupKeys: lkeys에서 상용구를 뺀 키 — 프로젝트 이름 그 자체, <…> 자리표시가 든 경로
-func dupKeys(prj, brief string) []Row {
+func dupKeys(prj, brief string) []Row { return dupOwn(prj, lkeys(prj, brief)) }
+
+// dupOwn: 거른 키에서 프로젝트 이름·자리표(<…>) 꼴을 뺀 것
+func dupOwn(prj string, ks []Row) []Row {
 	var o []Row
-	for _, k := range lkeys(prj, brief) {
+	for _, k := range ks {
 		if p := k.F(kyKey); strings.TrimSuffix(p, "/") != prj && !strings.ContainsAny(p, "<>") {
 			o = append(o, k)
 		}
@@ -194,17 +197,39 @@ func dupWarn(name, prj, brief string) {
 	if !ok || !isFile(Q) {
 		return
 	}
-	mt, mk := dupTitle(brief), dupKeys(prj, brief)
-	var rows []Row
-	all, kk := [][]Row{mk}, map[string][]Row{}
+	// 지시문마다 거름을 따로 부르면 처음 보는 기본 가지에서 check-attr·기억 파일 쓰기가 지시문 수만큼(재감사 M3 — 12~25초) — 키를 모아 한 번
+	type cand struct {
+		r   Row
+		raw []Row
+	}
+	var cs []cand
+	mraw, seen := lkeysRaw(prj, brief), map[string]bool{}
+	var xs []string
+	add := func(raw []Row) {
+		for _, x := range rowKeys(raw) {
+			if !seen[x] {
+				seen[x], xs = true, append(xs, x)
+			}
+		}
+	}
+	add(mraw)
 	for _, r := range qRows() {
 		if r.F(qName) == name || r.F(qProj) != prj || strings.HasPrefix(r.F(qAudit), "audit=") || !isFile(r.F(qBrief)) {
 			continue
 		}
-		ks := dupKeys(prj, r.F(qBrief)) // 흔한 경로는 끝난 줄까지 모든 지시문으로 센다
+		raw := lkeysRaw(prj, r.F(qBrief))
+		add(raw)
+		cs = append(cs, cand{r, raw})
+	}
+	drop := ovDropped(prj, xs)
+	mt, mk := dupTitle(brief), dupOwn(prj, ovKeep(mraw, drop))
+	var rows []Row
+	all, kk := [][]Row{mk}, map[string][]Row{}
+	for _, c := range cs {
+		ks := dupOwn(prj, ovKeep(c.raw, drop)) // 흔한 경로는 끝난 줄까지 모든 지시문으로 센다
 		all = append(all, ks)
-		if st := r.F(qState); st == "wait" || st == "up" {
-			rows, kk[r.F(qName)] = append(rows, r), ks
+		if st := c.r.F(qState); st == "wait" || st == "up" {
+			rows, kk[c.r.F(qName)] = append(rows, c.r), ks
 		}
 	}
 	common := dupCommon(all, share)

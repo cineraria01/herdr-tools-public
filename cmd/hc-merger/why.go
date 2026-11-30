@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -145,9 +146,9 @@ func histOf(ls []string, n int) *mergerstate.Hist {
 	return h
 }
 
-// histFor <기록 폴더(실제 경로)> <N> <alone>: 이 기계 일지에서 그 병합기가 적은 줄(mergerstate.Mine — alone이면 클론 칸 없는 옛 줄도)로
-// 일지 요약. 일지가 없으면 빈 요약(착지 0번), 못 읽으면 Err
-func histFor(dir string, n int, alone bool) *mergerstate.Hist {
+// histFor <기록 폴더(실제 경로)> <클론> <N> <alone>: 이 기계 일지에서 그 병합기가 적은 줄(mergerstate.Mine — 클론 칸 없는 옛 줄은 후보
+// SHA가 그 클론에 있는지로)로 일지 요약. 일지가 없으면 빈 요약(착지 0번), 못 읽으면 Err
+func histFor(dir, clone string, n int, alone bool) *mergerstate.Hist {
 	b, err := os.ReadFile(gEvdir + "/merger-journal.tsv")
 	if err != nil && !os.IsNotExist(err) {
 		return &mergerstate.Hist{N: n, Err: "병합기 일지 못 읽음: " + err.Error()}
@@ -158,10 +159,27 @@ func histFor(dir string, n int, alone bool) *mergerstate.Hist {
 			ls = append(ls, l)
 		}
 	}
-	ls, old := mergerstate.Mine(ls, dir, alone)
+	ls, old := mergerstate.Mine(ls, dir, alone, func(xs []string) map[string]bool { return inClone(clone, xs) })
 	h := histOf(ls, n)
 	h.Old = old
 	return h
+}
+
+// inClone <클론> <SHA…>: 그 클론에 있는 커밋인가 — git cat-file --batch-check 한 번. 못 부르면 nil(모름)
+func inClone(clone string, xs []string) map[string]bool {
+	c := exec.Command("git", "-C", clone, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	c.Stdin = strings.NewReader(strings.Join(xs, "\n") + "\n")
+	out, err := c.Output()
+	if err != nil {
+		return nil
+	}
+	o := map[string]bool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if s, t, ok := strings.Cut(l, " "); ok && t == "commit" {
+			o[s] = true
+		}
+	}
+	return o
 }
 
 // histArgs: --state가 일지 요약에 쓰는 환경 — HC_MERGER_HIST_N(최근 착지 수, 기본 whyN), HC_MERGER_ALONE=1(이 기계 병합기가 이것
@@ -249,8 +267,13 @@ func whySummary(lines []string, n int) string {
 	var waits []wait // 검증 맡김이 적힌 추측 기다림(한 번의 기다림 = 구성원마다 같은 줄 — 시작·까닭으로 하나)
 	wseen := map[wait]bool{}
 	steady := map[string]int{} // 얼림·옆으로 뺌·미리 줄 끝냄(frontsteady.go) — 한 번 = 구성원마다 같은 줄, 시작·까닭으로 하나
-	for _, l := range lines {
+	// 맡김·얼림은 최근 N번 착지 동안만
+	from := opsstate.LandFrom(lines, n, func(string) bool { return true })
+	for i, l := range lines {
 		f := strings.Split(l, "\t")
+		if i <= from && len(f) >= 12 && f[9] != "착지" {
+			continue
+		}
 		if len(f) >= 12 && (f[9] == jFreeze || f[9] == jSide || f[9] == jPreKill) {
 			if w := (wait{f[7], f[11]}); !wseen[w] {
 				wseen[w] = true
@@ -318,10 +341,7 @@ func whySummary(lines []string, n int) string {
 		out += "(" + strings.Join(parts, " · ") + ")"
 	}
 	out += fmt.Sprintf(" · 까닭 없음 %d · 착지 시간 중앙 — 미리 검증 그대로 %s · 직접 %s", none, med(ts), med(td))
-	// 검증 맡김·바쁨으로 다시 고름(merger-verifier-pick) — 최근 N번의 맡긴 기다림, 있을 때만 붙인다
-	if len(waits) > n {
-		waits = waits[len(waits)-n:]
-	}
+	// 검증 맡김·바쁨으로 다시 고름(merger-verifier-pick) — 최근 N번 착지 동안의 맡긴 기다림, 있을 때만 붙인다
 	rn, gn, sn := 0, 0, 0
 	for _, w := range waits {
 		if strings.Contains(w.why, ", 바쁨으로 다시 고름(") {

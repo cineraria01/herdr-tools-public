@@ -182,6 +182,23 @@ func TestMovedNotRead(t *testing.T) {
 	}
 }
 
+// 터미널 밖에서 부른 쪽이 넘긴 「누가」가 「사람」·터미널 주소보다 앞선다(hc-fill 착지 뒤 명령 — 재감사 L-2)
+func TestWhoByEnv(t *testing.T) {
+	tmp(t)
+	t.Setenv(ByEnv, "")
+	if w := Who(); w != "사람" {
+		t.Fatalf("아무것도 없음: %q", w)
+	}
+	t.Setenv("HC_TERMINAL_ID", "m/t1")
+	if w := Who(); w != "m/t1" {
+		t.Fatalf("터미널: %q", w)
+	}
+	t.Setenv(ByEnv, "hc-fill:착지뒤:dev")
+	if w := Who(); w != "hc-fill:착지뒤:dev" {
+		t.Fatalf("넘긴 누가: %q", w)
+	}
+}
+
 // 읽기 실패는 「없음」이 아니다
 func TestReadErrorNotEmpty(t *testing.T) {
 	p := tmp(t)

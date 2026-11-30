@@ -71,31 +71,56 @@ const hangBgFresh = 10 * time.Minute
 // hangBgWait <레인> <주소>: run 바퀴가 그 레인 터미널이 살아 있는 배경 셸을 기다린다고 적었나(hang.tsv b-live) — 상태 한 장·status가
 // 「작업 중(done)」을 「배경 일 기다림」으로 세어 「끝났는데 보고 없음」을 내지 않는다(ht-advise-done-noreport, 2026-11-26 「1 shell still running」).
 // 셸이 죽었으면 종류 b라 거짓 — 그대로 알린다
-func hangBgWait(n, a string) bool {
+func hangBgWait(n, a string) bool { return hangBgCmd(n, a) != "" }
+
+// hangBgCmd <레인> <주소>: hangBgWait이면 그 배경 셸 명령 머리(hang.tsv 6칸 — 옛 줄·모르면 「?」), 아니면 빈 값. 끝난 줄의 터미널이
+// 배경 실행으로 떠 있음(손댈 것 lane-bg-left)의 근거
+func hangBgCmd(n, a string) string {
 	fi, err := os.Stat(DATA + "/hang.tsv")
 	if err != nil || time.Since(fi.ModTime()) > hangBgFresh {
-		return false
+		return ""
 	}
 	for _, r := range readRows(DATA + "/hang.tsv") {
 		if r.F(hgLane) == n && r.F(hgAddr) == a && r.F(hgKind) == hangBgLive {
-			return true
+			if c := r.F(hgCmd); c != "" && c != "-" {
+				return c
+			}
+			return "?"
 		}
 	}
-	return false
+	return ""
+}
+
+// hangCmdHead <ps 명령 줄>: 도구 셸의 명령 머리 — Claude Code Bash 셸은 「… eval '<명령>' …」이라 그 안만, 80바이트
+func hangCmdHead(c string) string {
+	if _, r, ok := strings.Cut(c, "eval '"); ok {
+		c, _, _ = strings.Cut(r, "' ")
+	}
+	if c = strings.TrimSpace(strings.Join(strings.Fields(c), " ")); c == "" {
+		return "?"
+	}
+	return runeCut(c, 80)
 }
 
 // hangFP <화면 윗부분>: 바뀜 비교용 지문
 func hangFP(body string) string { return head(sha256hex([]byte(body)), 16) }
 
-// hangShells <기계> <터미널 pid>: 그 터미널 프로세스 자손 가운데 도구 셸 수. ok=false면 모름(ps·hc exec 실패)
-func hangShells(m string, pid int) (int, bool) {
+// hangShells <기계> <터미널 pid>: 그 터미널 프로세스 자손 가운데 도구 셸 수와 그 하나의 명령 머리(hangCmdHead). ok=false면 모름(ps·hc exec 실패)
+func hangShells(m string, pid int) (int, string, bool) {
 	o, rc := onm(nil, m, `o=$(ps -A -ww -o pid=,ppid=,command=) || exit 3
-printf '%s\n' "$o" | awk -v r="$1" -v w="$2" '{p[$1]=$2} index($0, w) {h[$1]=1}
-END {n=0; for (k in h) {q=p[k]; for (i=0; q>1 && i<10000; i++) {if (q==r) {n++; break}; q=p[q]}}; print n}'`, "~", strconv.Itoa(pid), hangShellMark)
-	if v := strings.TrimSpace(o); rc == 0 && isDigits(v) {
-		return atoi10(v), true
+printf '%s\n' "$o" | awk -v r="$1" -v w="$2" '{p[$1]=$2} index($0, w) {h[$1]=1; c[$1]=$0}
+END {n=0; s=""; for (k in h) {q=p[k]; for (i=0; q>1 && i<10000; i++) {if (q==r) {n++; if (s=="") s=c[k]; break}; q=p[q]}}; print n; print s}'`, "~", strconv.Itoa(pid), hangShellMark)
+	ls := strings.SplitN(strings.TrimSpace(o), "\n", 2)
+	if v := strings.TrimSpace(ls[0]); rc == 0 && isDigits(v) {
+		cmd := ""
+		if len(ls) == 2 {
+			if f := strings.Fields(ls[1]); len(f) > 2 { // 앞 두 칸은 pid·ppid
+				cmd = strings.Join(f[2:], " ")
+			}
+		}
+		return atoi10(v), cmd, true
 	}
-	return 0, false
+	return 0, "", false
 }
 
 // hangTick <지금>: 떠 있는 대기열 줄마다 (a)·(b)를 보고 의심 줄을 <DATA>/hang.tsv(레인·주소·종류·처음 본 초·지문)에 다시 적는다
@@ -160,13 +185,14 @@ func hangLane(q Row, st string, p Row, now time.Time, lim int) Row {
 	if err != nil || !found || t.Name != n || t.PID <= 0 {
 		return row
 	}
-	sh, ok := hangShells(m, t.PID)
+	sh, cmd, ok := hangShells(m, t.PID)
 	switch {
 	case !ok:
 		return row
 	case sh > 0 && kind == "b":
-		row[hgKind-1] = hangBgLive // 배경 셸이 살아 있다 — 기다리는 것이 맞다. 상태 한 장이 이 줄로 「배경 일 기다림」을 센다(hangBgWait)
-		return row
+		// 배경 셸이 살아 있다 — 기다리는 것이 맞다. 상태 한 장이 이 줄로 「배경 일 기다림」을 센다(hangBgWait), 6칸 명령 머리는 끝난 줄 알림(hangBgCmd)
+		row[hgKind-1] = hangBgLive
+		return append(row, hangCmdHead(cmd))
 	case sh > 0:
 		return row // 도구가 도는 중(긴 검증 등) — 생각 중 멈춤이 아니다
 	case kind == "b" && now.Unix()-since < int64(knobInt("hang_shell_grace")):

@@ -34,7 +34,7 @@ func stateMergeHist(terms []hcjson.Terminal, termsOK bool) func(g *opsstate.Merg
 			g.SkipRatio = ptrF(float64(h.Skipped) / float64(h.Lands))
 		}
 		if h.Old > 0 {
-			g.Why = strings.TrimPrefix(g.Why+" · 이력에서 프로젝트 모르는 옛 일지 줄 "+strconv.Itoa(h.Old)+"개 뺌(병합기 기계 "+cmp.Or(dash0(x.M), "모름")+"에 병합기가 여럿)", " · ")
+			g.Why = strings.TrimPrefix(g.Why+" · 이력에서 누구 것인지 모르는 옛 일지 줄 "+strconv.Itoa(h.Old)+"개 뺌(병합기 기계 "+cmp.Or(dash0(x.M), "모름")+" — 후보 커밋 없음·같은 큐·레인 줄 없음)", " · ")
 		}
 	}
 }

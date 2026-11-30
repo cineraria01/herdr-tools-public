@@ -50,7 +50,7 @@ type Item struct {
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
 var laneKinds = map[string]bool{"rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
 	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true,
-	"early-wait": true, "seat-wait": true, "merge-wait": true}
+	"early-wait": true, "seat-wait": true, "merge-wait": true, "lane-bg-left": true}
 
 // Lane: 레인 항목이면 그 레인 이름, 아니면 빈 값
 func (i Item) Lane() string {
@@ -294,6 +294,10 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				it.Next = append([]string{"hc read " + addr}, extra...)
 			}
 			add(it)
+		}
+		if it, ok := bgLeftItem(l, addr, th.Age); ok { // 끝난 줄 터미널이 배경 실행으로 떠 있음(advise_age.go)
+			add(it)
+			continue
 		}
 		switch {
 		case strings.HasPrefix(l.Stage, "작업 중(error"):

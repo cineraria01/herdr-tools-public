@@ -89,13 +89,14 @@ func MergeJournal(lines []string, n int, keep func(lane string) bool) JournalFac
 	type wait struct{ t0, why string }
 	waits := 0
 	wseen := map[wait]bool{}
-	for _, l := range lines {
+	from := LandFrom(lines, n, keep)
+	for i, l := range lines {
 		c := strings.Split(l, "\t")
 		if len(c) < 12 || !keep(c[2]) {
 			continue
 		}
 		switch {
-		case c[9] == "추측 기다림" && strings.Contains(c[11], ", 검증 맡김("):
+		case c[9] == "추측 기다림" && strings.Contains(c[11], ", 검증 맡김(") && i > from:
 			if w := (wait{c[7], c[11]}); !wseen[w] {
 				wseen[w] = true
 				waits++
@@ -124,6 +125,25 @@ func MergeJournal(lines []string, n int, keep func(lane string) bool) JournalFac
 	if len(ls) > 0 {
 		f.VerifyS = ls[len(ls)-1].sec
 	}
-	f.Delegated = min(waits, n)
+	f.Delegated = waits
 	return f
+}
+
+// LandFrom <일지 줄> <N> <keep>: 최근 N번 착지(후보 SHA로 묶음, 「이미 … 에 있음」 뺌 — MergeJournal·hc-merger whySummary와 같은 셈)
+// 바로 앞 착지의 줄 번호 — 그 뒤 줄만 「최근 N번 동안」이다. 착지가 N번 이하면 -1(모두). 맡김·얼림 수를 그 동안만 센다(재감사 병합기
+// 낮음 7 — 「착지 20번·얼림 41」은 일지 전체를 센 것이었다)
+func LandFrom(lines []string, n int, keep func(string) bool) int {
+	var at []int
+	seen := map[string]bool{}
+	for i, l := range lines {
+		c := strings.Split(l, "\t")
+		if len(c) >= 12 && keep(c[2]) && c[9] == "착지" && !seen[c[10]] && !(strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음")) {
+			seen[c[10]] = true
+			at = append(at, i)
+		}
+	}
+	if len(at) <= n {
+		return -1
+	}
+	return at[len(at)-n-1]
 }

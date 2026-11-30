@@ -132,6 +132,73 @@ func TestOvAttrActual(t *testing.T) {
 	}
 }
 
+// 재감사 M3: add의 「비슷한 레인」이 끝난 줄까지 지시문마다 check-attr를 따로 띄우고 기억 파일을 매번 다시 썼다(405개 → 291번·12~25초).
+// 지시문 여럿의 키를 모아 check-attr 한 번·기억 파일 한 번 — 판정(뺀 키)은 하나씩 부른 것과 같다
+func TestOvAttrDupWarnBatch(t *testing.T) {
+	bf := ofSetup(t)
+	oaRepo(t)
+	var ls []ofLane
+	for i := range 12 {
+		ls = append(ls, ofLane{name: "L" + itoa(int64(i)), prio: "normal", brief: bf("L"+itoa(int64(i)), "파일: gen/a.ts, cmd/x.go, notes/f"+itoa(int64(i))+".txt\n")})
+	}
+	ofQueue(t, ls...)
+	nb := bf("new", "파일: gen/a.ts, cmd/x.go, CHANGES.md\n")
+	c, w := ovAttrCalls, ovAttrWrites
+	out := captured(t, func() { dupWarn("new", "app", nb) })
+	if ovAttrCalls-c != 1 || ovAttrWrites-w != 1 {
+		t.Fatalf("지시문 13개: check-attr %d번·기억 파일 %d번 (바람 1·1)", ovAttrCalls-c, ovAttrWrites-w)
+	}
+	if !strings.Contains(out, "비슷한 레인") || !strings.Contains(out, "cmd/x.go") || strings.Contains(out, "gen/a.ts") {
+		t.Errorf("알림은 코드 파일로만(표시된 gen/a.ts는 빠짐): %q", out)
+	}
+	// 같은 판정: 묶어 부른 키 = 하나씩 부른 키
+	ovAttrReset()
+	if got := rowsBar(lkeys("app", nb)); got != "R\tcmd/x.go|" {
+		t.Errorf("하나씩: %q", got)
+	}
+}
+
+// 재감사 L3: check-attr 실패를 기억해 바퀴에 한 번만 띄우고 알림도 프로젝트마다 한 번
+func TestOvAttrCheckFailOnce(t *testing.T) {
+	bf := ecSetup(t)
+	setData(t)
+	oaRepo(t)
+	ovAttrReset()
+	m := ovAttrLoad(strings.TrimSuffix(repoOf("app", LOCAL), "/"))
+	m.sha = "deadbeef" // 없는 판 — check-attr --source 종료 128(0만 40자는 git이 빈 판으로 받는다)
+	c := ovAttrCalls
+	out := captured(t, func() {
+		lkeys("app", bf("a", "파일: gen/a.ts\n"))
+		lkeys("app", bf("b", "파일: CHANGES.md\n"))
+	})
+	if ovAttrCalls-c != 1 {
+		t.Errorf("check-attr 실패 뒤 다시 부름: %d번", ovAttrCalls-c)
+	}
+	if strings.Count(out, "겹침 .gitattributes 못 읽음") != 1 || !strings.Contains(out, "check-attr") {
+		t.Errorf("못 읽음 알림 한 번(까닭 check-attr): %q", out)
+	}
+}
+
+// 재감사 L4: 손잡이 0이면 dry-run 출력도 그 전과 같다(overlap_ignore 뺌 줄도 안 찍음)
+func TestOvAttrOffDryQuiet(t *testing.T) {
+	bf := ecSetup(t)
+	setData(t)
+	oaRepo(t)
+	confLines = append(confLines, "overlap_attr 0", "overlap_ignore app docs/*")
+	od, op := dry, P
+	defer func() { dry, P = od, op }()
+	dry, P = true, "[dry-run] "
+	b := bf("b", "파일: docs/a.md, cmd/x.go\n")
+	out := captured(t, func() {
+		if got := rowsBar(lkeys("app", b)); got != "R\tcmd/x.go|" {
+			t.Errorf("overlap_ignore는 그대로 뺀다: %q", got)
+		}
+	})
+	if strings.Contains(out, "겹침 뺌") {
+		t.Errorf("손잡이 0: 뺌 줄이 없어야: %q", out)
+	}
+}
+
 // dry-run은 뺀 경로와 까닭을 보인다
 func TestOvAttrDryShows(t *testing.T) {
 	bf := ecSetup(t)

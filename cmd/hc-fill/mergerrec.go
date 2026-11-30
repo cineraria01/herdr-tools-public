@@ -69,6 +69,13 @@ func maHist(x maRow) (*mergerstate.Hist, string) {
 	switch {
 	case !ok && x.St == "alive" && x.RecWhy != "":
 		return nil, strings.TrimSuffix(strings.TrimPrefix(x.RecWhy, "모름("), ")")
+	// 살아 있지 않은 줄은 그 줄의 까닭으로(재감사 병합기 낮음 6 — 기계가 안 닿아도 「안 돌거나 …」였다)
+	case !ok && x.St == "unknown":
+		return nil, "병합기 상태 모름(" + cmp.Or(x.Why, "까닭 모름") + ")"
+	case !ok && x.St == "gone":
+		return nil, "병합기가 안 돎(" + cmp.Or(dash0(x.M), "모름") + ")"
+	case !ok && x.St == "alive":
+		return nil, "병합기 기록 없음 — run 바퀴가 아직 안 읽음"
 	case !ok:
 		return nil, "병합기 기록 없음 — 병합기가 안 돌거나 run 바퀴가 아직 안 읽음"
 	case r.Hist == nil:

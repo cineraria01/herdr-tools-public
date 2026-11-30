@@ -134,7 +134,7 @@ func editCmd(args []string) {
 		bf := ""
 		if brief != "" {
 			if st != "wait" {
-				die("%s: 이미 떴다(%s) — 떠 있는 레인의 지시문은 바꾸지 않는다(그 레인에 hc send)", name, st)
+				die("%s: 이미 떴다(%s) — 떠 있는 레인의 지시문은 바꾸지 않는다. 덧말은 hc-fill note %s <글|파일>", name, st, name)
 			}
 			if len(thenNames(r.F(qBrief))) > 0 {
 				die("%s: 지시문에 「## 이어서:」(--then으로 붙인 일)가 있다 — 바꾸면 그 일을 잃는다. 새 지시문에 그 절까지 넣어 rm --force 뒤 다시 add", name)

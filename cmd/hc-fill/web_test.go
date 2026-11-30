@@ -190,7 +190,8 @@ func TestWebPage(t *testing.T) {
 		t.Fatalf("문턱을 박아 넣고 막을 기계는 안 실음: %d %q", rr.Code, body[:200])
 	}
 	for _, want := range []string{`prefers-color-scheme: dark`, `[data-theme="dark"]`, `name="viewport"`, `width=device-width`, `"모름"`, `overflow-x: hidden`,
-		`fetch("/api/state"`, "연결 끊김 · 마지막 갱신", "전에 잼"} {
+		`fetch("/api/state"`, "연결 끊김 · 마지막 갱신", "전에 잼",
+		"S.queue.waits", `title="이 까닭으로 ${dur(s)}째"`, "qw.slice(0, QW_MAX)", "… 외 ${qw.length - QW_MAX}줄"} { // 대기 줄마다 까닭 나이(재감사 운영 1-사 — 웹이 queue.waits를 안 읽었다)
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
 		}

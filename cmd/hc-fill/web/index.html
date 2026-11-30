@@ -268,6 +268,7 @@ const C = /*WEBCONF*/null || { ssd_crit_pct: 10, ssd_crit_gb: 25, ssd_warn_pct: 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const has = (v) => v !== null && v !== undefined;
+const QW_MAX = 8; // 대기 줄 나이 목록 상한 — 넘으면 「… 외 k줄」(진행 중 레인이 밀리지 않게)
 const dur = (s) => { if (!has(s)) return "모름"; s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60);
   if (s < 60) return s + "초"; if (m < 60) return m + "분"; if (m < 1440) return Math.floor(m/60) + "시간 " + (m%60) + "분";
   return Math.floor(m/1440) + "일 " + Math.floor((m%1440)/60) + "시간"; };
@@ -496,7 +497,12 @@ function render() {
   $("#stages").innerHTML = ["wait","work","audit","merge","done"].map((k) => `<button class="st ${k}" data-k="${k}" aria-pressed="${V.stage === k}"><b>${n(k)}</b><span>${KIND[k]}</span></button>`).join("");
   $("#flowNote").textContent = V.stage ? KIND[V.stage] + "만 보는 중" : "진행 중 " + flow.length;
   const o = S.queue && S.queue.oldest;
-  const qLine = qWait && (!V.stage || V.stage === "wait") ? `<div class="ln"><span class="a"><span class="wn">대기열에 ${qWait}줄 기다림</span></span><span class="b"><span class="kd">대기</span>${o ? "가장 오래 " + esc(o.lane) + " · " + esc(o.why) : "아직 안 띄움"}</span><span class="el">${o ? dur(o.age_s) : ""}</span></div>` : "";
+  // 대기 줄마다 「이 까닭으로 n분째」(state queue.waits — 선행 대기는 손댈 것에 안 내고 여기 나이만, docs/ops/advise.md). 까닭 글은 넘치면 잘림
+  const qw = (S.queue && S.queue.waits) || [];
+  const qLine = qWait && (!V.stage || V.stage === "wait") ? `<div class="ln"><span class="a"><span class="wn">대기열에 ${qWait}줄 기다림</span></span><span class="b"><span class="kd">대기</span>${o ? "가장 오래 " + esc(o.lane) + " · " + esc(o.why) : "아직 안 띄움"}</span><span class="el">${o ? dur(o.age_s) : ""}</span></div>`
+    + qw.slice(0, QW_MAX).map((w) => { const s = has(w.why_s) ? w.why_s : w.age_s;
+      return `<div class="ln qw"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b" title="${esc(w.why)}"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${dur(s)}째">${dur(s)}째</span></div>`; }).join("")
+    + (qw.length > QW_MAX ? `<div class="ln qw"><span class="b">… 외 ${qw.length - QW_MAX}줄 (hc-fill state)</span></div>` : "") : "";
   if (V.stage === "done") {
     $("#lanes").innerHTML = (D.length ? D.map((d) => `<div class="ln"><span class="a"><span class="wn">${esc(d.lane)}</span><span class="pj">${esc(d.project || "")}</span></span><span class="b">main에 착지</span><span class="el">${hm(new Date(d.at))}</span></div>`).join("") : `<p class="empty">오늘 착지한 레인이 없습니다.</p>`)
       + `<button class="morebtn" data-k="">진행 중인 레인 모두 보기</button>`;

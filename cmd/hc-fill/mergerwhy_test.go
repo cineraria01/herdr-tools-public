@@ -28,7 +28,7 @@ func TestMergerWhyRemote(t *testing.T) {
 	var rc int
 	out := captured(t, func() { rc = mergerWhy(5) })
 	want := []string{
-		"병합기 app m2: 최근 착지 3번: 검증 건너뜀 1 · 직접 검증 2 · 일지 마지막 줄 2m 전 · 프로젝트 모르는 옛 일지 줄 2개 뺌(그 기계에 병합기가 여럿)",
+		"병합기 app m2: 최근 착지 3번: 검증 건너뜀 1 · 직접 검증 2 · 일지 마지막 줄 2m 전 · 누구 것인지 모르는 옛 일지 줄 2개 뺌(후보 커밋 없음·같은 큐·레인 줄 없음)",
 		"병합기 web m2: 모름(그 기계 hc-merger가 옛 판 — 일지 요약 없음)",
 		"병합기 solo m3: " + maOldMerger,
 	}

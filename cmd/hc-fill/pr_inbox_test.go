@@ -26,7 +26,7 @@ func (k *prT) pinRow(name, aud string) {
 	if _, err := f.WriteString(strings.Join(q, "\t") + "\n"); err != nil {
 		k.t.Fatal(err)
 	}
-	if err := os.MkdirAll(k.dir+"/app.wt/"+name, 0o755); err != nil {
+	if err := prWt(k.dir + "/app.wt/" + name); err != nil {
 		k.t.Fatal(err)
 	}
 }
@@ -109,7 +109,7 @@ func TestPRInboxSubmitNoAuditText(t *testing.T) {
 func TestPRInboxSubmitRefOnly(t *testing.T) {
 	k := prSetup(t, "pr app")
 	k.pinRow("w2", "-")
-	if err := os.Remove(k.dir + "/app.wt/w2"); err != nil {
+	if err := os.Remove(k.dir + "/app.wt/w2/.git"); err != nil { // 정리된 작업 트리 — .git 없는 빈 폴더만 남음(2026-12-01 운영)
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(k.dir+"/app", 0o755); err != nil {
@@ -124,7 +124,7 @@ func TestPRInboxSubmitRefOnly(t *testing.T) {
 	// 제출이 아닌 보고는 그대로 — 작업 트리가 없으면 건너뜀
 	k2 := prSetup(t, "pr app")
 	k2.pinRow("w4", "-")
-	if err := os.Remove(k2.dir + "/app.wt/w4"); err != nil {
+	if err := os.Remove(k2.dir + "/app.wt/w4/.git"); err != nil { // .git 없는 빈 폴더 — 원격 알림 없이 건너뜀(거짓 막힘이던 장면)
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(k2.dir+"/app", 0o755); err != nil {
@@ -132,8 +132,8 @@ func TestPRInboxSubmitRefOnly(t *testing.T) {
 	}
 	k2.ev("2026-11-24T01:05:00Z", "here", "w4", "중간", prSHA1, "구현·커밋")
 	prTick()
-	if k2.n("gh ") != 0 {
-		t.Fatalf("작업 트리 없는 중간 보고:\n%s", k2.logged())
+	if k2.n("gh ") != 0 || k2.n("--name hc-fill-pr") != 0 {
+		t.Fatalf("작업 트리 없는 중간 보고(PR도 막힘 알림도 없어야):\n%s", k2.logged())
 	}
 }
 

@@ -110,6 +110,7 @@ var Defs = []Def{
 	{Name: "age_blocked2", Tool: "hc-fill", Default: "90", Min: 0, Max: 10080, Unit: "분", Desc: "막힘(지휘 판단 기다림)을 받고도 이만큼 안 풀리면 주인에게 다시(0이면 끔)"},
 	{Name: "age_blocked3", Tool: "hc-fill", Default: "240", Min: 0, Max: 10080, Unit: "분", Desc: "막힘이 이만큼 안 풀리면 주인 + 프로젝트 대표·상황판 맨 위(0이면 끔)"},
 	{Name: "age_done", Tool: "hc-fill", Default: "10", Min: 0, Max: 1440, Unit: "분", Desc: "끝났는데 보고 없는 레인: 대기열이 먼저 nudge 한 번, 그 뒤 이만큼 그대로면 주인에게(0이면 끔 — 지금처럼 바로 주인)"},
+	{Name: "age_bg_left", Tool: "hc-fill", Default: "60", Min: 0, Max: 10080, Unit: "분", Desc: "끝난 레인(착지·반송 끝·정리됨) 터미널이 배경 실행 때문에 끝난 뒤 이만큼 떠 있으면 주인에게 한 번 — 닫지는 않는다(0이면 끔)"},
 	{Name: "advise_every", Tool: "hc-fill", Default: "5", Min: 0, Max: 1440, Unit: "분", Desc: "바퀴가 손댈 것을 다시 보는 간격 — 새 항목이면 사건 hc-fill-advise 한 번(0이면 사건 끔 — 켜 둔 운영 에이전트는 0이면 바퀴마다 본다)"},
 	{Name: "advise_flap", Tool: "hc-fill", Default: "60", Min: 0, Max: 1440, Unit: "분", Desc: "알린 손댈 것이 사라졌다 이만큼 안에 다시 생기면 새 항목이 아님 — 사건·운영 에이전트를 다시 안 냄(0이면 끔 — 사라지면 바로 잊는다)"},
 	{Name: "advise_claim", Tool: "hc-fill", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "손댈 것 대상에 이만큼 안의 다른 지휘 조치(일지)가 있으면 항목에 「조치함」, knob set이 다른 지휘가 이만큼 안에 정한 값을 덮으면 한 줄 알림(0이면 끔)"},

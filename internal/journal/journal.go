@@ -71,10 +71,15 @@ func Path() (string, error) {
 	return filepath.Join(base, "herdr-tools", "journal.jsonl"), nil
 }
 
-// Who: 부른 쪽 — 에이전트 터미널이면 그 주소, 아니면 「사람」(계정 이름은 적지 않는다)
+// ByEnv: 터미널 밖에서 도구를 부르는 쪽이 넘기는 「누가」(hc-fill 착지 뒤 명령 — 없으면 「사람」으로 적혔다, 재감사 L-2)
+const ByEnv = "HERDR_TOOLS_BY"
+
+// Who: 부른 쪽 — ByEnv가 있으면 그것, 에이전트 터미널이면 그 주소, 아니면 「사람」(계정 이름은 적지 않는다)
 func Who() string {
-	if id := strings.TrimSpace(os.Getenv("HC_TERMINAL_ID")); id != "" {
-		return events.Bcut(128, events.Flat(id))
+	for _, k := range []string{ByEnv, "HC_TERMINAL_ID"} {
+		if id := strings.TrimSpace(os.Getenv(k)); id != "" {
+			return events.Bcut(128, events.Flat(id))
+		}
 	}
 	return "사람"
 }

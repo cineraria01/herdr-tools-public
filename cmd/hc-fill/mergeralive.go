@@ -52,7 +52,7 @@ func maPos(x maRow, ok bool, lane string) (pos int, known, bySub bool) {
 
 // mqOrder <원격 줄(제출 초 순)> <병합기 살아 있음 줄>: 줄 차례 한 곳(state·status). 병합기 기록(살아 있고 판이 맞음)이 있으면 그 queue(우선
 // 반영) 차례로 — 다만 줄에 있나는 원격 큐가 사실이라 기록에만 있는 레인(그 뒤 착지)은 빼고 기록에 없는 제출(그 뒤 제출)은 뒤에 제출 순.
-// 기록이 없으면 원격 그대로(bySub)
+// 기록이 없으면 원격 그대로. bySub = 기록이 없거나 기록 차례에 없는 제출이 있다(그만큼 제출 순 짐작)
 func mqOrder(lanes []string, x maRow) (o []string, bySub bool) {
 	r, ok := maRecOf(x)
 	if !ok {
@@ -63,7 +63,10 @@ func mqOrder(lanes []string, x maRow) (o []string, bySub bool) {
 			o = append(o, l)
 		}
 	}
-	return o, false
+	for _, l := range lanes { // 기록 차례에 없는 제출이 있으면(비었거나 낡음) 차례 일부가 제출 순 짐작(재감사 병합기 낮음 5)
+		bySub = bySub || !slices.Contains(r.Queue, l)
+	}
+	return o, bySub
 }
 
 func maFile() string { return DATA + "/merger-alive.tsv" }

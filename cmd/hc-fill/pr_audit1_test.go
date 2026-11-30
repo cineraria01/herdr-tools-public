@@ -18,7 +18,7 @@ func TestPRSlowGhStopsRound(t *testing.T) {
 	for i, n := range []string{"w1", "w2", "w3", "w4"} {
 		if n != "w1" {
 			k.row(n)
-			if err := os.MkdirAll(k.dir+"/app.wt/"+n, 0o755); err != nil {
+			if err := prWt(k.dir + "/app.wt/" + n); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -75,7 +75,7 @@ func TestPRRelandLongName(t *testing.T) {
 	short := "w1x-reland" // 원래 이름에서 꼬리를 떼도 w1이 아님(줄인 이름 흉내)
 	wr(t, DATA+"/reland.tsv", "#since\t2026-11-24T00:00:00Z\n1-w1\tw1\tmain\t넣음\t"+short+"\t2026-11-24T02:00:00Z\tc/coord\t알림\n")
 	k.row(short)
-	if err := os.MkdirAll(k.dir+"/app.wt/"+short, 0o755); err != nil {
+	if err := prWt(k.dir + "/app.wt/" + short); err != nil {
 		t.Fatal(err)
 	}
 	k.ev("2026-11-24T03:00:00Z", "here", short, "완료", prSHA2, "다시 맞춤")

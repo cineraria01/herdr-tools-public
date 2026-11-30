@@ -84,7 +84,7 @@ func TestStateMergeHistUnknown(t *testing.T) {
 		t.Errorf("일지 못 읽음: %+v", g)
 	}
 	maAliveRec(t, "w", `{"n":20,"why":"최근 착지 0번","old":3}`)
-	if g := stateCollect(time.Now()).Merge[0]; g.Lands == nil || *g.Lands != 0 || !strings.Contains(g.Why, "옛 일지 줄 3개 뺌(병합기 기계 w에 병합기가 여럿)") {
+	if g := stateCollect(time.Now()).Merge[0]; g.Lands == nil || *g.Lands != 0 || !strings.Contains(g.Why, "옛 일지 줄 3개 뺌(병합기 기계 w — 후보 커밋 없음·같은 큐·레인 줄 없음)") {
 		t.Errorf("옛 줄 뺌: %+v", g)
 	}
 }

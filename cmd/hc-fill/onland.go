@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/atomic"
+	"herdr-tools/internal/journal"
 	"herdr-tools/internal/lockx"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/tri"
@@ -380,7 +381,9 @@ func onlandOnce(name string, rs []Row) {
 			c := exec.Command("sh", "-c", cmdline)
 			c.Dir = repo
 			c.Stdout, c.Stderr = out, out
-			c.Env = append(os.Environ(), "HC_ONLAND_NAME="+name, "HC_ONLAND_LANES="+strings.Join(lanes, ","), "HC_ONLAND_SHA="+sha)
+			c.Env = append(os.Environ(), "HC_ONLAND_NAME="+name, "HC_ONLAND_LANES="+strings.Join(lanes, ","), "HC_ONLAND_SHA="+sha,
+				// 누가 — 일지·herdr-sync 배포 기록의 부른 곳(빈칸 없이 한 낱말: 배포 기록 칸이 빈칸 나눔)
+				journal.ByEnv+"=hc-fill:착지뒤:"+name, "HERDR_SYNC_BY=hc-fill:착지뒤:"+name)
 			rc = proc.WaitMax(c, onlandDir()+"/"+name+".child", onlandMax) // 명령 무리를 자식 기록에(다음 실행기가 본다)
 			fmt.Fprintf(out, "--- 종료 %d\n", rc)
 			if tries = try; rc != 75 || !time.Now().Add(onlandRetryPoll).Before(end) {

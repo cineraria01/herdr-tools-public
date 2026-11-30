@@ -212,4 +212,15 @@ func TestMergeJournal(t *testing.T) {
 	if e := MergeJournal(nil, 20, func(string) bool { return true }); e.VerifyS != nil || e.Lands != 0 {
 		t.Errorf("빈 일지: %+v", e)
 	}
+	// 맡김은 최근 N번 착지 동안(그 앞 착지 뒤부터)만(재감사 병합기 낮음 7 — 맡김 줄 마지막 N개를 셌다): N=1이면 c1 뒤의 맡김 둘만
+	w := func(at string) string {
+		return row(at, "w"+at[11:13], at, at, "추측 기다림", "-", "추측 검증 기다림, 검증 맡김(v) — "+at)
+	}
+	ls2 := []string{w("2026-11-24T08:00:00Z"), w("2026-11-24T08:30:00Z"), ls[0], w("2026-11-24T10:10:00Z"), ls[1], w("2026-11-24T10:50:00Z")}
+	if f := MergeJournal(ls2, 1, func(string) bool { return true }); f.Lands != 1 || f.Delegated != 2 {
+		t.Errorf("N=1 맡김: %+v", f)
+	}
+	if f := MergeJournal(ls2, 2, func(string) bool { return true }); f.Lands != 2 || f.Delegated != 4 {
+		t.Errorf("N=2(착지 다 듦) 맡김: %+v", f)
+	}
 }

@@ -16,6 +16,23 @@ type AgeTh struct {
 	Merge1, Merge2     int // 병합 줄 제출 뒤 착지까지(가장 오래된 제출, age_merge1·age_merge2)
 	Blocked2, Blocked3 int // 막힘(지휘 판단 기다림)을 받고도 안 풀림 — 주인에게 다시(age_blocked2), 프로젝트 대표(age_blocked3)
 	Done               int // 끝났는데 보고 없음 — 대기열이 깨운 뒤 이만큼 그대로면 주인(age_done). 0이면 지금처럼 바로 주인
+	BgLeft             int // 끝난 레인 터미널이 배경 실행으로 떠 있음 — 끝난 뒤 이만큼이면 주인에게 한 번(age_bg_left). 0이면 끔
+}
+
+// bgLeftItem <레인> <주소> <문턱>: 끝난 줄(착지·반송 끝·정리됨 — Ended)의 터미널이 살아 있는 배경 실행 때문에 안 닫히고 문턱을 넘음 —
+// 주인에게 한 줄(재감사 실물 M-1: 배경 bfs 하나가 12시간 레인 자리를 쥐었는데 알림이 없었다). 닫지는 않는다 — hc-sweep은 배경 실행이
+// 남은 터미널을 안 닫고, 그 규칙을 바꾸는 것은 사용자 결정이다
+func bgLeftItem(l Lane, addr string, a AgeTh) (Item, bool) {
+	if a.BgLeft <= 0 || !l.Open || l.BgCmd == "" || !Ended(l) || ageStage(l.StageAgeS, a.BgLeft) == 0 {
+		return Item{}, false
+	}
+	it := Item{Key: "lane-bg-left:" + l.Name, Kind: "lane-bg-left", What: "끝난 레인 터미널이 " + age(l.StageAgeS) + "째 떠 있음: " + l.Name,
+		Evidence: fmt.Sprintf("%s · 배경 실행 %s · 기계 %s", l.Stage, l.BgCmd, or(l.Machine, "-")),
+		Cost:     "그 터미널이 레인 자리를 쥔다(hc-sweep은 배경 실행이 남은 터미널을 안 닫는다) — 남은 일이 없으면 닫는다", Sure: SureHuman, Project: l.Project}
+	if addr != "" {
+		it.Next = []string{"hc read " + addr, "hc kill " + addr}
+	}
+	return it, true
 }
 
 // QueueAct: 대기열이 스스로 처리하는 항목 — 끝났는데 보고 없음 1단계(hc-fill이 nudge 한 번, 지휘·운영 에이전트에 안 감)

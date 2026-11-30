@@ -35,12 +35,14 @@
     모든 지시문이 규칙으로 적는 문서(`CLAUDE.md`·`AGENTS.md`·`CONTRACT.md` — 목록은 `overlap2.go`의 `ruleDocs` 한 곳)는 언급으로 세지 않는다(예약·실제 변경은 그대로 — 2026-11-25 ht-add-sibling-notice, 「언급 (CONTRACT.md)」 잡음만 났다).
     local 저장소에 폴더면 그 아래 경로와 겹친다.
     **빼는 것**(예약·언급·[실제 변경](overlap-actual.md)이 같은 거름 `ovDropped` 하나 — `overlap_attr.go`): 설정 `overlap_ignore <프로젝트> <glob>…`(예: 문서 조각 폴더·줄이 안 겹치는 자주 바뀌는 파일), 그리고 그 프로젝트 저장소의 `.gitattributes`가 **합칠 수 있다고 적은 경로** — `merge=union`·`merge=ours`·`linguist-generated`(값 `true`도) (ht-overlap-attr, 2026-11-30 사용자 「알림 + 겹침 줄이기 (추천)」 — 「합칠 수 있는 것은 잠그지 않는다」: Perforce는 머지 안 되는 파일만 배타 잠금, git은 병합 드라이버를 저장소에 적고, 병합 줄은 파일을 잠그지 않고 합쳐서 시험한다).
-    - 정본은 저장소 안 `.gitattributes` 한 곳이다. 저장소마다 더 뺄 자리는 그 저장소가 거기에 한 줄로 적는다(예: `docs/changelog.md merge=union`, `gen/** merge=ours`). 지휘 맥 설정 `overlap_ignore`는 그대로 쓴다.
+    - 정본은 저장소 안 `.gitattributes`다. 저장소마다 더 뺄 자리는 그 저장소가 거기에 한 줄로 적는다(예: `docs/changelog.md merge=union`, `gen/** merge=ours`). 지휘 맥 설정 `overlap_ignore`는 그대로 쓴다.
+      - 사실 한 가지: `check-attr`는 `--source`로 읽어도 대기열 기계 그 클론의 `.git/info/attributes`(와 git 전역 `core.attributesFile`)를 함께 먹는다 — 그 파일에 적힌 표시도 뺀다. 클론마다 다를 수 있으니 그 자리에 표시를 두지 않는다.
+      - `linguist-generated`는 GitHub 표시일 뿐 git 병합에는 뜻이 없다 — 그것만 적힌 파일은 겹침에서 빠져도 착지 때 줄이 부딪치면 충돌한다(손으로 고치지 않는 생성 파일에만 적는다, 함께 고칠 일이 있으면 `merge=ours`·`merge=union`까지).
     - 읽는 판: 대기열 기계의 그 프로젝트 저장소(설정 `repo <프로젝트> <이 기계>`)의 기본 가지(`origin/HEAD`, 원격이 없으면 `main`·`master`) — 작업 트리의 고친 `.gitattributes`가 아니다. 판정은 `git check-attr --source <기본 가지 커밋>`에 맡겨 glob·`dir/**`·부정 꼴(`-merge`·`!merge`·`=false`)·중첩 `.gitattributes`의 뜻이 git과 같다.
     - 폴더 키(`파일: gen/` — 끝 `/`)는 그 아래가 모두 합칠 수 있는지 몰라 빼지 않는다. 경로 키만 뺀다.
-    - 결과는 `<DATA>/overlap-attr.tsv`(저장소 · 기본 가지 커밋 · 경로 · 까닭)에 두고, 기본 가지 커밋이 바뀐 때와 처음 보는 경로만 `git check-attr`을 다시 부른다(바퀴마다 프로젝트당 `git rev-parse` 한 번).
-    - 못 읽으면(저장소 없음·기본 가지 모름·`check-attr` 실패) **빼지 않는다**(모름은 「겹쳐도 됨」이 아니다) — 바퀴에 프로젝트마다 한 번 `겹침 .gitattributes 못 읽음 <프로젝트>: <까닭> — 빼지 않음`. 기본 가지에 `.gitattributes`가 없으면 뺄 것이 없을 뿐이다.
-    - 뺀 경로는 겹침 대기·경고 글, `overlap.tsv`, `hc-fill add`의 「비슷한 레인」 알림에서 안 센다. `hc-fill run --dry-run`은 뺀 경로마다 `[dry-run] 겹침 뺌 <프로젝트>: <경로> (.gitattributes merge=ours)`(설정이면 `(설정 overlap_ignore)`)를 한 번 찍는다.
+    - 결과는 `<DATA>/overlap-attr.tsv`(저장소 · 기본 가지 커밋 · 경로 · 까닭)에 두고, 기본 가지 커밋이 바뀐 때와 처음 보는 경로만 `git check-attr`을 다시 부른다(바퀴마다 프로젝트당 `git rev-parse` 한 번). `hc-fill add`의 「비슷한 레인」은 대기열 지시문 모두의 키를 모아 `check-attr` 한 번·기억 파일 쓰기 한 번(재감사 M3 — 지시문마다 따로 불러 기본 가지가 움직인 뒤 첫 add가 12~25초였다. 지시문 405개 잼 10.3초 → 0.1초).
+    - 못 읽으면(저장소 없음·기본 가지 모름·`check-attr` 실패) **빼지 않는다**(모름은 「겹쳐도 됨」이 아니다) — 바퀴에 프로젝트마다 한 번 `겹침 .gitattributes 못 읽음 <프로젝트>: <까닭> — 빼지 않음`(`check-attr` 실패도 기억해 그 바퀴에 다시 부르지 않는다). 기본 가지에 `.gitattributes`가 없으면 뺄 것이 없을 뿐이다.
+    - 뺀 경로는 겹침 대기·경고 글, `overlap.tsv`, `hc-fill add`의 「비슷한 레인」 알림에서 안 센다. `hc-fill run --dry-run`은 (손잡이 `overlap_attr`가 켜져 있을 때) 뺀 경로마다 `[dry-run] 겹침 뺌 <프로젝트>: <경로> (.gitattributes merge=ours)`(설정이면 `(설정 overlap_ignore)`)를 한 번 찍는다.
     - 되돌리기: 손잡이 `overlap_attr 0`(기본 1, `hc-fill knob set overlap_attr 0`)이면 `.gitattributes`를 안 읽는다 — 그 전과 같은 판정·출력.
     - 차례 규칙(누가 먼저 뜨나)과 `--overlap-ok`의 뜻은 그대로다. 위험: 같은 줄을 둘이 고치면 착지 때 충돌할 수 있다 — `merge=union`은 git이 양쪽 줄을 살리고, `merge=ours`는 착지 때 다시 만드는 생성 파일에만 적는다.
   - 설정 `overlap`: `warn` — 띄우고 `겹침 경고 <레인>: <앞 레인> 예약|언급 (<키 둘까지>)` 한 줄을 찍고 `~/.local/share/hc-fill/overlap-warn.log`(시각 · 레인 · 앞 레인 · 예약|언급 · 키)에 쌓는다.

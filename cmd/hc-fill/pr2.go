@@ -18,9 +18,10 @@ import (
 // sPrSrc <작업 트리> <sha> <머리 레인> <레인>: 레인 기계에서 커밋을 숨은 참조 refs/herdr/pr-src/<머리 레인>로 올리고(그 기계의 git 로그인 —
 // 토큰을 워커 기계로 보내지 않는다) 원격 주소를 찍는다. 머리 가지 pr/<레인>은 대기열 기계가 gh로 만든다(PR 작성자 인증).
 // 머리 레인이 레인과 다르면(원래 PR을 이어 씀) 짝 참조 refs/herdr/pr-of/<레인>/<머리 레인>도 — 병합기가 그 레인의 머리 가지를 찾는 길.
-// 제출 보고($4 sub — 커밋이 이미 제출 참조로 원격에 있다, pr-inbox-lanes)는 작업 트리가 정리됐으면 저장소 폴더($5)에서 원격만 읽고, 올리기 실패도 넘긴다
+// 제출 보고($4 sub — 커밋이 이미 제출 참조로 원격에 있다, pr-inbox-lanes)는 작업 트리가 정리됐으면 저장소 폴더($5)에서 원격만 읽고, 올리기 실패도 넘긴다.
+// 폴더가 있어도 .git이 없으면 정리된 작업 트리다(빈 껍데기가 남는다 — 거기서 원격을 읽으면 거짓 「원격 없음」, 2026-12-01)
 const sPrSrc = `s=$4 r=$5; case $r in "~/"*) r=$HOME/${r#"~/"} ;; esac
-cd "$d" 2>/dev/null || { [ "$s" = sub ] && cd "$r" 2>/dev/null; } || { echo "PRX cd"; exit 0; }
+{ cd "$d" 2>/dev/null && [ -e .git ]; } || { [ "$s" = sub ] && cd "$r" 2>/dev/null; } || { echo "PRX cd"; exit 0; }
 u=$(git remote get-url origin 2>/dev/null) || { echo "PRX noremote"; exit 0; }
 printf 'URL %s\n' "$u"
 git push -q origin "+$1:refs/herdr/pr-src/$2" >/dev/null 2>&1 || [ "$s" = sub ] || { echo "PRX push"; exit 0; }
@@ -190,7 +191,11 @@ func (r *prRun) pushSrc(n, p, m string, ev events.Event, key, t string) (ghpr.Re
 		r.sent[key] = "sent"
 		return repo, false
 	case why == "noremote" || (why == "" && !ok):
-		prAlert("remote:"+p, "PR 거울: "+p+" 원격 주소에서 GitHub 저장소를 못 읽었다 — 그 프로젝트는 PR을 열지 않는다")
+		what := "origin 원격 주소가 없다"
+		if why == "" {
+			what = "origin 원격 주소 " + url + "이 GitHub 꼴이 아니다"
+		}
+		prAlert("remote:"+p, fmt.Sprintf("PR 거울: 레인 %s(기계 %s, %s)의 %s — 이 레인 PR은 건너뜀", n, m, p, what))
 		r.sent[key] = "sent"
 		return repo, false
 	case why != "":

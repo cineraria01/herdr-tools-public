@@ -93,9 +93,19 @@ func TestStateMainHist(t *testing.T) {
 	}
 	a, amj := mk()
 	b, bmj := mk()
+	if out, err := exec.Command("git", "-C", a, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "c").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v %s", err, out)
+	}
+	aSha, err := exec.Command("git", "-C", a, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().Add(-time.Hour)
 	ls := []string{
-		hjl(now.Add(-50*time.Minute), "old1", "착지", "c0", "병합기 착지", "", 60), // 옛 12칸
+		// 옛 12칸(재감사 병합기 낮음 1·2): 후보가 a 클론에 있음 → a 것 · 어느 클론에도 없음 → 남의 저장소(안 셈) · SHA 없고 내 큐·레인도 없음 → 모름
+		hjl(now.Add(-50*time.Minute), "old1", "착지", strings.TrimSpace(string(aSha)), "병합기 착지", "", 60),
+		hjl(now.Add(-48*time.Minute), "old2", "착지", strings.Repeat("f", 40), "병합기 착지", "", 60),
+		hjl(now.Add(-46*time.Minute), "old3", "돌려보냄", "-", "반송", "", 0),
 		hjl(now.Add(-40*time.Minute), "a1", "착지", "c1", "병합기 착지, 미리 검증한 판 그대로 착지(검증 통과 abcd1234 · w)", amj, 120),
 		hjl(now.Add(-30*time.Minute), "b1", "착지", "c2", "병합기 착지, 직접 검증(추측 없음)", bmj, 600),
 		hjl(now.Add(-20*time.Minute), "a2", "착지", "c3", "병합기 착지, 직접 검증(추측 없음)", amj, 300),
@@ -107,15 +117,16 @@ func TestStateMainHist(t *testing.T) {
 	t.Setenv("HC_MERGER_ALONE", "")
 	t.Setenv("HC_MERGER_HIST_N", "")
 	h := stateOut(t, a).Hist
-	if h == nil || h.N != 20 || h.Lands != 2 || h.Skipped != 1 || h.Delegated != 1 || h.Old != 1 || h.VerifyS == nil || *h.VerifyS != 300 ||
-		len(h.Runs) != 2 || h.Last != now.Add(-10*time.Minute).Unix() || !strings.HasPrefix(h.Why, "최근 착지 2번: 미리 검증 그대로 1 · 직접 검증 1(추측 없음 1)") {
+	if h == nil || h.N != 20 || h.Lands != 3 || h.Skipped != 1 || h.Delegated != 1 || h.Old != 1 || h.VerifyS == nil || *h.VerifyS != 300 ||
+		len(h.Runs) != 3 || h.Last != now.Add(-10*time.Minute).Unix() || !strings.HasPrefix(h.Why, "최근 착지 3번: 미리 검증 그대로 1 · 직접 검증 1(추측 없음 1)") {
 		t.Fatalf("병합기 a 요약: %+v", h)
 	}
-	if hb := stateOut(t, b).Hist; hb == nil || hb.Lands != 1 || hb.Skipped != 0 || !strings.HasPrefix(hb.Why, "최근 착지 1번") {
-		t.Fatalf("병합기 b 요약: %+v", hb)
+	if hb := stateOut(t, b).Hist; hb == nil || hb.Lands != 1 || hb.Skipped != 0 || hb.Old != 1 || !strings.HasPrefix(hb.Why, "최근 착지 1번") {
+		t.Fatalf("병합기 b 요약(남의 옛 착지 안 셈): %+v", hb)
 	}
-	t.Setenv("HC_MERGER_ALONE", "1") // 이 기계 병합기가 a 하나 — 옛 줄도 a 것
-	if h := stateOut(t, a).Hist; h.Lands != 3 || h.Old != 0 {
+	// 이 기계 병합기가 a 하나 — 착지는 클론으로 가른 그대로, 클론에 없는 SHA 줄 old2는 gc된 제 것일 수 있어 모름에 더 센다(감사 atpbzlx 낮음 3)
+	t.Setenv("HC_MERGER_ALONE", "1")
+	if h := stateOut(t, a).Hist; h.Lands != 3 || h.Old != 2 {
 		t.Fatalf("하나일 때: %+v", h)
 	}
 	t.Setenv("HC_MERGER_HIST_N", "1")
@@ -130,5 +141,28 @@ func TestStateMainHist(t *testing.T) {
 	os.Mkdir(gEvdir+"/merger-journal.tsv", 0o777)
 	if h := stateOut(t, a).Hist; !strings.Contains(h.Err, "병합기 일지 못 읽음") {
 		t.Fatalf("못 읽음: %+v", h)
+	}
+}
+
+// 재감사 병합기 낮음 7: 「최근 착지 N번」 옆의 얼림·맡김 수는 그 N번 동안만 — 일지 전체를 셌다(실제 일지 「착지 20번·얼림 41」)
+func TestWhySummaryWindow(t *testing.T) {
+	now := time.Now()
+	ev := func(m int, lane, res, cand, why string) string {
+		return hjl(now.Add(time.Duration(m)*time.Minute), lane, res, cand, why, "", 60)
+	}
+	ls := []string{
+		ev(1, "f1", jFreeze, "-", "얼림 1"), ev(2, "f2", jFreeze, "-", "얼림 2"),
+		ev(3, "w1", jSpecWait, "-", "추측 검증 기다림, 검증 맡김(v) — 1"),
+		ev(4, "a", "착지", strings.Repeat("a", 40), "병합기 착지, 직접 검증(추측 없음)"),
+		ev(5, "f3", jFreeze, "-", "얼림 3"),
+		ev(6, "w2", jSpecWait, "-", "추측 검증 기다림, 검증 맡김(v) — 2"),
+		ev(7, "b", "착지", strings.Repeat("b", 40), "병합기 착지, 직접 검증(추측 없음)"),
+		ev(8, "w3", jSpecWait, "-", "추측 검증 기다림, 검증 맡김(v) — 3"),
+	}
+	if got := whySummary(ls, 1); !strings.Contains(got, "검증 맡김 2번") || !strings.HasSuffix(got, " · 얼림 1") {
+		t.Errorf("N=1 — 앞 착지(a) 뒤만: %q", got)
+	}
+	if got := whySummary(ls, 2); !strings.Contains(got, "검증 맡김 3번") || !strings.HasSuffix(got, " · 얼림 3") {
+		t.Errorf("N=2 — 착지 다 듦, 모두: %q", got)
 	}
 }

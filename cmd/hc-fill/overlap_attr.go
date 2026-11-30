@@ -26,12 +26,35 @@ var (
 	ovAttrCalls int                        // git check-attr 부른 수(시험)
 )
 
+var ovAttrWrites int // 기억 파일 쓴 수(시험)
+
 func ovAttrReset() { ovAttrs, ovAttrSaid = map[string]*ovAttrMemo{}, map[string]bool{} }
+
+// rowKeys: 키 줄(R|M<TAB>키)의 키들
+func rowKeys(o []Row) []string {
+	xs := make([]string, len(o))
+	for i, r := range o {
+		xs[i] = r.F(kyKey)
+	}
+	return xs
+}
+
+// ovKeep: 거름(ovDropped 결과)에 든 키를 뺀 줄들
+func ovKeep(o []Row, drop map[string]string) []Row {
+	var keep []Row
+	for _, r := range o {
+		if _, ok := drop[r.F(kyKey)]; !ok {
+			keep = append(keep, r)
+		}
+	}
+	return keep
+}
 
 // ovDropped <프로젝트> <경로…>: 겹침으로 안 셀 경로 → 까닭. 예약·언급 키(lkeys)와 실제 변경(actTick)이 함께 쓰는 하나뿐인 거름
 func ovDropped(p string, xs []string) map[string]string {
 	o := map[string]string{}
 	igs := ovIgnores(p)
+	on := knobInt("overlap_attr") != 0
 	var ask []string
 	for _, x := range xs {
 		if ovIgnored(igs, x) {
@@ -40,15 +63,17 @@ func ovDropped(p string, xs []string) map[string]string {
 			ask = append(ask, x)
 		}
 	}
-	if len(ask) > 0 && knobInt("overlap_attr") != 0 {
+	if len(ask) > 0 && on {
 		m := ovAttrLoad(strings.TrimSuffix(repoOf(p, LOCAL), "/"))
+		if m.sha != "" {
+			ovAttrFill(m, ask) // 실패면 m.sha를 비워 이 프로세스에선 다시 안 부른다(재감사 L3)
+		}
 		if m.sha == "" {
 			if !ovAttrSaid["!"+p] {
 				ovAttrSaid["!"+p] = true
 				say("겹침 .gitattributes 못 읽음 %s: %s — 빼지 않음", p, m.why)
 			}
 		} else {
-			ovAttrFill(m, ask)
 			for _, x := range ask {
 				if w := m.got[x]; w != "" {
 					o[x] = ".gitattributes " + w
@@ -56,7 +81,7 @@ func ovDropped(p string, xs []string) map[string]string {
 			}
 		}
 	}
-	if dry {
+	if dry && on { // 손잡이 0이면 그 전과 같은 출력(재감사 L4)
 		ks := make([]string, 0, len(o))
 		for x := range o {
 			ks = append(ks, x)
@@ -124,7 +149,7 @@ func ovAttrFill(m *ovAttrMemo, xs []string) {
 	out, rc := (Cmd{Name: "git", Args: []string{"-C", repo, "check-attr", "--source", m.sha, "-z", "--stdin", "merge", "linguist-generated"},
 		In: strings.NewReader(strings.Join(ask, "\x00") + "\x00")}).Run()
 	if rc != 0 {
-		say("겹침 .gitattributes 못 읽음: git check-attr 종료 %d (%s) — 이 경로들은 빼지 않음", rc, repo)
+		m.sha, m.why = "", fmt.Sprintf("git check-attr 종료 %d (%s)", rc, repo)
 		return
 	}
 	got := map[string]string{}
@@ -164,6 +189,7 @@ func ovAttrFill(m *ovAttrMemo, xs []string) {
 	for _, x := range ks {
 		b.WriteString(repo + "\t" + m.sha + "\t" + x + "\t" + dash(m.got[x]) + "\n")
 	}
+	ovAttrWrites++
 	if err := writeAtomic(DATA+"/"+ovAttrFile, b.String()); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 	}
