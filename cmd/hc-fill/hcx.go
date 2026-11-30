@@ -313,6 +313,12 @@ func qown(n string) string {
 
 // hcLaneReport: env -u HC_TERMINAL_ID -u HC_LANE hc-lane report <상태> - <글> --name <레인> [--to] [--key]. 0 됨
 func hcLaneReport(state, msg, name, to, key string) int {
+	_, rc := hcLaneReportOut(state, msg, name, to, key)
+	return rc
+}
+
+// hcLaneReportOut: hcLaneReport와 같고 표준 출력도(키로 이미 적힌 사건인지 — aesc reportHad)
+func hcLaneReportOut(state, msg, name, to, key string) (string, int) {
 	a := []string{"report", state, "-", msg, "--name", name}
 	if to != "" {
 		a = append(a, "--to", to)
@@ -320,6 +326,5 @@ func hcLaneReport(state, msg, name, to, key string) int {
 	if key != "" {
 		a = append(a, "--key", key)
 	}
-	_, rc := Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE"}}.Run()
-	return rc
+	return Cmd{Name: "hc-lane", Args: a, Unset: []string{"HC_TERMINAL_ID", "HC_LANE"}}.Run()
 }

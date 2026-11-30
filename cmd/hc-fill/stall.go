@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/atomic"
+	"herdr-tools/internal/opsstate"
 	"herdr-tools/internal/tri"
 )
 
@@ -138,10 +139,60 @@ func uniqOK(a []string) []string {
 	return out
 }
 
+// laneWait <대기열 줄> <마지막 감사 차수 줄|nil> <그 레인 실행> <병합기 살아 있음 기록> <기록 있나> <도는 묶음 덧말>: 대기열이 스스로 세워
+// 둔 정상 기다림 한 칸(opsstate.Lane.Wait, nil = 아님) — 상태 한 장(lane-long·status)과 완료 뒤 멈춤(stallTick)이 이 한 곳에서 읽는다.
+// 새 정상 기다림은 여기 한 갈래로 더한다(멈춤 판정마다 빼는 목록을 따로 두지 않는다 — ht-stall-one-wait). 병합 줄이 먼저(제출한 레인은
+// 보류가 풀린 뒤다). 감사 차수는 자동 감사 줄만
+func laneWait(q, ar Row, run string, ma maRow, maOK bool, bat string) *opsstate.WaitOn {
+	if pos, _, _ := maPos(ma, maOK, q.F(qName)); ma.St == "alive" && (pos > 0 || bat != "") {
+		return &opsstate.WaitOn{Kind: opsstate.WaitMerge}
+	}
+	if q.F(qAudit) != "auto" || ar.NF() < atNF {
+		return nil
+	}
+	if k, p := aWaitOf(ar); k == hwPred {
+		return &opsstate.WaitOn{Kind: opsstate.WaitPred, On: p}
+	}
+	// 가져간 fix 판정을 고치는 중 — 「수거 뒤」 확인(takenfix.go aFixIdle)이 맡은 차수: 수거됨·판정 fix·tk= 있음·fixgo 아님(손 뗀 줄은
+	// 아님)·그 레인 실행의 차수(다른 실행의 옛 줄은 아님 — 감사 atpa2bf). 그 확인이 고치지 않는 쉼을 다시 깨우고 한 번 알린다(fixidle 뒤도
+	// 그 한 문 — 한 일에 알림 한 문, ht-stall-taken-fix)
+	fl := dash(ar.F(atFlags))
+	if ar.F(atState) == "taken" && ar.F(atVerdict) == "fix" && flagVal(fl, "tk") != "" && !inlist("fixgo", fl) && run != "" && ar.F(atRun) == run {
+		return &opsstate.WaitOn{Kind: opsstate.WaitFix, On: ar.F(atID)}
+	}
+	return nil
+}
+
+// laneWaitEnd <감사 차수 줄>: 그 차수에서 대기열이 세운 기다림이 끝난 늦은 시각(유닉스 초, 없으면 0) — 보류가 풀린 때(16칸 hwe=,
+// ht-stall-after-hold), 끝 상태 차수면 마지막 수거 확인·깨운 시각(13·14칸 — 감사가 오래 걸려 수거 직후 착지 중인 레인), 「수거 뒤」가
+// 맡던 fix 차수면 수거 시각(tk= — fixgo 뒤는 그 뒤 보고가 있어 사건이 늦다). 완료 뒤 멈춤 시계와 상태 한 장 단계 나이가 사건 시각과 이것
+// 가운데 늦은 것부터 센다(열린 차수의 13칸은 바퀴마다 새로 적혀 시계에 넣지 않는다)
+func laneWaitEnd(r Row) int64 {
+	if r.NF() < atNF {
+		return 0
+	}
+	fl := dash(r.F(atFlags))
+	cs := []string{aWaitEnd(r)}
+	if aterm(r.F(atState)) {
+		cs = append(cs, r.F(atChecked), r.F(atWoke))
+		if r.F(atState) == "taken" && r.F(atVerdict) == "fix" && !inlist("fixgo", fl) {
+			cs = append(cs, flagVal(fl, "tk"))
+		}
+	}
+	var e int64
+	for _, c := range cs {
+		if isDigits(c) {
+			e = max(e, int64(atoi10(c)))
+		}
+	}
+	return e
+}
+
 // stallTick(Go 판에서 더함 — 받은편지 레인이 「완료 — 감사 기다림」으로 9시간 멈춘 일 뒤): up 줄(감사 줄 빼고)의 그 실행 마지막
 // 사건이 「완료 <sha>」(sha 없음·「-」은 뺀다)이고 그 시각 뒤로 감사·착지·제출 없이 설정 done_stall분(기본 60, 0이면 끔) 지났으면 그 레인 주인 지휘에 한 번(키
-// hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 그 sha 차수가 끝 상태가 아니거나 takenfix.go가 맡은 수거된 fix 판정이면 알리지 않는다. 끝난 레인·병합기가 맡은 레인(stallDone)도 알리지 않는다. 끝난 차수(수거됨 등)가 있으면
-// 그 차수의 마지막 수거 확인·깨운 시각(13·14칸)부터 센다(감사가 오래 걸려 수거 직후 착지 중인 레인을 멈춤으로 보지 않게).
+// hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 정상 기다림(laneWait — 상태 한 장 Lane.Wait와 같은 값)이면 알리지 않는다.
+// 그 sha 차수가 끝 상태가 아니면(감사 중) 알리지 않는다. 끝난 레인·병합기가 맡은 레인(stallDone)도 알리지 않는다. 시계는 완료와
+// laneWaitEnd 가운데 늦은 것부터(상태 한 장 단계 나이와 같은 시계).
 // dry-run·사건 못 읽음·끊긴 기계는 건너뜀. run 바퀴가 audit_tick 다음에 부른다
 func stallTick() {
 	// 병합기 살아 있음(mergeralive.go)을 먼저 — stallMerger가 「큐에 있음 = 병합기가 맡음」으로 보는 것은 병합기가 살아 있을 때만 맞다
@@ -160,6 +211,7 @@ func stallTick() {
 	unk := evUnk()
 	at := readRows(AT)
 	now := time.Now()
+	mr, bats := maLoad(), map[string]map[string]string{} // 정상 기다림의 병합 줄 — 상태 한 장과 같은 기록(mergerAliveTick이 이 바퀴에 적음)
 	for _, q := range qRows() {
 		n, m, a := q.F(qName), q.F(qMach), q.F(qAddr)
 		if q.F(qState) != "up" || strings.HasPrefix(q.F(qAudit), "audit=") || n == "" {
@@ -180,24 +232,24 @@ func stallTick() {
 		if s == "" || s == "-" { // 커밋 없는 완료(감사·조사 레인의 「완료 -」) — 감사할 것도 착지할 것도 없다(2026-11-23 stall-no-sha)
 			continue
 		}
+		p := q.F(qProj)
+		ma, maOK := mr[p]
+		if _, ok := bats[p]; !ok {
+			bats[p] = mqBatch(ma, now)
+		}
+		if laneWait(q, alast(n), evF(l, evRun), ma, maOK, bats[p][n]) != nil {
+			continue // 정상 기다림 — 기다리는 대상(병합 줄·선행·수거 뒤 확인)의 항목이 본다
+		}
 		for _, r := range at {
 			if r.NF() < atNF || r.F(atLane) != n || !auSameRound(r, s) {
 				continue
 			}
-			// takenfix.go가 맡은 수거된 fix 차수(같은 실행·tk= 있음·fixgo 아님 — 손 뗀 줄은 옛 셈으로)는 고치는 중·그 뒤 멈춤을 그 한 문(fixidle)이
-			// 알린다 — 한 일에 알림 한 문(2026-11-30 ht-stall-taken-fix, 감사 atpa2bf)
-			fl := r.F(atFlags)
-			watched := r.F(atState) == "taken" && r.F(atVerdict) == "fix" && flagVal(fl, "tk") != "" && !inlist("fixgo", fl) && r.F(atRun) == evF(l, evRun)
-			if !aterm(r.F(atState)) || watched {
+			if !aterm(r.F(atState)) { // 감사 중
 				open = true
 				break
 			}
-			for _, c := range []string{r.F(atChecked), r.F(atWoke), aWaitEnd(r)} {
-				if isDigits(c) {
-					if ts := time.Unix(int64(atoi10(c)), 0); ts.After(t0) {
-						t0 = ts
-					}
-				}
+			if e := laneWaitEnd(r); e > t0.Unix() {
+				t0 = time.Unix(e, 0)
 			}
 		}
 		mins := int(now.Sub(t0) / time.Minute)

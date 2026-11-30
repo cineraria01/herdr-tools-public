@@ -117,18 +117,13 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 		pos = -1 // stIn.Pos: −1 = 줄을 못 읽음
 	}
 	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, BySub: bySub, Batch: bat, Bg: hangBgWait(name, r.F(qAddr)), Live: live}
-	var wait *opsstate.WaitOn // 대기열이 세워 둔 정상 기다림 — 이 한 곳이 정한다(lane-long은 이 칸만 본다)
-	var ar Row                // 마지막 감사 차수 줄 — 정상 기다림이 끝난 때(aWaitEnd)도 여기서
+	var ar Row // 마지막 감사 차수 줄 — 정상 기다림(laneWait)과 그 기다림이 끝난 때(laneWaitEnd)도 여기서
 	if r.F(qAudit) == "auto" {
 		in.Aud = anote(name)
 		ar = alast(name)
-		if k, p := aWaitOf(ar); k == hwPred {
-			wait = &opsstate.WaitOn{Kind: opsstate.WaitPred, On: p}
-		}
 	}
-	if ma.St == "alive" && (pos > 0 || bat != "") {
-		wait = &opsstate.WaitOn{Kind: opsstate.WaitMerge}
-	}
+	// 대기열이 세워 둔 정상 기다림 — 완료 뒤 멈춤(stallTick)과 같은 한 곳(stall.go laneWait). 실행은 확정한 실행 키(try.tsv)
+	wait := laneWait(r, ar, attemptRun(name, r.F(qAddr)), ma, maOK, bat)
 	in.Bnc, _, in.BncEnd = stBounce(r, pos, led, nil, x, live, see)
 	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: live != "", Wait: wait}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
@@ -137,16 +132,10 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	if x != nil && x.F(lsState) != "-" {
 		ln.LastEvent = strings.Join(strings.Fields(strings.ReplaceAll(x.F(lsState)+" "+x.F(lsSHA)+" "+x.F(lsMsg), " -", "")), " ")
 		if a, ok := stateEventAge(x, now); ok {
-			// 정상 기다림이었던 구간은 단계 나이에 넣지 않는다 — 풀린 뒤 완료부터 세면 보류 구간이 통째로 든다(ht-stall-after-hold)
-			if e := aWaitEnd(ar); isDigits(e) && now.Unix()-int64(atoi10(e)) < int64(a) {
-				a = int(now.Unix() - int64(atoi10(e)))
-			}
-			// takenfix.go가 맡은 가져간 fix 판정(tk= 있음·fixgo 아님)은 수거 시각부터 — 감사 앞 완료부터 세면 고치는 레인이 lane-long으로
-			// 나갔다(ht-advise-stale). 정말 멈추면 takenfix의 「가져간 뒤 멈춤」이 알린다
-			if fl := dash(ar.F(atFlags)); ar.NF() >= atNF && ar.F(atState) == "taken" && ar.F(atVerdict) == "fix" && !inlist("fixgo", fl) {
-				if tk := flagVal(fl, "tk"); isDigits(tk) && now.Unix()-int64(atoi10(tk)) < int64(a) {
-					a = int(max(0, now.Unix()-int64(atoi10(tk))))
-				}
+			// 대기열이 세운 기다림(보류·감사·수거)이었던 구간은 단계 나이에 넣지 않는다 — 완료 뒤 멈춤과 같은 시계(laneWaitEnd,
+			// ht-stall-after-hold·ht-advise-stale)
+			if e := laneWaitEnd(ar); e > 0 && now.Unix()-e < int64(a) {
+				a = int(max(0, now.Unix()-e))
 			}
 			ln.StageAgeS = ptrI(a)
 		}

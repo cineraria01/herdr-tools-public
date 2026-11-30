@@ -245,7 +245,9 @@ func parkev(lane, addr, m string) tri.State {
 	return tri.Of(evF(PKL, evState) == "주차")
 }
 
-// aesc <레인> <주인|-> <글> [<키>]: 그 레인 주인 지휘(없으면 모든 지휘)에 막힘 사건. 0 남김(dry-run 포함)
+// aesc <레인> <주인|-> <글> [<키>]: 그 레인 주인 지휘(없으면 모든 지휘)에 막힘 사건. 0 남김(dry-run 포함 — 키로 이미 남긴 사건도).
+// 「지휘로 넘김」 줄은 이번에 실제로 적었을 때만 찍는다 — 키가 이미 있으면(hc-lane이 한 번만 적는다) 바퀴 로그에 아무것도 안 남긴다
+// (2026-11-30 ht-stall-one-wait — 한 번 보낸 완료 뒤 멈춤이 바퀴마다 「지휘로 넘김」으로 찍혀 48시간 273줄)
 func aesc(lane, owner, msg, key string) int {
 	if dry {
 		fmt.Println(P + "지휘로 넘길 " + lane + ": " + msg)
@@ -255,16 +257,26 @@ func aesc(lane, owner, msg, key string) int {
 	if ao == "-" {
 		ao = ""
 	}
-	if hcLaneReport("막힘", msg, lane, ao, key) == 0 {
-		to := ao
-		if to == "" {
-			to = "모든 지휘"
-		}
-		fmt.Println("지휘로 넘김 " + lane + " → " + to + ": " + msg)
+	out, rc := hcLaneReportOut("막힘", msg, lane, ao, key)
+	if rc != 0 {
+		fmt.Println("지휘로 넘기기 실패 " + lane + "(hc-lane report) — 다음 바퀴에 다시")
+		return 1
+	}
+	if key != "" && reportHad(out, key) {
 		return 0
 	}
-	fmt.Println("지휘로 넘기기 실패 " + lane + "(hc-lane report) — 다음 바퀴에 다시")
-	return 1
+	to := ao
+	if to == "" {
+		to = "모든 지휘"
+	}
+	fmt.Println("지휘로 넘김 " + lane + " → " + to + ": " + msg)
+	return 0
+}
+
+// reportHad <hc-lane report 출력> <키>: 같은 키 사건이 이미 있어 이번에 적지 않았나 — hc-lane report가 그때 찍는 「<레인> <상태>: 이미 있음(키
+// <키>)」(cmd/hc-lane/report.go)
+func reportHad(out, key string) bool {
+	return strings.Contains(out, ": 이미 있음(키 "+key+")")
 }
 
 // aterm: 끝 상태
