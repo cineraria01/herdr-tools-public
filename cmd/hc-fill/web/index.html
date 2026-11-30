@@ -114,6 +114,8 @@ main.gut { padding-block: 14px 40px; display: grid; gap: 16px; }
 .g.warn b { color: var(--warn); font-weight: 700; } .g.crit b { color: var(--crit); font-weight: 700; }
 .g.unk b { color: var(--faint); }
 .up { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+/* 기계 줄 고정 폭 칸의 글은 넘치면 잘린다 — 옆 칸(막대)을 덮지 않음, 잘린 글은 title로(ht-board-age-overlap) */
+.row > .el, .row > .up, .row .g b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chev { color: var(--faint); font-size: 11px; transition: transform 0.15s; }
 .row[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .detail { padding: 10px 12px 14px 34px; background: var(--bg2); border-top: 1px dashed var(--line); display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 28px; font-size: 13px; }
@@ -255,9 +257,11 @@ const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) {
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 // 하는 일 한 줄의 시간(사람 표 opsstate.WorkAge와 같은 규칙): agent·audit는 지금 상태가 이어진 시간(since = hc status_ms)과 연 지(opened)를 따로
 // — 며칠 열어 둔 지휘 세션이 「작업 중 8일」로 보였다. lane·merge는 전처럼 띄운 뒤(since). unk: since를 모를 때 글
-const wAge = (w, unk) => (w.kind === "agent" || w.kind === "audit")
-  ? (has(w.since) ? dur(ago(w.since)) + "째" : "모름") + (has(w.opened) ? " · 연 지 " + (ago(w.opened) >= 86400 ? Math.floor(ago(w.opened) / 86400) + "일" : dur(ago(w.opened))) : "")
-  : has(w.since) ? dur(ago(w.since)) : unk;
+// 기계 줄 시간 칸(좁은 고정 폭)에는 wNow만 — 「· 연 지」가 붙어 옆 CPU 막대를 덮었다(ht-board-age-overlap). 연 지는 그 칸 title과 펼친 목록(wAge)
+const ageKind = (w) => w.kind === "agent" || w.kind === "audit";
+const wNow = (w, unk) => ageKind(w) ? (has(w.since) ? dur(ago(w.since)) + "째" : "모름") : has(w.since) ? dur(ago(w.since)) : unk;
+const wOpened = (w) => ageKind(w) && has(w.opened) ? " · 연 지 " + (ago(w.opened) >= 86400 ? Math.floor(ago(w.opened) / 86400) + "일" : dur(ago(w.opened))) : "";
+const wAge = (w, unk) => wNow(w, unk) + wOpened(w);
 const LV = { crit:"위험", warn:"주의", unk:"모름" };
 const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
 
@@ -298,7 +302,7 @@ function chips(x) {
   if (!tags.includes("병합 검증 전용") && (x.merge_verifies > 0 || (x.work || []).some((w) => w.kind === "merge"))) c.push(["병합 검증", "병합기 검증이 이 기계에서 도는 중"]);
   return c;
 }
-function gauge(label, v, cls, text) { return `<span class="g ${cls}" data-l="${label}"><i style="--v:${Math.min(1, Math.max(0, v || 0)).toFixed(3)}"></i><b>${text}</b></span>`; }
+function gauge(label, v, cls, text) { return `<span class="g ${cls}" data-l="${label}"><i style="--v:${Math.min(1, Math.max(0, v || 0)).toFixed(3)}"></i><b title="${text}">${text}</b></span>`; }
 function machine(x) {
   const open = V.open.has(x.name), off = x.reach !== "ok", ws = x.work || [], w = ws[0];
   const led = x.lvl !== "ok" ? x.lvl : x.busy ? "run" : "idle";
@@ -309,7 +313,7 @@ function machine(x) {
   const doing = off ? `<span class="ws">${esc(x.why || "닿지 않음")}</span>`
     : !x.work ? `<span class="ws">하는 일 모름(hc ls 못 읽음)</span>`
     : w ? `<span class="wn">${esc(w.name)}</span><span class="ws">${esc(w.stage)}</span>${ws.length > 1 ? `<span class="more">+${ws.length - 1}</span>` : ""}` : `<span class="ws">쉬는 중</span>`;
-  const el = `<span class="el">${!off && w ? esc(wAge(w, "")) : ""}</span>`;
+  const el = !off && w ? `<span class="el" title="${esc(wAge(w, ""))}">${esc(wNow(w, ""))}</span>` : `<span class="el"></span>`;
   const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
   const ssdUsed = has(x.disk_total) && has(x.disk_free) ? x.disk_total - x.disk_free : null;
   const gs = off ? gauge("CPU", 0, "unk", "모름") + gauge("메모리", 0, "unk", "모름") + gauge("SSD", 0, "unk", "모름")
@@ -332,7 +336,7 @@ function machine(x) {
       <li><span class="k">잰 때</span><span>${has(x.measured_at) ? dur(ago(x.measured_at)) + " 전에 잼" : esc(x.sys_why || "수치 모름")}</span></li></ul>
       ${why}</div>`;
   return `<div class="mach ${x.busy || x.lvl !== "ok" ? "" : "idle"}" id="m-${esc(x.name)}">
-    <button class="row" data-n="${esc(x.name)}" aria-expanded="${open}"><span class="led ${led}" aria-hidden="true"></span><span class="who"><span class="nm">${esc(x.name)}</span><span class="role">${esc(role)}</span>${lv}${tags}</span><span class="doing">${doing}</span>${el}<span class="gs">${gs}</span><span class="up">${off ? "" : dur(x.uptime_s)}</span><span class="chev" aria-hidden="true">▸</span></button>
+    <button class="row" data-n="${esc(x.name)}" aria-expanded="${open}"><span class="led ${led}" aria-hidden="true"></span><span class="who"><span class="nm">${esc(x.name)}</span><span class="role">${esc(role)}</span>${lv}${tags}</span><span class="doing">${doing}</span>${el}<span class="gs">${gs}</span><span class="up" title="${off ? "" : esc(dur(x.uptime_s))}">${off ? "" : dur(x.uptime_s)}</span><span class="chev" aria-hidden="true">▸</span></button>
     <div class="detail" ${open ? "" : "hidden"}>${detail}</div></div>`;
 }
 

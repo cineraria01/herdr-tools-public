@@ -121,6 +121,37 @@ func TestWebPageV2(t *testing.T) {
 	}
 }
 
+// 기계 줄 시간 칸(70px)에는 지금 상태 시간만 — 「· 연 지 8일」이 붙어 옆 CPU 막대를 덮었다(ht-board-age-overlap).
+// 연 지는 그 칸 title과 펼친 하는 일 목록(wAge)에. 고정 폭 칸 글(.el·.up·.g b)은 넘치면 잘린다(옆 칸을 덮지 않음)
+func TestWebRowAgeNoOverlap(t *testing.T) {
+	for _, want := range []string{
+		"const wNow = (w, unk) =>", "const wAge = (w, unk) => wNow(w, unk) + wOpened(w);",
+		// 줄: 지금 상태만, 연 지는 title · 펼친 목록: 연 지까지
+		"`<span class=\"el\" title=\"${esc(wAge(w, \"\"))}\">${esc(wNow(w, \"\"))}</span>`",
+		"<span class=\"el\">${esc(wAge(k, \"모름\"))}</span>",
+		".row > .el, .row > .up, .row .g b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
+		"<span class=\"up\" title=\"${off ? \"\" : esc(dur(x.uptime_s))}\">", "<b title=\"${text}\">${text}</b>",
+	} {
+		if !strings.Contains(webPage, want) {
+			t.Errorf("화면에 %q 없음", want)
+		}
+	}
+	for _, bad := range []string{"esc(wAge(w, \"\"))}</span>", "<span class=\"el\">${!off && w ? esc(wAge("} {
+		if strings.Contains(webPage, bad) {
+			t.Errorf("기계 줄 시간 칸에 연 지가 남음: %q", bad)
+		}
+	}
+	// 줄 시간 칸을 만드는 코드(wNow)에는 「연 지」가 없다
+	i := strings.Index(webPage, "const wNow = ")
+	if i < 0 {
+		t.Fatal("wNow 없음")
+	}
+	line := webPage[i : i+strings.Index(webPage[i:], "\n")]
+	if strings.Contains(line, "연 지") || strings.Contains(line, "opened") {
+		t.Errorf("wNow가 연 지를 싣는다: %s", line)
+	}
+}
+
 // 사람용 줄의 단위: 메모리·NAS 2진(16GiB → 「16GB」, NAS DSM과 같게), SSD 10진
 func TestSysNoteUnits(t *testing.T) {
 	i := func(v int64) *int64 { return &v }
