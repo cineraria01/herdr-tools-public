@@ -350,6 +350,7 @@ function render() {
   SINCE = {}; M.forEach((x) => (x.work || []).forEach((w) => { if (w.kind === "lane" && has(w.since)) SINCE[w.name] = w.since; }));
   const L = S.lanes || [], flow = L.filter(inFlow).sort((a, b) => (ORD[a.kind] ?? 1) - (ORD[b.kind] ?? 1)), ended = L.filter((l) => !inFlow(l));
   const D = S.landed_today || [];
+  const landedWhy = ((S.sources || []).find((x) => x.name === "landed") || {}).why || ""; // 착지 장부를 못 읽음·사건을 다 못 읽음 — 작은 수로 보이지 않게
   const qWait = (S.queue && S.queue.counts && S.queue.counts.wait) || 0;
   const reach = M.filter((x) => x.reach === "ok").length, busy = M.filter((x) => x.busy).length;
   // 봐야 할 것 = 상태 한 장 attention[] 그대로(차례도 서버 — 위험·주의·모름). 누르면 그 기계·레인 자리로
@@ -358,7 +359,7 @@ function render() {
   const worst = attn.some((a) => a.lv === "crit") ? "crit" : attn.some((a) => a.lv === "warn") ? "warn" : attn.length ? "unk" : "ok";
   $("#word").className = "word " + worst;
   $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${attn.length}건`;
-  $("#facts").innerHTML = `<span><b>${reach}</b> / ${M.length}대 닿음</span><span><b>${busy}</b>대 일하는 중</span><span>레인 <b>${flow.length}</b>개 진행</span><span>오늘 착지 <b>${D.length}</b></span>`;
+  $("#facts").innerHTML = `<span><b>${reach}</b> / ${M.length}대 닿음</span><span><b>${busy}</b>대 일하는 중</span><span>레인 <b>${flow.length}</b>개 진행</span><span>오늘 착지 ${landedWhy ? `<b>모름</b> (${D.length}개 이상 — ${esc(landedWhy)})` : `<b>${D.length}</b>`}</span>`;
   $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span>${hdText(a.hd) ? `<span class="hd ${esc(a.hd.state)}">${esc(hdText(a.hd))}</span>` : ""}</button></li>`).join("");
   $("#attn").hidden = !attn.length;
   const R = S.recent_acts || [];

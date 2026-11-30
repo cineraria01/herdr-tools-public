@@ -202,7 +202,7 @@ func adviseHeld(items []opsstate.Item) func(string) bool {
 		k := strings.TrimPrefix(it.Key, "unknown:")
 		kind, name, _ := strings.Cut(k, ":")
 		switch {
-		case k == "source:journal":
+		case k == "source:journal" || k == "source:landed": // 오늘 착지 장부도 손댈 것의 재료가 아니다(보이기만)
 		case k == "source:deploy":
 			pre = append(pre, "deploy:")
 		case k == "resident":

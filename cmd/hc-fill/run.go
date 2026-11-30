@@ -108,6 +108,7 @@ func runRound() {
 	tryPrune()
 	tickMark("events")
 	evTick()
+	landedTick() // 사건의 착지를 장부에(landedrec.go — state 「오늘 착지」)
 	tickMark("park")
 	parkTick()
 	tickMark("reply")

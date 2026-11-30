@@ -327,7 +327,7 @@ func oaHidden(unk []string, key string) bool {
 		uk, un, _ := strings.Cut(u, ":")
 		switch uk {
 		case "source":
-			if un != "deploy" || kind == "deploy" {
+			if un != "landed" && (un != "deploy" || kind == "deploy") { // 오늘 착지 장부는 보이기만 — 아무것도 가리지 않는다(adviseHeld와 같게)
 				return true
 			}
 		case "merger":

@@ -10,7 +10,7 @@
 
 - 화면은 [상태 한 장](state.md)(`hc-fill state --json`)을 그대로 그린다 — 같은 사실, 새 판정 없음. `GET /api/state`는 이 실행 파일의 `state --json` 출력 그대로다(요청마다 새로 띄워 손잡이·설정을 그때 읽는다, 보는 사람이 여럿이어도 3초 안에는 한 번만).
 - 화면은 2판(2026-11-30 ht-board-fix — 사용자 「디자인도 좀더 사용성에 맞게 보드 변경」 → 시안 승인 「이 2판대로 바꾸기 (추천)」. 1판은 카드가 커서 13대를 보려면 스크롤이 길고, 쉬는 기계가 일하는 기계와 같은 자리를 차지하고, 끝난 레인이 표를 채웠다):
-  - **한 줄 판정**: 「모두 정상」/「봐야 할 것 n건」(가장 나쁜 등급 색) + 닿은 기계 · 일하는 기계(`work`가 있는 기계) · 진행 레인(아래 흐름과 같은 수) · 오늘 착지(`landed_today`).
+  - **한 줄 판정**: 「모두 정상」/「봐야 할 것 n건」(가장 나쁜 등급 색) + 닿은 기계 · 일하는 기계(`work`가 있는 기계) · 진행 레인(아래 흐름과 같은 수) · 오늘 착지(`landed_today` — `sources[]`의 `landed` 줄에 까닭이 있으면 「모름 (n개 이상 — 까닭)」, 작은 수만 보이지 않게. 장부는 [상태 한 장](state.md) 「오늘 착지」).
   - **봐야 할 것**: 상태 한 장 `attention[]` 그대로, 한 줄에 하나(위험 → 주의 → 모름 — 차례도 서버) — 지금 손댈 것(`hc-fill advise` 항목 그대로)과 기계 항목(SSD·메모리 문턱·대기열 밖 기계 닿지 않음·못 잰 수치). 화면에서 따로 재지 않는다([자동 처리](auto-handle.md), 2026-11-30 ht-auto-handle — 전에는 화면 JS가 문턱·막힌 레인을 따로 재 advise와 다른 목록이었다).
     줄마다 둘째 줄에 처리 상태 꼬리(`handling` — 「자동 처리 중 · …」·「처리됨 n분 전 · …」·「사람이 정해야 함」, 기록 없으면 없음). 기계 줄의 등·SSD·메모리 막대 색도 그 기계 몫의 `attention[]` 등급이다. CPU는 올리지 않는다(일하는 기계는 원래 높다 — 막대 색만, 손잡이 `web_cpu_warn_pct`). 누르면 그 기계 줄을 펴고 그리로(레인이면 흐름의 그 줄).
   - **기계 표**: 한 줄에 한 대 — 등(일함·쉼·주의·위험·모름)·이름·자리(또는 「레인 없음」)·짧은 칩 / 지금 하는 일 첫째(+n) / 걸린 시간 / CPU·메모리 남음·SSD 남음(눈금 막대 + 숫자) / 가동. 줄을 누르면 펼침(하는 일 전부·자원 전체 숫자·사양·자리·잰 때·칩 까닭).
@@ -105,6 +105,7 @@
 
 - `cmd/hc-fill/web_test.go`: 재기 조각(이 기계 실제 sh·가짜 리눅스 `/proc`), `load.tsv` 칸 왕복, 접근(127.0.0.1 통과·`web_deny`·whois 실패 403·GET 말고 405), 화면 바깥 자원 없음·테마·문턱 박기, `/api/state` = `state --json`, 하는 일 고르기, 상태 한 장 싣기.
   2판(ht-board-fix): macOS CPU iostat 꼴(`TestSysSnipMacCPU`), 며칠 전 끝난 레인이 숨음(`TestStateOldDoneHidden`), 단계 종류(`TestStKind`), 오늘 착지(`TestLandedOn`), 화면 꼴(`TestWebPageV2`), 단위(`TestSysNoteUnits`), `host_only`(`TestHostOnly`).
+  착지 장부(ht-landed-count): `cmd/hc-fill/state_landed_test.go`(착지 → 정리됨 뒤에도 남음·이 기계 병합기 일지 없이 셈·장부 없음과 병합기 사건 못 읽음은 `landed` 모름·`landed` 모름은 다른 항목을 안 붙잡음·화면 「모름」·dry-run 안 씀), `internal/opsstate/landed_test.go`(사건에서 착지 뽑기·장부 왕복과 이틀 정리·반송 뒤 다시 착지는 한 번 마지막 시각·자정).
   자동 처리(ht-auto-handle): `cmd/hc-fill/attn_test.go`(`attention[]` = advise + 기계 항목·hc-sweep 한 줄·화면이 따로 안 잼) — 나머지는 [자동 처리](auto-handle.md) 「시험」.
   대기열 밖 기계(`TestSysMeasureNoQueue` — sh 조각·sh 없음이면 PowerShell(CRLF 출력 여섯 값)·PowerShell 실패는 모름 + 까닭·그 밖 실패는 PowerShell 안 부름·인코딩 왕복, `TestStateNoQueueMachines` — 설정에 없는 hc 기계 카드·수치·끊김·Windows 까닭·지문과 advise 밖·시도 간격), 짧은 칩(`TestMachAdjTagsShort`).
 - `internal/hcjson/nosh_test.go`: sh 없음 판정(herdr-sync와 같이 쓴다).
