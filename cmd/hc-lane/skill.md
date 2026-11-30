@@ -26,6 +26,7 @@
 - `hc-lane coord` — 지금 지휘 주소. `hc-lane lease show --repo <저장소> --name <레인>` — 레인 임대.
 - `hc-lane guard status --repo <저장소>` — push 관문(0 깔림 · 1 없음 · 3 다른 훅).
 - 대기열·자리 쪽은 `hc-fill state --json`.
+- `hc-lane patch-id <커밋> <기준>` — 레인 몫 변경의 patch-id(승인 착지와 같은 값 — rebase만 한 판은 같다). hc-fill 자동 감사가 「앞 판정을 이어 쓸까」에 부른다(docs/hc-fill/audit.md 「헛돌지 않게」).
 - 검증 부하 관문: 저장소 검증 스크립트가 무거운 검증 앞에 `hc-lane verify-gate`를 부른다(손으로 부르지 않는다 — 기다리면 「검증 대기(부하 x/코어 — n분째)」, docs/hc-lane/verify-load-gate.md).
 
 ## 조정과 되돌리기

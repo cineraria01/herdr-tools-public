@@ -312,18 +312,19 @@ func aSendEsc(aid string) {
 	}
 }
 
-// s_vput: VPUT <aid> <sha256> <크기>(표준 입력 = 지시). 찍는 것 「WROTE|ALREADY <표시> <끝>」 · CONFLICT · BADINPUT.
-// 표시는 첫 칸, 대기열이 시작한 착지(다섯째 칸 fill — autosubmit.go)면 「landing+fill」
+// s_vput: VPUT <aid> <sha256> <크기>(표준 입력 = 지시). 찍는 것 「WROTE|ALREADY <표시> <끝> <표시 시각>」 · CONFLICT · BADINPUT.
+// 표시는 첫 칸, 대기열이 시작한 착지(다섯째 칸 fill — autosubmit.go)면 「landing+fill」. 표시 시각은 둘째 칸(레인이 표시를 만든 레인 기계
+// UTC — 수거 시각 tk=, takenfix.go), 없으면 -
 const sVput = `mkdir -p "$d" || exit 1; v=$d/$1.md; x=$d/$1.ack; t=$(mktemp "$d/.put.XXXXXX") || exit 1
 cat >"$t" || { rm -f "$t"; exit 1; }
  hs() { shasum -a 256 "$1" | cut -d " " -f 1; }
 if [ "$(wc -c <"$t" | tr -d " ")" != "$3" ] || [ "$(hs "$t")" != "$2" ]; then rm -f "$t"; echo BADINPUT; exit 0; fi
 if ln "$t" "$v" 2>/dev/null; then r=WROTE; elif [ -f "$v" ] && [ "$(hs "$v")" = "$2" ]; then r=ALREADY; else rm -f "$t"; echo CONFLICT; exit 0; fi
-rm -f "$t"; a=none; [ ! -f "$x" ] || { a=$(cut -f 1 "$x" | head -n 1); [ "$(head -n 1 "$x" | cut -s -f 5)" != fill ] || a=$a+fill; }; e=no; [ ! -f "$d/$1.done" ] || e=yes; echo "$r ${a:-none} $e"`
+rm -f "$t"; a=none; w=; [ ! -f "$x" ] || { a=$(cut -f 1 "$x" | head -n 1); w=$(head -n 1 "$x" | cut -s -f 2); [ "$(head -n 1 "$x" | cut -s -f 5)" != fill ] || a=$a+fill; }; e=no; [ ! -f "$d/$1.done" ] || e=yes; echo "$r ${a:-none} $e ${w:--}"`
 
-// s_vvoid: VVOID <aid> <시각>: 표시 void를 배타 생성 — 이미 있으면 그대로. 찍는 것 = 지금 표시
+// s_vvoid: VVOID <aid> <시각>: 표시 void를 배타 생성 — 이미 있으면 그대로. 찍는 것 = 지금 표시와 그 시각(첫 줄 첫·둘째 칸)
 const sVvoid = `mkdir -p "$d" || exit 1; x=$d/$1.ack; t=$(mktemp "$d/.void.XXXXXX") || exit 1
-printf "void\t%s\n" "$2" >"$t" && { ln "$t" "$x" 2>/dev/null; rm -f "$t"; }; [ -f "$x" ] || exit 1; cut -f 1 "$x" | head -n 1`
+printf "void\t%s\n" "$2" >"$t" && { ln "$t" "$x" 2>/dev/null; rm -f "$t"; }; [ -f "$x" ] || exit 1; head -n 1 "$x" | cut -f 1,2`
 
 // auOK: 셸 판 aok — local이거나 연결됐고 사건을 읽은 기계
 func auOK(m string) bool { return m == LOCAL || (connHas(m) && !has(AUNK, m)) }
@@ -349,11 +350,12 @@ func aVoid(aid, lane, m string) avoid {
 	if rc != 0 {
 		return avUnknown
 	}
-	switch vo = sub(vo); vo {
+	f := strings.Fields(sub(vo))
+	switch vo = F1(f, 0); vo {
 	case "void":
 		return avVoid
 	case "taken", "landing":
-		aupd(aid, cv{atState, "taken"})
+		aupd(aid, cv{atState, "taken"}, cv{atFlags, auSeen(arow(aid).F(atFlags), F1(f, 1))}) // 표시 시각 seen= — 그 뒤의 완료만 새 차수(auditcarry.go)
 		fmt.Println("감사 " + aid + ": 레인이 이미 판정을 받음(" + vo + ") — 끝")
 		return avTaken
 	}

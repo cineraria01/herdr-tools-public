@@ -1,0 +1,3 @@
+       hc-lane patch-id <커밋> <기준 참조>   (hc-fill 자동 감사가 레인 기계에서 부른다)
+  patch-id      레인 몫 변경(갈래점..커밋)의 patch-id 한 줄(변경이 없으면 -). 갈래점·patch-id는 승인 착지(land --verdict)와 같은
+                함수다 — 기준만 옮긴 rebase는 같은 값. 종료 0, 인자 틀림 2, git 실패·상한 75(모름)

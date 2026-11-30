@@ -180,7 +180,8 @@ func secE(k *K) {
 	k.run("run")
 	k.check("지적 → 판정 파일 verdict fix·지적수 1, ls 「감사 지적 1번째 — 수거 기다림」",
 		k.vkey("w2", "verdict", B1) == "fix" && k.acol(B1, 9) == "1" && eLine(k.eLs(), "w2 ", "감사 지적 1번째 — 수거 기다림"), read(k.AT()))
-	write(k.t, k.VD()+"/w2/"+B1+".ack", "taken\t2026-11-20T00:00:00Z\tw2@1700000000000\n")
+	// 표시 시각은 레인 기계 시계 — 사건 시계(evTime)로 이 차례에(수거 뒤에 적은 완료만 새 차수를 연다, ht-audit-no-waste)
+	write(k.t, k.VD()+"/w2/"+B1+".ack", "taken\t"+k.evTime()+"\tw2@1700000000000\n")
 	k.run("run")
 	k.check("지적 수거(taken) → 차수 taken", k.acol(B1, 8) == "taken")
 	// fill-audit-term-close: 이름(audit-<차수 ID>)·실행이 띄울 때 확정한 것과 같으면 hc-fill이 그 정확한 주소를 스스로 닫는다(막힘 알림 없음)

@@ -113,14 +113,9 @@ func aQueued() {
 		aEsc(auAid, "parent-ended", auLn+" 감사 "+auRnd+"번째 판정이 왔는데 부모 실행("+auPrun+")이 끝났다 — 지휘 판단 ("+head(auSha, 8)+", "+auAn+" @"+qm+" "+rep+")")
 		return
 	}
-	le := runlast(auLn, auPa, auPrun, "완료")
-	if le == "" {
+	// 그 사이 새 완료를 적었어도 판정은 받는다 — 레인에 먼저 전할지(이어 쓰기)는 aDeliver의 aCover가 정한다(auditcarry.go)
+	if runlast(auLn, auPa, auPrun, "완료") == "" {
 		fmt.Println("감사 판정 미룸 " + auAn + ": 부모 실행의 완료 사건을 못 찾았다")
-		return
-	}
-	if !auSameSha(auSha, evF(le, evSHA)) {
-		aupd(auAid, cv{atState, "superseded"})
-		fmt.Println("판정 버림 " + auAn + ": " + auLn + " 이 새 완료(" + evF(le, evSHA) + ")를 적었다 — 새 차수로")
 		return
 	}
 	msg := evF(v, evMsg)
@@ -219,11 +214,8 @@ func aDeliver() {
 		fmt.Println("판정 두기 미룸 " + auAid + ": 부모 완료 사건을 확인하지 못했다")
 		return
 	}
-	if !auSameSha(auSha, evF(le, evSHA)) {
-		if aVoid(auAid, auLn, auAm) == avVoid {
-			aupd(auAid, cv{atState, "superseded"})
-			fmt.Println("판정 취소 " + auAn + ": " + auLn + " 이 수거 전에 새 완료를 적었다 — 새 차수로")
-		}
+	if !auSameSha(auSha, evF(le, evSHA)) { // 수거 전에 새 완료 — 앞 판정을 이어 쓰거나 취소(auditcarry.go)
+		aCover(le)
 		return
 	}
 	unk, stop := aGate() // 그 완료가 아직 서 있나(stands.go) — 아니면 판정을 두지 않음, 모르면 두되 이 바퀴는 제출·깨우기 없이
@@ -260,7 +252,7 @@ func aDeliver() {
 	asNote, asRest = "", ""
 	switch mark {
 	case "taken", "landing":
-		auTaken() // 수거 시각 tk=(takenfix.go)
+		auTaken(F1(strings.Fields(vo), 3)) // 수거 시각 tk= — 레인이 표시를 만든 때(takenfix.go)
 		fmt.Println("판정 수거됨 " + auAn + " → " + auLn + " (" + mark + ")")
 		aCleanupNow()
 		return
@@ -300,6 +292,9 @@ func aDeliver() {
 		wn := ""
 		if n := asNote + asRest; n != "" { // 둘은 한 바퀴에 함께 서지 않는다
 			wn = " — " + n
+		}
+		if n := auCarryNote(); n != "" {
+			wn += " — " + n
 		}
 		if !lalive(auPa, auLn) {
 			fmt.Println("깨우기 미룸 " + auAn + ": 레인 터미널 " + auPa + " 이 이 바퀴 목록에 없다")
@@ -461,18 +456,9 @@ func aOpen(n, p, m, la string) {
 			if !dry {
 				aupd(oa, cv{atState, "superseded"})
 			}
-		case ost == "deliver":
-			if dry {
-				continue
-			}
-			switch aVoid(oa, n, om) {
-			case avVoid:
-				aupd(oa, cv{atState, "superseded"})
-			case avTaken:
-			case avUnknown:
-				fmt.Println("자동 감사 미룸 " + n + ": 지난 판정 " + oa + " 취소를 확인하지 못했다")
-				return
-			}
+		case ost == "deliver": // 앞 판정이 아직 레인에 닿지 않았다 — 먼저 전한다(aDeliver의 aCover가 이어 쓰거나 취소한다, auditcarry.go)
+			fmt.Println("자동 감사 미룸 " + n + ": 새 완료 " + s + " — 앞 판정 " + oa + " 을 먼저 전한다(" + om + ")")
+			return
 		case strings.HasPrefix(ost, "escalate:"):
 			fmt.Println("자동 감사 미룸 " + n + ": 지난 차수 " + oa + " 를 지휘에 넘기는 중")
 			return
@@ -482,13 +468,10 @@ func aOpen(n, p, m, la string) {
 	for arow(aid) != nil || exists(DATA+"/briefs/audit/"+aid+".md") {
 		aid = newid("a")
 	}
-	k, f := 0, ""
-	for _, r := range readRows(AT) {
-		if r.NF() >= atNF && r.F(atLane) == n && r.F(atRun) == PRUN {
-			k, f = k+1, r.F(atFixes)
-		}
+	if aBeforeSeen(n, la, lc) { // 수거한 지적을 보기 전의 완료 — 판정을 본 뒤의 완료를 기다린다(auditcarry.go)
+		return
 	}
-	rnd, afx := strconv.Itoa(k+1), strconv.Itoa(int(num(f))) // 기록이 아직 없으면 0
+	rnd, afx := auNextRound(n, PRUN) // 이어 쓴 차수는 출처 하나로, 지적 수는 레인이 수거한 지적 판정(auditcarry.go)
 	// 완료에 sha가 없으면 감사할 커밋을 모른다 — 지휘에 한 번
 	if s == "-" {
 		if dry {
@@ -501,47 +484,19 @@ func aOpen(n, p, m, la string) {
 	}
 	// 40자 sha: 부모 기계·부모 작업 트리에서. 「없음」은 rev-parse 종료 1에 오류 출력이 없을 때만, 그 밖은 모름
 	cw := laneCwd(la, p, m, n)
-	var so string
-	var rc int
-	if m == LOCAL { // 이 기계: git을 바로(sh 안의 git은 상한을 못 받는다 — Fable F3·아스트라 E01). 같은 셋 가름
-		d := cw
-		if strings.HasPrefix(d, "~/") {
-			d = HOME + d[1:]
-		}
-		e, r := Cmd{Name: "git", Args: []string{"-C", d, "rev-parse", "--verify", "--quiet", s + "^{commit}"}, Err: errMerge}.Run()
-		switch e = strings.TrimSpace(e); {
-		case r == 0:
-			so = "OK " + e
-		case r == 1 && e == "":
-			so = "NONE"
-		default:
-			rc = 2
-		}
-	} else {
-		so, rc = onm(nil, m, `e=$(git -C "$d" rev-parse --verify --quiet "$1^{commit}" 2>&1); r=$?; if [ $r = 0 ]; then echo "OK $e"; elif [ $r = 1 ] && [ -z "$e" ]; then echo NONE; else exit 2; fi`, cw, s)
-	}
-	if rc != 0 {
-		fmt.Println("자동 감사 미룸 " + n + ": " + m + " 에서 완료 sha " + s + " 를 풀지 못했다")
-		return
-	}
-	so = sub(so)
-	var s40 string
+	s40, st := auSha40(m, cw, s)
 	switch {
-	case strings.HasPrefix(so, "OK "):
-		s40 = strings.TrimPrefix(so, "OK ")
-	case so == "NONE":
+	case st == shaUnk:
+		fmt.Println("자동 감사 미룸 " + n + ": " + m + " 에서 완료 sha " + s + " 를 풀지 못했다(응답 「" + s40 + "」)")
+		return
+	case st == shaNone:
 		if dry {
 			return
 		}
 		aadd(aid, n, rnd, PRUN, s, m, la, "escalate:nosha", afx, "-", "0", "0", "-", "-", "0", "-", "자동 감사 못 함 "+n+": 완료 sha "+s+" 가 작업 트리("+cw+")에 없다 — 지휘 판단 ("+la+")")
 		aSendEsc(aid)
 		return
-	default:
-		fmt.Println("자동 감사 미룸 " + n + ": 완료 sha 응답 「" + so + "」")
-		return
-	}
-	if len(s40) != 40 || strings.Trim(s40, "0123456789abcdef") != "" {
-		fmt.Println("자동 감사 미룸 " + n + ": sha 꼴 「" + s40 + "」")
+	case aSeenGate(n, la, s40, p, m, cw): // 수거한 판정을 레인 몫이 같은 새 완료에 이어 씀(auditcarry.go)
 		return
 	}
 	if dry {

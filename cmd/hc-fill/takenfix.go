@@ -13,15 +13,26 @@ import (
 	"herdr-tools/internal/rest"
 )
 
-// auTaken: 수거로 닫으며 수거 시각을 16칸 tk=<초>로 남긴다(옛 줄엔 없다 — 그 줄은 수거 뒤를 보지 않는다). 시각은 판정을 전한 마지막 깨움
-// (14칸, 없으면 지금) — 이 바퀴가 수거를 알아채기 전에 레인이 적은 막힘·중간도 「수거 뒤 새 보고」로 세게(감사 atp8obo 중간). 분은 조금 일찍 셈
-func auTaken() {
+// auTaken <표시 시각>: 수거로 닫으며 수거 시각을 16칸 tk=<초>로 남긴다(옛 줄엔 없다 — 그 줄은 수거 뒤를 보지 않는다). 시각은 판정을 전한
+// 마지막 깨움(14칸, 없으면 지금) — 이 바퀴가 수거를 알아채기 전에 레인이 적은 막힘·중간도 「수거 뒤 새 보고」로 세게(감사 atp8obo 중간).
+// 분은 조금 일찍 셈. 레인이 표시를 만든 시각은 따로 seen=(auSeen — 새 차수 문)
+func auTaken(at string) {
 	tk := nowUnix()
 	if w := int64(atoi10(auAlw)); isDigits(auAlw) && w > 0 && w <= tk {
 		tk = w
 	}
-	auAfl = addFlag(auAfl, "tk="+strconv.FormatInt(tk, 10))
+	auAfl = auSeen(addFlag(auAfl, "tk="+strconv.FormatInt(tk, 10)), at)
 	aupd(auAid, cv{atState, "taken"}, cv{atFlags, auAfl})
+}
+
+// auSeen <표시> <표시 시각>: 레인이 수거 표시를 만든 때(표시 둘째 칸, 레인 기계 UTC — 사건 시각과 같은 시계)를 16칸 seen=<초>로. 못 읽으면
+// 그대로(새 차수 문은 tk=로 — auditcarry.go aBeforeSeen)
+func auSeen(fl, at string) string {
+	t, err := time.Parse("2006-01-02T15:04:05Z", at)
+	if err != nil || t.Unix() <= 0 {
+		return fl
+	}
+	return flagPut(fl, "seen", strconv.FormatInt(t.Unix(), 10))
 }
 
 // aEnded: 끝난 차수 — 수거된 fix면 수거 뒤를 보고, 감사 줄을 정리한다
