@@ -70,6 +70,8 @@ type ev struct {
 	rpre         map[string]string    // 이 바퀴 보낼 묵은 열쇠 → 글 앞 실제 시각
 	gfirst       map[string]time.Time // 시각 칸이 없는(지어낸) 사건 열쇠 → 이 watch가 처음 본 때
 	win          []string             // 이 바퀴 사건(문맥 포함) — 한 문의 재료
+	rlanes       []string             // 이 바퀴 대기열 기계(원격, queue.tsv 있음)의 레인 기록 — 주소에 그 기계 이름(watchopen.go)
+	rwait        bool                 // 이 바퀴 대기열 기계에 아직 안 띄운 요청이 있다(fillq)
 	dg           digestState          // 지휘 알림 묶기(digest.go)
 }
 
@@ -235,14 +237,16 @@ func (e *ev) evreadCtx(n, c int) (ctx, win []string) {
 	for _, m := range e.unk {
 		win = append(win, "모름 "+m)
 	}
+	e.rlanes, e.rwait = nil, false
 	for _, m := range e.ems {
-		o, rc := rexec(m, "sh", "-c", evrd, "hc-lane", strconv.Itoa(nr))
+		o, rc := rexec(m, "sh", "-c", evrdFill, "hc-lane", strconv.Itoa(nr), strconv.Itoa(lrWin))
 		if rc != 0 {
 			if rc != 9 {
 				win = append(win, "모름 "+m)
 			}
 			continue
 		}
+		o = e.fillPart(m, o) // 대기열 기계면 그 레인 기록·대기 수를 떼어 둔다(watchopen.go)
 		add(strings.Split(strings.TrimRight(o, "\n"), "\n"), func(l string) string {
 			x := events.Cols(l)
 			x.Machine = m
@@ -412,7 +416,7 @@ func (e *ev) loop(to int64) int {
 			st = e.stopped(append(append([]string(nil), ctx...), evl...), mu) // 마지막 report는 창 앞 문맥까지 보고
 			cand = append(cand, st...)
 		}
-		if e.ec == "watch" && (!e.lsok || e.myLaneLive()) || fillq() {
+		if e.ec == "watch" && (!e.lsok || e.myLaneLive()) || fillq() || e.rwait {
 			idle0 = now()
 		}
 		if has(st, "#hc-ls-fail") {
@@ -469,13 +473,12 @@ func orDefault(s, d string) string {
 	return s
 }
 
-// lkinds: 이 기계 레인 기록(lanes.tsv)의 (주소 끝의 t…, 레인) → 종류(넷째 칸, 없으면 빈 값). 열쇠가 있으면 레인이다 —
+// lkinds: 레인 기록(이 기계 lanes.tsv와 대기열 기계의 것 — laneRecs)의 (주소 끝의 t…, 레인) → 종류(넷째 칸, 없으면 빈 값). 열쇠가 있으면 레인이다 —
 // watch·wait가 멈춤·뜻밖의 종료를 내는 것은 이 기록에 든 레인뿐(라벨 hc-lane=1만으로 짐작하지 않는다). 레인 안에서 띄운 하위 터미널은
 // 그 레인의 기계에만 기록돼 지휘 기계 watch의 레인이 아니다 — 그 결과는 부모 레인이 본다(2026-11-27 ht-watch-child-job)
 func (e *ev) lkinds() map[[2]string]string {
 	k := map[[2]string]string{}
-	ls, _ := readLines(e.ed + "/lanes.tsv")
-	for _, l := range ls {
+	for _, l := range e.laneRecs() {
 		if f := strings.Split(l, tab); len(f) >= 2 {
 			k[[2]string{lastSeg(f[0]), f[1]}] = at(f, 3)
 		}

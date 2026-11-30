@@ -112,7 +112,7 @@ func stripCtl(s string) string {
 // parent가 레인(hc ls 레인 목록에 있음)이면 그 레인의 주인으로 올라간다 — 레인은 지휘가 아니라 「주인 사라짐」으로 모든 지휘에게 가던 것
 // (2026-11-27 ht-watch-child-job)
 func (e *ev) owner(a string) string {
-	ls, _ := readLines(e.ed + "/lanes.tsv")
+	ls := e.laneRecs()
 	for range 8 { // 부모 사슬 상한(고리 막기)
 		o := ""
 		for _, x := range ls {

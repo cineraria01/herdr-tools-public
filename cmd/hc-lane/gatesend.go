@@ -320,8 +320,7 @@ func (e *ev) laneOwner(term string) string {
 
 func (e *ev) laneOwnerNow(term string) string {
 	own := map[string]bool{}
-	ls, _ := readLines(e.ed + "/lanes.tsv")
-	for _, r := range ls {
+	for _, r := range e.laneRecs() {
 		g := strings.Split(r, tab)
 		if g[0] == term && at(g, 2) != "-" && at(g, 2) != "" {
 			own[g[2]] = true

@@ -79,9 +79,12 @@ func sendCmd(a []string) int {
 			return 1
 		}
 	}
-	e := &ev{ed: evdir()}
+	// 레인 기록은 이 기계와 대기열 기계(원격 — 대기열이 다른 기계에서 돌 때 그 레인 기록은 거기에 있다) 것을 함께(watchopen.go fillPart)
+	e := &ev{ec: "send", ed: evdir(), all: true}
+	e.pick()
+	e.evreadCtx(1, 0)
 	km := e.lkinds()
-	recs, _ := readLines(e.ed + "/lanes.tsv")
+	recs := e.laneRecs()
 	me := lastSeg(from)
 	ok, bad, held := 0, 0, 0
 	for _, t := range l.Terminals {

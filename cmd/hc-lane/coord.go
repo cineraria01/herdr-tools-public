@@ -320,6 +320,68 @@ func coordDefault() (string, string, tri.State) {
 	return ba, "", tri.Yes
 }
 
+// coordOn: 지휘 주소가 <기계>/<ID>이고 그 기계가 이 기계 hc machine ls의 원격이면 (기계, ID, 있음) — 지휘 정보·커서·감시는 지휘가 있는
+// 기계에 둔다(대기열이 다른 기계에서 돌 때, docs/hc-lane/watch.md 「지휘가 다른 기계에 있을 때」). 기계는 자기를 원격 목록에 올리지 않으니
+// 목록에 없는 앞마디(이 기계 이름 등)·/ 없는 주소는 없음 — 지금처럼 이 기계에서. 목록을 못 읽거나 그 기계가 연결 안 됨이면 모름
+// (꺼진 지휘 기계에 hc exec 상한만큼 매달리지 않게 — 레인 띄우기마다 부른다)
+func coordOn(addr string) (m, id string, st tri.State) {
+	m, id, ok := strings.Cut(addr, "/")
+	if !ok || m == "" || id == "" {
+		return "", "", tri.No
+	}
+	js, rc := hcRun(30, errDrop, "machine", "ls", "--json")
+	ms, err := hcjson.ParseMachines([]byte(js))
+	if rc != 0 || err != nil {
+		return m, id, tri.Unknown
+	}
+	for _, x := range ms {
+		if x.Name == m && x.State != "connected" {
+			return m, id, tri.Unknown
+		} else if x.Name == m {
+			return m, id, tri.Yes
+		}
+	}
+	return "", "", tri.No
+}
+
+// coordRemote: hc-lane coord <args>를 기계 m에서(hc exec --json, 그 기계 로그인 셸의 hc-lane). 출력은 그대로, 종료 코드는 그 명령의 것.
+// 닿지 않음·hc 실패·잘림·시간 넘김은 종료 2(모름) — 지휘 정보·감시를 이 기계에 대신 두지 않는다
+func coordRemote(m string, args ...string) int {
+	var eb strings.Builder
+	a := append([]string{"exec", "--json", "--on", m, "--timeout", "60", "--", "zsh", "-lc", `exec hc-lane coord "$@"`, "hc-lane"}, args...)
+	out, rc := captErr(90, &eb, "hc", a...)
+	r, err := hcjson.ParseExec([]byte(out), []byte(eb.String()), rc)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hc-lane coord: 지휘 기계 %s 에 닿지 못함(모름) — %v\n", m, err)
+		return 2
+	}
+	os.Stdout.Write(r.Stdout)
+	os.Stderr.Write(r.Stderr)
+	if r.Truncated || r.TimedOut || r.Code < 0 {
+		fmt.Fprintf(os.Stderr, "hc-lane coord: 지휘 기계 %s 의 결과를 모름(잘림·시간 넘김·신호)\n", m)
+		return 2
+	}
+	return r.Code
+}
+
+// coordFwd: 지휘 주소가 원격 지휘면 hc-lane coord <flag> <ID>를 그 기계에서 돌린 종료 코드와 참, 이 기계 주소면 거짓(--set·--check·watchFor)
+func coordFwd(flag, addr string) (int, bool) {
+	m, id, st := coordOn(addr)
+	switch st {
+	case tri.No:
+		return 0, false
+	case tri.Unknown:
+		fmt.Fprintf(os.Stderr, "hc-lane coord %s: %s — 다른 기계 지휘인지, 그 기계가 연결됐는지 모름(hc machine ls)\n", flag, addr)
+		return 2, true
+	case tri.Yes:
+	}
+	if dry {
+		fmt.Printf("[dry-run] hc exec --on %s -- hc-lane coord %s %s\n", m, flag, id)
+		return 0, true
+	}
+	return coordRemote(m, flag, id), true
+}
+
 func coordCmd(a []string) int {
 	if len(a) > 0 && a[0] == "--set" {
 		sa := os.Getenv("HC_TERMINAL_ID")
@@ -329,6 +391,9 @@ func coordCmd(a []string) int {
 		if sa == "" {
 			fmt.Fprintln(os.Stderr, "hc-lane coord --set: 주소가 없다(지휘 터미널에서 부르거나 주소를 준다)")
 			return 2
+		}
+		if rc, ok := coordFwd("--set", sa); ok {
+			return rc
 		}
 		if coordSet(sa, true) {
 			if err := seedSeen(sa); err != nil {
@@ -344,6 +409,9 @@ func coordCmd(a []string) int {
 		if len(a) < 2 || a[1] == "" {
 			fmt.Fprintln(os.Stderr, "hc-lane coord --check: 주소를 준다")
 			return 2
+		}
+		if rc, ok := coordFwd("--check", a[1]); ok {
+			return rc
 		}
 		_, why, st := coordCheck(a[1])
 		if st != tri.Yes {

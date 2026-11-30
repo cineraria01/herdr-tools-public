@@ -130,8 +130,12 @@ func autoWatch() {
 }
 
 // watchFor: 그 지휘(지휘 확인·에이전트 확인을 통과한 것만)의 watch가 돌고 있지 않으면 이 기계에 띄운다 — autoWatch와
-// hc-lane coord --watch(hc-fill 바퀴). 0 돈다·띄움, 1 지휘 없음(띄우지 않음), 2 지휘 모름, 3 띄우기 실패
+// hc-lane coord --watch(hc-fill 바퀴). 0 돈다·띄움, 1 지휘 없음(띄우지 않음), 2 지휘 모름, 3 띄우기 실패.
+// 지휘가 다른 기계(<기계>/<ID>, coordOn)면 그 기계의 coord --watch <ID>로 — 감시·커서는 지휘가 있는 기계에 하나(닿지 않으면 2)
 func watchFor(co string) int {
+	if rc, ok := coordFwd("--watch", co); ok {
+		return rc
+	}
 	wk := ckey(co)
 	// 돌고 있으면 지휘 확인(hc get) 없이 — 돌고 있는 watch는 바퀴마다 스스로 지휘 확인을 한다(hc-fill이 바퀴마다 부른다, 감사 낮음 2)
 	if _, alive := watchAlive(evdir() + "/watch." + wk); alive {

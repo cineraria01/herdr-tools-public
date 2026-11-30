@@ -37,6 +37,46 @@ func fillq() bool {
 	return false
 }
 
+// 대기열이 다른 기계(제어 기계)에서 돌 때(docs/hc-lane/watch.md 「지휘가 다른 기계에 있을 때」): 레인 기록 lanes.tsv와 대기열은 그
+// 기계에 있고 watch는 지휘 기계에 있다. watch 바퀴가 기계마다 사건을 읽는 hc exec 한 번(evreadCtx)에서, 대기열(hc-fill queue.tsv)이
+// 있는 기계면 안 띄운 요청 수와 레인 기록 끝 lrWin줄도 함께 받는다. 대기열이 없는 기계(워커)의 출력은 evrd와 같다
+const fillMark = "#hc-lane fill-queue"
+
+// ponytail: 원격 레인 기록은 끝 lrWin줄만 — 그보다 앞에 기록된 레인이 아직 살아 있으면 지휘 기계 watch가 그 멈춤을 못 본다
+const lrWin = 2000
+
+const evrdFill = `d=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane; f=$d/events.tsv; if [ -f "$f" ]; then if [ "$1" = 0 ]; then cat "$f"; else tail -n "$1" "$f"; fi; fi; ` +
+	`q=${HC_FILL_DATA:-$HOME/.local/share/hc-fill}/queue.tsv; [ -f "$q" ] || exit 0; printf '\n%s\n' '` + fillMark + `'; ` +
+	`awk -F '\t' '$6=="wait"{n++} END{print n+0}' "$q"; [ -f "$d/lanes.tsv" ] && tail -n "$2" "$d/lanes.tsv"; exit 0`
+
+// fillPart: 원격 m의 evrdFill 출력에서 사건 부분만 돌려주고, 대기열 부분은 e.rwait·e.rlanes에(주소에 / 없으면 m/를 붙여 hc ls 주소와 같게).
+// 대기 수가 0이 아니면(읽지 못한 글 포함) 대기 있음 — 모르는 것을 한가로 세지 않는다
+func (e *ev) fillPart(m, o string) string {
+	evs, rest, ok := strings.Cut(o, "\n"+fillMark+"\n")
+	if !ok {
+		return o
+	}
+	n, recs, _ := strings.Cut(rest, "\n")
+	e.rwait = e.rwait || strings.TrimSpace(n) != "0"
+	for _, l := range strings.Split(strings.TrimRight(recs, "\n"), "\n") {
+		f := strings.Split(l, tab)
+		if len(f) < 2 || f[0] == "" {
+			continue
+		}
+		if !strings.Contains(f[0], "/") {
+			f[0] = m + "/" + f[0]
+		}
+		e.rlanes = append(e.rlanes, strings.Join(f, tab))
+	}
+	return evs
+}
+
+// laneRecs: 레인 기록 「주소 이름 주인 [종류]」 — 이 기계 lanes.tsv 뒤에 이 바퀴 대기열 기계의 것(rlanes)
+func (e *ev) laneRecs() []string {
+	ls, _ := readLines(e.ed + "/lanes.tsv")
+	return append(ls, e.rlanes...)
+}
+
 // watchOpenMax: 결과를 기다리는 제출·주차를 한가로 세지 않는 상한(초) — lane.watch_open_max시간(기본 12, 0이면 늘 셈),
 // 시험·손 조정은 HC_LANE_WATCH_OPEN_MAX(초). 쉬는 시간이 찰 때마다 읽으니 돌고 있는 watch에도 바로 먹는다
 func watchOpenMax() int64 {
