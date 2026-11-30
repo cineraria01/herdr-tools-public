@@ -5,6 +5,7 @@ package merger_test
 // 일지 줄, 까닭에 「미리 훑기」)로 돌려보낸다. 3자 합침(merge-tree)으로는 충돌인데 커밋마다 얹는 rebase는 깨끗한 제출은 건드리지 않는다.
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -71,6 +72,52 @@ printf 'y\n' >cf && git commit -qam main-cf && git push -q origin main`)
 	k.check("기준과 같은 patch-id 커밋이 든 lc는 미리 반송 안 함(차례에 맡김)", !lcPre, clog(r))
 	k.check("미리 훑기: 클론에 남은 rebase·작업 트리 없음", !exists(f.mclone+"/.git/rebase-merge") && !exists(f.mclone+"/.git/rebase-apply") &&
 		countNonEmpty(f.git(f.mclone, "worktree", "list")) == 1)
+}
+
+// ht-merger-resolve-hold(2026-12-01 — 충돌 제출을 병합 쪽에서 푸는 동안 뒤 줄 제출이 같은 파일로 먼저 착지해 같은 제출을 네 번 풀었다):
+// 실제 바이너리로 가짜 줄 — 풀이 중 a1(충돌 shared) + 같은 파일 shared를 고치는 뒤 b2 + 다른 파일만 고치는 뒤 c3. b2만 미루고 c3는 착지,
+// 미룸 까닭은 상태 한 장(hc-merger --state)의 holds에. 풀이가 끝나면(못 풂 → 반송) 바로 풀려 b2가 착지한다
+func TestMergerResolveHold(t *testing.T) {
+	k := newRK(t)
+	f := k.fixture("rhold")
+	conf := f.home + "/conf"
+	write(t, conf+"/merger-resolve.md", "# 풀이 {lane}\nRESULT={result}\n")
+	write(t, conf+"/merger-resolve-audit.md", "# 풀이 감사 {lane}\n")
+	k.stub(f.home+"/launch.sh", "#!/bin/sh\nprintf '%s\\n' \"$HC_MERGE_NAME\" >>\"$HOME/launch.log\"\necho \"t-$HC_MERGE_NAME\"\n") // 띄우기만(아무것도 안 씀)
+	k.set("HERDR_TOOLS_CONFIG="+conf, "HC_LANE_MERGER_RESOLVE_LAUNCH="+f.home+"/launch.sh", "HC_LANE_MERGER_CONFLICT=agent")
+	f.enable()
+	f.w(`git checkout -qB a1 main`)
+	f.commitFile("shared", "a1")
+	cmust(k, "submit a1", f.submit("a1"))
+	f.w(`git checkout -q main && printf 'main\n' >shared && git commit -qam main-shared && git push -q origin main`)
+	f.w(`git checkout -qB b2 main`)
+	f.commitFile("shared", "b2")
+	cmust(k, "submit b2", f.submit("b2"))
+	f.w(`git checkout -qB c3 main`)
+	f.commitFile("c3.txt", "c3")
+	cmust(k, "submit c3", f.submit("c3"))
+
+	r1 := f.tick()
+	r2 := f.tick()
+	k.check("바퀴: 종료 0", r1.RC == 0 && r2.RC == 0, clog(r1), clog(r2))
+	k.check("a1은 병합 쪽에서 푸는 중(풀이 에이전트 merge-a1)", strings.Contains(read(f.home+"/launch.log"), "merge-a1") && f.refs("refs/merge-queue") != "", clog(r1))
+	k.check("다른 파일만 고치는 c3는 착지", f.og("show", "main:c3.txt") == "c3", clog(r1), clog(r2))
+	k.check("같은 파일을 고치는 b2는 미룸(큐에 남고 main shared 그대로)", strings.Contains(f.refs("refs/merge-queue"), "-b2") && f.og("show", "main:shared") == "main", clog(r1), clog(r2))
+	k.check("병합기 출력에 미룸 한 줄", strings.Contains(clog(r1)+clog(r2), "hc-lane merger: b2 착지 미룸 — 병합 쪽 풀이 중인 a1의 충돌 파일(shared)을 고친다"), clog(r1), clog(r2))
+	st := k.exe(f.home, nil, 0, k.MERGER, "--state", f.mclone)
+	k.check("상태 한 장 holds에 b2 까닭", st.RC == 0 && strings.Contains(st.Out, `"holds":{"b2":"착지 미룸 — 병합 쪽 풀이 중인 a1의 충돌 파일(shared)을 고친다`), st.Out, st.Err)
+
+	rd := f.mclone + "/.git/hc-merger/resolve/"
+	ents, _ := os.ReadDir(rd)
+	k.check("풀이 상태 하나", len(ents) == 1, rd)
+	if len(ents) == 1 {
+		write(t, rd+ents[0].Name()+"/result", "못 풂 — 시험\n")
+	}
+	r3 := f.tick()
+	r4 := f.tick()
+	k.check("풀이가 끝나면 미룸 풂 — b2 착지", f.og("show", "main:shared") == "b2" && !strings.Contains(f.refs("refs/merge-queue"), "-b2"), clog(r3), clog(r4))
+	k.check("풂 한 줄", strings.Contains(clog(r3)+clog(r4), "hc-lane merger: b2 착지 미룸 풂 — 그 풀이가 끝남"), clog(r3), clog(r4))
+	t.Logf("바퀴 출력:\n%s\n%s\n%s\n%s", r1.Out, r2.Out, r3.Out, r4.Out)
 }
 
 // ht-bounce-one-owner A(2026-11-30 — 반송 한 건에 병합기 직접 알림 「다시 맞추기 … 다시 낸다」와 hc-fill의 다시 맞춤이 함께 서서 같은 충돌을

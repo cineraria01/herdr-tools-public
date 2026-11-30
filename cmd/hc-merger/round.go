@@ -174,7 +174,16 @@ func prio(subject string) int {
 }
 
 // queue: 큐를 우선 → 제출 시각(이름의 UTC 초) 순으로. 우선은 받아 둔 제출 기록의 제목에서 읽는다(못 읽으면 ok=false — 그 바퀴는 쉼)
-func (m *M) queue() (q [][2]string, ok bool) {
+func (m *M) queue() ([][2]string, bool) {
+	q, ok := m.queueRank()
+	if !ok {
+		return nil, false
+	}
+	return m.stackOrder(q) // 쌓인 제출은 선행 바로 뒤로·선행이 빠졌으면 주차(stack.go)
+}
+
+// queueRank: queue의 정렬만(우선 → 제출 시각) — 쌓임 차례(반송·주차를 하는 stackOrder)는 없다. 차례만 보는 쪽(resolvehold.go)이 쓴다
+func (m *M) queueRank() (q [][2]string, ok bool) {
 	for _, line := range strings.Split(m.qs, "\n") {
 		if f := strings.Fields(line); len(f) == 2 && strings.HasPrefix(f[1], "refs/merge-queue/") {
 			q = append(q, [2]string{f[1], f[0]})
@@ -215,7 +224,7 @@ func (m *M) queue() (q [][2]string, ok bool) {
 		}
 		return q[i][0]+" "+q[i][1] < q[j][0]+" "+q[j][1]
 	})
-	return m.stackOrder(q) // 쌓인 제출은 선행 바로 뒤로·선행이 빠졌으면 주차(stack.go)
+	return q, true
 }
 
 // pickBatch: 큐 앞에서 묶음 크기만큼 담는다. 계속하면 true, 이 바퀴를 여기서 끝내면 false
@@ -361,7 +370,8 @@ func (m *M) round() {
 		m.mq = "x"
 		return
 	}
-	m.prescan() // 줄 전체를 지금 기준과 견줘 실제 rebase로도 충돌하는 것을 차례 전에 반송(prescan.go)
+	m.prescan()     // 줄 전체를 지금 기준과 견줘 실제 rebase로도 충돌하는 것을 차례 전에 반송(prescan.go)
+	m.resolveHold() // 풀이 중인 제출의 충돌 파일을 고치는 뒤 제출은 이 바퀴 줄에서 뺀다(resolvehold.go)
 	if m.fly != nil {
 		m.landBehind() // 착지 중 바퀴 — 맨 앞은 그대로 두고 그 착지 후보를 부모로 뒤 무리 추측·미리 줄(landfly.go)
 		return

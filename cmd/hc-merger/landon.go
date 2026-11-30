@@ -113,7 +113,7 @@ func (m *M) landFirst(c *specCtx, st []specStep, busy map[string]bool, ff frontF
 	m.pc, m.pbusy = c, busy
 	switch {
 	case len(st) == 0 || specFront(st) != specLand:
-		return // 통과(검증 건너뜀)·도는 중
+		return // 통과(미리 검증한 판 그대로 착지)·도는 중
 	case !disp:
 	case ff.kind != ffUnknown || st[0].row.state == specConflict:
 		return // 반송·줄이기·다시 맡김·맨 앞을 짓기 전(짓기가 맨 앞부터 고른다)·충돌(검증 전 rebase에서 멈춤)

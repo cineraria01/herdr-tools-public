@@ -153,7 +153,8 @@ func stateRec(g *opsstate.MergeLine, x maRow, terms []hcjson.Terminal, termsOK b
 }
 
 // mqBatch <병합기 살아 있음 줄> <지금>: 병합기가 지금 도는 묶음의 구성원 → 단계 덧말 — 추측 검증을 기다리는 묶음은 「묶음 검증 중
-// <기계,…> n분째」, 착지 중인 맨 앞 레인은 「착지 중 n분째[ — <안쪽 단계> m분째]」. 기록이 없으면 nil(차례만 보인다)
+// <기계,…> n분째」, 착지 중인 맨 앞 레인은 「착지 중 n분째[ — <안쪽 단계> m분째]」, 병합 쪽 풀이 때문에 착지를 미룬 레인은 기록 holds의
+// 까닭 한 줄(「착지 미룸 — …」 — 병합기를 기다리는 것이라 멈춤이 아니다). 기록이 없으면 nil(차례만 보인다)
 // ponytail: 착지는 맨 앞 레인만 — 묶음 착지의 뒤 구성원은 차례만 보인다
 func mqBatch(x maRow, now time.Time) map[string]string {
 	r, ok := maRecOf(x)
@@ -184,7 +185,19 @@ func mqBatch(x maRow, now time.Time) map[string]string {
 	case r.Landing() && len(r.Members) > 0:
 		o[r.Members[0]] = fmt.Sprintf("착지 중 %d분째", mins(r.Since)) + inner
 	}
+	for l, w := range r.Holds { // 병합 쪽 풀이 중인 제출의 충돌 파일을 고쳐 착지를 미룬 제출 — 까닭 한 줄(ht-merger-resolve-hold)
+		if o[l] == "" {
+			o[l] = w
+		}
+	}
 	return o
+}
+
+// mqHeld: 그 레인이 병합 쪽 풀이 때문에 착지를 미룬 제출인가(기록 holds — mqBatch 덧말이 도는 묶음이 아니다)
+func mqHeld(x maRow, lane string) bool {
+	r, ok := maRecOf(x)
+	_, held := r.Holds[lane]
+	return ok && held
 }
 
 // maRecLine: status 병합기 줄 끝 — 기록의 단계·마지막 진행·병합기 차례, 착지 실행(지금 워커 착지면 「<기계> <나이>째(<까닭>)」, 아니면

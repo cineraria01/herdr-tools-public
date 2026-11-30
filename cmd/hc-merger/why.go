@@ -1,6 +1,7 @@
 package main
 
-// 병합기 일지의 검증 길(merger-journal-why, 2026-11-24): 착지·반송 줄의 까닭 칸 끝에 「, 검증 건너뜀(추측 <아이디 8> · <기계>)」 또는
+// 병합기 일지의 검증 길(merger-journal-why, 2026-11-24): 착지·반송 줄의 까닭 칸 끝에 「, 미리 검증한 판 그대로 착지(검증 통과 <아이디 8> ·
+// <기계>)」(mergerstate.PreVerifiedTag — 2026-12-01 ht-land-fail-logs 전 글은 「, 검증 건너뜀(추측 …)」, 읽는 쪽은 둘 다 센다) 또는
 // 「, 직접 검증(<까닭>)」을 붙인다(칸 수는 그대로). 까닭은 spec()이 맨 앞 무리를 보고 정하고(추측 없음 · 맡길 한가한 기계 없음 · 묶음 · 기준
 // 움직임 · 추측 실패 · 맨 앞 기다림 상한 · 모름 — 묶음·기준 움직임은 맨 앞을 맡기지 않을 때만), 맨 앞을 맡겨 기다린 바퀴는 「추측 기다림」 줄에 「검증 맡김(<기계>) <초>초」·「바쁨으로 다시 고름(<기계>→<기계>)」
 // (jround.go specWaitLine), 맨 앞 추측이 통과했으면 착지 로그로 마저 가른다(검증 스크립트의 「건너뜀 검증」 줄 → 건너뜀, 착지의 「rebase한
@@ -89,7 +90,7 @@ func (m *M) vtag() string {
 		switch {
 		// 검증 스크립트가 건너뛴 표시 줄 — 계약 꼴 「건너뜀 검증」과 Go 검증 판의 「▸ 건너뜀 — 검증 기록」(docs/hc-lane/merger-spec-verify.md)
 		case strings.HasPrefix(l, "건너뜀 검증"), strings.HasPrefix(l, "▸ 건너뜀 — 검증 기록"):
-			return fmt.Sprintf(", 검증 건너뜀(추측 %s · %s)", m.vw.id, m.vw.mach)
+			return fmt.Sprintf("%s검증 통과 %s · %s)", mergerstate.PreVerifiedTag, m.vw.id, m.vw.mach)
 		case strings.HasPrefix(l, "hc-lane land: 추측 트리(") && strings.Contains(l, "rebase한 트리가 다르다"):
 			return ", 직접 검증(기준 움직임)"
 		case strings.HasPrefix(l, "hc-lane land: 이 트리는 이미 검증 통과(") && strings.Contains(l, "HERDR_VERIFIED_TREE"):
@@ -100,7 +101,7 @@ func (m *M) vtag() string {
 		// 착지 스크립트 저장소의 빠른 길 — 통과 트리 이후 0개면 건너뜀, 아니면 그만큼 좁힌 검증(ht-spec-overrun — 늘 「모름」이었다)
 		if g := narrowRe.FindStringSubmatch(l); g != nil {
 			if g[1] == "0" {
-				return fmt.Sprintf(", 검증 건너뜀(추측 %s · %s · 착지 스크립트 0개)", m.vw.id, m.vw.mach)
+				return fmt.Sprintf("%s검증 통과 %s · %s · 착지 스크립트 0개)", mergerstate.PreVerifiedTag, m.vw.id, m.vw.mach)
 			}
 			return ", 직접 검증(추측 통과 뒤 바뀐 파일 " + g[1] + "개)" // 파일 수 — 묶음은 그 파일로 가린 만큼만 돈다
 		}
@@ -235,7 +236,7 @@ func landOnSum(lines []string, n int) string {
 	return o
 }
 
-// whySummary: 일지 줄 → 「최근 착지 N번: 검증 건너뜀 k · 직접 검증 j(까닭별) · 까닭 없음 x · 착지 시간 중앙 — 건너뜀 · 직접」.
+// whySummary: 일지 줄 → 「최근 착지 N번: 미리 검증 그대로 k · 직접 검증 j(까닭별) · 까닭 없음 x · 착지 시간 중앙 — 미리 검증 그대로 · 직접」.
 // 착지 한 번 = 「착지」 줄을 후보 SHA로 묶은 것(hc-lane stats와 같음, 「이미 … 에 있음」 정리는 뺌). 착지 시간 = 착지 시작 → 끝(검증 포함)
 func whySummary(lines []string, n int) string {
 	type land struct {
@@ -287,7 +288,7 @@ func whySummary(lines []string, n int) string {
 	direct, order := map[string]int{}, []string{}
 	var ts, td []int64
 	for _, x := range ls {
-		if strings.Contains(x.why, ", 검증 건너뜀(") {
+		if mergerstate.PreVerified(x.why) {
 			skip++
 			if x.sec >= 0 {
 				ts = append(ts, x.sec)
@@ -312,11 +313,11 @@ func whySummary(lines []string, n int) string {
 	for _, r := range order {
 		parts = append(parts, fmt.Sprintf("%s %d", r, direct[r]))
 	}
-	out += fmt.Sprintf(": 검증 건너뜀 %d · 직접 검증 %d", skip, len(ls)-skip-none)
+	out += fmt.Sprintf(": 미리 검증 그대로 %d · 직접 검증 %d", skip, len(ls)-skip-none)
 	if len(parts) > 0 {
 		out += "(" + strings.Join(parts, " · ") + ")"
 	}
-	out += fmt.Sprintf(" · 까닭 없음 %d · 착지 시간 중앙 — 건너뜀 %s · 직접 %s", none, med(ts), med(td))
+	out += fmt.Sprintf(" · 까닭 없음 %d · 착지 시간 중앙 — 미리 검증 그대로 %s · 직접 %s", none, med(ts), med(td))
 	// 검증 맡김·바쁨으로 다시 고름(merger-verifier-pick) — 최근 N번의 맡긴 기다림, 있을 때만 붙인다
 	if len(waits) > n {
 		waits = waits[len(waits)-n:]

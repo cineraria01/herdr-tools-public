@@ -35,7 +35,7 @@ func skipFx(t *testing.T) *sfx {
 	return s
 }
 
-// ① 미리 검증이 통과한 같은 sha의 빠른 착지 → 일지에 「검증 건너뜀(추측 <아이디 8> · v1)」
+// ① 미리 검증이 통과한 같은 sha의 빠른 착지 → 일지에 「미리 검증한 판 그대로 착지(검증 통과 <아이디 8> · v1)」(옛 글 「검증 건너뜀(추측 …)」)
 func TestJournalWhyFastSkip(t *testing.T) {
 	s := skipFx(t)
 	sha := s.pre("p", time.Now().Unix(), false)
@@ -49,9 +49,20 @@ func TestJournalWhyFastSkip(t *testing.T) {
 	if got := strings.Join(s.lines(s.landlog), " "); got != "fast|p" {
 		t.Fatalf("빠른 착지여야: %q", got)
 	}
-	if w, want := s.jwhy("p", "착지"), "병합기 착지, 검증 건너뜀(추측 "+d[0][1][:8]+" · v1)"; w != want {
+	if w, want := s.jwhy("p", "착지"), "병합기 착지, 미리 검증한 판 그대로 착지(검증 통과 "+d[0][1][:8]+" · v1)"; w != want {
 		t.Fatalf("① 일지 까닭 %q, 바람 %q", w, want)
 	}
+	// 착지 사건 글에도 같은 글(지휘·레인이 읽는 착지 알림 — 옛 「검증 건너뜀(추측 …)」을 「검증 없이 들어갔다」로 읽었다)
+	var landed string
+	for _, e := range s.evs() {
+		if strings.HasPrefix(e, "report|착지|") && strings.Contains(e, "|--name|p|") { // 가짜 hc-lane이 report 인자를 「|」로 적는다(newFx)
+			landed = e
+		}
+	}
+	if !strings.Contains(landed, ", 미리 검증한 판 그대로 착지(검증 통과 "+d[0][1][:8]+" · v1)") || strings.Contains(landed, "검증 건너뜀") {
+		t.Fatalf("① 착지 사건 글: %q", landed)
+	}
+	t.Logf("착지 사건: %s", landed)
 }
 
 // ② 직접 검증 까닭: 추측 없음
@@ -179,8 +190,8 @@ func TestVtagFromLandLog(t *testing.T) {
 	d := t.TempDir()
 	m := &M{vw: vwhy{why: "통과", id: "0123abcd", mach: "v1"}, lgf: filepath.Join(d, "l.log")}
 	for _, c := range []struct{ log, want string }{
-		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n건너뜀 검증 — 이 트리(t)는 이미 통과(refs/herdr/verified)\n", ", 검증 건너뜀(추측 0123abcd · v1)"},
-		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n▸ 건너뜀 — 검증 기록 x (병합기: 같은 트리·같은 검증 스크립트의 원격 통과 기록)\n", ", 검증 건너뜀(추측 0123abcd · v1)"},
+		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n건너뜀 검증 — 이 트리(t)는 이미 통과(refs/herdr/verified)\n", ", 미리 검증한 판 그대로 착지(검증 통과 0123abcd · v1)"},
+		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n▸ 건너뜀 — 검증 기록 x (병합기: 같은 트리·같은 검증 스크립트의 원격 통과 기록)\n", ", 미리 검증한 판 그대로 착지(검증 통과 0123abcd · v1)"},
 		{"hc-lane land: 추측 트리(abc)와 rebase한 트리가 다르다 — 검증을 그대로 돈다\nok\n", ", 직접 검증(기준 움직임)"},
 		{"hc-lane land: 추측 트리 abc 의 검증 기록이 없다(또는 검증 스크립트가 다름) — 검증을 그대로 돈다\n", ", 직접 검증(추측 기록 없음)"},
 		// 11-30 한 웹 저장소의 7번(「모름」이던 것): 착지가 기록을 넘겼는데 검증 스크립트가 건너뜀 줄 없이 가볍게 다시 돎
@@ -287,8 +298,9 @@ func TestWhySummary(t *testing.T) {
 	}
 	A, B, C, D, E := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40), strings.Repeat("d", 40), strings.Repeat("e", 40)
 	lines := []string{
-		j("old", "09:00:00", "09:05:00", E, "병합기 착지"), // 옛 줄 — N=4 밖
-		j("a", "10:00:00", "10:00:40", A, "병합기 착지, 검증 건너뜀(추측 0123abcd · v1)"),
+		j("old", "09:00:00", "09:05:00", E, "병합기 착지"),                         // 옛 줄 — N=5 밖
+		j("a", "10:00:00", "10:00:40", A, "병합기 착지, 검증 건너뜀(추측 0123abcd · v1)"), // 옛 글도 「미리 검증 그대로」로 센다
+		j("f", "10:50:00", "10:51:00", strings.Repeat("f", 40), "병합기 착지, 미리 검증한 판 그대로 착지(검증 통과 4567cdef · v2)"),
 		j("b", "10:10:00", "10:14:00", B, "병합기 착지(묶음 2: b+c), 직접 검증(묶음), 승인 확인 판정 x patch-id y"),
 		j("c", "10:10:00", "10:14:00", B, "병합기 착지(묶음 2: b+c), 직접 검증(묶음), 승인 확인 판정 x patch-id y"),
 		strings.Replace(j("r", "10:20:00", "10:21:00", "-", "착지 실패(종료 1), 직접 검증(추측 없음)"), "\t착지\t", "\t돌려보냄\t", 1),
@@ -296,8 +308,8 @@ func TestWhySummary(t *testing.T) {
 		j("x", "-", "-", D, "제출이 이미 main 에 있음"),
 		j("e", "11:00:00", "11:02:00", D, "앞 병합기 실행이 넣었음"),
 	}
-	want := "최근 착지 4번: 검증 건너뜀 1 · 직접 검증 2(묶음 1 · 추측 없음 1) · 까닭 없음 1 · 착지 시간 중앙 — 건너뜀 40s · 직접 4m0s"
-	if got := whySummary(lines, 4); got != want {
+	want := "최근 착지 5번: 미리 검증 그대로 2 · 직접 검증 2(묶음 1 · 추측 없음 1) · 까닭 없음 1 · 착지 시간 중앙 — 미리 검증 그대로 40s · 직접 4m0s"
+	if got := whySummary(lines, 5); got != want {
 		t.Fatalf("⑤ 요약\n받음 %s\n바람 %s", got, want)
 	}
 	if got := whySummary(nil, 20); got != "최근 착지 0번" {

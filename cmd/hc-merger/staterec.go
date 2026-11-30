@@ -202,6 +202,7 @@ func (m *M) stWrite() {
 	r := m.rs.cur
 	r.At, r.Machine, r.Term, r.Base = time.Now().Unix(), m.mme, os.Getenv("HC_TERMINAL_ID"), m.base
 	r.Agents = m.stAgents()
+	r.Holds = m.stHolds() // 풀이 중 착지 미룸(resolvehold.go)
 	if err := mergerstate.Write(m.mj, r); err != nil {
 		if !m.rs.warned {
 			fmt.Fprintf(os.Stderr, "hc-lane merger: 상태 기록을 쓰지 못했다(hc-fill이 모름으로 본다 — 병합 동작은 그대로): %v\n", err)

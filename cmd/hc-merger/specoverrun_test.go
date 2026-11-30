@@ -138,7 +138,7 @@ func TestVtagLandScriptNarrow(t *testing.T) {
 	d := t.TempDir()
 	m := &M{vw: vwhy{why: "통과", id: "0123abcd", mach: "v1"}, lgf: filepath.Join(d, "l.log")}
 	for _, c := range []struct{ log, want string }{
-		{"▸ 검증\n  기준: 추측 통과 트리 0123456789ab 이후 0개\n  건너뜀 unit\n", ", 검증 건너뜀(추측 0123abcd · v1 · 착지 스크립트 0개)"},
+		{"▸ 검증\n  기준: 추측 통과 트리 0123456789ab 이후 0개\n  건너뜀 unit\n", ", 미리 검증한 판 그대로 착지(검증 통과 0123abcd · v1 · 착지 스크립트 0개)"},
 		{"  기준: 추측 통과 트리 0123456789ab 이후 3개\n  실행 unit\n", ", 직접 검증(추측 통과 뒤 바뀐 파일 3개)"},
 	} {
 		os.WriteFile(m.lgf, []byte(c.log), 0o666)

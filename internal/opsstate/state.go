@@ -513,7 +513,7 @@ func Human(w io.Writer, s State) error {
 		if m.LastRoundAgeS != nil {
 			last = "마지막 진행 " + age(m.LastRoundAgeS) + " 전"
 		}
-		t := fmt.Sprintf("  %s  줄 %s · 병합기 %s · %s · 최근 검증 %s · 건너뜀 %s",
+		t := fmt.Sprintf("  %s  줄 %s · 병합기 %s · %s · 최근 검증 %s · 미리 검증 그대로 %s",
 			m.Project, ival(m.Length), m.Merger, last, fval(m.RecentVerifyS, "%.0f초"), fval(pct(m.SkipRatio), "%.0f%%"))
 		if m.Phase != "" {
 			t += " · " + or(m.PhaseWhy, m.Phase) + " " + age(m.PhaseAgeS) + "째"

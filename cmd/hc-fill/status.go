@@ -363,7 +363,7 @@ func statusCmd(args []string) {
 		} else {
 			x.estWhy = why
 		}
-		if len(x.queue) > 0 && x.bat[x.queue[0]] != "" {
+		if len(x.queue) > 0 && x.bat[x.queue[0]] != "" && !mqHeld(mr[p], x.queue[0]) {
 			x.ran = max(0, time.Now().Unix()-max(x.subs[0], last))
 		}
 	}

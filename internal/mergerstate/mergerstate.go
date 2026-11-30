@@ -19,6 +19,19 @@ const Version = 1
 // File: 기록 파일 이름(병합기 기록 폴더 안)
 const File = "state.json"
 
+// PreVerifiedTag: 병합기 일지 착지 줄 까닭 칸(과 착지 사건 글)의 검증 길 — 미리 돌린 검증(추측 검증·미리 줄)이 같은 부모·같은 내용으로
+// 통과해 착지가 검증을 다시 돌리지 않음. 꼴 「, 미리 검증한 판 그대로 착지(검증 통과 <추측 아이디 8> · <검증한 기계>[ · 착지 스크립트 0개])」
+// (ht-land-fail-logs, 2026-12-01 — 옛 글 「, 검증 건너뜀(추측 …)」을 읽는 쪽이 「검증 없이 들어갔다」로 읽었다)
+const PreVerifiedTag = ", 미리 검증한 판 그대로 착지("
+
+// preVerifiedOld: 옛 판 병합기가 쓴 같은 뜻의 글(일지에 남은 줄 — 판이 섞이는 동안 읽기만)
+const preVerifiedOld = ", 검증 건너뜀("
+
+// PreVerified: 일지 까닭 칸 why가 「미리 검증한 판 그대로 착지」(옛 글 「검증 건너뜀」 포함)인가 — 통계·상황판이 모두 이것으로 센다
+func PreVerified(why string) bool {
+	return strings.Contains(why, PreVerifiedTag) || strings.Contains(why, preVerifiedOld)
+}
+
 // 단계
 const (
 	Idle     = "idle"      // 줄 빔·할 일 없음
@@ -70,6 +83,8 @@ type Rec struct {
 	Agents []Wait `json:"agents,omitempty"`
 	// Fails: 레인 → 지금 줄에 선 그 제출이 든 묶음이 실패한 바퀴 수(병합기 일지 「묶음 실패」, 1 이상만). 거둘 수 있음 알림의 재료(ht-merger-withdraw)
 	Fails map[string]int `json:"fails,omitempty"`
+	// Holds: 레인 → 착지 미룸 까닭 한 줄(병합 쪽 풀이 중인 제출의 충돌 파일을 고치는 뒤 제출 — ht-merger-resolve-hold). 옛 기록에는 없다
+	Holds map[string]string `json:"holds,omitempty"`
 	// Hist: 이 병합기의 일지 요약(이력) — 파일에는 없고 hc-merger --state가 내보낼 때 그 기계 일지에서 붙인다(ht-merger-record-one). 옛 판
 	// hc-merger의 출력에는 없다(nil — 읽는 쪽은 모름)
 	Hist *Hist `json:"hist,omitempty"`

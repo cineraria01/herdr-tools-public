@@ -96,7 +96,7 @@ func TestStateMainHist(t *testing.T) {
 	now := time.Now().Add(-time.Hour)
 	ls := []string{
 		hjl(now.Add(-50*time.Minute), "old1", "착지", "c0", "병합기 착지", "", 60), // 옛 12칸
-		hjl(now.Add(-40*time.Minute), "a1", "착지", "c1", "병합기 착지, 검증 건너뜀(추측 abcd1234 · w)", amj, 120),
+		hjl(now.Add(-40*time.Minute), "a1", "착지", "c1", "병합기 착지, 미리 검증한 판 그대로 착지(검증 통과 abcd1234 · w)", amj, 120),
 		hjl(now.Add(-30*time.Minute), "b1", "착지", "c2", "병합기 착지, 직접 검증(추측 없음)", bmj, 600),
 		hjl(now.Add(-20*time.Minute), "a2", "착지", "c3", "병합기 착지, 직접 검증(추측 없음)", amj, 300),
 		hjl(now.Add(-10*time.Minute), "a3", "추측 기다림", "-", "추측 검증 기다림, 검증 맡김(w) 60초 — 구성원 a3", amj, 60),
@@ -108,7 +108,7 @@ func TestStateMainHist(t *testing.T) {
 	t.Setenv("HC_MERGER_HIST_N", "")
 	h := stateOut(t, a).Hist
 	if h == nil || h.N != 20 || h.Lands != 2 || h.Skipped != 1 || h.Delegated != 1 || h.Old != 1 || h.VerifyS == nil || *h.VerifyS != 300 ||
-		len(h.Runs) != 2 || h.Last != now.Add(-10*time.Minute).Unix() || !strings.HasPrefix(h.Why, "최근 착지 2번: 검증 건너뜀 1 · 직접 검증 1(추측 없음 1)") {
+		len(h.Runs) != 2 || h.Last != now.Add(-10*time.Minute).Unix() || !strings.HasPrefix(h.Why, "최근 착지 2번: 미리 검증 그대로 1 · 직접 검증 1(추측 없음 1)") {
 		t.Fatalf("병합기 a 요약: %+v", h)
 	}
 	if hb := stateOut(t, b).Hist; hb == nil || hb.Lands != 1 || hb.Skipped != 0 || !strings.HasPrefix(hb.Why, "최근 착지 1번") {

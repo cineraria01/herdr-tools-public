@@ -353,6 +353,9 @@ func (m *M) suspect(q [][2]string) string {
 			return s
 		}
 	}
+	if m.holding(s) { // 병합 쪽 풀이 때문에 이 바퀴 줄에서 뺀 제출 — 표식은 두고 풀리면 다시 혼자(resolvehold.go)
+		return ""
+	}
 	removeQuiet(m.mj + "/suspect")
 	return ""
 }

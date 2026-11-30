@@ -242,7 +242,7 @@ func TestLandFlyOrderTable(t *testing.T) {
 		cells [7]string
 	}{
 		{"착지 중", [7]string{
-			"판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·검증 건너뜀) `TestLandFlyBehindSpec`",
+			"판정·완료 → 쉼 또는 다음 맨 앞(착지 중에 받은 추측이 통과면 묶음·미리 검증한 판 그대로 착지) `TestLandFlyBehindSpec`",
 			"판정(반송·줄이기·일시 실패) → 다음 맨 앞, 뒤 추측은 길 밖이라 치움 `TestLandFlyFailStalesBehind`",
 			"끊김 — 그 기계를 빼고 차례를 치우고 일지로 판정 → 다음 바퀴 다른 기계(같은 기준이면 뒤 추측 그대로) `TestLandFlyWorkerDies`",
 			"착지 중 그대로(착지가 새 기준에 rebase — main CAS), 끝난 뒤 뒤 추측은 길 밖 `TestLandFlyBaseMoved`",

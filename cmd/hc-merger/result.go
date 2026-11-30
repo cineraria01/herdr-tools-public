@@ -285,6 +285,11 @@ func (m *M) fail(q, s, ln, rec, lg, why string) bool {
 	// 다시 넣는 길(제출 탓이 아닌 반송만 — bounceCause)은 반송 참조 바로 뒤에: 긴 까닭·로그 경로로 사건 한 줄(1000바이트)이 잘려도 남게
 	ob := fmt.Sprintf("병합기: %s — 원본 %s, 기준 %s, %s%s, %s 로 옮김(lane/%s 는 그대로)%s%s", why, first8(s), first8(dashIf(m.B)), mt.key(n), mt.infoTail(), fr, ln,
 		requeueHint(ln, why), logTail)
+	// 착지의 실패 줄 요약(landlog.go)은 로그 경로 뒤에 빈칸으로 — 경로를 읽는 쪽(hc-fill 「, 로그 (\S+)」)이 그대로 읽고, 사건 한 줄(1000바이트)에서
+	// 잘리면 요약부터 잘린다
+	if lg != "" {
+		ob += failNote(lg, max(160, 880-len(ob)))
+	}
 	// 옮길 제출 객체가 이 클론에 아직 없으면(큐를 받기 전에 반송 — 이름 꼴) 그 큐 참조를 받는다
 	if runQ("cat-file", "-e", s+"^{commit}") != 0 && fetchr(true, "-q", "origin", "+"+q+":refs/hc-merger/q/"+n) != 0 {
 		fmt.Fprintf(os.Stderr, "hc-lane merger: 실패한 제출 %s 를 받지 못했다(git fetch) — 다음 바퀴에 다시\n", q)

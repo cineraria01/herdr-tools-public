@@ -127,7 +127,7 @@ echo '(fail) bun thing [3ms]'; echo 'not ok 4 - tap'; echo '✗ mocha it' >&2; e
 	k.check("land-log: 레인 안(HC_LANE)이면 중간 사건에 로그 경로", strings.Contains(tail1(), tab+"l-vlog"+tab+"중간"+tab) && strings.Contains(tail1(), lg))
 	k.run("--name", "l-vcap", "--repo", k.R, "--", "true")
 	wt = k.R + ".wt/l-vcap"
-	write(k.t, wt+"/.claude/herdr-verify.sh", "i=0; while [ $i -lt 100 ]; do echo \"--- FAIL: TCap$i\"; i=$((i + 1)); done; exit 1\n")
+	write(k.t, wt+"/.claude/herdr-verify.sh", "i=0; while [ $i -lt 200 ]; do echo \"--- FAIL: TCap$i\"; i=$((i + 1)); done; exit 1\n")
 	k.sh(wt, "git commit -qm vcap -- .claude/herdr-verify.sh")
 	k.lnd(wt)
 	ncap := 0
@@ -136,7 +136,8 @@ echo '(fail) bun thing [3ms]'; echo 'not ok 4 - tap'; echo '✗ mocha it' >&2; e
 			ncap++
 		}
 	}
-	k.check("land-log: 실패 줄은 최대 40줄, 사건은 레인 밖이면 안 적음", k.rc == 1 && ncap == 40 && !strings.Contains(tail1(), "l-vcap"))
+	k.check("land-log: 실패 줄은 최대 120줄(검증 로그 폴더가 없으면 착지 로그에서 모두), 사건은 레인 밖이면 안 적음", k.rc == 1 && ncap == 120 &&
+		!strings.Contains(tail1(), "l-vcap"))
 	os.Remove(evf) // 뒤 report 시험은 빈 events.tsv에서 시작한다
 	k.mklane("l-dirty")
 	wt = k.wt

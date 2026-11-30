@@ -24,9 +24,16 @@ func llogInit() {
 		llog = ""
 		return
 	}
-	// ponytail: 14일 지난 것만 지움(find -mtime +14 = 만 15일 이상), 더 오래 둘 일이 생기면 설정으로
+	// ponytail: 14일 지난 것만 지움(find -mtime +14 = 만 15일 이상), 더 오래 둘 일이 생기면 설정으로. 실패 때 남긴 검증 로그 폴더
+	// <착지 로그>.qa(keepQa)도 같은 기한에 폴더째
 	cutoff := time.Now().Add(-15 * 24 * time.Hour)
 	filepath.WalkDir(ld, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && p != ld && strings.HasSuffix(d.Name(), ".qa") {
+			if st, e := os.Lstat(p); e == nil && !st.ModTime().After(cutoff) {
+				os.RemoveAll(p)
+			}
+			return filepath.SkipDir
+		}
 		if err == nil && strings.HasSuffix(d.Name(), ".log") {
 			if st, e := os.Lstat(p); e == nil && !st.ModTime().After(cutoff) {
 				os.Remove(p)
@@ -99,7 +106,17 @@ func (s *syncWriter) Write(p []byte) (int, error) { return s.w.Write(p) }
 
 var failLine = regexp.MustCompile(`--- FAIL:|^FAIL[[:space:]]+[^[:space:]]|panic:|\(fail\)|✗|✖|not ok`)
 
-// lfail: 실패면 실패 줄(최대 40)·이번에 생긴 .qa/*/herdr-verify-* 폴더·로그 경로, 레인 안이면 「중간」 사건에도
+// 실패 줄 상한(ht-land-fail-logs, 2026-12-01 — 옛 판은 착지 로그 먼저 모두 40줄이라, 통과한 작업 로그의 실패 줄 꼴 잡음과 화면에 찍힌
+// 마지막 묶음이 상한을 채워 앞 묶음의 실패가 빠졌다): 모두 failCap줄, 검증 로그 파일 하나에서 failPerLog줄
+const (
+	failCap    = 120
+	failPerLog = 30
+	keepMax    = 32 << 20 // 남길 검증 로그 파일 하나의 상한(바이트) — 넘는 것은 빼고 뺀 수를 알린다
+)
+
+// lfail: 실패면 실패 줄(failLines)·이번에 생긴 .qa/*/herdr-verify-* 폴더(로그만 상태 폴더에 남긴 자리 — keepQa)·로그 경로, 레인 안이면
+// 「중간」 사건에도. 병합기는 이 묶음(「hc-lane land: 실패 줄(」 머리부터 「hc-lane land: 」 줄 앞까지)과 「검증 로그 폴더」 줄을 읽어
+// 반송 글에 싣는다(cmd/hc-merger/landlog.go) — 머리 「실패 줄(로그에서」는 hc-fill 반송 절(bounce.go)도 찾는다
 func lfail(rc int) {
 	if llog == "" {
 		return
@@ -114,39 +131,22 @@ func lfail(rc int) {
 			qn = append(qn, d)
 		}
 	}
-	eprintf("hc-lane land: 실패 줄(로그에서, 최대 40줄):\n")
-	// 줄 단위로 읽고 서로 다른 실패 40줄을 찾으면 멈춘다(로그 전체를 한 버퍼에 올리지 않는다, gofix L14)
-	seen, n := map[string]bool{}, 0
-	pick := func(l string) bool {
-		loc := failLine.FindStringIndex(l)
-		if loc == nil {
-			return true
-		}
-		if len(l) > 400 { // 긴 줄(조각)은 맞은 자리 앞뒤 200바이트만 보인다(R-28)
-			l = strings.ToValidUTF8(l[max(0, loc[0]-200):min(len(l), loc[1]+200)], "")
-		}
-		if !seen[l] {
-			seen[l] = true
-			eprintf("%s\n", l)
-			n++
-		}
-		return n < 40
-	}
-	eachLine(llog, pick)
-	for _, d := range qn {
-		filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
-			if n >= 40 {
-				return filepath.SkipAll
-			}
-			if err == nil && e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".log") {
-				eachLine(p, pick)
-			}
-			return nil
-		})
+	eprintf("hc-lane land: 실패 줄(로그에서 — 검증 로그 묶음 먼저 [묶음], 최대 %d줄·묶음마다 %d줄):\n", failCap, failPerLog)
+	for _, l := range failLines(qn, llog) {
+		eprintf("%s\n", l)
 	}
 	wd := os.Getenv("PWD")
 	for _, d := range qn {
-		eprintf("hc-lane land: 검증 로그 폴더 %s/%s\n", wd, strings.TrimPrefix(d, "./"))
+		src := wd + "/" + strings.TrimPrefix(d, "./")
+		k, big, err := keepQa(d)
+		switch {
+		case err != nil:
+			eprintf("hc-lane land: 검증 로그 폴더 %s (상태 폴더에 남기지 못함: %v)\n", src, err)
+		case big > 0:
+			eprintf("hc-lane land: 검증 로그 폴더 %s (로그만 남김, %dMB 넘는 파일 %d개 뺌 — 원래 %s)\n", k, keepMax>>20, big, src)
+		default:
+			eprintf("hc-lane land: 검증 로그 폴더 %s (로그만 남김 — 원래 %s)\n", k, src)
+		}
 	}
 	eprintf("hc-lane land: 전체 로그 %s\n", llog)
 	if os.Getenv("HC_LANE") != "" {
@@ -155,6 +155,102 @@ func lfail(rc int) {
 		reportCmd(nil, nil, "중간", "-", fmt.Sprintf("land 실패(종료 %d) — 전체 로그 %s", rc, llog))
 		lastTimeout = lt
 	}
+}
+
+// failLines: 서로 다른 실패 줄 — 이번 검증 로그 폴더들(qn)의 *.log를 먼저(「[<폴더 안 경로, .log 뺌>] 」를 붙여 묶음 이름이 보이게,
+// 파일마다 failPerLog줄, 같은 이름 .rc가 「0 …」인 통과한 작업 로그는 건너뜀 — 저장소 검증이 작업마다 남기는 <이름>.rc 「<종료> <초>」 꼴), 그다음 착지 로그 lg(앞에서
+// 본 줄은 빼고). 모두 failCap줄. 줄 단위로 읽는다(로그 전체를 한 버퍼에 올리지 않는다, gofix L14)
+func failLines(qn []string, lg string) []string {
+	var out []string
+	seen := map[string]bool{}
+	pick := func(tag string, lim int) func(string) bool {
+		n := 0
+		return func(l string) bool {
+			loc := failLine.FindStringIndex(l)
+			if loc == nil {
+				return true
+			}
+			if len(l) > 400 { // 긴 줄(조각)은 맞은 자리 앞뒤 200바이트만 보인다(R-28)
+				l = strings.ToValidUTF8(l[max(0, loc[0]-200):min(len(l), loc[1]+200)], "")
+			}
+			if !seen[l] {
+				seen[l] = true
+				if tag != "" {
+					l = "[" + tag + "] " + l
+				}
+				out = append(out, l)
+				n++
+			}
+			return n < lim && len(out) < failCap
+		}
+	}
+	for _, d := range qn {
+		filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+			if len(out) >= failCap {
+				return filepath.SkipAll
+			}
+			if err == nil && e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".log") && !logPassed(p) {
+				rel, _ := filepath.Rel(d, p)
+				eachLine(p, pick(strings.TrimSuffix(rel, ".log"), failPerLog))
+			}
+			return nil
+		})
+	}
+	if len(out) < failCap {
+		eachLine(lg, pick("", failCap))
+	}
+	return out
+}
+
+// logPassed: 검증 로그 p 곁의 <이름>.rc 첫 칸이 0(그 작업 통과) — 없거나 못 읽으면 false(실패 줄을 찾아 본다)
+func logPassed(p string) bool {
+	b, err := os.ReadFile(strings.TrimSuffix(p, ".log") + ".rc")
+	f := strings.Fields(string(b))
+	return err == nil && len(f) > 0 && f[0] == "0"
+}
+
+// keepQa: 검증 로그 폴더 d(.qa/<날짜>/herdr-verify-*)의 로그(*.log·*.rc, 파일마다 keepMax까지)를 착지 로그 곁 <착지 로그>.qa/<날짜>/…에
+// 베껴 남긴다 — 병합기 착지는 후보 작업 트리에서 돌고 끝나면 그 트리를 .qa째 지워, 로그가 가리킨 폴더를 반송 뒤에 못 찾았다(2026-11-30).
+// 브라우저 점검 캡처 같은 큰 증거(1회 수백 MB)는 베끼지 않는다. 정리는 착지 로그와 같은 기한(llogInit). 남긴 폴더·뺀 큰 파일 수
+func keepQa(d string) (string, int, error) {
+	dst := strings.TrimSuffix(llog, ".log") + ".qa/" + strings.TrimPrefix(strings.TrimPrefix(d, "./"), ".qa/")
+	if err := os.MkdirAll(dst, 0o777); err != nil {
+		return "", 0, err
+	}
+	big := 0
+	err := filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".log") && !strings.HasSuffix(e.Name(), ".rc") {
+			return nil // 못 읽는 하위 폴더는 건너뛰고 나머지를 남긴다
+		}
+		if st, err := e.Info(); err != nil || st.Size() > keepMax {
+			big++
+			return nil
+		}
+		rel, _ := filepath.Rel(d, p)
+		return copyLog(p, filepath.Join(dst, rel))
+	})
+	return dst, big, err
+}
+
+// copyLog: 파일 하나를 베낀다(폴더는 만든다)
+func copyLog(from, to string) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0o777); err != nil {
+		return err
+	}
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return fmt.Errorf("%s 베끼기: %w", from, err)
+	}
+	return out.Close()
 }
 
 // lerr: 오류 출력과 착지 로그에

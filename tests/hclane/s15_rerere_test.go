@@ -4,6 +4,8 @@ package hclane_test
 
 import (
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -188,8 +190,12 @@ func landRerere2(k *K, evf string) {
 	k.mklane("l-qa")
 	wt = k.wt
 	k.lnd(wt)
-	k.check("land-log: herdr-land.sh가 남긴 이번 검증 로그 폴더와 그 안 실패 줄도 찍음", k.rc == 1 &&
-		strings.Contains(k.errf(), "검증 로그 폴더 "+wt+"/.qa/") && s15hasLine(k.errf(), "--- FAIL: TestQaDir (0.1s)"))
+	// 폴더는 착지 로그 곁에 로그만 베껴 남긴 자리(<착지 로그>.qa/<날짜>/herdr-verify-*)를 가리키고 원래 자리도 적는다(ht-land-fail-logs —
+	// 병합기 착지 작업 트리는 끝나면 .qa째 지워진다), 실패 줄에는 묶음 이름(그 폴더 안 로그 이름)
+	kept := regexp.MustCompile(`(?m)^hc-lane land: 검증 로그 폴더 (.+) \(로그만 남김 — 원래 (.+)\)$`).FindStringSubmatch(k.errf())
+	k.check("land-log: herdr-land.sh가 남긴 이번 검증 로그 폴더(로그만 상태 폴더에 남긴 자리·원래 자리)와 그 안 실패 줄도 찍음", k.rc == 1 &&
+		kept != nil && strings.HasPrefix(kept[1], filepath.Join(k.T, ".local/state/hc-lane/land-logs")+"/") && strings.HasPrefix(kept[2], wt+"/.qa/") &&
+		s13cat(kept[1]+"/go-test.log") == "x\n--- FAIL: TestQaDir (0.1s)" && s15hasLine(k.errf(), "[go-test] --- FAIL: TestQaDir (0.1s)"))
 
 	k.mk("t15m", "master")
 	k.seed(".claude/herdr-verify.sh", "exit 0")

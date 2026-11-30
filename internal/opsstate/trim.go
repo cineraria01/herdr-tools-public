@@ -6,6 +6,8 @@ package opsstate
 import (
 	"strings"
 	"time"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 // Hidden: 기본 출력이 숨긴 개수(json hidden, --all이면 null)
@@ -74,7 +76,7 @@ type JournalFacts struct {
 }
 
 // MergeJournal: 병합기 일지 줄(hc-merger result.go jrec의 12칸) → 최근 n번 착지(후보 SHA로 묶음, 「이미 … 에 있음」
-// 정리는 뺌 — hc-merger whySummary와 같은 셈) 수·그중 검증 건너뜀 수·마지막 착지의 착지 시간(시작 → 끝, 검증 포함), 최근 n번 검증 맡김
+// 정리는 뺌 — hc-merger whySummary와 같은 셈) 수·그중 미리 검증 그대로 착지 수(mergerstate.PreVerified)·마지막 착지의 착지 시간(시작 → 끝, 검증 포함), 최근 n번 검증 맡김
 // (추측 기다림 줄, 시작·까닭이 같으면 한 번). keep(레인)이 false인 줄은 보지 않는다
 func MergeJournal(lines []string, n int, keep func(lane string) bool) JournalFacts {
 	var f JournalFacts
@@ -100,7 +102,7 @@ func MergeJournal(lines []string, n int, keep func(lane string) bool) JournalFac
 			}
 		case c[9] == "착지" && !seen[c[10]] && !(strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음")):
 			seen[c[10]] = true
-			x := land{skip: strings.Contains(c[11], ", 검증 건너뜀(")}
+			x := land{skip: mergerstate.PreVerified(c[11])} // 「미리 검증한 판 그대로 착지」(옛 글 「검증 건너뜀」도)
 			t0, e0 := time.Parse(time.RFC3339, c[7])
 			t1, e1 := time.Parse(time.RFC3339, c[8])
 			if e0 == nil && e1 == nil {

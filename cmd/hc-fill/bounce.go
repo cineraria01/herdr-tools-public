@@ -154,12 +154,13 @@ func bounceRelaunch(n, lane, base, why, files, rule string, r Row, recTell func(
 	recTell("다시 띄움", lane, bounceMsg(lane, n))
 }
 
-// bounceFails <병합기 기계> <로그>: 로그의 「실패 줄」 묶음(없으면 끝 20줄), 30줄 안. 못 읽으면 빈 값
+// bounceFails <병합기 기계> <로그>: 로그의 「실패 줄」 묶음(없으면 끝 20줄), 140줄 안 — 착지가 묶음마다 모은 실패 줄 상한(120, cmd/hc-lane
+// landlog.go failCap)과 그 뒤 검증 로그 폴더·전체 로그 줄까지(ht-land-fail-logs — 옛 30줄은 뒤 묶음의 실패를 잘랐다). 못 읽으면 빈 값
 func bounceFails(m, lg string) string {
 	if !strings.HasPrefix(lg, "/") {
 		return ""
 	}
-	o, rc := onm(nil, m, `[ -r "$d" ] || exit 1; s=$(sed -n '/실패 줄(로그에서/,$p' "$d"); [ -n "$s" ] || s=$(tail -n 20 "$d"); printf '%s\n' "$s" | head -n 30`, lg)
+	o, rc := onm(nil, m, `[ -r "$d" ] || exit 1; s=$(sed -n '/실패 줄(로그에서/,$p' "$d"); [ -n "$s" ] || s=$(tail -n 20 "$d"); printf '%s\n' "$s" | head -n 140`, lg)
 	if rc != 0 {
 		return ""
 	}
