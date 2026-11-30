@@ -71,7 +71,8 @@ func (k *K) kStarts(name string) int {
 // kSlowLaunch: 새로 넣은 레인 name의 첫 띄우기가 상한에 걸리는 바퀴(env)를 돈다 — 가짜 hc-lane이 착수 줄을 적은 뒤 상한에 걸려야
 // 「이미 시작했을 수 있는」 꼴이다. proc는 마감을 잡은 뒤 ps로 시작 시각을 읽고 고아 기록을 쓰고서야 자식을 풀어 주니, 부하(조각 여럿
 // -race)에서는 1초 마감이 그 준비에 다 쓰여 가짜가 한 줄도 못 돌고 거둬진다(제품 결과는 같은 모름·미확정, 2026-11-23 shard-load-flaky).
-// 그때는 준비가 안 된 것이라 처음부터 다시 준비한다(5번까지 — 그래도 착수가 없으면 그대로 두어 뒤 단언이 잡는다)
+// 그때는 준비가 안 된 것이라 처음부터 다시 준비한다(5번까지 — 그래도 착수가 없으면 그대로 두어 뒤 단언이 잡는다).
+// 가짜의 늦음(HC_FAKE_*_SLOW)은 상한보다 한참 길게(30초) — 상한이 끊으니 기다리지 않고, 부하로 끊기가 늦어도 가짜가 먼저 답하지 않는다
 func (k *K) kSlowLaunch(name string, env ...string) {
 	for i := 0; i < 5; i++ {
 		k.fresh()
@@ -81,6 +82,17 @@ func (k *K) kSlowLaunch(name string, env ...string) {
 			return
 		}
 	}
+}
+
+// kUntil: cond가 참이 될 때까지 기다린다 — 시간은 부하에서도 닿지 않을 안전 상한(90초)만, 판정은 상태로(닿으면 거짓이고 뒤 단언이 잡는다).
+// 옛 판은 장면마다 5·10초 고정이었다(2026-12-01 ht-test-k55-load)
+func kUntil(cond func() bool) bool {
+	for end := time.Now().Add(90 * time.Second); !cond(); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
 }
 
 // kUnsure: 시도 기록에 그 레인이 기계 m의 미확정(주소 칸 ?)으로 남았다
@@ -133,7 +145,7 @@ func secKLaneUnsure(k *K) {
 // R-02(아스트라 재감사): 전체 목록(hc ls)을 읽을 때 끊겨 있던 기계가 연결 확인(hc machine ls) 전에 다시 붙어도, 그 바퀴의 목록으로
 // 미확정(?)을 지우지 않는다 — 목록 앞뒤 두 연결 확인에서 다 연결된 기계만 연결로 본다
 func secKReconnect(k *K) {
-	k.kSlowLaunch("kr", "HC_FAKE_LANE_SLOW=box-1/kr=3", "HERDR_TIMEOUT_LANE=1")
+	k.kSlowLaunch("kr", "HC_FAKE_LANE_SLOW=box-1/kr=30", "HERDR_TIMEOUT_LANE=1")
 	k.check("재연결 준비: 띄우기 시간 넘김 → box-1 미확정(?)", k.kStarts("kr") == 1 && k.kUnsure("kr", "box-1"), read(k.DATA+"/try.tsv"))
 	rm(k.T + "/ls.once")
 	k.mj("box-2", "shared", "slow")
@@ -156,7 +168,7 @@ if [ "$1" = ls ] && [ ! -e "$T_LOG/ls.once" ]; then case " $* " in *" --label "*
 
 // R-03(아스트라 재감사): 미확정 발사 뒤 rm·같은 이름 add(줄 ID가 다름) — 새 줄이 옛 시도의 터미널을 채택하지 않고, 옛 실행이 정리된 뒤 띄운다
 func secKRidReplace(k *K) {
-	k.kSlowLaunch("kd", "HC_FAKE_LANE_SLOW=box-1/kd=3", "HERDR_TIMEOUT_LANE=1")
+	k.kSlowLaunch("kd", "HC_FAKE_LANE_SLOW=box-1/kd=30", "HERDR_TIMEOUT_LANE=1")
 	rid1 := k.qcol("kd", 17)
 	k.run("rm", "kd")
 	write(k.t, k.T+"/kd2.md", "# 지시문 kd 새 판\n본문\n")
@@ -218,18 +230,27 @@ func secKOwnerUnknown(k *K) {
 }
 
 // R-27(아스트라 재감사): 바퀴 상한이 첫 발사 중의 run을 끊어도 같은 watch가 다음 바퀴를 돌아 그 미확정 시도를 채택한다
-// (원래 줄 ID·착수 한 번·첫 기계 주소). 첫 바퀴 뒤 watch가 끝나 버리면 이 시험이 잡는다
+// (원래 줄 ID·착수 한 번·첫 기계 주소). 첫 바퀴 뒤 watch가 끝나 버리면 이 시험이 잡는다.
+// 상한은 답하지 않는 첫 발사만 끊어야 하고 채택하는 다음 바퀴는 상한 안에 다 돌아야 한다 — 그래서 상한을 이 기계에서 지금 같은 대기열의
+// 한 바퀴(kw를 그대로 띄우는 바퀴 — 잰 실행은 단계·명령 수가 채택 바퀴와 같고 잠깐 더 길다)가 걸린 시간의 6배로 둔다(3초 밑으로는 안 둠). 옛 판은 3초 고정이라 부하에서 모든 바퀴가 발사 전 단계(tables·stall)에서
+// 끊겨 채택에 닿지 못했다(2026-12-01 ht-test-k55-load — 가짜 hc를 부를 때마다 0.4초 늦추면 그대로 났다). 판정은 상태로 기다린다
 func secKRoundNext(k *K) {
-	k.fresh()
-	rm(k.T+"/kw.once", k.T+"/ls.json", k.T+"/lslane.json")
-	k.add("kw", "--only", "box-1")
-	rid := k.qcol("kw", 17)
-	// 첫 착수: 원래 가짜로 착수한 뒤 그 기계에 터미널이 생긴 것으로 두고 답하지 않는다(바퀴 상한이 끊는다)
-	k.wrap("hc-lane", `case " $* " in *" --name kw "*" -- "*) if [ ! -e "$T_LOG/kw.once" ]; then : >"$T_LOG/kw.once"; "$0.real" "$@" >/dev/null 2>&1
-  printf '%s\n' '{"terminals":[{"address":"t0","agent":"claude-code","name":"coord","state":"live","status":"working","cwd":"/"},{"address":"box-1/kw","agent":"claude-code","name":"kw","state":"live","status":"working","cwd":"/home/me/src/app.wt/kw"}]}' >"$T_LOG/ls.json"
-  printf '%s\n' '{"terminals":[{"address":"box-1/kw","state":"live","cwd":"/"}]}' >"$T_LOG/lslane.json"; exec sleep 30; fi ;; esac`)
 	k.wrap("hc", `if [ "$1" = ls ]; then case " $* " in *" --label "*) [ ! -e "$T_LOG/lslane.json" ] || { cat "$T_LOG/lslane.json"; exit 0; } ;; *) [ ! -e "$T_LOG/ls.json" ] || { cat "$T_LOG/ls.json"; exit 0; } ;; esac; fi`)
 	defer k.unwrap("hc")
+	rm(k.T+"/kw.once", k.T+"/kw.slept", k.T+"/ls.json", k.T+"/lslane.json")
+	// 잴 바퀴: 같은 대기열(kw 하나)을 막지 않고 그대로 띄운다(dry-run은 채택 바퀴의 1/4쯤이라 잣대가 못 됐다)
+	k.fresh()
+	k.add("kw", "--only", "box-1")
+	t0 := time.Now()
+	k.run("run")
+	capSec := max(3, int(6*time.Since(t0)/time.Second)+1)
+	k.fresh() // 잰 바퀴의 착수·시도 기록을 지우고 처음부터
+	k.add("kw", "--only", "box-1")
+	rid := k.qcol("kw", 17)
+	// 첫 착수: 원래 가짜로 착수한 뒤 그 기계에 터미널이 생긴 것으로 두고(kw.slept 표식) 답하지 않는다(바퀴 상한이 끊는다 — 잠은 상한의 3배)
+	k.wrap("hc-lane", `case " $* " in *" --name kw "*" -- "*) if [ ! -e "$T_LOG/kw.once" ]; then : >"$T_LOG/kw.once"; "$0.real" "$@" >/dev/null 2>&1
+  printf '%s\n' '{"terminals":[{"address":"t0","agent":"claude-code","name":"coord","state":"live","status":"working","cwd":"/"},{"address":"box-1/kw","agent":"claude-code","name":"kw","state":"live","status":"working","cwd":"/home/me/src/app.wt/kw"}]}' >"$T_LOG/ls.json"
+  printf '%s\n' '{"terminals":[{"address":"box-1/kw","state":"live","cwd":"/"}]}' >"$T_LOG/lslane.json"; : >"$T_LOG/kw.slept"; exec sleep `+strconv.Itoa(3*capSec)+`; fi ;; esac`)
 	defer k.unwrap("hc-lane")
 	wf := k.T + "/watch3.out"
 	wout, err := os.Create(wf)
@@ -238,19 +259,39 @@ func secKRoundNext(k *K) {
 	}
 	defer wout.Close()
 	bg := exec.Command(k.FILL, "watch", "--every", "1")
-	bg.Dir, bg.Env, bg.Stdout, bg.Stderr = k.T, k.environ([]string{"HC_FILL_ROUND_TIMEOUT=3"}), wout, wout
+	bg.Dir, bg.Env, bg.Stdout, bg.Stderr = k.T, k.environ([]string{"HC_FILL_ROUND_TIMEOUT=" + strconv.Itoa(capSec)}), wout, wout
 	bg.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := bg.Start(); err != nil {
 		k.t.Fatal(err)
 	}
-	// 시간은 안전 상한만(부하에서도 넉넉히) — 판정은 상태로
-	for end := time.Now().Add(90 * time.Second); time.Now().Before(end) && k.where("kw") != "up box-1 box-1/kw"; {
-		time.Sleep(200 * time.Millisecond)
+	// 차례대로 상태를 기다린다: 첫 발사가 답하지 않고 잠듦 → 그 뒤 상한이 run을 끊음(「바퀴를 끝낸다」가 잠든 때보다 늘어남) → 다음 바퀴가 채택.
+	// 기다림 상한은 바퀴(상한 + 쉼 5초) 열 번어치 — 닿으면 무엇을 기다리다 끝났는지 진단에 적는다
+	cuts := func() int { return strings.Count(read(wf), "바퀴를 끝낸다") }
+	waiting, slept := "", -1
+	for end := time.Now().Add(time.Duration(10*(capSec+6)) * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if slept < 0 && exists(k.T+"/kw.slept") {
+			slept = cuts()
+		}
+		switch {
+		case slept < 0:
+			waiting = "첫 발사가 착수하고 답하지 않기(kw.slept)"
+		case cuts() <= slept:
+			waiting = "바퀴 상한이 잠든 첫 발사 중의 run을 끊기(바퀴를 끝낸다)"
+		case k.where("kw") != "up box-1 box-1/kw":
+			waiting = "다음 바퀴가 box-1 터미널을 채택(up box-1 box-1/kw)"
+		default:
+			waiting = ""
+		}
+		if waiting == "" || time.Now().After(end) {
+			break
+		}
 	}
+	wtext := read(wf) // watch를 끄기 전 글 — 끌 때 돌던 run도 「바퀴를 끝낸다」를 찍는다
 	syscall.Kill(-bg.Process.Pid, syscall.SIGTERM)
 	bg.Wait()
-	k.check("바퀴 상한이 첫 발사를 끊은 뒤 같은 watch의 다음 바퀴: 원래 줄 ID·착수 한 번·box-1 채택", strings.Contains(read(wf), "바퀴를 끝낸다") &&
-		k.where("kw") == "up box-1 box-1/kw" && k.qcol("kw", 17) == rid && k.kStarts("kw") == 1, k.where("kw"), k.qcol("kw", 17), rid, read(wf))
+	k.check("바퀴 상한이 첫 발사를 끊은 뒤 같은 watch의 다음 바퀴: 원래 줄 ID·착수 한 번·box-1 채택", waiting == "" &&
+		k.where("kw") == "up box-1 box-1/kw" && k.qcol("kw", 17) == rid && k.kStarts("kw") == 1,
+		fmt.Sprintf("바퀴 상한 %d초 · 기다리다 끝남: %q", capSec, waiting), k.where("kw"), k.qcol("kw", 17), rid, wtext)
 }
 
 // F04(아스트라): run이 SIGKILL로 죽어도 상한 걸어 따로 무리로 띄운 자식(hc ls)이 다음 run과 겹치지 않는다 —
@@ -265,21 +306,13 @@ func secKOrphan(k *K) {
 	if err := bg.Start(); err != nil {
 		k.t.Fatal(err)
 	}
-	for i := 0; i < 100 && !nonEmpty(pf); i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	kUntil(func() bool { return nonEmpty(pf) })
 	syscall.Kill(-bg.Process.Pid, syscall.SIGKILL) // run 무리째(사람·hc-sweep·재시작이 끄는 꼴)
 	bg.Wait()
 	pid, _ := strconv.Atoi(strings.TrimSpace(read(pf)))
 	alive := func() bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
 	k.run("run")
-	gone := false
-	for i := 0; i < 50; i++ {
-		if gone = !alive(); gone {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	gone := kUntil(func() bool { return !alive() })
 	k.check("run이 SIGKILL로 죽은 뒤 다음 run: 남은 hc ls 무리를 거둠(겹치지 않음)", pid > 0 && gone && k.rc == 0, fmt.Sprint(pid), k.out)
 	if alive() {
 		syscall.Kill(pid, syscall.SIGKILL)
@@ -314,18 +347,10 @@ func secKRoundTimeout(k *K) {
 		if err := bg.Start(); err != nil {
 			k.t.Fatal(err)
 		}
-		for i := 0; i < 100 && !strings.Contains(read(k.T+"/watch2.out"), "바퀴를 끝낸다"); i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
+		kUntil(func() bool { return strings.Contains(read(k.T+"/watch2.out"), "바퀴를 끝낸다") })
 		pid, _ = strconv.Atoi(strings.TrimSpace(read(pf)))
 	}
-	gone := false
-	for i := 0; i < 50; i++ {
-		if gone = pid > 0 && syscall.Kill(pid, 0) != nil; gone {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	gone := kUntil(func() bool { return pid > 0 && syscall.Kill(pid, 0) != nil })
 	syscall.Kill(-bg.Process.Pid, syscall.SIGTERM)
 	bg.Wait()
 	k.check("바퀴 상한: run을 끊고(바퀴를 끝낸다) 상한 걸린 hc ls 무리도 거둠", strings.Contains(read(k.T+"/watch2.out"), "바퀴를 끝낸다") && gone,
@@ -344,8 +369,9 @@ func secKLocalLimits(k *K) {
 	k.fresh()
 	k.add("hb", "--only", "here")
 	t0 := time.Now()
-	k.runE([]string{"HC_FAKE_BALANCE_SLOW=30", "HC_FILL_BALANCE_TIMEOUT=1"}, "run")
-	k.check("herdr-balance가 멈춰도 상한 안에 끝남(분할 붙이기 실패 알림, 레인은 뜸)", time.Since(t0) < 25*time.Second && k.state("hb") == "up" &&
+	// 시간은 가르는 값만: 상한이 없으면 가짜가 300초 답하지 않으니 120초 밑이면 끊은 것(옛 판 25초는 부하에서 정상 바퀴도 넘을 수 있었다)
+	k.runE([]string{"HC_FAKE_BALANCE_SLOW=300", "HC_FILL_BALANCE_TIMEOUT=1"}, "run")
+	k.check("herdr-balance가 멈춰도 상한 안에 끝남(분할 붙이기 실패 알림, 레인은 뜸)", time.Since(t0) < 120*time.Second && k.state("hb") == "up" &&
 		strings.Contains(k.out, "분할 붙이기 실패"), time.Since(t0).String(), k.out)
 	// 이 기계 레인의 완료 sha 풀기가 늦음: 상한(3초)에 끊고 감사를 미룸(다음 바퀴에). 상한은 그 바퀴의 다른 git에도 걸리고 proc의
 	// 띄우기 준비(ps·고아 기록)도 그 안에서 세니 1초는 부하(조각 여럿 -race)에서 모자랐다(2026-11-23 shard-load-flaky)
@@ -474,7 +500,7 @@ func secKReadFail(k *K) {
 // 다음 바퀴에 첫 기계의 터미널이 보이면 그것을 채택한다(시도 기록이 첫 기계 그대로라)
 func secKLaunchTimeout(k *K) {
 	starts := func() int { return k.kStarts("kl") }
-	k.kSlowLaunch("kl", "HC_FAKE_LANE_SLOW=box-1/kl=3", "HERDR_TIMEOUT_LANE=1")
+	k.kSlowLaunch("kl", "HC_FAKE_LANE_SLOW=box-1/kl=30", "HERDR_TIMEOUT_LANE=1")
 	k.check("띄우기 시간 넘김: 같은 바퀴에 다른 기계로 또 띄우지 않음(착수 한 번)", starts() == 1 && !strings.HasPrefix(k.where("kl"), "up box-2"),
 		k.where("kl"), read(k.T+"/landprio.log"), k.out)
 	try := k.DATA + "/try.tsv"
@@ -482,7 +508,7 @@ func secKLaunchTimeout(k *K) {
 	k.run("run") // 첫 기계는 연결됐는데 그 이름 터미널이 안 보임 → 안 떴다고 보고 다시 띄울 수 있다(같은 기계 차례부터)
 	k.check("띄우기 시간 넘김 뒤 첫 기계에 터미널이 없으면 미확정을 풀고 다시 띄움", starts() == 2 && k.where("kl") == "up box-1 box-1/kl", k.where("kl"), k.out)
 	// 떠 있는 kl을 지우고 다시: 첫 기계에 터미널이 보이면 채택
-	k.kSlowLaunch("kl", "HC_FAKE_LANE_SLOW=box-1/kl=3", "HERDR_TIMEOUT_LANE=1")
+	k.kSlowLaunch("kl", "HC_FAKE_LANE_SLOW=box-1/kl=30", "HERDR_TIMEOUT_LANE=1")
 	k.lj("box-1/kl:claude-code:kl:working:/home/me/src/app.wt/kl")
 	k.set(`HC_FAKE_LS_LANE={"terminals":[{"address":"box-1/kl","state":"live","cwd":"/"}]}`)
 	k.run("run")
@@ -490,7 +516,7 @@ func secKLaunchTimeout(k *K) {
 	k.check("띄우기 시간 넘김: 다음 바퀴에 첫 기계의 터미널을 채택(다시 띄우지 않음)", starts() == 1 && k.where("kl") == "up box-1 box-1/kl",
 		k.where("kl"), k.out)
 	// 첫 기계가 끊기면 다른 기계에 띄우지 않고 기다린다 — 시간 넘김(F01)과 띄운 직후 죽음(E02) 둘 다 미확정
-	for _, env := range [][]string{{"HC_FAKE_LANE_SLOW=box-1/kl=3", "HERDR_TIMEOUT_LANE=1"}, {"HC_FILL_CRASH_AT=after-launch"}} {
+	for _, env := range [][]string{{"HC_FAKE_LANE_SLOW=box-1/kl=30", "HERDR_TIMEOUT_LANE=1"}, {"HC_FILL_CRASH_AT=after-launch"}} {
 		k.kSlowLaunch("kl", env...)
 		k.mj("box-2", "shared", "slow")
 		k.run("run")
@@ -510,7 +536,7 @@ func secKFetchTimeout(k *K) {
 	delLines(k.t, k.Q, "^kp\t") // 선행이 착지해 대기열에서 빠짐
 	write(k.t, k.T+"/commits", "aaaa1111 kp: 끝\n")
 	k.lj("slow/ke:claude-code:ke")
-	k.runE([]string{"HC_FAKE_FETCH_SLOW=3", "HERDR_TIMEOUT_REMOTE=1"}, "run")
+	k.runE([]string{"HC_FAKE_FETCH_SLOW=30", "HERDR_TIMEOUT_REMOTE=1"}, "run")
 	k.check("fetch 시간 넘김: 대기열에 없는 선행을 stop으로 정하지 않음(모름)", !strings.HasPrefix(k.gAfv("kp"), "stop"), k.gAfv("kp"), k.out)
 	k.runE([]string{"HC_FAKE_FETCH_FAIL=1"}, "run")
 	k.check("fetch 실패: 대기열에 없는 선행을 stop으로 정하지 않음(모름)", !strings.HasPrefix(k.gAfv("kp"), "stop"), k.gAfv("kp"), k.out)
@@ -525,7 +551,7 @@ func secKFetchTimeout(k *K) {
 func secKCoordTimeout(k *K) {
 	k.fresh()
 	k.runE([]string{"HC_TERMINAL_ID=tq1"}, "add", "--name", "ko", "--project", "app", "--brief", k.brief("ko"))
-	k.runE([]string{"HC_FAKE_COORD_SLOW=3", "HERDR_TIMEOUT_LANE=1"}, "run")
+	k.runE([]string{"HC_FAKE_COORD_SLOW=30", "HERDR_TIMEOUT_LANE=1"}, "run")
 	k.check("주인 확인 시간 넘김: 주인 없이 띄우지 않음", !hasFx(k.T+"/owner.log", "없음") && k.qcol("ko", 12) == "tq1",
 		read(k.T+"/owner.log"), k.where("ko"), k.out)
 	k.run("run")
