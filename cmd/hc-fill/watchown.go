@@ -117,6 +117,11 @@ func ownerFP(status, name, owner string) string {
 		st = "-"
 	}
 	ci := "-"
+	// 원격 주인(<기계>/<ID>)의 지휘 정보는 그 기계에만 있다(hc-lane coordFwd) — 바퀴마다 원격으로 묻지 않고 칸을 뺀다(늘 「-」).
+	// 재개는 에이전트 상태 칸(셸만 → 에이전트)이 바뀌어 잡힌다(ht-ctl-coord-paths)
+	if m, _, ok := strings.Cut(owner, "/"); ok && m != LOCAL {
+		return st + "/" + orDash(name) + "/" + ci
+	}
 	if b, err := os.ReadFile(hcLaneDir() + "/coord." + ckeyOf(owner)); err == nil {
 		ci = strings.Join(strings.Fields(string(b)), " ")
 	} else if !errors.Is(err, fs.ErrNotExist) {

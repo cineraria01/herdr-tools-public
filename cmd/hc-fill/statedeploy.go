@@ -1,6 +1,6 @@
 package main
 
-// state의 배포 칸(2026-11-24 ops-state): 기계마다 「기록상」 깔린 판 — herdr-sync 배포 기록(<HOME>/.local/state/herdr-sync/deploy.tsv,
+// state의 배포 칸(2026-11-24 ops-state): 기계마다 「기록상」 깔린 판 — 배포 기계(deployTarget)의 herdr-sync 배포 기록(~/.local/state/herdr-sync/deploy.tsv,
 // docs/herdr-sync/deploy.md)에서 그 기계 결과가 같음·씀인 마지막 줄의 범용 커밋 — 과 origin/main에서 밀린 커밋 수(범용 저장소에서
 // git rev-list, fetch 없이 마지막으로 받은 origin/main 기준). 기계에 닿아 실제 바이너리를 보지 않는다(그건 herdr-sync --status) —
 // 기록 뒤 기계에서 따로 바뀐 것은 여기서 안 보인다. 기록이 없거나 저장소를 못 읽으면 모름.
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,19 +18,67 @@ import (
 	"herdr-tools/internal/proc"
 )
 
-// stateRepo: 범용 저장소(herdr-sync와 같은 기본 — HERDR_TOOLS_REPO, 없으면 그 기본 자리)
-func stateRepo() string {
-	if r := os.Getenv("HERDR_TOOLS_REPO"); r != "" {
-		return r
+// deployTarget: 배포 기계(herdr-sync가 돌아 배포 기록·표식이 있는 기계)와 그 기계의 범용 저장소. 설정 on-land 줄 가운데 herdr-sync를
+// 부르는 줄(deployHold의 deploys와 같은 규칙)이 `… --on <기계> …`(hc exec --on)이면 그 기계, 아니면 이 기계. 저장소는 이 기계면
+// HERDR_TOOLS_REPO, 아니면·없으면 설정 repo <그 줄 프로젝트(없으면 herdr-tools)> <배포 기계> 줄(없으면 빈 값 — 모름). 2026-11-30
+// ht-ctl-coord-paths — 대기열을 제어 기계로 넘긴 뒤 배포가 지휘 기계에 남으면 이 기계 기록·박힌 저장소 경로로는 늘 「배포 기록 없음」이었다
+func deployTarget() (host, repo string) {
+	host, prj := LOCAL, "herdr-tools"
+	for _, l := range confLines {
+		if f := fields(l); len(f) >= 4 && f[0] == "on-land" && strings.Contains(restAfter(l, 3), "herdr-sync") {
+			prj = f[2]
+			if i := slices.Index(f, "--on"); i > 3 && i+1 < len(f) {
+				host = f[i+1]
+			}
+			break
+		}
 	}
-	return HOME + "/Documents/app/herdr-tools"
+	if r := os.Getenv("HERDR_TOOLS_REPO"); r != "" && host == LOCAL {
+		return host, r
+	}
+	return host, repoOf(prj, host)
+}
+
+// deployLog: 배포 기계의 배포 기록 줄들, 못 읽으면 빈 값과 까닭(stateDeploy·deployAt이 같은 길로)
+func deployLog() ([]string, string) {
+	host, _ := deployTarget()
+	if host == LOCAL {
+		b, ok := readFile(HOME + "/.local/state/herdr-sync/deploy.tsv")
+		if !ok {
+			return nil, "배포 기록 없음(herdr-sync deploy.tsv) — 이 기계에서 배포한 적 없음"
+		}
+		return lines(b), ""
+	}
+	out, rc := onm(nil, host, `[ -f "$d" ] || exit 3; cat "$d"`, "~/.local/state/herdr-sync/deploy.tsv")
+	switch rc {
+	case 0:
+		return lines(out), ""
+	case 3:
+		return nil, "배포 기록 없음(herdr-sync deploy.tsv) — 배포 기계 " + host + "에서 배포한 적 없음"
+	}
+	return nil, "배포 기계 " + host + "의 배포 기록을 못 읽음(닿지 않음 — 모름)"
+}
+
+// gitAt: 배포 기계의 저장소에서 git(이 기계면 그대로, 아니면 hc exec). 저장소를 모르면 실패
+func gitAt(host, repo string, a ...string) (string, int) {
+	if repo == "" {
+		return "", 1
+	}
+	if host == LOCAL {
+		return run("git", append([]string{"-C", repo}, a...)...)
+	}
+	return onm(nil, host, `exec git -C "$d" "$@"`, append([]string{repo}, a...)...)
 }
 
 // deployMachine: 배포 기록의 기계 이름 — herdr-sync는 이 기계를 설정 local 값으로 적고(sync-local-name), 그 전 기록과 local 줄이 없는
 // 기계는 「맥」으로 적었다. 둘을 한 기계(local)로 읽는다(기록은 고쳐 쓰지 않는다)
+// 「맥」은 그 기록을 쓴 기계(herdr-sync localOf와 같은 뜻)라 배포 기계(deployTarget)로 읽는다 — 한 대면 LOCAL과 같다(감사 atpbima-7nudeo 중간 2)
 func deployMachine(m string) string {
-	if m == "맥" && LOCAL != "" {
-		return LOCAL
+	if m != "맥" {
+		return m
+	}
+	if h, _ := deployTarget(); h != "" {
+		return h
 	}
 	return m
 }
@@ -86,7 +135,13 @@ func deploySkipOnly(lines []string) map[string]bool {
 // 착지 뒤 명령 차례(onland pending·running)가 남음 · 마지막 착지(착지마다 기준 onland/*.head가 바뀐 때, 범용 저장소 클론이 origin/main
 // 끝을 처음 본 때(landSeen) 가운데 늦은 것)가 손잡이 deploy_grace분 안. 없으면 빈 값(2026-11-24 지휘 — 착지 뒤 배포가 도는 1~2분에 밀림 사건이 거짓으로 나갔다)
 func deployHold(now time.Time) string {
-	if b, err := os.ReadFile(HOME + "/.local/state/herdr-sync/deploying"); err == nil {
+	host, repo := deployTarget()
+	if host != LOCAL {
+		if o, rc := onm(nil, host, `[ -f "$d" ] || exit 0; p=$(cut -f1 "$d" | head -n 1); [ "$p" -gt 0 ] 2>/dev/null && kill -0 "$p" 2>/dev/null && echo "$p"; exit 0`,
+			"~/.local/state/herdr-sync/deploying"); rc == 0 && strings.TrimSpace(o) != "" {
+			return "배포 도는 중(" + host + " herdr-sync pid " + strings.TrimSpace(o) + ")"
+		}
+	} else if b, err := os.ReadFile(HOME + "/.local/state/herdr-sync/deploying"); err == nil {
 		f := strings.Split(strings.TrimSpace(string(b)), "\t")
 		if pid, _ := strconv.Atoi(f[0]); pid > 0 && proc.Alive(pid) {
 			return "배포 도는 중(herdr-sync pid " + f[0] + ")"
@@ -112,7 +167,7 @@ func deployHold(now time.Time) string {
 			}
 		}
 	}
-	if t, s := landSeen(stateRepo()); t.After(last) {
+	if t, s := landSeen(host, repo); t.After(last) {
 		last, src = t, s
 	}
 	if a := now.Sub(last); !last.IsZero() && a < time.Duration(g)*time.Minute { // now 뒤(음수)도 방금 착지
@@ -124,17 +179,21 @@ func deployHold(now time.Time) string {
 // landSeen: 범용 저장소 클론이 origin/main의 지금 끝을 처음 본 때와 그 값의 출처 — reflog 맨 위 줄(그 sha가 지금 끝일 때), 없으면
 // 참조 파일 고친 때(packed면 없음). 커밋 시각은 착지 시각이 아니다(감사를 거친 커밋은 착지 때 이미 오래됐다 — deploy-hold-landtime).
 // FETCH_HEAD는 보지 않는다 — 바퀴마다 fetch가 고쳐 보류가 끝나지 않는다. 모르면 0
-func landSeen(repo string) (time.Time, string) {
+func landSeen(host, repo string) (time.Time, string) {
 	const ref = "refs/remotes/origin/main"
-	tip, rc := run("git", "-C", repo, "rev-parse", "-q", "--verify", ref)
+	tip, rc := gitAt(host, repo, "rev-parse", "-q", "--verify", ref)
 	if rc != 0 {
 		return time.Time{}, ""
 	}
-	if out, rc := run("git", "-C", repo, "log", "-g", "-1", "--date=unix", "--format=%H %gd", ref); rc == 0 {
+	if out, rc := gitAt(host, repo, "log", "-g", "-1", "--date=unix", "--format=%H %gd", ref); rc == 0 {
 		h, gd, _ := strings.Cut(strings.TrimSpace(out), " ")
 		if s, err := strconv.ParseInt(strings.TrimSuffix(gd[strings.LastIndex(gd, "{")+1:], "}"), 10, 64); err == nil && h == strings.TrimSpace(tip) {
 			return time.Unix(s, 0), "origin/main 끝을 처음 본 때(reflog)"
 		}
+	}
+	// shortcut: 참조 파일 고친 때는 이 기계 저장소만(원격은 reflog만), 배포 기계 reflog가 꺼진 일이 생기면 원격 stat으로
+	if host != LOCAL {
+		return time.Time{}, ""
 	}
 	if p, rc := run("git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-path", ref); rc == 0 {
 		if st, err := os.Stat(strings.TrimSpace(p)); err == nil {
@@ -157,19 +216,19 @@ func deployHoldIf(ds []opsstate.Deploy, now time.Time) string {
 // stateDeploy: s.Deploy를 채우고 재료 한 줄을 돌려준다
 func stateDeploy(s *opsstate.State, now time.Time) opsstate.Source {
 	src := opsstate.Source{Name: "deploy"}
-	b, ok := readFile(HOME + "/.local/state/herdr-sync/deploy.tsv")
-	if !ok {
-		src.Why = "배포 기록 없음(herdr-sync deploy.tsv) — 이 기계에서 배포한 적 없음"
+	ls, why := deployLog()
+	if why != "" {
+		src.Why = why
 		return src
 	}
-	ver, order, at := deployInstalled(lines(b))
-	skip := deploySkipOnly(lines(b))
+	ver, order, at := deployInstalled(ls)
+	skip := deploySkipOnly(ls)
 	if !at.IsZero() {
 		src.AgeS = ptrI(int(now.Sub(at).Seconds()))
 	}
 	t0 := time.Now()
 	behind := map[string]*int{}
-	repo := stateRepo()
+	host, repo := deployTarget()
 	for _, m := range order {
 		d := opsstate.Deploy{Machine: m, Version: ver[m], Why: "배포 기록상 판"}
 		if d.Version == "" {
@@ -183,7 +242,7 @@ func stateDeploy(s *opsstate.State, now time.Time) opsstate.Source {
 		n, seen := behind[d.Version]
 		if !seen {
 			src.Calls++
-			if out, rc := run("git", "-C", repo, "rev-list", "--count", d.Version+"..origin/main"); rc == 0 {
+			if out, rc := gitAt(host, repo, "rev-list", "--count", d.Version+"..origin/main"); rc == 0 {
 				if k, err := strconv.Atoi(strings.TrimSpace(out)); err == nil {
 					n = ptrI(k)
 				}

@@ -110,8 +110,8 @@ func launchMain(args []string) int {
 	// 작업별 임시 폴더(docs/hc-sweep/job-tmp.md): 레인·감사 안의 TMPDIR을 그 작업 것으로 — 에이전트가 그대로 터미널의 프로그램(exec 꼴), 지우기는 hc-sweep
 	rest = niceWrap(jobtmp.Wrap(cfg(jobtmp.Key, jobtmp.Default), name, cwd, false, rest)) // 손잡이 lane_nice면 nice -n(launchnice.go)
 	envs := laneEnvs(tid)
-	// 다른 기계 레인은 맥 Herdr 창의 그 기계 공간에 탭으로(hc run --label herdr.space=<id>)
-	if on != "" {
+	// 다른 기계 레인은 화면 기계(주인 지휘가 있는 기계) Herdr 창의 그 기계 공간에 탭으로(hc run --label herdr.space=<id>)
+	if scr = scrOn(); spaceMach() != "" {
 		hsp = herdrSpace()
 	}
 	code := 0

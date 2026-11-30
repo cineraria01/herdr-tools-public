@@ -123,8 +123,8 @@ func Append(e Entry) error {
 }
 
 // Record: 조치 명령이 부르는 한 줄 — 일지에 남기고, 같은 대상에 같은 조치가 RepeatWindow 안에 되풀이됐으면 w에 한 줄 알린다.
-// 일지를 못 써도 조치는 그대로다(w에 한 줄 알림). 알림 머리는 e.Tool
-func Record(w io.Writer, e Entry) {
+// 일지를 못 써도 조치는 그대로다(w에 한 줄 알림 — 그 오류를 돌려주기도 한다: 다른 기계가 보낸 줄을 받은 _jot이 「적음」을 가른다). 알림 머리는 e.Tool
+func Record(w io.Writer, e Entry) error {
 	if e.Time.IsZero() {
 		e.Time = time.Now()
 	}
@@ -132,9 +132,11 @@ func Record(w io.Writer, e Entry) {
 		fmt.Fprintf(w, "%s: 최근 %s에 같은 조치(%s) %d번째 — 일지는 hc-fill journal\n",
 			e.Tool, hours(RepeatWindow), strings.TrimSpace(e.Action+" "+e.Target+" "+e.Same), len(es)+1)
 	}
-	if err := Append(e); err != nil {
+	err := Append(e)
+	if err != nil {
 		fmt.Fprintf(w, "%s: 일지를 남기지 못했다(조치는 그대로): %v\n", e.Tool, err)
 	}
+	return err
 }
 
 func hours(d time.Duration) string {

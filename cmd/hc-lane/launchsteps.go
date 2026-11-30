@@ -5,7 +5,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -286,34 +285,6 @@ func laneEnvs(tid string) []string {
 	return envs
 }
 
-// spaceFor: herdr-app ls 출력에서 기계 on의 공간 id(「<기계>/」 뺌). 못 찾거나 못 읽으면 lanes
-func spaceFor(lsOut, on string) string {
-	var v struct {
-		Spaces []struct {
-			ID      string  `json:"id"`
-			Name    *string `json:"name"`
-			Machine *string `json:"machine"`
-		} `json:"spaces"`
-	}
-	if json.Unmarshal([]byte(lsOut), &v) == nil {
-		for _, s := range v.Spaces {
-			if s.Machine != nil && *s.Machine == on && s.Name != nil && *s.Name == on {
-				return strings.TrimPrefix(s.ID, on+"/")
-			}
-		}
-	}
-	return "lanes"
-}
-
-// herdrSpace: 다른 기계 레인의 Herdr 공간(herdr-app ls 실패면 lanes)
-func herdrSpace() string {
-	out, r := outOf(nil, []string{"herdr-app", "ls"})
-	if r != 0 {
-		return "lanes"
-	}
-	return spaceFor(out, on)
-}
-
 // runArgs: hc run 앞 인자(env·실행 명령 앞까지)
 func runArgs(nn []string) []string {
 	a := append([]string{"hc", "run", "--bg", "--json"}, nn...)
@@ -505,10 +476,20 @@ func recordLane(tid string, fill bool) {
 	if err := appendLine(evdir()+"/lanes.tsv", addr+"\t"+name+"\t"+loOwner+lk+"\n"); err != nil {
 		errf("hc-lane: 레인 기록을 쓰지 못했다: %s/lanes.tsv\n", evdir())
 	}
-	// 그 지휘가 이 저장소를 다룬다(watch-project-route — 주인 없는 레인 사건을 그 저장소 지휘에게만). 지휘 정보가 이 기계에 있을 때만
-	if _, ok := readCoord(coordFile(loOwner)); ok && loOwner != "-" && loOwner != "*" {
-		if u, rc := xoutQ("git", "-C", repo, "config", "--get", "remote.origin.url"); rc == 0 {
+	// 그 지휘가 이 저장소를 다룬다(watch-project-route — 주인 없는 레인 사건을 그 저장소 지휘에게만). 지휘 정보가 이 기계에 있으면 여기,
+	// 원격 지휘(<기계>/<ID>)면 지휘 정보가 있는 그 기계에 coord --repo로(ht-ctl-coord-paths — 제어 기계엔 지휘 정보가 없어 안 적혔다)
+	if loOwner == "-" || loOwner == "*" {
+		return
+	}
+	_, here := readCoord(coordFile(loOwner))
+	if !here && !strings.Contains(loOwner, "/") {
+		return
+	}
+	if u, rc := xoutQ("git", "-C", repo, "config", "--get", "remote.origin.url"); rc == 0 {
+		if here {
 			coordRepoAdd(loOwner, repoID(u))
+		} else if rid := repoID(u); repoIDok(rid) {
+			coordFwd("--repo", loOwner, rid)
 		}
 	}
 }

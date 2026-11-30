@@ -121,6 +121,8 @@ var Defs = []Def{
 	{Name: "tier@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 9, Unit: "등급", Desc: "작을수록 먼저 — 새 레인은 후보 가운데 가장 앞 등급에서만(그 안은 부하 차례), 앞 등급이 자리 참·과부하일 때만 다음 등급(없으면 5)"},
 	{Name: "tier_busy", Tool: "hc-fill", Default: "100", Min: 0, Max: 10000, Unit: "%", Desc: "앞 등급 기계의 코어당 부하가 이 값을 넘으면 그 바퀴는 그 기계를 건너뛰고 다음 등급(0이면 끔)"},
 	// ht-config-knobs(2026-11-26): 상수로 박혀 있던 운영 정책 — 기본은 그때 값 그대로(동작 안 바뀜)
+	// 합칠 수 있는 경로 빼기(2026-11-30 ht-overlap-attr, docs/hc-fill/overlap.md 「빼는 것」 — 사용자 「알림 + 겹침 줄이기 (추천)」)
+	{Name: "overlap_attr", Tool: "hc-fill", Default: "1", Min: 0, Max: 1, Desc: "겹침 판정이 그 프로젝트 저장소 기본 가지 .gitattributes의 merge=union·merge=ours·linguist-generated 경로를 overlap_ignore처럼 뺌(0이면 안 읽음)"},
 	{Name: "light_guess", Tool: "hc-fill", Default: "1", Enum: []string{"0", "1"}, Desc: "무게를 지정하지 않은 레인을 지시문 「파일:」 줄이 문서뿐이면 가벼움으로 추정(0이면 지정한 줄만 가벼움)"},
 	{Name: "hang_shell_grace", Tool: "hc-fill", Default: "180", Min: 0, Max: 3600, Unit: "초", Desc: "「N shell still running」을 기다리는 레인의 도구 셸이 이만큼 넘게 없으면 멈춘 레인으로 알림"},
 	{Name: "unsure_warn", Tool: "hc-fill", Default: "5", Min: 1, Max: 1000, Unit: "바퀴", Desc: "띄움 미확정 시도 기다림이 이만큼 이어지면 막힘 사건 한 번"},

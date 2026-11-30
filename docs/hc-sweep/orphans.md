@@ -14,7 +14,8 @@
     그것과 자손에 TERM, 5초 뒤 KILL. pid·나이·명령 앞 80자를 `~/.claude-tasks/closed.log`에.
   - 터미널 닫기 R2(일 끝난 worker)는 parent가 있거나 라벨 `hc-lane=1`인 것 — hc-fill이 띄운 레인은 parent가 없다.
   - 터미널을 닫는 규칙은 모두 닫기 전에 「정말 쉬는가」(배경 하위 에이전트·대화 기록)를 거친다 — [정말 쉬는가](busy-idle.md).
-    이 기계 hc-fill 대기열에 결과를 아직 되돌려 주지 않은(`up`) 받은편지 레인은 닫지 않는다.
+    받은편지 레인도 다른 hc-fill 레인과 같다 — 결과를 아직 되돌려 주지 않았다고 따로 남기지 않는다(2026-11-30 ht-ctl-smalls가 그 보호를 지움).
+    되돌려 주기는 레인 기계의 보고 파일을 읽어서 터미널이 닫혀도 다 쓴 보고는 간다([받은편지](../hc-fill/inbox.md)). 보호는 이 기계 대기열만 봐서 대기열 기계의 레인에만 먹었다.
   - 착지한 레인의 교착 풀기(2026-11-21 mini-m6-1 land-metrics 16시간 — hc-sweep은 남은 작업 트리 때문에 터미널을, `hc-lane gc`는 그 폴더를 쓰는 터미널 때문에 작업 트리를 남겨 서로 기다렸다): worker가 링크된 작업 트리에서 쉰 지 30분(또는 제출 뒤)이고, 그 레인이 착지했고(`git cherry origin/main HEAD`에 `+` 없음 + 착지 증거 — 이 레인 이름·이 실행의 hc-lane 사건 착지·제출·완료·판정(실행 키 칸 `<주소>@<created_ms>`가 같은 것, 키 없는 옛 줄은 같은 주소이고 이 터미널이 생긴 뒤 것), 없으면 이 터미널이 생긴 뒤의 원격 `refs/hc-landed/<가지>/<초>` — 같은 이름의 옛 레인 증거는 안 친다) 작업 트리가 깨끗하면(`status --porcelain --untracked-files=all` 빔) 보호를 풀고 R2로 닫은 뒤 `hc-lane clean --repo <메인 저장소> --branch <가지>`를 hc exec로 부른다(결과는 closed.log 「작업 트리 정리」).
     git은 모두 hc exec(TCC), 모름이면 남김.
   - 분리·깨끗한 읽기 전용 작업 트리(2026-11-23 seat-clean-detached — 감사 스크립트가 `git worktree add --detach`로 직접 만든 작업 트리의 done 터미널 여섯이 다섯 시간 자리를 붙잡았다): 링크된 작업 트리가 분리 HEAD이고 변경 0(`status --porcelain --untracked-files=all` 빔)이고 HEAD가 어느 가지(로컬·원격)에든 들었으면(`rev-list -n 1 HEAD --not --branches --remotes` 빔) 쉰 지 30분 뒤 worker가 아니어도 R2(keep 목록·배경 실행 흔적 보호 그대로)로 닫고, 다시 확인한 뒤 작업 트리 맨 위(`rev-parse --show-toplevel` — cwd가 그 아래여도)를 `git worktree remove`(--force 없이 — 그사이 변경이 생겼으면 git이 거절)로 지운다(closed.log 「작업 트리 정리(분리·깨끗…)」, git이 거절하면 종료 코드에 센다). 가지 위·git 실패는 위 규칙.

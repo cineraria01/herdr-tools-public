@@ -7,6 +7,7 @@ package main
 // 먼저 보고 그 안에서는 지금 부하 차례, 앞 등급이 자리 참이면 다음 등급. 앞 등급 기계가 코어당 tier_busy를 넘으면 그 바퀴는 건너뛴다
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,32 @@ func TestTierLight(t *testing.T) {
 	LIGHT = false
 	if got := tierPlace(t, tierLd, "-"); got != "z" || MWHY["a"] != "가벼운 일만" {
 		t.Fatalf("보통 레인: a에 안 감 — 기본 등급 부하 차례 z: %q 까닭 %q", got, MWHY["a"])
+	}
+}
+
+// ht-steer-even-round: 같은 등급·부하 비슷한 기계 넷 — 한 바퀴에 레인 셋이면 한 대에 하나씩(고치기 전: 셋 모두 설정 차례 첫 f),
+// 레인 여섯이면 넷에 하나씩 뒤 앞 둘에 하나 더. 등급이 다르면 등급이 먼저(쓴 자리가 많아도 앞 등급 f에 자리가 남으면 f)
+func TestTierEvenRound(t *testing.T) {
+	reround := tierFix(t)
+	ld := map[string]mLoad{"f": {L1: 1.6, Cores: 8, OK: true}, "a": {L1: 2.16, Cores: 8, OK: true},
+		"b": {L1: 1.68, Cores: 8, OK: true}, "z": {L1: 1.76, Cores: 8, OK: true}} // 0.20·0.27·0.21·0.22
+	round := func(n int) string {
+		LOADS, NOW, dry = ld, nil, true
+		defer func() { dry = false }()
+		for i := 1; i <= n; i++ {
+			place(fmt.Sprintf("l%d", i), "p", DATA+"/brief.md", "-", "-", "-", "")
+		}
+		return strings.Join(NOW, ",")
+	}
+	if got := round(3); got != "f,a,b" {
+		t.Fatalf("한 바퀴 레인 셋: 한 대에 하나씩 f,a,b: %q", got)
+	}
+	if got := round(6); got != "f,a,b,z,f,a" {
+		t.Fatalf("한 바퀴 레인 여섯: %q", got)
+	}
+	tierSet(t, reround, "tier@f", "1")
+	if got := round(3); got != "f,f,f" {
+		t.Fatalf("등급 1 f(자리 3): 등급이 먼저 — 셋 모두 f: %q", got)
 	}
 }
 

@@ -260,18 +260,17 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 			say("알림: %s", strings.TrimPrefix(l, "hc-lane: "))
 		}
 	}
-	bco := own // 로컬 레인은 주인 지휘 옆에(없으면 설정 coord)
+	bco := own // 지휘 기계에서 도는 레인은 주인 지휘 옆에(없으면 설정 coord)
 	if bco == "" {
 		bco = COORD
 	}
-	if on == "" && bco != "" {
-		if _, err := exec.LookPath("herdr-balance"); err == nil {
+	if ba := balanceArgs(bco, on, ADDR); ba != nil {
+		if _, err := exec.LookPath("herdr-balance"); err == nil || ba[0] == "hc" {
 			for i := 0; ; {
 				// 상한 안에서만(proc.Limit이 모르는 명령 — Fable F3·아스트라 E01: 멈추면 run.lock을 쥔 채 끝없이 기다렸다).
 				// RunMax: 고아 기록이 쓰인 뒤에야 시작해 이 바퀴가 SIGKILL로 죽어도 다음 바퀴가 거둔다(재감사 fill R-06)
 				tickCall("herdr-balance", nil)
-				bc := exec.Command("herdr-balance", "--main", bco, "--add", ADDR)
-				if proc.Code(proc.RunMax(bc, balanceMax())) == 0 {
+				if proc.Code(proc.RunMax(exec.Command(ba[0], ba[1:]...), balanceMax())) == 0 {
 					break
 				}
 				if i++; i >= 5 {
@@ -327,6 +326,23 @@ func ownerCheck(own string) (tri.State, string) {
 }
 
 // balanceMax: herdr-balance 한 번의 상한 — HC_FILL_BALANCE_TIMEOUT초(빼면 30)
+// balanceArgs: 띄운 레인(기계 on — 빈 값이 이 기계, 주소 addr)을 지휘 bco 옆에 붙일 명령, 붙이지 않으면 nil. 화면 맞춤은 지휘가 있는
+// 기계에서(ht-ctl-coord-paths): 지휘 기계에서 도는 레인만 붙이고, 지휘가 다른 기계(<기계>/<ID>, 기계가 LOCAL 아님)면 그 기계의
+// herdr-balance를 hc exec로(주소는 그 기계에서 본 꼴). 다른 기계 레인은 화면 기계 창의 그 기계 공간에(hc-lane showRemote)
+func balanceArgs(bco, on, addr string) []string {
+	bm, bid := "", bco
+	if m, id, ok := strings.Cut(bco, "/"); ok && m != LOCAL {
+		bm, bid = m, id
+	}
+	switch {
+	case bco == "" || on != bm:
+		return nil
+	case bm == "":
+		return []string{"herdr-balance", "--main", bco, "--add", addr}
+	}
+	return []string{"hc", "exec", "--on", bm, "--", "zsh", "-lc", `exec herdr-balance "$@"`, "herdr-balance", "--main", bid, "--add", strings.TrimPrefix(addr, bm+"/")}
+}
+
 func balanceMax() time.Duration {
 	if v := os.Getenv("HC_FILL_BALANCE_TIMEOUT"); isDigits(v) {
 		return time.Duration(atoi10(v)) * time.Second

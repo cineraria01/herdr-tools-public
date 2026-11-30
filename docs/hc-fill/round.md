@@ -24,4 +24,4 @@
   표식이 없는 옛 착지·대기열에 없는 선행은 제목 규칙만. 그래서 `add`·받은편지는 커밋 종류와 같은 이름(`feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`)을 레인 이름·`--after`(`after`)로 받지 않는다 — 종류 자리가 이름이 빈 채로도 맞아 아무 `fix: …` 커밋에나 맞는다(`fix-login`처럼 그 낱말로 시작하는 이름은 받음, 받은편지는 `rejected/<이름>.why`에 사유).
   자리가 남는 기계 가운데 코어당 부하가 낮은 기계부터(모르거나 비슷하면 설정의 machine 차례 — [부하](load-steer.md)) `hc-lane --on <기계> --repo <그 기계 경로> -- <launch 틀>`로 띄운다.
   지시문에 `hc-lane --print-steps` 착지 줄을 붙인 run 지시문은 그 기계 `~/.local/share/hc-fill/runs/<레인>-run.md`에 둔다.
-  local 기계에 띄운 것은 `herdr-balance --main <주인 지휘, 없으면 설정 coord> --add`로 붙이고, 다른 기계에 띄운 것은 hc-lane이 맥 창의 그 기계 공간에 탭으로 보이게 한다.
+  화면 맞춤은 지휘(주인 지휘, 없으면 설정 coord)가 있는 기계에서 한다: 지휘 기계에 띄운 것은 `herdr-balance --main <지휘> --add`로 지휘 옆에 붙이고(지휘가 다른 기계 `<기계>/<ID>`면 `hc exec --on <기계>`로 그 기계의 herdr-balance), 다른 기계에 띄운 것은 hc-lane이 지휘 기계 창의 그 기계 공간에 탭으로 보이게 한다(공간 조회·이름 붙이기도 지휘 기계의 `herdr-app` — 2026-11-30 ht-ctl-coord-paths, 대기열을 제어 기계로 넘긴 뒤 지휘 기계 레인이 지휘 옆에 안 붙고 레인마다 「Herdr 창이 없어」 알림이 났다).

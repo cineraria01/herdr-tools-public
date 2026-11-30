@@ -105,14 +105,15 @@ func secA(k *K) {
 	k.run("rm", "lane-zz")
 	k.check("rm: 없는 레인은 종료 1", k.rc == 1)
 
-	// 2. 차례와 상한: box-1(2) → box-2(2) → shared → …
+	// 2. 차례와 상한: box-1(2) → box-2(2) → shared → … — 틀의 부하는 모두 같아(가짜 sysctl) 쓴 자리 적은 기계부터, 같으면 설정 차례(ht-steer-even-round)
 	k.fresh()
 	k.add("l1")
 	k.add("l2")
 	k.add("l3")
 	k.run("run")
 	k.check("차례: 종료 0", k.rc == 0)
-	k.check("차례: l1·l2는 box-1, l3은 상한 2를 넘어 box-2", k.where("l1") == "up box-1 box-1/l1" && k.where("l2") == "up box-1 box-1/l2" && k.where("l3") == "up box-2 box-2/l3")
+	k.check("차례: 부하 같음 — 한 바퀴의 레인이 한 대에 몰리지 않고 설정 차례로 한 대씩(l1 box-1 · l2 box-2 · l3 shared)",
+		k.where("l1") == "up box-1 box-1/l1" && k.where("l2") == "up box-2 box-2/l2" && k.where("l3") == "up shared shared/l3")
 	ll := k.T + "/lane.log"
 	k.check("띄우기: hc-lane --on <기계> --name --repo <그 기계 경로> -- <설정의 launch 틀>",
 		aAfterIs(ll, "--repo", "/home/me/src/app") && k.launched("example-agent") == 0 && hasFx(ll, `exec example-agent --model example-model "$1"`))
@@ -143,22 +144,22 @@ func secA(k *K) {
 	boxes := []string{"box-1/a:claude-code:a", "box-1/b:claude-code:b", "box-2/a:claude-code:a2", "box-2/b:claude-code:b2"}
 	k.ljq(boxes...)
 	k.lj(append(boxes, "shared/d1:claude-code:loop-x", "shared/d2:claude-code:loop-y")...)
-	k.add("s1")
-	k.add("s2")
-	k.add("s3")
+	k.add("s1", "--only", "shared") // 레인 고르기는 쓴 자리 적은 기계부터라 shared에 묶어 상한·레인상한만 본다
+	k.add("s2", "--only", "shared")
+	k.add("s3", "--only", "shared")
 	k.run("run")
-	k.check("shared: 루프 에이전트 2개는 대기열 밖이라 자리를 안 씀 — 레인상한 2까지 shared, 셋째는 slow",
-		k.where("s1") == "up shared shared/s1" && k.where("s2") == "up shared shared/s2" && k.where("s3") == "up slow slow/s3")
+	k.check("shared: 루프 에이전트 2개는 대기열 밖이라 자리를 안 씀 — 레인상한 2까지 shared, 셋째는 기다림",
+		k.where("s1") == "up shared shared/s1" && k.where("s2") == "up shared shared/s2" && k.state("s3") == "wait")
 	k.run("machine")
 	k.check("기계 줄: shared 자리 밖 「대기열 밖 2」", in(k.out, "· 대기열 밖 2"), k.out)
 	k.fresh()
-	k.ljq(boxes...)
-	k.add("s1")
-	k.add("s2")
-	k.add("s3")
+	k.ljq(append(boxes, "slow/q1:claude-code:q1")...) // slow(자리 1)도 참
+	k.add("s1", "--only", "shared")
+	k.add("s2", "--only", "shared")
+	k.add("s3", "--only", "shared")
 	k.run("run")
-	k.check("shared: 비어 있어도 레인상한 2 → 셋째는 slow", k.where("s1") == "up shared shared/s1" && k.where("s2") == "up shared shared/s2" && k.where("s3") == "up slow slow/s3")
-	k.lj("box-1/a:claude-code:a", "box-1/b:claude-code:b", "box-2/a:claude-code:a2", "box-2/b:claude-code:b2", "shared/s1:claude-code:s1", "shared/s2:claude-code:s2", "slow/s3:claude-code:s3")
+	k.check("shared: 비어 있어도 레인상한 2 → 셋째는 기다림", k.where("s1") == "up shared shared/s1" && k.where("s2") == "up shared shared/s2" && k.state("s3") == "wait")
+	k.lj("box-1/a:claude-code:a", "box-1/b:claude-code:b", "box-2/a:claude-code:a2", "box-2/b:claude-code:b2", "shared/s1:claude-code:s1", "shared/s2:claude-code:s2", "slow/q1:claude-code:q1")
 	k.add("s4")
 	k.run("run")
 	k.check("shared: 다음 바퀴에도 hc-fill 레인 2개가 살아 있으면 안 띄움 → here", k.where("s4") == "up here s4")
@@ -182,7 +183,7 @@ func secA(k *K) {
 	k.lj("box-1/au:claude-code:audit:done:"+W+"/app", "box-1/gone:claude-code:gone:done:"+W+"/app.wt/gone", "box-1/b:claude-code:b:blocked:"+W+"/app")
 	k.add("f2")
 	k.run("run")
-	k.check("자리: 대기열 밖 done 터미널은 안 셈, 대기열 레인 blocked는 셈(box-1에 1개 → box-1)", k.where("f2") == "up box-1 box-1/f2" &&
+	k.check("자리: 대기열 밖 done 터미널은 안 셈, 대기열 레인 blocked는 셈(box-1에 1개 → 쓴 자리 적은 box-2)", k.where("f2") == "up box-2 box-2/f2" &&
 		in(k.out, "자리 box-1 box-1/au audit: done, 대기열 밖 → 안 셈") && in(k.out, "자리 box-1 box-1/b b: blocked → 셈"))
 	k.fresh()
 	laneEnv := `{"address":"box-1/e1","agent":"env","name":"e1","state":"live","cwd":"/"}`

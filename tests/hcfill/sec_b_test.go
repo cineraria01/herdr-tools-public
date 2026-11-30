@@ -89,7 +89,8 @@ func secB(k *K) {
 	k.add("dup2")
 	k.run("run")
 	k.check("같은 이름이어도 hc-lane 레인(라벨 hc-lane=1)이 아니면 채택하지 않고 띄움", k.where("dup") == "up box-1 box-1/dup")
-	k.check("같은 이름 hc-lane 레인이어도 그 프로젝트 폴더가 아니면 채택하지 않고 띄움", k.where("dup2") == "up box-1 box-1/dup2" && !grep(k.out, "이미 떠 있음"))
+	k.check("같은 이름 hc-lane 레인이어도 그 프로젝트 폴더가 아니면 채택하지 않고 띄움", k.where("dup2") == "up box-2 box-2/dup2" && // dup이 box-1에 떠 쓴 자리 적은 box-2
+		!grep(k.out, "이미 떠 있음"))
 
 	// 6. 연결 안 된 기계는 건너뜀
 	k.fresh()

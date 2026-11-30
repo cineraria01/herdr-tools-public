@@ -364,8 +364,8 @@ func coordRemote(m string, args ...string) int {
 	return r.Code
 }
 
-// coordFwd: 지휘 주소가 원격 지휘면 hc-lane coord <flag> <ID>를 그 기계에서 돌린 종료 코드와 참, 이 기계 주소면 거짓(--set·--check·watchFor)
-func coordFwd(flag, addr string) (int, bool) {
+// coordFwd: 지휘 주소가 원격 지휘면 hc-lane coord <flag> <ID> [<more…>]를 그 기계에서 돌린 종료 코드와 참, 이 기계 주소면 거짓(--set·--repo·--check·watchFor)
+func coordFwd(flag, addr string, more ...string) (int, bool) {
 	m, id, st := coordOn(addr)
 	switch st {
 	case tri.No:
@@ -376,10 +376,10 @@ func coordFwd(flag, addr string) (int, bool) {
 	case tri.Yes:
 	}
 	if dry {
-		fmt.Printf("[dry-run] hc exec --on %s -- hc-lane coord %s %s\n", m, flag, id)
+		fmt.Printf("[dry-run] hc exec --on %s -- hc-lane coord %s %s\n", m, flag, strings.Join(append([]string{id}, more...), " "))
 		return 0, true
 	}
-	return coordRemote(m, flag, id), true
+	return coordRemote(m, append([]string{flag, id}, more...)...), true
 }
 
 func coordCmd(a []string) int {
@@ -404,6 +404,19 @@ func coordCmd(a []string) int {
 		}
 		fmt.Fprintf(os.Stderr, "hc-lane coord --set: %s 는 살아 있는 지휘 터미널이 아니다(레인·감시 터미널이거나 없음)\n", sa)
 		return 1
+	}
+	// --repo <주소> <저장소>: 그 지휘가 그 저장소를 다룬다고만 적는다(recordLane의 원격 주인 갈래 — ht-ctl-coord-paths). 이 기계 갈래와
+	// 같은 규칙: 지휘 정보는 건드리지 않고, 지휘 정보가 있을 때 그 pid로만(coordRepoAdd). 성공·건너뜀 모두 출력 없이 0
+	if len(a) > 0 && a[0] == "--repo" {
+		if len(a) < 3 || a[1] == "" {
+			fmt.Fprintln(os.Stderr, "hc-lane coord --repo: 주소와 저장소를 준다")
+			return 2
+		}
+		if rc, ok := coordFwd("--repo", a[1], a[2]); ok {
+			return rc
+		}
+		coordRepoAdd(a[1], a[2])
+		return 0
 	}
 	if len(a) > 0 && a[0] == "--check" {
 		if len(a) < 2 || a[1] == "" {

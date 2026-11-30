@@ -38,7 +38,6 @@ func triOf(b bool) tri {
 type facts struct {
 	worktree, unlanded tri
 	tail               *string
-	fill               string
 	submitted          bool
 	wtwhy              string
 	detached           bool // 분리·깨끗한 읽기 전용 작업 트리(detachedClean) — worker가 아니어도 R2로 본다
@@ -107,8 +106,9 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 			why = fmt.Sprintf("쉰 지 %d분(R2 %d분 전)", idle, lim.r2)
 		case f.unlanded != no:
 			why = "착지 전 커밋(git cherry +) 또는 모름"
-		case f.fill == "up":
-			why = "hc-fill이 결과를 되돌려 주기 전"
+		// 받은편지 레인(hc-fill 대기열 up)이라고 따로 남기지 않는다(ht-ctl-smalls — 2026-11-17 sweep-rename 보호를 지움): 되돌려 주기는
+		// 레인 기계의 보고 파일을 읽어(hc-fill inbFix) 터미널이 닫혀도 다 쓴 보고는 그대로 가고, 이 기계 대기열만 봐서 대기열 기계에서 도는
+		// 레인에만 먹었다(워커 레인·제어 기계를 넘긴 뒤의 지휘 기계 레인은 못 받음 — 다른 hc-fill 레인과 같은 대우로 맞춘다)
 		case f.tail == nil || busyRe.MatchString(*f.tail):
 			why = "배경 실행 흔적·화면 못 읽음"
 		default:
@@ -157,32 +157,6 @@ func linkedWorktree(cwd string) bool {
 			return false
 		}
 	}
-}
-
-// fillState: hc-fill 대기열에서 이 이름·주소의 받은편지 레인 상태(up·sent 등). 줄이 없거나 되돌릴 곳(11째 칸)이 없으면 "".
-// 파일이 있는데 못 읽으면 "up"(닫지 않는 쪽)
-func fillState(name, address, path string) string {
-	if path == "" {
-		d := os.Getenv("HC_FILL_DATA")
-		if d == "" {
-			d = filepath.Join(home, ".local", "share", "hc-fill")
-		}
-		path = filepath.Join(d, "queue.tsv")
-	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return ""
-	}
-	if err != nil || !utf8Valid(b) {
-		return "up"
-	}
-	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
-		r := strings.Split(line, "\t")
-		if len(r) >= 11 && r[0] == name && r[7] == address && r[10] != "" && r[10] != "-" {
-			return r[5]
-		}
-	}
-	return ""
 }
 
 // eventRows: hc-lane events.tsv 줄들(이름 붙은 칸 — events.Cols, 칸 수 그대로). 못 읽으면 err

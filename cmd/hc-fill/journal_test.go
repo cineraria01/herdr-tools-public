@@ -153,6 +153,42 @@ func TestJournalRepeatNotice(t *testing.T) {
 	}
 }
 
+// ⑤ _jot(ht-ctl-smalls): 다른 기계 도구가 보낸 줄을 이 기계 일지에 — 칸 그대로(누가 포함), 「적음」 한 줄, 되풀이 알림은 이 일지로 센다.
+// JSON이 아니거나 도구·조치가 비면 종료 2이고 「적음」 없음(보낸 쪽이 제 기계 일지에 남긴다)
+func TestJournalJotIn(t *testing.T) {
+	jfix(t)
+	feed := func(s string) (out, errs string, rc int) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.WriteString(s)
+		w.Close()
+		old := os.Stdin
+		os.Stdin = r
+		defer func() { os.Stdin = old }()
+		errs = errCapture(t, func() { out = dupCapture(t, func() { rc = withQ(func() { jotIn(nil) }) }) })
+		return
+	}
+	line := `{"by":"mac1/t7","tool":"herdr-sync","action":"배포","target":"모든 기계","result":"됨","undo":"-","same":"aaa 111"}` + "\n"
+	out, errs, rc := feed(line)
+	es := jread(t)
+	if rc != 0 || out != "적음\n" || errs != "" || len(es) != 1 || es[0].By != "mac1/t7" || es[0].Tool != "herdr-sync" || es[0].Same != "aaa 111" {
+		t.Fatalf("받음: 종료 %d 출력 %q 오류 %q 일지 %+v", rc, out, errs, es)
+	}
+	if _, errs, rc = feed(line); rc != 0 || !strings.Contains(errs, "herdr-sync: 최근 2시간에 같은 조치(배포 모든 기계 aaa 111) 2번째") {
+		t.Fatalf("되풀이: 종료 %d 오류 %q", rc, errs)
+	}
+	for _, bad := range []string{"", "not json\n", `{"tool":"herdr-sync"}` + "\n"} {
+		if out, _, rc := feed(bad); rc != 2 || strings.Contains(out, "적음") {
+			t.Fatalf("잘못된 입력 %q: 종료 %d 출력 %q", bad, rc, out)
+		}
+	}
+	if n := len(jread(t)); n != 2 {
+		t.Fatalf("잘못된 입력이 일지에 적힘: %d줄", n)
+	}
+}
+
 // ④ 일지를 못 써도 조치는 된다(한 줄 알림)
 func TestJournalWriteFailKeepsAction(t *testing.T) {
 	jfix(t)

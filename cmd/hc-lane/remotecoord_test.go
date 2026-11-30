@@ -142,6 +142,63 @@ func TestRemoteCoord(t *testing.T) {
 	}
 }
 
+// ht-ctl-coord-paths ③: 원격 지휘가 다루는 저장소는 지휘 정보와 같이 지휘 기계에 — coord --repo <기계>/<ID> <저장소>를 그 기계로
+// 넘겨 거기서 적는다(레인을 띄우는 기계에는 지휘 정보가 없어 저장소 기록이 안 생겼고, 지휘가 다시 뜨면 프로젝트 대표 후보에서 빠졌다).
+// 이 기계 갈래(recordLane의 coordRepoAdd)와 같은 규칙: 지휘 정보는 안 건드리고(다시 등록·시각 바꿈 없음, 감사 atpbima-7nudeo 중간 1),
+// 지휘 정보가 없으면 아무것도 안 적는다. 출력 없이 0(레인 띄우기 출력에 섞이지 않게)
+func TestRemoteCoordRepo(t *testing.T) {
+	if testing.Short() {
+		t.Skip("바이너리를 빌드해 돌린다")
+	}
+	bin := buildLane(t, t.TempDir())
+	d, id := remoteEnv(t, bin, false)
+	co, rid, cf, rf := "cm/"+id, "example.com/o/r", d+"/cm/st/hc-lane/coord."+ckey(id), d+"/cm/st/hc-lane/coordrepo."+ckey(id)
+	// 지휘 정보가 없으면 아무것도 안 적는다(지휘로 등록하지도 않는다)
+	if rc, out := coordRun(t, bin, d, "coord", "--repo", co, rid); rc != 0 || out != "" || readS(cf) != "" || readS(rf) != "" {
+		t.Fatalf("지휘 정보 없음: 종료 %d 출력 %q 지휘 정보 %q 기록 %q", rc, out, readS(cf), readS(rf))
+	}
+	// 옛 지휘 정보(다른 pid·옛 시각) — 그 파일은 그대로, 저장소는 그 pid로(이 기계 갈래와 같음)
+	old := co + "\t99999\told\t100\n"
+	os.WriteFile(cf, []byte(old), 0o600)
+	if rc, out := coordRun(t, bin, d, "coord", "--repo", co, rid); rc != 0 || out != "" {
+		t.Fatalf("--repo: 종료 %d 출력 %q(바람 0·빈 출력)", rc, out)
+	}
+	if readS(cf) != old || readS(rf) != "99999\t"+rid+"\n" {
+		t.Errorf("지휘 정보 %q(바람 그대로 %q)·저장소 기록 %q", readS(cf), old, readS(rf))
+	}
+	if m, _ := os.ReadDir(d + "/st/hc-lane"); len(m) != 0 {
+		t.Errorf("이 기계에 지휘 정보·저장소 기록을 적었다: %v", m)
+	}
+	coordRun(t, bin, d, "coord", "--repo", co, "BAD") // 틀린 저장소 ID는 안 적음
+	if strings.Contains(readS(rf), "BAD") {
+		t.Errorf("틀린 저장소 ID를 적었다: %q", readS(rf))
+	}
+
+	// recordLane: 이 기계에 주인 지휘 정보가 없고 주인이 원격이면 그 기계로 넘긴다(이 기계 파일은 레인 기록만)
+	os.WriteFile(rf, nil, 0o600)
+	g := t.TempDir()
+	for _, a := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.com/o/q.git"}} {
+		if o, err := exec.Command("git", append([]string{"-C", g}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, o)
+		}
+	}
+	for _, kv := range strings.Fields(strings.Join(idleCmdEnv(d), " ")) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("HC_LANE_OWNER", co)
+	oa, or, orb := addr, repo, read
+	t.Cleanup(func() { addr, repo, read = oa, or, orb })
+	addr, repo, read = "t5", g, false
+	recordLane("", true)
+	if got := readS(rf); got != "99999\texample.com/o/q\n" {
+		t.Errorf("recordLane 원격 갈래: 지휘 기계 기록 %q", got)
+	}
+	if m, _ := os.ReadDir(d + "/st/hc-lane"); len(m) != 1 || m[0].Name() != "lanes.tsv" {
+		t.Errorf("이 기계에는 레인 기록만: %v", m)
+	}
+}
+
 // remoteLane: 대기열 기계 cm의 레인 기록·사건·대기열(stopped에 쓸 hc ls는 here에서 본 cm/t5)
 func remoteLane(t *testing.T, d, id, state string, events ...string) {
 	t.Helper()

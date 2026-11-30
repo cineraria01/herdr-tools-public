@@ -324,7 +324,6 @@ func ovGlobEsc(s string) string {
 func lkeys(p, brief string) []Row {
 	lr := strings.TrimSuffix(repoOf(p, LOCAL), "/")
 	kp := kpre(p)
-	igs := ovIgnores(p)
 	bl := readLines(brief)
 	var ex []string
 	for _, l := range bl {
@@ -385,13 +384,24 @@ func lkeys(p, brief string) []Row {
 			if x == "" || k == "M" && ruleDocs[filepath.Base(x)] {
 				continue
 			}
-			if !ovIgnored(igs, x) && !seen[x] {
+			if !seen[x] {
 				seen[x] = true
 				o = append(o, Row{k, x})
 			}
 		}
 	}
-	return o
+	xs := make([]string, len(o))
+	for i, r := range o {
+		xs[i] = r.F(kyKey)
+	}
+	drop := ovDropped(p, xs) // overlap_ignore·.gitattributes(overlap_attr.go)
+	keep := o[:0]
+	for _, r := range o {
+		if _, ok := drop[r.F(kyKey)]; !ok {
+			keep = append(keep, r)
+		}
+	}
+	return keep
 }
 
 // ovIgnores <프로젝트>: 설정 overlap_ignore 패턴

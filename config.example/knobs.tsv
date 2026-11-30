@@ -138,6 +138,8 @@
 # tier@<기계>	<값>
 # — 앞 등급 기계의 코어당 부하가 이 값을 넘으면 그 바퀴는 그 기계를 건너뛰고 다음 등급(0이면 끔) (범위 0~10000 %)
 # tier_busy	100
+# — 겹침 판정이 그 프로젝트 저장소 기본 가지 .gitattributes의 merge=union·merge=ours·linguist-generated 경로를 overlap_ignore처럼 뺌(0이면 안 읽음) (범위 0~1)
+# overlap_attr	1
 # — 무게를 지정하지 않은 레인을 지시문 「파일:」 줄이 문서뿐이면 가벼움으로 추정(0이면 지정한 줄만 가벼움) (범위 0|1)
 # light_guess	1
 # — 「N shell still running」을 기다리는 레인의 도구 셸이 이만큼 넘게 없으면 멈춘 레인으로 알림 (범위 0~3600 초)

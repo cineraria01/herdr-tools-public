@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -13,7 +14,37 @@ import (
 	"herdr-tools/internal/journal"
 )
 
-func init() { register("journal", journalCmd) }
+func init() {
+	register("journal", journalCmd)
+	register("_jot", jotIn)
+}
+
+// jotMax: _jot이 받는 표준 입력 상한(줄 하나 — 칸마다 400바이트에서 자르니 넉넉히)
+const jotMax = 64 << 10
+
+// _jot: 다른 기계의 도구(herdr-sync)가 보낸 일지 한 줄(표준 입력 JSON 하나)을 이 기계(제어 기계) 일지에 — hc-fill journal·상태 「최근 조치」가
+// 읽는 곳이 여기다(ht-ctl-smalls, docs/ops/journal.md 「자리와 꼴」). 되풀이 알림도 이 일지로 센다. 적으면 표준 출력에 「적음」 한 줄 —
+// 보낸 쪽은 이 줄로만 적힌 것으로 읽는다(클라이언트의 거절·옛 판의 사용법도 종료 코드만으로는 적힘과 못 가른다). 속 명령이라 입구 판정이
+// 제어 기계에서만 돌린다(client.go ctlRule)
+func jotIn(args []string) {
+	if len(args) != 0 {
+		usage()
+	}
+	var e journal.Entry
+	dec := json.NewDecoder(io.LimitReader(os.Stdin, jotMax))
+	if err := dec.Decode(&e); err != nil {
+		DRC = 2
+		die("_jot: 표준 입력이 일지 줄 JSON 하나가 아니다: %v", err)
+	}
+	if e.Tool == "" || e.Action == "" {
+		DRC = 2
+		die("_jot: 도구·조치 칸이 비었다")
+	}
+	if err := journal.Record(os.Stderr, e); err != nil {
+		die("_jot: 일지에 적지 못했다: %v", err)
+	}
+	say("적음")
+}
 
 // jot: 조치 한 줄(누가 = 부른 터미널 주소 또는 사람). 같은 대상·같은 조치가 최근에 되풀이됐으면 표준 오류에 한 줄(막지 않는다)
 func jot(action, target, why, result, undo, state string) {

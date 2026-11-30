@@ -77,6 +77,7 @@
 - `--dry-run`과 실제 넘김은 끝에 [받는 기계 준비](#받는-기계-준비) 줄을 찍는다. 이 기계 launchd에 대기열 지킴이(`com.herdr-tools.hc-fill`)가 아직 실려 있으면 내리라는 줄(`launchctl bootout gui/<uid>/com.herdr-tools.hc-fill`)도 찍는다. 넘긴 뒤의 `control status`도 같은 줄을 찍는다.
   - 왜: 지킴이는 터미널을 띄우고 바로 0으로 끝나 launchd가 도구의 종료를 보지 못한다. 그래서 KeepAlive가 60초마다 지킴이를 다시 부르고, 넘긴 기계의 `hc-fill watch`는 표식(75)이나 「제어 기계 아님」(0)으로 바로 끝난다. 차례 2를 빠뜨리면 터미널을 띄웠다 닫기를 되풀이한다.
 - 일지 `~/.local/state/herdr-tools/journal.jsonl`에는 herdr-sync 줄도 있다. 그 기록도 함께 옮겨지고, 받는 기계 자기 일지는 `journal.jsonl.before-<시각>`이 된다. `hc-fill journal`은 `journal.jsonl.*`를 함께 읽으니 잃지는 않지만, 두 기계 기록이 섞인다.
+  - 넘긴 뒤 herdr-sync는 설정 `local`(새 제어 기계)의 일지로 보낸다([운영 일지](journal.md) 「자리와 꼴」). 설정 `local`을 바꾸기 전에 친 배포는 옛 제어 기계에 남는다 — 그래서 설정은 넘긴 바로 뒤에 바꾼다.
 - 지우는 동작은 없다. 이름 바꾸기뿐이다(시험 `TestControlHandoff*`이 원본 내용이 모두 남는지 본다).
 - 종료 코드: 0 넘김(또는 dry-run), 1 못 함(이 기계 상태 그대로 — 대조가 틀리거나 도중에 끊기면 받는 쪽에는 `.part`만 남는다), 75 대기열이 돎·떠 있는 줄이 있음·제어 기계인지 모름.
 - 되돌리기: 새 기계에서 `hc-fill control handoff <옛 기계>`. 같은 길이다.
@@ -116,7 +117,9 @@
 
 ## 지휘 기계에 남는 것
 
-- 지휘 터미널, 지휘 정보(`hc-lane coord`)와 지휘 알림 감시(`hc-lane watch`), 화면(Herdr 창·herdr-balance).
+- 지휘 터미널, 지휘 정보(`hc-lane coord`)·다루는 저장소 기록과 지휘 알림 감시(`hc-lane watch`), 화면(Herdr 창·herdr-balance).
+  제어 기계의 hc-fill·hc-lane은 이것들을 `hc exec --on <지휘 기계>`로 그 기계에서 다룬다 — 지휘 기계 레인을 지휘 옆에 붙이기, 다른 기계 레인의 공간 이름 붙이기, 저장소 기록(`coord --repo <기계>/<ID> <저장소>`, 2026-11-30 ht-ctl-coord-paths).
+  배포(herdr-sync)를 지휘 기계에 두면 설정 `on-land` 줄을 `hc exec --on <지휘 기계> -- …herdr-sync…` 꼴로 둔다. 상태 한 장의 배포 칸·배포 밀림 보류는 그 `--on` 기계의 배포 기록을 읽는다([상태 한 장](state.md)).
 - 클라이언트는 `hc-lane coord --set`을 따로 부르지 않는다. 제어 기계의 `add`가 원격 주인 주소(`<지휘 기계>/tN`)로 부르는 것을 hc-lane이 그 기계로 넘긴다(ht-lane-remote-coord). 그 전 판 hc-lane은 지휘 정보·감시를 제어 기계에 만든다 — 옮기기는 그 판이 깔린 뒤에 한다.
 
 ## 한계

@@ -64,7 +64,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 				f.unlanded = triOf(unlanded(str(t, "cwd"), run))
 			}
 			tail := screenTail(str(t, "address"), run)
-			f.tail, f.fill, f.submitted = &tail, fillState(str(t, "name"), str(t, "address"), ""), sub
+			f.tail, f.submitted = &tail, sub
 		}
 		why, kept, q := settle(t, f, now, keep, run)
 		if why == "" {

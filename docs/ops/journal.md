@@ -7,7 +7,14 @@
 
 ## 자리와 꼴
 
-- 지휘 기계의 `${XDG_STATE_HOME:-~/.local/state}/herdr-tools/journal.jsonl`, 한 줄 = JSON 하나, 덧붙이기만 한다(다른 자리는 `HERDR_TOOLS_JOURNAL=<파일>`).
+- [제어 기계](control-host.md)(대기열이 도는 기계)의 `${XDG_STATE_HOME:-~/.local/state}/herdr-tools/journal.jsonl`, 한 줄 = JSON 하나, 덧붙이기만 한다(다른 자리는 `HERDR_TOOLS_JOURNAL=<파일>`).
+  - 기계 하나인 설치(기본)는 그 기계 그대로다.
+  - `hc-fill journal`·[상태 한 장](state.md)의 「최근 조치」는 제어 기계 일지를 읽는다. hc-fill 조치는 제어 기계에서 돌아 그곳에 적힌다.
+  - herdr-sync(지휘 기계에서 돈다)는 설정 `local`이 `hc machine ls`의 다른 기계면 그 기계의 `hc-fill _jot`으로 한 줄을 보낸다(`hc exec -i --on <local>`, 표준 입력 JSON 한 줄). 받는 쪽은 그 일지로 되풀이 알림을 세고 적은 뒤 `적음` 한 줄을 낸다.
+  - 왜(2026-11-30 ht-ctl-smalls): 제어 기계를 넘긴 뒤 배포·`--auto` 줄이 지휘 기계 일지에만 남아 `hc-fill journal`에 안 보였다.
+  - 누가 칸의 터미널 주소는 `<지휘 기계>/tN`으로 보낸다(터미널 ID는 기계마다 따로 — [클라이언트 넘김](control-host.md#클라이언트에서)과 같은 꼴).
+  - 못 보내면(닿지 않음, 받는 쪽 옛 판, 「적음」 없음) 지휘 기계 일지에 적고 표준 오류에 「제어 기계 <이름> 일지에 보내지 못해 이 기계 일지에 적는다(hc-fill journal에는 안 보인다): <까닭>」 한 줄. 조치는 그대로다.
+  - 신호로 멈춘 배포 줄도 지휘 기계 일지에 남는다(신호 처리기는 자식을 띄우지 않는다). 그 배포의 정본은 배포 기록(`herdr-sync --log`)이다.
 - 칸: `time`(UTC) · `by`(부른 터미널 주소 `HC_TERMINAL_ID`, 없으면 `사람`, 바퀴가 스스로 한 것은 `hc-fill 스스로`, 착지 뒤 배포는 `스스로`) · `tool` · `action` · `target` · `why`(`--why` 글) · `result` · `undo`(되돌리는 명령 한 줄, 없으면 `-`) · `state`(그때의 상태 한 줄) · `same`(되풀이를 가르는 대상 값, 있을 때만 — 아래 「되풀이 알림」).
 - 칸 하나는 400바이트에서 자르고, 탭·줄바꿈은 한 줄로 편다.
 - 계정·토큰 같은 개인 값은 적지 않는다(누가는 터미널 주소뿐).

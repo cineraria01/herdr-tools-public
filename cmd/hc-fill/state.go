@@ -402,7 +402,7 @@ func stateJournal(s *opsstate.State, f *opsstate.Facts, now time.Time) opsstate.
 	return jr
 }
 
-// stateWatch: 열린 줄이 있는 주인 지휘마다 그 감시 터미널(hc-lane이 띄우는 이름 lane-watch-<주인>)이 hc ls에 있나.
+// stateWatch: 열린 줄이 있는 주인 지휘마다 그 감시 터미널(hc-lane이 띄우는 이름 lane-watch-<주인>, 원격 주인은 그 기계의 lane-watch-<ID> — watchAt)이 hc ls에 있나.
 // Need(손댈 것 「감시 안 돎」만 씀): 열린 줄(watchOwners와 같은 watchOpen — 착지·판정·정리됨·터미널 끝남은 닫힘)이 있고 지휘 터미널이
 // hc ls에 있다. 지휘가 사라진 흔적은 그 사건을 다른 살아 있는 지휘의 감시가 받는다(hc-lane watch wfilter, advise-fixes). 지휘 터미널이 있어도
 // hc-lane이 「지휘 아님」으로 거절했을 때의 지문 그대로면(watchDead — 에이전트가 끝나 셸만 남음 등) 사라진 흔적과 같다(watch-need-live)
@@ -429,8 +429,9 @@ func stateWatch(rows []Row, terms []lsTerm, termsOK bool, conn []string, connKno
 		w := opsstate.Watch{Owner: o}
 		if termsOK {
 			w.Alive = ptrB(false)
+			wn, wm := watchAt(o)
 			for _, t := range terms {
-				if t.Name == watchName(o) {
+				if t.Name == wn && addrMachine(t.Addr) == wm {
 					w.Alive = ptrB(true)
 				}
 			}
@@ -443,6 +444,24 @@ func stateWatch(rows []Row, terms []lsTerm, termsOK bool, conn []string, connKno
 		}
 	}
 	return ws
+}
+
+// watchAt: 주인 지휘의 감시 터미널 이름과 그것이 뜨는 기계("" = 이 기계). 원격 주인(<기계>/<ID>, 기계가 LOCAL 아님)은
+// hc-lane이 그 기계의 coord --watch <ID>로 넘겨(coordFwd) 그 기계에 ID로 짓는다. 이 기계 주인은 주소 그대로 이 기계에
+func watchAt(o string) (name, mach string) {
+	if m, id, ok := strings.Cut(o, "/"); ok && m != "" && id != "" && m != LOCAL {
+		return watchName(id), m
+	}
+	return watchName(o), ""
+}
+
+// addrMachine: hc ls 주소의 기계("" = 이 기계 — 이 기계 터미널은 주소에 기계가 안 붙는다)
+func addrMachine(a string) string {
+	m, _, _ := strings.Cut(a, "/")
+	if m == a {
+		return ""
+	}
+	return m
 }
 
 // watchName: hc-lane이 지휘 주소로 짓는 감시 터미널 이름(cmd/hc-lane/launchaux.go watchFor·hcx.go ckey와 같은 규칙)

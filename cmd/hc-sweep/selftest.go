@@ -109,29 +109,12 @@ func selfTest() (failed error) {
 	fill := []any{"parent", nil, "turn", 5.0, "status", done, "status_ms", now - 31*minute, "labels", map[string]any{"hc-lane": "1"}}
 	fl := func(kv ...any) map[string]any { return base(append(append([]any{}, fill...), kv...)...) }
 	check(rule(fl(), ok) == "R2" && rule(fl("labels", map[string]any{"hc-lane": "1", "where": "p / C"}), ok) == "R2", "hc-fill 레인")
-	g = ok
-	g.fill = "up"
-	check(rule(fl(), g) == "", "fill up")
-	g.fill = "sent"
-	check(rule(fl(), g) == "R2", "fill sent")
 	check(rule(fl("turn", 0.0, "status_ms", now-3*h+500), ok) == "R2", "레인은 R1 아님")
 	g = ok
 	g.submitted = true
 	check(rule(fl("status_ms", now-minute), g) == "R2", "제출 뒤 바로")
 	g.worktree = yes
 	check(rule(fl("status_ms", now-minute), g) == "", "제출 뒤라도 작업 트리")
-
-	q := filepath.Join(root, "queue.tsv")
-	check(fillState("x", "t5", q) == "", "대기열 없음")
-	os.WriteFile(q, []byte("x\tp\t/b\t-\t-\tup\tm\tt5\t-\t2026\tmini:/in/done/x.md\ny\tp\t/b\t-\t-\tsent\tm\tt6\t-\t2026\tmini:/in/done/y.md\n"+
-		"z\tp\t/b\t-\t-\tup\tm\tt7\t-\t2026\t-\no\tp\t/b\t-\t-\tup\tm\tt8\t-\t2026\n"), 0o644)
-	check(fillState("x", "t5", q) == "up" && fillState("x", "t9", q) == "" && fillState("y", "t6", q) == "sent", "대기열 줄")
-	check(fillState("z", "t7", q) == "" && fillState("o", "t8", q) == "", "되돌릴 곳 없음")
-	if os.Getuid() != 0 {
-		os.Chmod(q, 0)
-		check(fillState("x", "t5", q) == "up", "못 읽으면 up")
-		os.Chmod(q, 0o644)
-	}
 
 	mainR, wt := filepath.Join(root, "repo"), filepath.Join(root, "repo.wt", "lane")
 	os.MkdirAll(filepath.Join(mainR, ".git"), 0o755)

@@ -150,6 +150,34 @@ func TestStateWatchName(t *testing.T) {
 	}
 }
 
+// 원격 주인(<기계>/<ID>)의 감시는 hc-lane이 그 기계에 ID로 띄운다(coordFwd → 그 기계 coord --watch <ID>) — 그 기계의
+// lane-watch-<ID>만 「돎」, 이 기계에 같은 이름이 있어도 아님. 이 기계 주인(LOCAL/ID·ID)은 지금 규칙 그대로
+func TestStateWatchRemoteOwner(t *testing.T) {
+	stFx(t, `{"machines":[]}`)
+	rows := []Row{
+		{"lane-c", "app", "b", "-", "-", "up", "w", "w/t5", "-", "-", "-", "x/t9", "normal", "-", "-", "-", "r3"},
+		{"lane-d", "app", "b", "-", "-", "up", "w", "w/t6", "-", "-", "-", "m/t1", "normal", "-", "-", "-", "r4"},
+	}
+	base := []lsTerm{{"w/t5", "working", "lane-c"}, {"w/t6", "working", "lane-d"}, {"x/t9", "idle", "coord"}, {"t1", "idle", "coord"},
+		{"t2", "idle", watchName("m/t1")}}
+	for _, c := range []struct {
+		extra lsTerm
+		alive bool
+	}{{lsTerm{"x/t40", "idle", "lane-watch-t9"}, true}, {lsTerm{"t3", "idle", "lane-watch-t9"}, false}, {lsTerm{"w/t7", "idle", "lane-watch-t9"}, false}} {
+		ws := stateWatch(rows, append(append([]lsTerm{}, base...), c.extra), true, []string{"w", "x"}, true)
+		by := map[string]opsstate.Watch{}
+		for _, w := range ws {
+			by[w.Owner] = w
+		}
+		if w := by["x/t9"]; w.Alive == nil || *w.Alive != c.alive || !w.Need {
+			t.Errorf("%v: x/t9 감시 %+v", c.extra, w)
+		}
+		if w := by["m/t1"]; w.Alive == nil || !*w.Alive {
+			t.Errorf("%v: m/t1(이 기계) 감시 %+v", c.extra, w)
+		}
+	}
+}
+
 // 배포 기록: 기계마다 같음·씀이 된 마지막 커밋, 실패만 있으면 빈 값(모름), 차례는 처음 본 차례
 func TestStateDeployInstalled(t *testing.T) {
 	ls := []string{

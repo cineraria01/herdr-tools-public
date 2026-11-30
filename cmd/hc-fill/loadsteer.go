@@ -3,7 +3,8 @@ package main
 // 기계 부하 보고 고르기(2026-11-24 fill-load-steer, docs/hc-fill/load-steer.md — 사용자 「기계 자리 설정을 일정 기계에 몰지 말고
 // 부하를 확인해서 분산하자」 「기계적으로 딱 고정으로 박아두지 말고 전체적인 판단을 지휘에서」).
 // 도구는 재고(1분 부하·코어 수) · 손잡이(load_*·skew_*·seats@<기계>·pause@<기계> — 공통 손잡이 저장) · 알림(치우침 사건 한 번)만 준다.
-// 기본 배정은 자리가 남는 기계 가운데 코어당 부하가 낮은 쪽부터, 모르거나 비슷하면 설정 machine 차례. 떠 있는 레인은 건드리지 않는다
+// 기본 배정은 자리가 남는 기계 가운데 코어당 부하가 낮은 쪽부터, 비슷하면 쓴 자리가 적은 쪽, 모르거나 그것도 같으면 설정 machine 차례.
+// 떠 있는 레인은 건드리지 않는다
 
 import (
 	"fmt"
@@ -194,28 +195,32 @@ func hasRepoOn(m string) bool {
 	return false
 }
 
-// loadOrder: 부하를 아는 기계끼리만 코어당 부하 낮은 차례로 자리를 바꾼다 — 모르는 기계는 설정 차례 자리 그대로.
-// 차이가 band 안이면 비슷함(설정 차례 유지): 앞 기계보다 band 넘게 가벼울 때만 앞으로
+// loadOrder: 부하를 아는 기계끼리만 자리를 바꾼다 — 모르는 기계는 설정 차례 자리 그대로. 하나씩 뽑는다: 남은 기계 가운데 가장
+// 가벼운 코어당 부하에서 band 안에 드는 무리(비슷함)에서 쓴 자리(agentsOn, 이 바퀴에 띄운 것 포함)가 적은 기계, 같으면 설정 차례 앞.
+// 그래서 band 넘게 무거운 기계는 가벼운 무리 뒤다(ht-steer-even-round: 부하는 바퀴에 한 번 재서 방금 띄운 레인이 안 잡혀 한 바퀴의
+// 레인이 설정 첫 기계로 몰렸다. 앞 기계 하나와만 견주던 삽입 정렬은 셋 이상에서 band 넘게 가벼운 기계를 뒤에 남겼다 — 감사 atpbht4-jwieqf)
 func loadOrder(ms []Machine, ld map[string]mLoad, band float64) []Machine {
 	var idx []int
-	var sorted []Machine
+	var left []Machine // 부하를 아는 기계(설정 차례)
 	for i, m := range ms {
-		l, ok := ld[m.Name]
-		if !ok || !l.OK {
-			continue
+		if l, ok := ld[m.Name]; ok && l.OK {
+			idx, left = append(idx, i), append(left, m)
 		}
-		idx = append(idx, i)
-		j := len(sorted)
-		for j > 0 && l.Per()+band < ld[sorted[j-1].Name].Per() {
-			j--
-		}
-		sorted = append(sorted, Machine{})
-		copy(sorted[j+1:], sorted[j:])
-		sorted[j] = m
 	}
 	out := append([]Machine(nil), ms...)
-	for k, i := range idx {
-		out[i] = sorted[k]
+	for _, i := range idx {
+		low := ld[left[0].Name].Per()
+		for _, m := range left {
+			low = min(low, ld[m.Name].Per())
+		}
+		k := -1
+		for j, m := range left {
+			if ld[m.Name].Per() <= low+band && (k < 0 || agentsOn(m.Name) < agentsOn(left[k].Name)) {
+				k = j
+			}
+		}
+		out[i] = left[k]
+		left = append(left[:k], left[k+1:]...)
 	}
 	return out
 }

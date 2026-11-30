@@ -163,3 +163,42 @@ func TestLoadStatusLine(t *testing.T) {
 		t.Errorf("모름 줄: %q", got)
 	}
 }
+
+// ht-steer-even-round: 부하가 비슷한(띠 안) 기계끼리는 쓴 자리(agentsOn — 이 바퀴에 띄운 것 포함)가 적은 기계부터, 같으면 설정 차례.
+// 띠를 넘는 부하 차이는 지금처럼 가벼운 기계가 먼저(쓴 자리와 상관없이)
+func TestLoadOrderFewerSeatsFirst(t *testing.T) {
+	t.Cleanup(func() { SEATS, NOW = nil, nil })
+	ms := lsMs("a", "b", "c")
+	ld := map[string]mLoad{"a": {L1: 1.6, Cores: 8, OK: true}, "b": {L1: 2.1, Cores: 8, OK: true}, "c": {L1: 1.7, Cores: 8, OK: true}} // 0.20·0.26·0.21
+
+	SEATS, NOW = []string{"a", "a"}, []string{"c"} // 쓴 자리 2·0·1
+	if got := lsNames(loadOrder(ms, ld, 0.25)); got != "b,c,a" {
+		t.Fatalf("쓴 자리 2·0·1 · 부하 비슷: got %s, want b,c,a", got)
+	}
+	SEATS, NOW = nil, nil
+	if got := lsNames(loadOrder(ms, ld, 0.25)); got != "a,b,c" {
+		t.Fatalf("쓴 자리 같음 → 설정 차례: got %s", got)
+	}
+	ld2 := map[string]mLoad{"a": {L1: 4, Cores: 8, OK: true}, "b": {L1: 0.8, Cores: 8, OK: true}} // 0.5·0.1 — 띠 0.25 넘음
+	SEATS = []string{"b", "b"}
+	if got := lsNames(loadOrder(lsMs("a", "b"), ld2, 0.25)); got != "b,a" {
+		t.Fatalf("띠 넘는 차이: 쓴 자리 많아도 가벼운 b 먼저: got %s", got)
+	}
+	ld2["a"], ld2["b"] = ld2["b"], ld2["a"] // a 가벼움 · a 쓴 자리 0 — 무거운 b가 쓴 자리 적다고 앞서지 않음
+	if got := lsNames(loadOrder(lsMs("a", "b"), ld2, 0.25)); got != "a,b" {
+		t.Fatalf("띠 넘는 차이(반대): got %s", got)
+	}
+	// 감사 atpbht4-jwieqf [중간]: 셋 이상 — 쓴 자리로 앞선 무거운 기계 뒤에 띠 넘게 가벼운 기계가 남지 않음(삽입 정렬은 Y,A,C)
+	SEATS = []string{"a", "c", "c"} // 쓴 자리 a 1 · y 0 · c 2
+
+	ld3 := map[string]mLoad{"a": {L1: 3, Cores: 10, OK: true}, "y": {L1: 3.8, Cores: 10, OK: true}, "c": {L1: 2.2, Cores: 10, OK: true}} // 0.30·0.38·0.22
+	if got := lsNames(loadOrder(lsMs("a", "y", "c"), ld3, 0.1)); got != "a,c,y" {
+		t.Fatalf("세 대: 가장 가벼운 c에서 띠 안(a·c) 가운데 쓴 자리 적은 a, 그다음 c, 띠 넘게 무거운 y는 뒤: got %s", got)
+	}
+	// 옛 사슬 꼴(쓴 자리 같음): z 0.34 · y 0.25 · c 0.20 — c가 z 뒤에 남지 않음
+	SEATS = nil
+	ld4 := map[string]mLoad{"z": {L1: 3.4, Cores: 10, OK: true}, "y": {L1: 2.5, Cores: 10, OK: true}, "c": {L1: 2, Cores: 10, OK: true}}
+	if got := lsNames(loadOrder(lsMs("z", "y", "c"), ld4, 0.1)); got != "y,c,z" {
+		t.Fatalf("사슬 꼴: c(0.20)에서 띠 안 y·c 설정 차례, z(0.34)는 뒤: got %s", got)
+	}
+}

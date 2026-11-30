@@ -254,13 +254,13 @@ func actTick(rows []Row) {
 	if len(miss) > 0 {
 		say("실제 변경 못 읽음 %s — 그 레인은 예약만으로 판정", strings.Join(miss, ","))
 	}
-	// overlap_ignore 빼기
+	// overlap_ignore·.gitattributes 빼기(예약과 같은 거름 — overlap_attr.go)
 	for k, fs := range ACT {
 		p, _, _ := strings.Cut(k, "\t")
-		igs := ovIgnores(p)
+		drop := ovDropped(p, fs)
 		var keep []string
 		for _, f := range fs {
-			if f != "" && !ovIgnored(igs, f) {
+			if _, ok := drop[f]; f != "" && !ok {
 				keep = append(keep, f)
 			}
 		}

@@ -47,9 +47,12 @@
     장부가 없거나(옛 판 바퀴) 마지막 바퀴가 착지 사건을 다 못 읽었으면(사건 읽기 실패, 병합기 큐·병합기 기계 사건 못 읽음, `reland_max 0`이고 PR 거울도 꺼져 바퀴가 병합기 사건을 안 읽음) `sources[]`의 `landed` 줄 `why`에 까닭 — 수는 아는 만큼이고 화면은 「모름」이다.
     이 `landed` 모름은 손댈 것 목록에 「판정 못 함」으로 보이기만 하고 다른 항목을 붙잡지 않는다(advise·운영 에이전트).
   - 대기 까닭: 띄우기 거절 기록 · `overlap.tsv` 겹침 · `need.tsv` 능력 · `pinned.tsv` 묶인 기계([묶인 기계](../hc-fill/pinned.md)) · 대기열의 선행 칸 · 그 밖은 「자리·차례」(기계별 까닭은 `machines[].skip_why`).
+- 감시 터미널 이름: 이 기계 지휘는 `lane-watch-<주인 주소>`, 다른 기계 지휘(`<기계>/<ID>`)는 hc-lane이 그 기계에 띄운 `lane-watch-<ID>`이고 그 기계 터미널만 맞춘다(2026-11-30 ht-ctl-coord-paths — 넘긴 뒤 주인 칸이 모두 `<지휘 기계>/<ID>`라 맞는 감시가 돌아도 「안 돎」이었다).
 - 이번에 부르는 것(`sources[]`의 `hc` 줄 — 호출 수·초): `hc ls --json`(레인 살아 있음·감시 터미널) · `hc machine ls --json`(기계 연결). 둘 다 이 기계 코어에 묻는 것이다.
 - 배포 기록의 옛 이 기계 이름 `맥`은 설정 `local` 기계로 읽는다(herdr-sync가 그 이름으로 적기 전 기록 — [이 기계 이름](../herdr-sync/local-name.md)).
-- 배포(`deploy` 줄): herdr-sync 배포 기록 `~/.local/state/herdr-sync/deploy.tsv`에서 기계마다 결과가 같음·씀인 마지막 줄의 커밋(「기록상 판」)과, 범용 저장소(`HERDR_TOOLS_REPO`, 없으면 herdr-sync와 같은 기본 자리)의 `git rev-list --count <판>..origin/main`(fetch 없이 — 판마다 한 번).
+- 배포(`deploy` 줄): **배포 기계**의 herdr-sync 배포 기록 `~/.local/state/herdr-sync/deploy.tsv`에서 기계마다 결과가 같음·씀인 마지막 줄의 커밋(「기록상 판」)과, 그 기계 범용 저장소의 `git rev-list --count <판>..origin/main`(fetch 없이 — 판마다 한 번).
+  - 배포 기계: 설정 `on-land` 줄 가운데 `herdr-sync`를 부르는 줄이 `… --on <기계> …`(`hc exec --on`)이면 그 기계, 아니면 이 기계(제어 기계). 배포 표식 `deploying`(배포 밀림 보류)·배포 직후 점검 차례([격리](../hc-fill/cordon.md))도 같은 기계에서 읽는다(2026-11-30 ht-ctl-coord-paths — 대기열을 넘긴 뒤 배포를 지휘 기계에 두면 「배포 기록 없음」만 보였다).
+  - 범용 저장소: 이 기계면 `HERDR_TOOLS_REPO`, 아니면·없으면 설정 `repo <그 on-land 줄 프로젝트(없으면 herdr-tools)> <배포 기계>` 줄. 줄이 없으면 밀린 수는 모름이다.
   기계의 실제 바이너리를 보려면 `herdr-sync --status`(기계마다 원격 호출)를 쓴다.
 - 손잡이: 공통 손잡이 저장의 살아 있는 줄. 최근 조치: 운영 일지 24시간 안 마지막 5줄([일지](journal.md)).
 

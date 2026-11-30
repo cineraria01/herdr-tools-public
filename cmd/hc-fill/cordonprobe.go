@@ -169,7 +169,7 @@ func poolDue(m string) bool {
 	return poolCmd() != "" && len(repoPaths(m)) > 0 && cdPool.due(cdPool.load(), m, nowUnix())
 }
 
-// DEPLOYAT: 기계 → 배포 기록(herdr-sync deploy.tsv, statedeploy.go와 같은 파일)상 마지막으로 새 판을 깐(씀) 때 — 이번 실행에 한 번 읽는다
+// DEPLOYAT: 기계 → 배포 기록(배포 기계의 herdr-sync deploy.tsv — statedeploy.go deployLog와 같은 길)상 마지막으로 새 판을 깐(씀) 때 — 이번 실행에 한 번 읽는다
 var (
 	DEPLOYAT map[string]int64
 	deployMu sync.Mutex // loadSnip(→ due)이 기계마다 고루틴에서 부른다
@@ -181,8 +181,8 @@ func deployAt(m string) int64 {
 	defer deployMu.Unlock()
 	if DEPLOYAT == nil {
 		DEPLOYAT = map[string]int64{}
-		b, _ := readFile(HOME + "/.local/state/herdr-sync/deploy.tsv")
-		for _, l := range lines(b) {
+		ls, _ := deployLog()
+		for _, l := range ls {
 			f := strings.Split(l, "\t")
 			if len(f) < 8 {
 				continue
