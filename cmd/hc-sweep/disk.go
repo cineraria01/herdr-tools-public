@@ -22,6 +22,8 @@ const gb = 1e9
 
 var hexDir = regexp.MustCompile(`^[0-9a-f]{2}$`)
 
+func lexists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
 // inJob: TMPDIR이 작업별 임시 폴더(표식 .hc-job — 레인·감사·병합기 일꾼 안에서 부름)
 func inJob() bool {
 	t := os.Getenv("TMPDIR")

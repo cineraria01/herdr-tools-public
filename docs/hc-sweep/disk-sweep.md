@@ -1,6 +1,6 @@
 # hc-sweep: 디스크 쓸기
 
-- **디스크 쓸기**(`cmd/hc-sweep/disk.go`, 색인 쓸기처럼 따로 돈다): `$TMPDIR`(launchd에 없으면 `getconf DARWIN_USER_TEMP_DIR`) 바로 아래 내 폴더 `go-build*`·`Test*` 가운데 안쪽 모든 항목이 `sweep.tmp_hours`시간(기본 3) 넘게 안 바뀌었고 lsof로 아무 프로세스도 열지 않은 것만 지우고 closed.log에 「임시 찌꺼기 지움」 한 줄(개수·크기).
+- **디스크 쓸기**(`cmd/hc-sweep/disk.go`, 터미널·고아 쓸기와 따로 돈다): `$TMPDIR`(launchd에 없으면 `getconf DARWIN_USER_TEMP_DIR`) 바로 아래 내 폴더 `go-build*`·`Test*` 가운데 안쪽 모든 항목이 `sweep.tmp_hours`시간(기본 3) 넘게 안 바뀌었고 lsof로 아무 프로세스도 열지 않은 것만 지우고 closed.log에 「임시 찌꺼기 지움」 한 줄(개수·크기).
   lsof(`cmd/hc-sweep/lsof.go`)는 한 번에 묻고 `-b`(마운트 지점·파일의 stat·readlink 같은 멈출 수 있는 커널 호출을 피함 — 응답 없는 네트워크·디스크 이미지 볼륨에 묶이지 않게)와 `-u <내 uid>`(root가 아니면 남의 프로세스 파일은 어차피 못 보고, 후보도 내 폴더뿐)로 좁힌다(2026-11-24 지휘 기계에서 lsof가 3분 넘어 바퀴마다 건너뛰었다).
   출력은 `-F fn`으로 f 줄까지 요청한다 — 출력 검사가 레코드마다 f·n 줄을 보는데, macOS lsof는 `-F n`에도 f 줄을 내지만 리눅스 lsof는 n 줄만 내 리눅스 기계에서 바퀴마다 「lsof 실패 — 건너뜀」이었다(2026-11-28 ht-sweep-lsof-linux).
   lsof가 실패하거나 상한을 넘기면 하나도 안 지운다(모름은 쥔 프로세스 없음이 아니다). 상한은 `sweep.lsof_secs`초(기본 60, 양수가 아니면 그렇다고 찍고 60) — 프로세스가 많아 lsof가 느린 기계는 이 값을 올린다(2026-11-25 지휘 기계에서 `-b`로 좁힌 뒤에도 2분을 넘겼다).

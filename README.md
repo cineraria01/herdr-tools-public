@@ -101,7 +101,6 @@ README에는 아래 목차 줄만 둔다.
 - [hc-sweep: 디스크 쓸기](docs/hc-sweep/disk-sweep.md)
 - [hc-sweep: ego 작업 공간 쓸기 (주인 없이 남은 브라우저 공간 닫기)](docs/hc-sweep/ego-spaces.md)
 - [hc-sweep: 건강 점검 (잠자기 끔·키체인)](docs/hc-sweep/health.md)
-- [hc-sweep: 색인 쓸기](docs/hc-sweep/index-sweep.md)
 - [작업별 임시 폴더 (hc가 띄운 작업마다 자기 TMPDIR, 끝나면 통째로 지움)](docs/hc-sweep/job-tmp.md)
 - [hc-sweep: NAS 공용 자료 정리 (기계 쪽 보관·받은 사본 만료·NAS 보관 기한)](docs/hc-sweep/nas-lifecycle.md)
 - [고아 프로세스 (레인이 남긴 배경 프로세스)](docs/hc-sweep/orphans.md)

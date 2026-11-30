@@ -1,4 +1,4 @@
-// hc-sweep: 끝났는데 안 닫힌 hc 에이전트 터미널을 닫고, 레인이 남긴 고아 프로세스·지운 작업 트리의 색인·임시 찌꺼기를 쓴다
+// hc-sweep: 끝났는데 안 닫힌 hc 에이전트 터미널을 닫고, 레인이 남긴 고아 프로세스·임시 찌꺼기를 쓴다
 // (2026-11-21 사용자 「모두 고로 옮기고 싶어」 — 옛 셸·파이썬 판은 2026-11-22 go-shell-remove로 걷었다). 규칙·출력·기록 꼴
 // (closed.log·events.tsv·disk-low 표식·sweep.lock)은 옛 판 그대로다.
 package main
@@ -343,7 +343,7 @@ func sweepMain(args []string) int {
 	fs := flag.NewFlagSet("hc-sweep", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "닫을 것과 이유만 출력")
 	self := fs.Bool("self-test", false, "가짜 기록으로 규칙 판정 확인")
-	minAge := fs.Float64("min-age", 10, "고아·색인 최소 나이(분, 기본 10)")
+	minAge := fs.Float64("min-age", 10, "고아 최소 나이(분, 기본 10)")
 	only := fs.String("only-under", "", "이 폴더 아래 작업 트리만(시험용)")
 	backlog := fs.Float64("tmp-backlog", 0, "이미 쌓인 임시 찌꺼기 한 번 치우기: 이 시간 넘게 안 바뀌고 아무도 안 연 맨 위 항목(--dry-run이면 종류별 개수·크기와 --only 한 줄)")
 	pick := fs.String("only", "", "--tmp-backlog로 지울 종류(dry-run이 보인 종류 글자 그대로, 쉼표로) — --dry-run 없이 지울 때는 꼭 있어야 한다")
@@ -401,9 +401,8 @@ func sweepMain(args []string) int {
 		rc, _, _ := backlogRun(*backlog, *dry, picked, run)
 		return rc
 	}
-	// 색인·디스크 쓸기·Tailscale·건강 점검은 따로: hc ls 실패와 상관없이 돌고, 실패해도 서로·터미널·고아 쓸기를 막지 않는다
-	jobRootDir = jobRoot() // 작업별 임시 폴더(jobtmp.go): 디스크 부족 글의 크기, 닫은 터미널 것은 닫자마자, 주인 없는 것은 hc ls 뒤 바퀴가
-	sweepIndex(*dry, *minAge*60)
+	// 디스크 쓸기·Tailscale·건강 점검은 따로: hc ls 실패와 상관없이 돌고, 실패해도 서로·터미널·고아 쓸기를 막지 않는다
+	jobRootDir = jobRoot()     // 작업별 임시 폴더(jobtmp.go): 디스크 부족 글의 크기, 닫은 터미널 것은 닫자마자, 주인 없는 것은 hc ls 뒤 바퀴가
 	kv := knobVals(time.Now()) // 손잡이는 쓸기마다 한 번(SSD 문턱·닫는 문턱·상주 판 점검 유예)
 	nasForce, err := diskRun(*dry, run, *only, kv)
 	if err != nil {

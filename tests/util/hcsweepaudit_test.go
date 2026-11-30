@@ -83,15 +83,9 @@ esac
 	}
 
 	// [B02] 위치 인자 하나가 뒤의 --dry-run을 무력화했다(Go 판 flag가 첫 위치 인자에서 멈춤) — 쓸기 전에 사용 오류 2
-	IX := T + "/cache/codebase-memory-mcp"
-	mkdirs(t, IX)
-	bash(t, T, e, `exec sqlite3 "$1" "$2" >/dev/null`, IX+"/gone.db", mkdbSQL(false, "2026-11-12T07:51:04Z", T+"/repo.wt/없음"))
-	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
-	os.Chtimes(IX+"/gone.db", old, old)
 	ls()
 	out, rc = run(T, e, SWEEP, "typo", "--dry-run")
-	c.ok("[B02] 남은 위치 인자: 종료 2, 색인을 안 지움", rc == 2 && exists(IX+"/gone.db"))
-	os.Remove(IX + "/gone.db")
+	c.ok("[B02] 남은 위치 인자: 종료 2, 아무것도 안 씀(closed.log 없음)", rc == 2 && !exists(T+"/home/.claude-tasks/closed.log"))
 
 	old7h := ms(7 * time.Hour)
 	// [B04] get과 kill 사이에 주소가 다른 실행으로 재사용되면 kill하지 않는다(닫기 직전 이름·생성 시각·상태 다시 대조)

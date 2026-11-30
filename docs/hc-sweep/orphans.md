@@ -35,9 +35,9 @@
   - `hc-sweep --dry-run`은 찾기만 — 남기는 터미널마다 「남김: <주소> <이름> — <까닭>」 한 줄. hc ls 실패·terminals 목록 아님·설정 읽기 실패·cwd 모르는 이 기계 터미널이면 아무것도 끄지 않는다.
   - **구현**: `cmd/hc-sweep`. 외부 명령(hc·git·ps·lsof·sqlite3)은 쓸기와 같은 프로세스 무리로 띄우고(쓸기 무리를 끄면 함께 끝난다) 상한 시간에 그 자식을 끈다.
     잠금 `<상태>/hc-sweep/sweep.lock`(flock — 남이 쥐면 75, `--dry-run`은 안 잡음).
-    모름은 닫지 않는다(2026-11-21 Go 전환 감사): 닫기 직전 `hc get`으로 같은 실행·같은 상태인지 다시 보고, kill 뒤 `hc get`이 not_found가 아닌 실패면 「모름」(작업 트리 정리 안 함), keep을 못 읽으면 그 바퀴 닫지 않음, 빈 화면·폴더가 있는데 실패한 `git cherry`는 모름, 고아는 시작 시각까지 견주고 기록에 명령 인자를 남기지 않음, lsof·ps 출력이 온전하지 않으면 그 정리를 건너뜀, 고아 판정 실패는 종료 1. 색인 DB는 `sqlite3` 명령으로 읽는다(`PRAGMA query_only` — macOS sqlite3는 `-shm` 없는 WAL DB를 `-readonly`로 못 연다).
+    모름은 닫지 않는다(2026-11-21 Go 전환 감사): 닫기 직전 `hc get`으로 같은 실행·같은 상태인지 다시 보고, kill 뒤 `hc get`이 not_found가 아닌 실패면 「모름」(작업 트리 정리 안 함), keep을 못 읽으면 그 바퀴 닫지 않음, 빈 화면·폴더가 있는데 실패한 `git cherry`는 모름, 고아는 시작 시각까지 견주고 기록에 명령 인자를 남기지 않음, lsof·ps 출력이 온전하지 않으면 그 정리를 건너뜀, 고아 판정 실패는 종료 1.
     계약 시험 `tests/util/hcsweep*_test.go`.
-- 설정 키: `sweep.wt_suffix`(기본 `.wt`), `sweep.orphan_keep`(보지 않을 실행 파일 이름 — `ps comm`(argv[0])으로 견주어 `…/Herdr Core.app/…/herdr-core`처럼 공백 든 경로도 맞음, 기본 `codebase-memory-mcp herdr-core`), `sweep.orphan_kill`(`on`·`off`, 기본 `off` = 찍고 closed.log에 pid·명령마다 「고아 관찰」 한 줄 — 기록을 며칠 보고 `on`).
+- 설정 키: `sweep.wt_suffix`(기본 `.wt`), `sweep.orphan_keep`(보지 않을 실행 파일 이름 — `ps comm`(argv[0])으로 견주어 `…/Herdr Core.app/…/herdr-core`처럼 공백 든 경로도 맞음, 기본 `gortex herdr-core` — launchd가 띄운 gortex 데몬(`…/.local/bin/gortex`, 부모 1)과 부모 에이전트가 죽어 넘겨진 `gortex mcp`를 함께 지킨다, 시험 `TestDefaultKeepGortex`), `sweep.orphan_kill`(`on`·`off`, 기본 `off` = 찍고 closed.log에 pid·명령마다 「고아 관찰」 한 줄 — 기록을 며칠 보고 `on`).
   설정 도구(`herdr-tools-config`, sync.list `local`)가 곁에 없는 기계는 늘 기본값이라 off(관찰만)다.
   켜려면 그 기계에 도구가 있어야 한다.
   모든 기계의 hc-sweep에 닿아야 하는 값은 손잡이로 둔다(손잡이 설정 파일 `knobs.tsv`는 모든 기계에 깔린다, [손잡이](../ops/knobs.md)) — 설정 파일 `config`는 지휘·제어 기계에만 있다.

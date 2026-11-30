@@ -97,5 +97,14 @@ func (s *sx) firstRuns() {
 	s.run("--take", "w1:.claude/docs/b.md")
 	s.ok("--take: 맥 값으로 덮고 백업", s.is(W1+"/.claude/docs/b.md", "b1\n") && ct.GrepRx(W1+"/.local/state/herdr-sync/bak", "b-old") && s.has("w1: 같음"))
 	s.run("--take", "lx:.codex/AGENTS.md#codex-shared")
-	s.ok("--take: 표식 없는 Codex 지침에 구역을 넣고 cbm 블록은 남긴다(백업)", s.is(LX+"/.codex/AGENTS.md", "<!-- codebase-memory-mcp:start -->\ncbm\n<!-- codebase-memory-mcp:end -->\n\n<!-- codex-shared:start -->\ncodex built\n<!-- codex-shared:end -->\n") && ct.GrepRx(LX+"/.local/state/herdr-sync/bak", "꼬리"))
+	s.ok("--take: 표식 없는 Codex 지침은 구역만으로 바꾼다 — 옛 codebase-memory 블록도 남기지 않는다", s.is(LX+"/.codex/AGENTS.md", "<!-- codex-shared:start -->\ncodex built\n<!-- codex-shared:end -->\n"))
+	s.ok("--take: 옛 지침은 통째로 백업", ct.GrepRx(LX+"/.local/state/herdr-sync/bak", "꼬리") && ct.GrepRx(LX+"/.local/state/herdr-sync/bak", "<!-- codebase-memory-mcp:start -->"))
+
+	// 옛 기계: 표식 있는 지침의 구역 밖에 남은 codebase-memory 블록은 비교·쓰기 밖이다 — 충돌로 보이지도, 지워지지도 않는다
+	old := "<!-- codebase-memory-mcp:start -->\ncbm\n<!-- codebase-memory-mcp:end -->\n\n<!-- codex-shared:start -->\ncodex built\n<!-- codex-shared:end -->\n"
+	s.put(LX+"/.codex/AGENTS.md", old)
+	s.run("--check")
+	s.ok("옛 cbm 블록(구역 밖): --check에 lx Codex 줄 없음", !strings.Contains(s.r.Out, "lx .codex/AGENTS.md"))
+	s.run()
+	s.ok("옛 cbm 블록(구역 밖): 맞춰도 그대로", s.is(LX+"/.codex/AGENTS.md", old))
 }

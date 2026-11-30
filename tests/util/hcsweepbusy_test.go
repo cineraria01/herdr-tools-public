@@ -22,7 +22,7 @@ func bzSweep(t *testing.T, meta string, metaAge time.Duration, submitted bool, s
 
 // bzSetup: bzSweep의 꼴만(돌리지 않음). Claude 배경 작업 뿌리는 CLAUDE_CODE_TMPDIR로 임시 폴더 안(bzTask가 쓴다)
 func bzSetup(t *testing.T, meta string, metaAge time.Duration, submitted bool, session bool) (T string, e Env) {
-	T, e, _ = j2Sweep(t)
+	T, e = j2Sweep(t)
 	e = e.With("CLAUDE_CODE_TMPDIR=" + T + "/ctmp")
 	R := T + "/jroot"
 	write(t, T+"/cfg/config", "sweep.disk_free_gb 0\njobtmp.root "+R+"\n")

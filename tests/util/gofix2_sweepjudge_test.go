@@ -10,18 +10,16 @@ import (
 	"time"
 )
 
-// j2Sweep: Go 판 hc-sweep용 임시 환경(T/bin이 PATH 앞, 디스크 쓸기 끔, Tailscale 끔)과 원본이 사라진 오래된 색인 gone.db
-func j2Sweep(t *testing.T) (T string, e Env, gone string) {
+// j2Sweep: Go 판 hc-sweep용 임시 환경(T/bin이 PATH 앞, 디스크 쓸기 끔, Tailscale 끔)
+func j2Sweep(t *testing.T) (T string, e Env) {
 	T = tmpdir(t)
 	e = isolated(T)
-	mkdirs(t, T+"/bin", T+"/home", T+"/cfg", T+"/tmp", T+"/cache/codebase-memory-mcp")
+	mkdirs(t, T+"/bin", T+"/home", T+"/cfg", T+"/tmp", T+"/cache")
 	e = e.With("PATH="+T+"/bin:"+e["PATH"], "HOME="+T+"/home", "HERDR_TOOLS_CONFIG="+T+"/cfg", "XDG_CACHE_HOME="+T+"/cache",
 		"TMPDIR="+T+"/tmp", "HC_LANE_MACHINE=m", "HC_FILL_DATA="+T+"/fill")
 	write(t, T+"/cfg/config", "sweep.disk_free_gb 0\n")
 	claudeSess(t, T+"/home")
-	gone = T + "/cache/codebase-memory-mcp/gone.db"
-	bash(t, T, e, `sqlite3 "$1" "$2" >/dev/null && touch -t 202601010000 "$1"`, gone, mkdbSQL(false, "2026-11-12T07:51:04Z", T+"/repo.wt/audit-gone"))
-	return T, e, gone
+	return T, e
 }
 
 // claudeSess: 가짜 Claude 터미널(get 답의 "pid":4343)의 세션 파일 — 실측 꼴 ~/.claude/sessions/<pid>.json. 세션 자료 없는 Claude는 쉼
@@ -53,9 +51,9 @@ func j2Calls(T string) []string {
 	return l
 }
 
-// [R-39] 끝표시 「--」만 받으면 쓸기 전에 사용 오류 2 — hc를 부르지 않고 색인을 지우지 않는다. --self-test --도 2
+// [R-39] 끝표시 「--」만 받으면 쓸기 전에 사용 오류 2 — hc를 부르지 않고 아무것도 쓸지 않는다(closed.log 없음). --self-test --도 2
 func TestJ2SweepDashDash(t *testing.T) {
-	T, e, gone := j2Sweep(t)
+	T, e := j2Sweep(t)
 	script(t, T+"/bin/hc", T, `#!/bin/bash
 echo "$*" >>"@T@/hc.log"
 case $1 in ls) echo '{"terminals":[]}' ;; *) exit 1 ;; esac
@@ -65,14 +63,14 @@ case $1 in ls) echo '{"terminals":[]}' ;; *) exit 1 ;; esac
 	c := checker{t: t, out: &out, rc: &rc}
 	c.ok("--만: 종료 2", rc == 2)
 	c.ok("--만: hc를 부르지 않음", len(j2Calls(T)) == 0)
-	c.ok("--만: 색인 gone.db 보존", exists(gone))
+	c.ok("--만: closed.log 없음", !exists(T+"/home/.claude-tasks/closed.log"))
 	out, rc = run(T, e, SWEEP, "--self-test", "--")
 	c.ok("--self-test --: 종료 2", rc == 2)
 }
 
-// [R-06] 잠금 파일을 못 열면(sweep.lock 자리가 폴더) 쓸기 전에 0 아닌 종료 — 색인 삭제·hc kill/rm 없음
+// [R-06] 잠금 파일을 못 열면(sweep.lock 자리가 폴더) 쓸기 전에 0 아닌 종료 — hc kill/rm·closed.log 없음
 func TestJ2SweepLockOpenFail(t *testing.T) {
-	T, e, gone := j2Sweep(t)
+	T, e := j2Sweep(t)
 	mkdirs(t, T+"/home/.local/state/hc-sweep/sweep.lock")
 	write(t, T+"/ls.json", j2Ls)
 	write(t, T+"/get-t1.json", j2Idle("t1", "lane-a", (time.Now().Unix()-7*3600)*1000, false))
@@ -93,13 +91,13 @@ esac
 	c.ok("잠금 못 엶: 0 아닌 종료", rc != 0)
 	calls := strings.Join(j2Calls(T), "\n")
 	c.ok("잠금 못 엶: hc kill·rm 없음", !grep(calls, `^(kill|rm) `))
-	c.ok("잠금 못 엶: 색인 gone.db 보존", exists(gone))
+	c.ok("잠금 못 엶: closed.log 없음", !exists(T+"/home/.claude-tasks/closed.log"))
 }
 
 // [R-36] kill이 실패(75)하고 터미널이 그대로 live면 events.tsv에 「정리됨」(완료)을 남기지 않고, 쓸기 종료 코드도 0이 아니다
 // (정리됨은 hc-lane wait가 뜻밖의 종료·멈춤으로 소비한다 — kill 전에는 의도만)
 func TestJ2SweepKillFailNoCleaned(t *testing.T) {
-	T, e, _ := j2Sweep(t)
+	T, e := j2Sweep(t)
 	write(t, T+"/ls.json", j2Ls)
 	write(t, T+"/get-t1.json", j2Idle("t1", "lane-a", (time.Now().Unix()-7*3600)*1000, true))
 	script(t, T+"/bin/hc", T, `#!/bin/bash
@@ -171,7 +169,7 @@ func j2After(calls []string, re string) bool {
 
 // [R-02] 마지막 확인 뒤(세션 PID를 찾는 동안) 주소가 다른 실행으로 바뀌면 그 주소를 kill·rm하지 않는다 — 각 변경 직전 다시 확인
 func TestJ2SweepSwapBeforeKill(t *testing.T) {
-	T, e, _ := j2Sweep(t)
+	T, e := j2Sweep(t)
 	j2SwapHc(t, T, "live")
 	write(t, T+"/swap-on-ps", "")
 	out, rc := run(T, e, tool(t, "hc-sweep"), "--only-under", T)
@@ -183,7 +181,7 @@ func TestJ2SweepSwapBeforeKill(t *testing.T) {
 
 // [R-02] 본래 레인을 끈 직후 주소가 다른 실행(이미 끝난 행)으로 바뀌면 그 행은 우리 것이 아니다 — rm 보류
 func TestJ2SweepSwapAfterKill(t *testing.T) {
-	T, e, _ := j2Sweep(t)
+	T, e := j2Sweep(t)
 	j2SwapHc(t, T, "finished")
 	write(t, T+"/swap-on-kill", "")
 	out, rc := run(T, e, tool(t, "hc-sweep"), "--only-under", T)

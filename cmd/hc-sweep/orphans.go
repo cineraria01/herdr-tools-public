@@ -88,7 +88,11 @@ var commIsName = runtime.GOOS == "linux"
 // commLen: 리눅스 프로세스 이름의 최대 길이(TASK_COMM_LEN 16 - 끝 NUL)
 const commLen = 15
 
-// keepName: 프로세스 이름(리눅스 comm)이 keep 이름인가 — 15자에서 잘린 이름은 앞 15자가 같은 긴 keep(codebase-memory-mcp)도
+// orphanKeepDefault: sweep.orphan_keep 기본값 — 여러 세션이 함께 쓰는 코드 그래프 데몬(launchd가 띄운 …/gortex, 부모 1)과
+// 코어. 에이전트 자식 `gortex mcp`도 부모가 죽어 넘겨지면 같은 이름이라 지킨다
+const orphanKeepDefault = "gortex herdr-core"
+
+// keepName: 프로세스 이름(리눅스 comm)이 keep 이름인가 — 15자에서 잘린 이름은 앞 15자가 같은 긴 keep 이름(설정에 넣은 것)도
 func keepName(name string, keep map[string]bool) bool {
 	if name == "" || strings.Contains(name, "/") {
 		return false
@@ -414,7 +418,7 @@ func seen(pid int, head, path string) bool {
 // 기록·출력에는 명령 줄(인자)을 남기지 않는다(E05 — 자격증명이 섞일 수 있다): 실행 파일·pid·나이·작업 트리·까닭만
 func sweepOrphans(termsAny any, dry bool, minAge float64, only string) (int, error) {
 	suffix, ok1 := conf("sweep.wt_suffix", ".wt")
-	keepS, ok2 := conf("sweep.orphan_keep", "codebase-memory-mcp herdr-core")
+	keepS, ok2 := conf("sweep.orphan_keep", orphanKeepDefault)
 	mode, ok3 := conf("sweep.orphan_kill", "off")
 	if !ok1 || !ok2 || !ok3 || suffix == "" || strings.Contains(suffix, "/") {
 		fmt.Println("고아 쓸기 건너뜀: 설정 sweep.wt_suffix·sweep.orphan_keep·sweep.orphan_kill을 못 읽음")

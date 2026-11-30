@@ -29,20 +29,12 @@ func selfTest() (failed error) {
 	oldComm := commIsName // 가짜 ps comm 표는 맥 꼴(경로) — 리눅스 이름 갈래는 keepname_test.go가 본다
 	commIsName = false
 	defer func() { commIsName = oldComm }()
-	check(indexGone([]string{"/a/x.wt/gone"}, never) && indexGone([]string{"/a/x.wt/g1", "/a/x.wt/g2"}, never), "indexGone 사라짐")
-	check(!indexGone(nil, never), "빈 root")
-	check(!indexGone([]string{"/a/x.wt/g1", "/a/live"}, func(p string) bool { return p == "/a/live" }), "하나라도 있음")
-	check(!indexGone([]string{"/Volumes/usb/repo"}, never) && !indexGone([]string{"rel/repo"}, never), "/Volumes·상대")
-	check(!indexGone([]string{"/Users/u/Documents/app/x"}, func(string) bool { return true }), "TCC 거부 = 있음")
 	root, err := os.MkdirTemp("", "hc-sweep-self")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(root)
 	root = realpath(root)
-	os.Symlink("/Volumes/hc-sweep-self-test-없음", filepath.Join(root, "usb"))
-	check(!indexGone([]string{filepath.Join(root, "usb", "repo")}, never), "링크로 /Volumes")
-	check(indexRoots("/nonexistent/x.db", run) == nil, "indexRoots 없는 DB")
 
 	now, h := 1_000_000_000_000.0, 60*minute
 	keep := map[string]bool{"keepme": true, "t9": true}
@@ -185,7 +177,7 @@ func selfTest() (failed error) {
 	procs := map[int]procInfo{10: {1, 3600, "/usr/bin/python3 /a/app.wt/l1/tests/../bin/hc-fill watch --every 1"}, 11: {1, 3600, "sleep 300"},
 		12: {1, 3600, "/a/app.wt/l3/bin/x"}, 13: {1, 3600, "/Applications/Foo.app/Contents/MacOS/Foo"},
 		14: {1, 3600, "/a/app.wt/gone/bin/x --root=/a/app.wt/gone"}, 15: {99, 3600, "/a/app.wt/l1/bin/y"}, 16: {1, 30, "/a/app.wt/l1/bin/z"},
-		17: {1, 3600, "/usr/local/bin/agent"}, 18: {1, 3600, "/b/app.wt/l9/bin/w"}, 19: {1, 3600, "/Users/u/.local/bin/cbm-mcp --daemon"},
+		17: {1, 3600, "/usr/local/bin/agent"}, 18: {1, 3600, "/b/app.wt/l9/bin/w"}, 19: {1, 3600, "/Users/u/.local/bin/gortex daemon"},
 		20: {1, 3600, "/a/main.wt/m1/bin/x"}, 22: {1, 3600, "/opt/h/herdr-core server"}}
 	cwdOf := map[int]string{11: "/a/app.wt/l2/sub", 17: "/Users/u", 19: "/a/app.wt/gone", 22: "/a/app.wt/gone"}
 	type row struct {
@@ -195,7 +187,7 @@ func selfTest() (failed error) {
 	}
 	var got []row
 	for _, o := range findOrphans(procs, cwdOf, []string{"/a/app.wt/l3/frontend", "/a/app.wt/l2x", "/a/main/sub"}, ".wt", 600, 0, "/a", in,
-		map[string]bool{"cbm-mcp": true, "herdr-core": true}, nil) {
+		map[string]bool{"gortex": true, "herdr-core": true}, nil) {
 		got = append(got, row{o.pid, o.root, o.why, o.kill})
 	}
 	check(reflect.DeepEqual(got, []row{{10, "/a/app.wt/l1", "쓰는 터미널 없음", true}, {11, "/a/app.wt/l2", "보류: cwd로만 걸림, 작업 트리 있음", false},

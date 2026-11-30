@@ -25,7 +25,7 @@ func kpSweep(t *testing.T, fg string, args ...string) (T, out string, rc int) {
 }
 
 func kpSweepPid(t *testing.T, fg string, fgPid int, args ...string) (T, out string, rc int) {
-	T, e, _ := j2Sweep(t)
+	T, e := j2Sweep(t)
 	created := (time.Now().Unix() - 14*3600) * 1000
 	write(t, T+"/ls.json", `{"terminals":[{"address":"t7","state":"live","agent":"zsh","status":null}]}`+"\n")
 	write(t, T+"/get-t7.json", kpTerm(created, fg, fgPid))

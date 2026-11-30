@@ -109,7 +109,7 @@ go test ./tests/hclane/ ./tests/merger/ ./tests/hcfill/ ./tests/util/ ./claude/h
   - 못 만들면(명령 실패·1분 상한 넘김·확인 실패) 알림 한 줄 뒤 보통 임시 폴더로 그대로 검증한다 — 메모리 디스크 때문에 검증이 실패하지 않는다.
   - 끝에 「메모리 디스크 사용량 최대 …MB / …MB」 한 줄(거의 가득 차면 ENOSPC 거짓 실패일 수 있다는 말을 덧붙인다).
   - 지우기 안전: 포맷은 방금 붙인 장치 하나에만, 붙이기 출력이 `/dev/disk<수>` 한 줄이고 `hdiutil info`에서 그 장치가 메모리 디스크 이미지(`ram://…`)·요청한 섹터 수·마운트 없음일 때만 한다. 떼기는 메모리 디스크 이미지이고 우리 볼륨(`herdr-verify-ram-<pid>`)이 마운트돼 있을 때만, 시작할 때는 이름의 pid가 죽은 우리 볼륨만 치운다. 시험은 가짜 `hdiutil`·`diskutil`(`ramtmp_test.go`).
-  - 메모리 디스크는 `/Volumes/` 아래라, 부팅 볼륨이 필요한 시험(hc-sweep 색인 장면 — `/Volumes/` 아래 원본은 빠진 디스크로 보고 안 지운다)은 `HERDR_VERIFY_BOOT_TMPDIR` 아래 폴더를 쓴다.
+  - 메모리 디스크는 `/Volumes/` 아래라, 부팅 볼륨이 필요한 시험은 `HERDR_VERIFY_BOOT_TMPDIR` 아래 폴더를 쓴다(지금 쓰는 시험은 없다 — 유일한 쓰임이던 hc-sweep 색인 장면은 2026-11-30 ht-cbm-out으로 걷었다).
 - 되돌리기: `splits`를 비우면 표에 없는 꾸러미 한 조각이 옛 꼴(`-skip ^TestCotenantGuard$ <꾸러미 전부>`)이 된다.
 
 ## 검증의 범위 — 입력이 통과 기록과 같은 조각은 건너뛴다

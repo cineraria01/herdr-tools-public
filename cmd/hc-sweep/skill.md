@@ -2,7 +2,7 @@
 
 ## 하는 일
 
-- 기계마다 주기적으로(launchd) 도는 청소·점검이다: 오래 쉰 idle·done worker 터미널 닫기, 레인이 남긴 고아 프로세스 정리, 색인·디스크(Go 캐시·임시 찌꺼기) 쓸기, Tailscale 다시 켜기, 건강 점검(잠자기 끔·키체인), 에이전트가 남긴 ego 작업 공간 닫기(손잡이 `sweep_ego_idle`분 그대로, 0이면 끔 — 사용자 공간은 안 건드림).
+- 기계마다 주기적으로(launchd) 도는 청소·점검이다: 오래 쉰 idle·done worker 터미널 닫기, 레인이 남긴 고아 프로세스 정리, 디스크(Go 캐시·임시 찌꺼기) 쓸기, Tailscale 다시 켜기, 건강 점검(잠자기 끔·키체인), 에이전트가 남긴 ego 작업 공간 닫기(손잡이 `sweep_ego_idle`분 그대로, 0이면 끔 — 사용자 공간은 안 건드림).
 - NAS 공용 자료 정리(손잡이 `nas_*`, 기본 끔): 오래된 `.qa/<날짜>/`를 NAS에 묶어 올리고 다시 읽어 대조한 뒤에만 로컬을 지움, 받은 사본 만료, 한 기계(`nas_retention_host`)가 NAS 보관 기한(등록부 `.catalog/*.tsv`에 있는 묶음만, 옮긴날로 셈 — 등록 안 된 것은 안 지움, 예고 다음 날 지움·KEEP.txt·문서 참조 지킴). 올리기·기한은 쓸기 잠금 밖 `hc-sweep --nas`(터미널 `hc-sweep-nas`, 잠금 nas.lock)로 돈다. docs/hc-sweep/nas-lifecycle.md
 - 착지 전 커밋·작업 트리가 남은 레인·배경 실행이 남은 터미널, 배경 하위 에이전트나 배경 작업(끝 표시 없는 `tasks/*.output`)이 도는 Claude 터미널, 이름 없는 터미널은 닫지 않는다. 이어 시킬 레인은 keep 목록에 이름을 넣는다.
 - 판단이 필요한 것은 사건으로 알린다(디스크 부족·Tailscale·건강). 고치는 것은 지휘·사람이다.
@@ -25,7 +25,7 @@
 
 ## 조정과 되돌리기
 
-- 고아·색인 최소 나이: `hc-sweep --min-age <분>` (기본 10).
+- 고아 최소 나이: `hc-sweep --min-age <분>` (기본 10).
 - 문턱(디스크 여유·Go 캐시 상한·Tailscale 켜기 한도·임시 쓸기 알림)은 개인 설정 `sweep.*` 키(docs/hc-sweep/disk-sweep.md·tailscale.md).
 - 닫은 터미널은 되살릴 수 없다 — 이어 시킬 레인은 닫히기 전에 일을 보내거나 keep 목록에 넣는다.
 - 규칙 판정 자가 시험: `hc-sweep --self-test`.
@@ -57,4 +57,4 @@
 
 ## 더 읽을 곳
 
-- docs/hc-sweep/disk-sweep.md · docs/hc-sweep/nas-lifecycle.md · docs/hc-sweep/health.md · docs/hc-sweep/orphans.md · docs/hc-sweep/tailscale.md · docs/hc-sweep/index-sweep.md · docs/ops/events.md · docs/ops/agents.md
+- docs/hc-sweep/disk-sweep.md · docs/hc-sweep/nas-lifecycle.md · docs/hc-sweep/health.md · docs/hc-sweep/orphans.md · docs/hc-sweep/tailscale.md · docs/ops/events.md · docs/ops/agents.md

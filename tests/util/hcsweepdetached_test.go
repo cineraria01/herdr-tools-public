@@ -24,7 +24,7 @@ type dtCase struct {
 
 // dtSweep: 메인 R과 분리 작업 트리 W를 만들고 쓸기를 한 번 돌린다
 func dtSweep(t *testing.T, c dtCase) (T, W, out string, rc int) {
-	T, e, _ := j2Sweep(t)
+	T, e := j2Sweep(t)
 	R, W := T+"/repo", T+"/repo.wt/aud"
 	bash(t, T, e, `set -e; g() { git -c user.name=t -c user.email=t@t "$@"; }
 g init -q -b main "$1"; cd "$1"; printf '.qa/\n' >.gitignore; g add .gitignore; g commit -qm base

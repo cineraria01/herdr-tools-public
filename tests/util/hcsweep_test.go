@@ -27,52 +27,7 @@ func bash(t *testing.T, dir string, e Env, src string, args ...string) string {
 	return out
 }
 
-// mkdbSQL: 색인 DB(codebase-memory 꼴 projects 표) 준비 SQL — sqlite3 명령에 넘긴다(hc-sweep도 sqlite3로 읽는다). wal이면 WAL 모드
-func mkdbSQL(wal bool, at string, roots ...string) string {
-	var b strings.Builder
-	if wal {
-		b.WriteString("PRAGMA journal_mode=WAL;\n")
-	}
-	b.WriteString("CREATE TABLE projects(name TEXT PRIMARY KEY, indexed_at TEXT, root_path TEXT);\n")
-	for i, r := range roots {
-		fmt.Fprintf(&b, "INSERT INTO projects VALUES ('p%d', '%s', '%s');\n", i, at, strings.ReplaceAll(r, "'", "''"))
-	}
-	return b.String()
-}
-
 func TestHcSweep(t *testing.T) { run1(t, testHcSweep) }
-
-// bootTmp: 부팅 볼륨의 임시 폴더 아래 새 폴더(실제 경로) — 검증이 TMPDIR을 메모리 디스크로 줄 때 원래 임시 폴더를
-// HERDR_VERIFY_BOOT_TMPDIR로 넘긴다(tests/repo/verify ramtmp.go). 없으면 os.TempDir()
-func bootTmp(t *testing.T) string {
-	t.Helper()
-	d, err := os.MkdirTemp(os.Getenv("HERDR_VERIFY_BOOT_TMPDIR"), "hcsweep-ix.")
-	if err == nil {
-		d, err = filepath.EvalSymlinks(d)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(d) })
-	return d
-}
-
-// sqliteKeepsStrayWal: 이 기계 sqlite3가 롤백 DB 곁의 가짜 -wal을 읽기(hc-sweep과 같은 query_only)만으로 지우지 않는가.
-// 맥 sqlite3는 남기고, 리눅스 sqlite3(3.45 실측)는 열고 닫으며 지운다 — 시험이 만든 「롤백 DB + 가짜 -wal」은 실제 색인에 없는 꼴이라
-// dry-run이 곁 파일을 남기는지는 sqlite3가 남기는 기계에서만 본다(2026-11-30 ht-linux-verify)
-func sqliteKeepsStrayWal(t *testing.T) bool {
-	t.Helper()
-	d := t.TempDir()
-	db := filepath.Join(d, "p.db")
-	if b, err := exec.Command("sqlite3", db, "create table projects(root_path text)").CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, b)
-	}
-	write(t, db+"-wal", "w")
-	if b, err := exec.Command("sqlite3", "-batch", "-cmd", "PRAGMA query_only=1", db, "select count(*) from projects").CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, b)
-	}
-	return exists(db + "-wal")
-}
 
 func testHcSweep(t *testing.T, T string, e Env) {
 	SWEEP := tool(t, "hc-sweep")
@@ -153,81 +108,6 @@ exit 1
 	cfg()
 	LOG := T + "/home/.claude-tasks/closed.log"
 	has := func(s string) bool { return strings.Contains(out, s) }
-
-	// 색인 쓸기: 원본(root_path)이 모두 사라진 codebase-memory 색인 DB만 지운다. 고아·터미널이 없는 상태에서 먼저 본다
-	IX := T + "/cache/codebase-memory-mcp"
-	// 색인의 원본(root_path)은 부팅 볼륨 쪽 폴더 RB에 둔다: hc-sweep은 /Volumes/ 아래 원본을 빠진 디스크로 보고 지우지 않으니(제품 규칙),
-	// 검증이 TMPDIR을 메모리 디스크(/Volumes/…)로 주면 T 아래 원본은 「없음」이 되지 못한다(2026-11-24 verify-ramdisk)
-	RB := bootTmp(t)
-	mkdirs(t, IX+"/logs", RB+"/repo-live")
-	mkdb := func(n string, roots ...string) {
-		bash(t, T, e, `exec sqlite3 "$1" "$2" >/dev/null`, IX+"/"+n+".db", mkdbSQL(false, "2026-11-12T07:51:04Z", roots...))
-	}
-	mkdb("live", RB+"/repo-live")
-	mkdb("gone", RB+"/repo.wt/audit-x")
-	write(t, IX+"/gone.db-wal", "w")
-	write(t, IX+"/gone.db-shm", "s")
-	mkdb("gone2", RB+"/repo.wt/audit-y")
-	write(t, IX+"/gone2.db-journal", "") // 실제 색인은 롤백 저널 방식
-	if err := os.Symlink("/Volumes/hcsweep-test-없음", RB+"/usblink"); err != nil {
-		t.Fatal(err)
-	}
-	mkdb("vlink", RB+"/usblink/repo") // 링크를 거쳐 /Volumes(빠진 디스크) — 남김
-	bash(t, T, e, `exec sqlite3 "$1" "$2" >/dev/null`, IX+"/walgone.db", mkdbSQL(true, "2026", RB+"/repo.wt/audit-w"))
-	mkdb("bad", RB+"/repo.wt/audit-bad")
-	mkdirs(t, IX+"/bad.db-shm") // 곁 파일을 못 지움(폴더 — 롤백 방식이라 SQLite는 안 봄) — 이 DB만 실패하고 나머지는 계속
-	mkdb("recent", RB+"/repo.wt/new")
-	mkdb("vol", "/Volumes/hcsweep-test-없음/repo")
-	mkdb("empty", "")
-	mkdb("mixed", RB+"/repo-live", RB+"/repo.wt/audit-z")
-	mkdb("_config", RB+"/repo.wt/cfg")
-	write(t, IX+"/broken.db", "not a db")
-	write(t, IX+"/logs/a.log", "x")
-	old2026 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
-	ents, _ := os.ReadDir(IX)
-	for _, en := range ents {
-		if en.Name() != "recent.db" {
-			os.Chtimes(IX+"/"+en.Name(), old2026, old2026)
-		}
-	}
-	ix := func(n string) bool { return exists(IX + "/" + n) }
-	write(t, T+"/ls.json", `{"terminals":[]}`+"\n")
-	sweep("--dry-run")
-	c.ok("색인 dry-run: 원본 없는 gone·gone2·walgone·bad만 찍고 안 지움", func() bool {
-		for _, n := range []string{"gone", "gone2", "walgone", "bad"} {
-			if !has("지울 색인: " + n + " ") {
-				return false
-			}
-		}
-		return rc == 0 && grepc(out, "지울 색인:") == 4 && ix("gone.db") && (ix("gone.db-wal") || !sqliteKeepsStrayWal(t))
-	}())
-	os.Rename(T+"/ls.json", T+"/ls.bak")
-	sweep()
-	c.ok("색인: hc ls가 실패해도 색인 쓸기는 돎(gone·gone2·walgone 지움, -wal·-shm·-journal 포함)",
-		rc != 0 && !ix("gone.db") && !ix("gone.db-wal") && !ix("gone.db-shm") && !ix("gone2.db") && !ix("gone2.db-journal") && !ix("walgone.db"))
-	c.ok("색인: WAL DB를 열며 새로 생긴 -wal·-shm도 지움", func() bool {
-		ents, _ := os.ReadDir(IX)
-		for _, en := range ents {
-			if strings.HasPrefix(en.Name(), "walgone") {
-				return false
-			}
-		}
-		return true
-	}())
-	c.ok("색인: 한 DB의 오류(bad)는 그 DB만 실패로 찍고 나머지는 지움", has("색인 쓸기 실패: bad") && ix("bad.db"))
-	os.Rename(T+"/ls.bak", T+"/ls.json")
-	c.ok("색인: 원본 있음·최근·/Volumes·링크로 /Volumes·빈 root·원본 하나라도 있음·깨진 파일·_config.db·logs는 남김",
-		ix("live.db") && ix("recent.db") && ix("vol.db") && ix("vlink.db") && ix("empty.db") && ix("mixed.db") && ix("broken.db") && ix("_config.db") && ix("logs/a.log"))
-	log := read(LOG)
-	c.ok("색인: closed.log에 이름·root·크기 한 줄씩",
-		grepc(log, "\t색인:gone\t.*색인 지움\\(원본 없음\\)\t"+q(RB+"/repo.wt/audit-x")+"\t-\t크기 ") == 1 &&
-			strings.Contains(log, "\t색인:gone2\t") && !strings.Contains(log, "\t색인:bad\t"))
-	c.ok("색인: 요약 한 줄", has("색인 쓸기: 지움 3개"))
-	os.Remove(IX + "/bad.db-shm")
-	os.Remove(IX + "/bad.db")
-	sweep()
-	c.ok("색인: 다시 돌면 지울 것 없음 — 0개면 요약 줄도 안 찍음, 링크로 /Volumes(vlink)는 bad 없는 바퀴에서도 남음",
-		rc == 0 && !has("색인 쓸기") && ix("live.db") && ix("vlink.db"))
 
 	// orphan <이름> <cwd> <명령…>: 부모가 1인 프로세스를 띄워 pid를 pids[<이름>]에
 	orphan := func(n, d string, argv ...string) {
@@ -345,7 +225,7 @@ exit 1
 	c.ok("지워진 작업 트리 c: 끔, 자식 sleep도", goneN("c") && goneN("c-kid"))
 	c.ok("작업 트리 있고 쓰는 터미널 없음 e: 끔", goneN("e"))
 	c.ok("남김: cwd로만 a, 링크 경로 터미널 b, 본 저장소 h, 자손 터미널 k, 밖 o, 공백 경로 keep s", allalive("a", "b", "h", "k", "o", "s"))
-	log = read(LOG)
+	log := read(LOG)
 	// [E05] 명령 줄(인자 — 자격증명이 섞일 수 있다)을 남기지 않고 실행 파일만
 	c.ok("기록: pid·나이·실행 파일",
 		grep(log, fmt.Sprintf("(?m)pid:%d\t.*고아\\(쓰는 터미널 없음\\)\t%s\t-\t나이 0분 /bin/bash$", pe, q(E))) &&

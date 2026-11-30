@@ -151,8 +151,7 @@ w() {
       if grep -q -x -F -- "$CS" "$f" && grep -q -x -F -- "$CE" "$f"; then
         cp -p "$f" "$t" && awk -v body="$T/c" -v s="$CS" -v e="$CE" '$0==s{print; while ((getline l < body) > 0) print l; skip=1; next} $0==e{skip=0} !skip' "$f" > "$t"
       else
-        cp -p "$f" "$t" && awk '/^<!-- codebase-memory-mcp:start -->$/{k=1} k{print} /^<!-- codebase-memory-mcp:end -->$/{k=0}' "$f" > "$t" \
-          && { [ ! -s "$t" ] || echo >> "$t"; } && { echo "$CS"; cat "$T/c"; echo "$CE"; } >> "$t"
+        cp -p "$f" "$t" && { echo "$CS"; cat "$T/c"; echo "$CE"; } > "$t"
       fi ;;
     *) mkdir -p "$(dirname "$f")" && cat "$T/c" > "$t" && if [ "$x" = x ]; then chmod +x "$t"; else chmod a-x "$t"; fi ;;
   esac || { rm -f "$t"; return 1; }
