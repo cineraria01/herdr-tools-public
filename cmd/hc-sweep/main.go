@@ -412,6 +412,7 @@ func sweepMain(args []string) int {
 	tailscaleRun(*dry, run)
 	healthRun(*dry, run, graceFrom(kv), knobMinutes(kv, "sweep_test_orphan"))
 	egoRun(*dry, run, knobMinutes(kv, "sweep_ego_idle")) // 주인 없이 남은 ego 작업 공간(ego.go)
+	leakRun(*dry, run)                                   // 메모리 새는 보조 프로세스(leak.go — 설정 sweep.leak_procs, 기본 끔)
 	defer nasSweep(*dry, run, kv, nasForce)              // NAS 단계(nas.go): 바퀴 끝에 B만 그 자리에서, A·C는 hc-sweep --nas로 띄우고 안 기다림(SSD 낮음이면 그날 표식과 상관없이 한 번)
 	ls, err := hc("ls")
 	if err != nil {

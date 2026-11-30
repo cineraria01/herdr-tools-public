@@ -30,6 +30,7 @@ const (
 	OpsTestOrph  = "hc-test-orphan"
 	OpsUpstream  = "hc-upstream"
 	OpsEgoIdle   = "hc-ego-idle"
+	OpsLeak      = "hc-leak" // hc-sweep이 메모리 새는 보조 프로세스를 끔(cmd/hc-sweep/leak.go)
 	OpsAdvise    = "hc-fill-advise"
 	OpsFillPR    = "hc-fill-pr"
 	OpsAgent     = "hc-fill-agent"
@@ -68,6 +69,7 @@ var Ops = []Op{
 	{OpsTestOrph, "ps -o pid,ppid,etime,%cpu,command -p <pid>"},
 	{OpsUpstream, "hc-sweep --upstream"},
 	{OpsEgoIdle, "hc-sweep --dry-run"},
+	{OpsLeak, "hc-sweep --dry-run"},
 	{OpsAdvise, "hc-fill advise"},
 	{OpsFillPR, "hc-fill knob ls"},
 	{OpsAgent, "hc-fill agent status"},
