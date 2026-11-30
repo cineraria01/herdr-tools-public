@@ -2,28 +2,36 @@ package main
 
 // 거짓 반송 다시 넣기(2026-11-24 knob-test-leak — 운영 손잡이가 시험으로 새어 병합기가 무관한 제출을 검증 실패로 돌려보냈는데, 같은 커밋·
 // 같은 감사 판정으로 줄에 다시 세울 손이 없어 작업 트리를 다시 만들어 rebase·제출하는 레인을 따로 띄웠다).
-// hc-fill requeue <레인> --why <까닭> [--dry-run]: 병합기가 **검증 실패**(막힘 사건 「병합기: 착지 실패(종료 1…」)로 돌려보낸 그 레인의 마지막
-// 제출을 그 커밋·그 제출 기록(감사 판정·승인 patch-id가 든 커밋) 그대로 줄 끝(새 큐 이름 <지금 초>-<레인>)에 다시 넣는다.
+// hc-fill requeue <레인> --why <까닭> [--dry-run]: 병합기가 **제출 탓이 아닌 까닭**(검증 실패 — 거짓일 수 있음, 도구·환경 탓 — 일시 실패
+// 상한·병합 쪽 풀이를 못 띄움 등)으로 돌려보낸 그 레인의 마지막 제출을 그 커밋·그 제출 기록(감사 판정·승인 patch-id가 든 커밋) 그대로 줄
+// 끝(새 큐 이름 <지금 초>-<레인>)에 다시 넣는다. 까닭은 병합기가 반송 글을 쓸 때 한 곳에서 가르고(cmd/hc-merger result.go bounceCause) 받을
+// 반송에만 다시 넣기 표시(mergerstate.RequeueMark)를 붙인다 — 여기는 그 표시만 본다(ht-requeue-env, 2026-11-30: 반송 까닭 글을 정규식으로
+// 다시 읽어 「착지 실패(종료 1」만 받던 꼴이 도구·환경 탓 반송을 「검증 실패 반송이 아니다」로 거절했다).
 // 옮기기는 병합기 반송(cmd/hc-merger fail)의 거울 — 반송 참조 둘을 지우고 큐 참조 둘을 만드는 한 번의 원자 push, 모든 참조에 lease.
 // 줄에 선 뒤는 보통 길(검증 맡김 → 착지)이고 관문은 그대로다. 사람·에이전트가 명시로 부를 때만 — 병합기·바퀴는 스스로 부르지 않는다.
-// 거절(종료 1): 반송 없음·이미 줄에 있음·검증 실패 반송이 아님(충돌 등)·감사 판정이 취소됨·기본 가지에 이미 듦·기록이 없음.
-// 모름(종료 75): 원격·사건을 못 읽음 — 같은 줄을 다시.
+// 거절(종료 1): 반송 없음·이미 줄에 있음·다시 넣기 표시 없음(제출 탓 — 충돌 등, 옛 병합기 판의 글)·감사 판정이 취소됨·기본 가지에 이미 듦·
+// 기록이 없음. 모름(종료 75): 원격·사건을 못 읽음 — 같은 줄을 다시.
 
 import (
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"herdr-tools/internal/events"
 	"herdr-tools/internal/gitx"
+	"herdr-tools/internal/mergerstate"
 )
 
 func init() { register("requeue", requeueCmd) }
 
-var rqVerifyFail = regexp.MustCompile(`^병합기: 착지 실패\(종료 1[,)]`)
+// rqMarked: 반송 사건 글에서 반송 참조(refs/merge-failed/<n> ) 뒤에 병합기가 붙인 다시 넣기 표시가 있나 — 까닭 글(파일 이름·시험 줄)
+// 속 같은 글자는 세지 않는다
+func rqMarked(ev, lane, n string) bool {
+	_, after, ok := strings.Cut(ev, "refs/merge-failed/"+n+" ")
+	return ok && strings.Contains(after, mergerstate.RequeueMark(lane))
+}
 
 // rqFound: 그 레인의 마지막 반송
 type rqFound struct {
@@ -89,8 +97,9 @@ func requeue(lane, why string, dryRun bool) int {
 	if ev == "" {
 		return no("반송 사건(%s)을 병합기 사건에서 못 찾았다 — 까닭을 모르니 다시 넣지 않는다", fr)
 	}
-	if !rqVerifyFail.MatchString(ev) {
-		return no("검증 실패 반송이 아니다(%s) — 충돌 반송은 다시 맞춤(reland)으로", bcutS(ev, 120))
+	if !rqMarked(ev, lane, f.n) {
+		return no("다시 넣을 반송이 아니다(%s) — 병합기가 제출 탓으로 적었다(다시 넣기 표시 없음 — 옛 병합기 판의 글도): 충돌은 다시 맞춤(reland), 그 밖은 고쳐 다시 제출",
+			bcutS(ev, 120))
 	}
 	if !rqFetch(f) {
 		return unk("반송된 제출·기록을 받지 못했다(git fetch)")

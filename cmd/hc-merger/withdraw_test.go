@@ -119,7 +119,7 @@ func TestBounceEventRequeueHint(t *testing.T) {
 	s.round(1)
 	ev := s.evs()
 	if len(ev) != 1 || !strings.Contains(ev[0], "병합기: 착지 실패(종료 1)") ||
-		!strings.Contains(ev[0], " — 거짓 실패(부하·흔들림)면 주인 지휘가 hc-fill requeue a --why <까닭>, 진짜 실패면 고쳐 다시 제출|") {
+		!strings.Contains(ev[0], " 는 그대로) — 거짓 실패(부하·흔들림)면 주인 지휘가 hc-fill requeue a --why <까닭>, 진짜 실패면 고쳐 다시 제출") {
 		t.Fatalf("검증 실패 반송 글에 다시 넣는 길: %q", ev)
 	}
 }

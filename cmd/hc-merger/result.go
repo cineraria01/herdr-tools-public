@@ -15,6 +15,7 @@ import (
 
 	"herdr-tools/internal/events"
 	"herdr-tools/internal/gitx"
+	"herdr-tools/internal/mergerstate"
 )
 
 // 사건 줄과 같은 다듬기(internal/events)
@@ -195,8 +196,64 @@ func (m *M) done(q, s, ln, rec, C, why string, claim bool) int {
 	return 0
 }
 
-// verifyFail: 검증 실패 반송의 까닭(hc-fill requeue가 다시 넣는 꼴 — cmd/hc-fill/requeue.go rqVerifyFail과 같은 머리)
+// 반송 까닭 분류(ht-requeue-env, 2026-11-30 — 도구·환경 탓 반송을 hc-fill requeue가 「검증 실패 반송이 아니다」로 거절해 지휘가 레인에게
+// 다시 내라고 하거나 rm·add 했다). 병합기가 반송 글을 쓸 때 여기 한 곳(bounceCause)에서만 가르고, 제출 탓이 아닌 반송에는 반송 참조 뒤에
+// 다시 넣기 표시(mergerstate.RequeueMark)를 붙인다 — hc-fill requeue는 그 표시만 본다(까닭 글을 다시 읽어 가르지 않는다)
+type cause int
+
+const (
+	causeSubmit cause = iota // 제출 탓(충돌·풀이가 못 풂·이름 꼴·착지 스크립트 들임) — 고쳐 다시 제출(충돌은 hc-fill 다시 맞춤)
+	causeVerify              // 검증 실패 — 진짜일 수도, 부하·흔들림의 거짓일 수도
+	causeEnv                 // 도구·환경 탓 — 제출과 무관, 그 기계를 고친 뒤 같은 커밋 그대로
+)
+
 var verifyFail = regexp.MustCompile(`^착지 실패\(종료 1[,)]`)
+
+// envTrans·envResolve: 도구·환경 탓 반송 까닭의 조각 — 일시 실패 상한(judge.go: 「착지 실패(종료 <코드><envTrans>)」 — 종료 75 기다림
+// 상한·준비 훅 실패, 4 push 거절 횟수, 124 시간 넘김, 원격 받기 실패 로그)과, 충돌 반송 가운데 병합 쪽 풀이를 병합기 쪽 사정으로 못 한 것
+// (resolve.go conflictTake·giveUp — 에이전트가 못 풂·시간 넘김·감사 지적은 제출 탓 그대로). TestBounceCauseSources가 이 글자들이 병합기
+// 코드에 있는지 본다
+var (
+	envTrans   = ", 일시 실패가 3번 넘음"
+	envResolve = map[string][]string{
+		" — 병합 쪽 풀이 안 함: ": {"풀이 폴더를 만들지 못함", "풀이 작업 트리를 만들지 못함", "풀이 상태를 쓰지 못함"},
+		" — 병합 쪽 풀이 못 함: ": {"풀이 준비 글을 쓰지 못했다", "푸는 에이전트를 못 띄움", "풀이 감사를 못 띄움", "풀이 상태를 쓰지 못했다", "모르는 풀이 단계"},
+	}
+)
+
+// bounceCause: 반송 까닭 글 why의 분류. 풀이 까닭은 마지막 풀이 머리 뒤만 본다(충돌 파일 이름이 흉내 내도)
+func bounceCause(why string) cause {
+	head, _, _ := strings.Cut(why, ")")
+	if strings.HasPrefix(head, "착지 실패(종료 ") && strings.HasSuffix(head, envTrans) {
+		return causeEnv
+	}
+	for pre, rs := range envResolve {
+		i := strings.LastIndex(why, pre)
+		if i < 0 {
+			continue
+		}
+		for _, r := range rs {
+			if strings.HasPrefix(why[i+len(pre):], r) {
+				return causeEnv
+			}
+		}
+	}
+	if verifyFail.MatchString(why) {
+		return causeVerify
+	}
+	return causeSubmit
+}
+
+// requeueHint: 반송 글에 붙일 다시 넣기 길(제출 탓이면 빈 값)
+func requeueHint(ln, why string) string {
+	switch bounceCause(why) {
+	case causeVerify:
+		return " — 거짓 실패(부하·흔들림)면 " + mergerstate.RequeueMark(ln) + ", 진짜 실패면 고쳐 다시 제출"
+	case causeEnv:
+		return " — 도구·환경 탓(제출 탓 아님): 그 기계를 고친 뒤 " + mergerstate.RequeueMark(ln) + "(같은 커밋 그대로 줄 끝에)"
+	}
+	return ""
+}
 
 // fail <큐> <제출 SHA> <레인> <기록 SHA|-> <로그|-> <까닭>: 큐 표식을 refs/merge-failed/<이름>, 기록을 refs/merge-failed-meta/<이름>으로
 // 한 번의 원자 push로 옮기고(lane 가지는 둠) 막힘 사건. 옮기기 전에 할 일을 fail/<이름>에 적어 원격을 못 보면 다음 바퀴에 다시 —
@@ -224,10 +281,9 @@ func (m *M) fail(q, s, ln, rec, lg, why string) bool {
 	if lg != "" {
 		logTail = ", 로그 " + lg
 	}
-	ob := fmt.Sprintf("병합기: %s — 원본 %s, 기준 %s, %s%s, %s 로 옮김(lane/%s 는 그대로)%s", why, first8(s), first8(dashIf(m.B)), mt.key(n), mt.infoTail(), fr, ln, logTail)
-	if verifyFail.MatchString(why) { // 검증 실패 반송만 — 다시 넣는 길(작업 중 발견해 함께 고침: 길을 몰라 원격 lane 가지를 손으로 지우려 했다)
-		ob += " — 거짓 실패(부하·흔들림)면 주인 지휘가 hc-fill requeue " + ln + " --why <까닭>, 진짜 실패면 고쳐 다시 제출"
-	}
+	// 다시 넣는 길(제출 탓이 아닌 반송만 — bounceCause)은 반송 참조 바로 뒤에: 긴 까닭·로그 경로로 사건 한 줄(1000바이트)이 잘려도 남게
+	ob := fmt.Sprintf("병합기: %s — 원본 %s, 기준 %s, %s%s, %s 로 옮김(lane/%s 는 그대로)%s%s", why, first8(s), first8(dashIf(m.B)), mt.key(n), mt.infoTail(), fr, ln,
+		requeueHint(ln, why), logTail)
 	// 옮길 제출 객체가 이 클론에 아직 없으면(큐를 받기 전에 반송 — 이름 꼴) 그 큐 참조를 받는다
 	if runQ("cat-file", "-e", s+"^{commit}") != 0 && fetchr(true, "-q", "origin", "+"+q+":refs/hc-merger/q/"+n) != 0 {
 		fmt.Fprintf(os.Stderr, "hc-lane merger: 실패한 제출 %s 를 받지 못했다(git fetch) — 다음 바퀴에 다시\n", q)
