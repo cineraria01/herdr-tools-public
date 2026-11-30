@@ -89,6 +89,16 @@ func TestSkewTurnEarly(t *testing.T) {
 	if got := turnLanes(t); got != "w-0,w-1,w-2,w-3,w-4,w-5" {
 		t.Fatalf("먼저 띄움 켬 띄울 차례: %q, 바람 w-0…w-5\n%s", got, out)
 	}
+	// 먼저 띄움 줄만 3칸 「먼저」 — 선행이 다 들어간 줄(w-0·w-3)은 보통 차례(ht-advise-one-why)
+	var early []string
+	for _, r := range readRows(DATA + "/turn.tsv") {
+		if _, e := inTurn(r.F(tnLane), r.F(tnRID)); e {
+			early = append(early, r.F(tnLane))
+		}
+	}
+	if sort.Strings(early); strings.Join(early, ",") != "w-1,w-2,w-4,w-5" {
+		t.Fatalf("먼저 띄울 차례: %q, 바람 w-1,w-2,w-4,w-5\n%s", early, out)
+	}
 	confLines = append(confLines, "early 0") // 끄면 선행 다 들어간 줄만
 	if _, _, out = acTick(t); turnLanes(t) != "w-0,w-3" {
 		t.Fatalf("먼저 띄움 끔: %q\n%s", turnLanes(t), out)

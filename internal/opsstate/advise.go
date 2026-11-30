@@ -100,6 +100,7 @@ type Wait struct {
 	AgeS          *int     // 넣은 뒤 초(모르면 nil — 문턱을 적용하지 않는다)
 	After         []string // 선행(「이름」 또는 「이름@프로젝트」)
 	PredHold      bool     // 선행 때문에 띄울 차례가 아님 — 띄우기 바퀴의 선행 판정이 띄울 차례로 보지 않았다(아직·판정 못 함·기록 없음)
+	Early         bool     // 먼저 띄울 차례 — 선행이 아직인데 이 바퀴가 먼저 띄우려 했다(turn.tsv 3칸 「먼저」). 막히면 선행을 기다리는 줄이다
 	Front         string   // 겹침 앞 레인
 	Behind        bool     // Front는 떠 있는 레인이 아니라 줄 차례가 앞선 겹침 대기 줄(overlap.tsv 6칸 「줄」)
 	Keys          []string // 겹치는 파일·폴더(overlap.tsv — 두 개까지만 적힌다)
@@ -110,6 +111,27 @@ type Wait struct {
 	LightOnly     []string // 보통 레인이라 뺀 가벼운 일만 받는 기계(light_only@ — 기계 제한 안). Can이 비고 여기만 있으면 「가벼운 기계만 남음」
 	Pin           string   // 묶인 기계가 모두 상한·멈춤이라 못 뜬 까닭(바퀴가 pinned.tsv에 적음), 아니면 빈 값
 	PinS          *int     // 그렇게 된 지 초
+}
+
+// Why: 띄우기 바퀴가 이 줄을 안 띄운 까닭 하나 — 대기 줄 권고(Advise)와 치우침(SkewMovable)은 이것만 본다(ht-advise-one-why: 거름 조건을
+// 갈래마다 덧대다 선행이 도는 줄에 「겹침 풀기」가 나갔다). 바퀴 차례대로: 거절 · 선행(선행 판정이 세움, 또는 먼저 띄우려다 겹침·단독에 걸림 —
+// 겹침을 풀어도 선행을 기다린다) · 줄(앞선 겹침 대기 줄 뒤) · 가벼움(띄울 곳이 가벼운 일만 받는 기계뿐) · 단독 · 겹침. 빈 값 = 기록된 까닭 없음
+func (w Wait) Why() string {
+	switch {
+	case w.Reject != "":
+		return "거절"
+	case w.PredHold, w.Early && (w.Front != "" || w.Solo):
+		return "선행"
+	case w.Behind:
+		return "줄"
+	case len(w.Can) == 0 && len(w.LightOnly) > 0:
+		return "가벼움"
+	case w.Solo:
+		return "단독"
+	case w.Front != "":
+		return "겹침"
+	}
+	return ""
 }
 
 func shq(s string) string {
@@ -162,34 +184,22 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 	}
 	// 손잡이 idle 0이면 끔(문서 「0이면 끔」 — 나이 ≥ 0이 늘 참이라 모든 대기 줄이 항목이 됐다, advise-fixes)
 	old := func(w Wait) bool { return th.IdleMin > 0 && (w.AgeS == nil || *w.AgeS >= th.IdleMin*60) }
-	waitBy := map[string]Wait{}
+	// 대기 줄마다 바퀴가 안 띄운 까닭 하나(Wait.Why)로: 거절 · 가벼움 · 겹침·단독. 선행(--after)으로 기다리는 줄은 내지 않는다 — 선행은 지휘가
+	// 일부러 거는 것이라 도구는 풀어도 되는지 모른다(2026-11-30 사용자 결정 「선행·사슬 권고를 없애기」, ht-advise-drop-after). 먼저 띄우려다
+	// 겹침에 걸린 줄도 선행이 까닭이다(ht-advise-one-why). 앞선 대기 줄 뒤에 선 줄(줄)은 그 앞 줄 항목이 맡는다(풀면 줄 차례가 깨진다)
 	for _, w := range f.Waits {
-		waitBy[w.Lane] = w
-	}
-	parentWait := func(w Wait) string { // 대기 줄 가운데 선행
-		for _, a := range w.After {
-			if _, ok := waitBy[afterName(a)]; ok {
-				return afterName(a)
-			}
-		}
-		return ""
-	}
-
-	// 대기 줄마다: 거절 · 겹침. 선행(--after)만으로 기다리는 줄·한 줄 사슬은 내지 않는다 — 선행은 지휘가 일부러 거는 것이라 도구는
-	// 풀어도 되는지 모른다(2026-11-30 사용자 결정 「선행·사슬 권고를 없애기」, ht-advise-drop-after). 노는 자리는 놀고 있음 알림이 본다
-	for _, w := range f.Waits {
-		if w.Reject != "" {
+		why := w.Why()
+		if why == "거절" {
 			add(Item{Key: "rejected:" + w.Lane, Kind: "rejected", What: "띄우기 거절로 멈춘 줄: " + w.Lane,
 				Evidence: "까닭 " + w.Reject + " · 기다린 지 " + age(w.AgeS),
 				Cost:     "까닭을 고칠 때까지 이 줄은 다른 기계에도 안 뜬다",
 				Next:     []string{"hc-fill retry " + w.Lane + " --why '거절 까닭 고침(hc-fill advise)'"}, Sure: SureJudge})
 			continue
 		}
-		// 선행이 대기 줄이면 겹침을 풀어도 선행에 막힌다 · 앞선 대기 줄 뒤에 선 줄은 그 앞 줄 항목이 맡는다(풀면 줄 차례가 깨진다)
-		if parentWait(w) != "" || !old(w) || w.Behind {
+		if !old(w) {
 			continue
 		}
-		if len(w.Can) == 0 && len(w.LightOnly) > 0 { // 띄울 곳이 가벼운 일만 받는 기계뿐 — 무게를 고치거나 손잡이를 풀 때까지 안 뜬다
+		if why == "가벼움" { // 띄울 곳이 가벼운 일만 받는 기계뿐 — 무게를 고치거나 손잡이를 풀 때까지 안 뜬다
 			add(Item{Key: "light-only:" + w.Lane, Kind: "light-only",
 				What:     "가벼운 기계만 남음: " + w.Lane,
 				Evidence: fmt.Sprintf("보통 레인 · 띄울 수 있는 기계 %s는 가벼운 일만(light_only@) · 기다린 지 %s", strings.Join(w.LightOnly, ","), age(w.AgeS)),
@@ -197,36 +207,36 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				Next:     []string{"hc-fill edit " + w.Lane + " --light --why '가벼운 레인(hc-fill advise)'"}, Sure: SureJudge})
 			continue
 		}
+		if why != "겹침" && why != "단독" {
+			continue
+		}
 		n, _, ft := freeFor(w.Can)
 		if n == 0 {
 			continue
 		}
+		sure, gain := SureJudge, ""
 		switch {
-		case w.Front != "" || w.Solo:
-			sure, what, gain := SureJudge, "겹침", ""
-			switch {
-			case w.Solo:
-				what, gain = "단독", "단독 레인(파일을 가로지르는 변경)이 떠 있거나 이 줄이 단독이라 함께 돌면 부딪힌다 — 단독을 풀지는 사람이 정한다"
-			case len(w.Keys) == 0:
-				gain = "겹치는 파일 모름"
-			case strings.HasSuffix(w.Keys[0], "/") || len(w.Keys) > 1 && strings.HasSuffix(w.Keys[1], "/"):
-				gain = "꾸러미 " + strings.Join(w.Keys, ",") + " 함께 고침 — 착지 때 rebase 충돌 풀이가 클 수 있다"
-			case len(w.Keys) == 1 && light(w.Keys[0]):
-				sure, gain = SureYes, "문서·시험 한 파일("+w.Keys[0]+") — 착지 때 rebase에서 그 파일만 맞추면 된다"
-			default:
-				gain = "파일 " + strings.Join(w.Keys, ",") + " 함께 고침(두 개까지만 적힘) — 착지 때 rebase 충돌 풀이"
-			}
-			// edit는 줄 ID·주차 표식·다른 칸을 그대로 두고 겹침칸만 바꾼다 — rm && add는 add가 실패하면 줄이 사라지고 옵션이 안 돌아왔다(advise-fixes)
-			next := []string{"hc-fill edit " + w.Lane + " --overlap-ok --why '겹침 풀기(hc-fill advise)'"}
-			if w.Solo {
-				next, sure = nil, SureHuman
-			}
-			add(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
-				What:     fmt.Sprintf("풀 수 있는 대기: %s(%s %s)", w.Lane, what, w.Front),
-				Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", n, ft, w.Lane, age(w.AgeS), what, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
-				Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: " + gain,
-				Next:     next, Sure: sure})
+		case w.Solo:
+			gain = "단독 레인(파일을 가로지르는 변경)이 떠 있거나 이 줄이 단독이라 함께 돌면 부딪힌다 — 단독을 풀지는 사람이 정한다"
+		case len(w.Keys) == 0:
+			gain = "겹치는 파일 모름"
+		case strings.HasSuffix(w.Keys[0], "/") || len(w.Keys) > 1 && strings.HasSuffix(w.Keys[1], "/"):
+			gain = "꾸러미 " + strings.Join(w.Keys, ",") + " 함께 고침 — 착지 때 rebase 충돌 풀이가 클 수 있다"
+		case len(w.Keys) == 1 && light(w.Keys[0]):
+			sure, gain = SureYes, "문서·시험 한 파일("+w.Keys[0]+") — 착지 때 rebase에서 그 파일만 맞추면 된다"
+		default:
+			gain = "파일 " + strings.Join(w.Keys, ",") + " 함께 고침(두 개까지만 적힘) — 착지 때 rebase 충돌 풀이"
 		}
+		// edit는 줄 ID·주차 표식·다른 칸을 그대로 두고 겹침칸만 바꾼다 — rm && add는 add가 실패하면 줄이 사라지고 옵션이 안 돌아왔다(advise-fixes)
+		next := []string{"hc-fill edit " + w.Lane + " --overlap-ok --why '겹침 풀기(hc-fill advise)'"}
+		if w.Solo {
+			next, sure = nil, SureHuman
+		}
+		add(Item{Key: "free-wait:" + w.Lane, Kind: "free-wait",
+			What:     fmt.Sprintf("풀 수 있는 대기: %s(%s %s)", w.Lane, why, w.Front),
+			Evidence: fmt.Sprintf("빈 자리 %d(%s) · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", n, ft, w.Lane, age(w.AgeS), why, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
+			Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 자리가 논다 · 풀면: " + gain,
+			Next:     next, Sure: sure})
 	}
 
 	o = append(o, pinnedItems(s, f, th, free, freeFor)...) // 묶인 기계(advise_pinned.go)
@@ -436,7 +446,7 @@ func VerNote(v, g *int) string {
 	return fmt.Sprintf(" · 검증 %d", *v)
 }
 
-// SkewMovable: 치우침을 옮길 수 있는 대기 줄 — 띄울 차례인 줄(거절·겹침·단독·PredHold 아님) 가운데 자리가 남는 후보
+// SkewMovable: 치우침을 옮길 수 있는 대기 줄 — 바퀴가 안 띄운 까닭이 없는 줄(Wait.Why 빈 값 — 먼저 띄울 차례 줄도) 가운데 자리가 남는 후보
 // (Can ∩ free, Can nil이면 모든 기계)가 있고 그 후보가 모두 hot인 줄. 한가하거나 부하 모르는 후보가 하나라도 있으면 배정이
 // 코어당 부하 낮은 차례로 그쪽에 보내니 옮길 것이 없다. 자리 남는 후보가 없는 줄은 어디로 갈지 아직 모른다(항목 없음).
 // ponytail: 부하 모르는 후보를 한가함 쪽으로 본다 — 배정(loadOrder)은 모르는 기계를 설정 차례 자리에 두니 그 차례가 hot 앞이 아니면 hot에 갈 수 있다
@@ -444,7 +454,7 @@ func SkewMovable(waits []Wait, free map[string]int, hot map[string]bool) []strin
 	var o []string
 next:
 	for _, w := range waits {
-		if w.Reject != "" || w.Front != "" || w.Solo || w.PredHold {
+		if w.Why() != "" {
 			continue
 		}
 		n := 0

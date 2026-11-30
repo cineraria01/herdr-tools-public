@@ -62,7 +62,7 @@ func secCarryAdd(k *K) {
 	prev = read(k.DATA + "/briefs/added/tp.md")
 	add("tn", brief("tn", "이어서 .qa/half2 를 본다"), "--then", "tp")
 	k.check("③ --then: 앞 단계와 합쳐 넘으면 거절(종료 2)·앞 지시문 그대로·새 줄 없음", k.rc == 2 && in(k.out, "(파일 2개 약 ") && in(k.out, "  .qa/half1 — 파일 1개") && in(k.out, "  .qa/half2 — 파일 1개") &&
-		read(k.DATA+"/briefs/added/tp.md") == prev && !in(read(k.Q), "tn"), k.out)
+		read(k.DATA+"/briefs/added/tp.md") == prev && k.qcol("tn", 1) == "", k.out) // 이름 칸으로 — 부분 글자면 임시 폴더 경로(…/tnKclO/…)에 걸렸다
 
 	// ④ 상한 바로 아래 → 통과(지금과 같은 출력), 한 바이트 위 → 거절
 	k.fresh()

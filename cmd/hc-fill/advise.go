@@ -71,7 +71,8 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 		w.AgeS = ptrI(a)
 	}
 	if a := dash(r.F(qAfter)); a != "-" {
-		w.After, w.PredHold = words(a), !inTurn(name, r.F(qRID)) // 띄울 차례는 띄우기 바퀴의 선행 판정 그대로(turn.go)
+		in, early := inTurn(name, r.F(qRID)) // 띄울 차례는 띄우기 바퀴의 선행 판정 그대로(turn.go)
+		w.After, w.PredHold, w.Early = words(a), !in, early
 	}
 	if x := lsFirst(DATA+"/overlap.tsv", name); x != nil {
 		w.Front, w.Behind = x.F(wtFront), x.F(wtQueue) == "줄"

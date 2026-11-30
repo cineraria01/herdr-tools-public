@@ -284,3 +284,42 @@ func TestAdviseJSONKeysMatchDoc(t *testing.T) {
 		t.Errorf("문서에 없는 json 칸: %v\njson에 없는 문서 칸: %v", miss, extra)
 	}
 }
+
+// ht-advise-one-why(2026-11-30): 대기 줄 권고는 띄우기 바퀴가 그 줄을 안 띄운 까닭 하나(Wait.Why)에서만 — 선행이 아직 도는데 이 바퀴가
+// 먼저 띄우려다 겹침에 걸린 줄(Early)·선행 판정이 세운 줄(PredHold)은 겹침을 풀어도 선행을 기다리니 「풀 수 있는 대기」가 아니다.
+// 선행이 다 들어가 띄울 차례인 줄·선행 없는 줄의 겹침은 지금처럼 항목. 치우침(SkewMovable)도 같은 까닭을 본다
+func TestAdviseOneWhy(t *testing.T) {
+	old := ip(30 * 60)
+	ws := []Wait{
+		{Lane: "early-ov", Project: "p", AgeS: old, After: []string{"lane-run"}, Early: true, Front: "lane-x", Keys: []string{"cmd/x.go"}},
+		{Lane: "hold-ov", Project: "p", AgeS: old, After: []string{"lane-run"}, PredHold: true, Front: "lane-x", Keys: []string{"cmd/x.go"}},
+		{Lane: "early-solo", Project: "p", AgeS: old, After: []string{"lane-run"}, Early: true, Solo: true},
+		{Lane: "turn-ov", Project: "p", AgeS: old, After: []string{"lane-done"}, Front: "lane-x", Keys: []string{"cmd/x.go"}},
+		{Lane: "plain-ov", Project: "p", AgeS: old, Front: "lane-x", Keys: []string{"cmd/x.go"}},
+		{Lane: "early-light", Project: "p", AgeS: old, After: []string{"lane-run"}, Early: true, Can: []string{}, LightOnly: []string{"a"}},
+		{Lane: "behind", Project: "p", AgeS: old, Front: "plain-ov", Behind: true, Keys: []string{"cmd/x.go"}},
+		{Lane: "rej", Project: "p", AgeS: ip(60), After: []string{"lane-run"}, PredHold: true, Reject: "지시문 없음"},
+	}
+	want := map[string]string{"early-ov": "선행", "hold-ov": "선행", "early-solo": "선행", "turn-ov": "겹침", "plain-ov": "겹침",
+		"early-light": "가벼움", "behind": "줄", "rej": "거절"}
+	for _, w := range ws {
+		if got := w.Why(); got != want[w.Lane] {
+			t.Errorf("%s: 까닭 %q, 바람 %q", w.Lane, got, want[w.Lane])
+		}
+	}
+	var got []string
+	for _, it := range Advise(aBase(), Facts{Waits: ws}, ath) {
+		if it.Kind == "free-wait" || it.Kind == "light-only" || it.Kind == "rejected" {
+			got = append(got, it.Key)
+		}
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != "free-wait:plain-ov,free-wait:turn-ov,light-only:early-light,rejected:rej" {
+		t.Errorf("대기 줄 항목: %q", got)
+	}
+	// 치우침: 먼저 띄울 차례에 겹침 없는 줄은 바퀴가 띄우니 옮길 줄, 겹침에 걸린 먼저 줄은 아니다
+	mv := SkewMovable([]Wait{ws[0], {Lane: "early-free", After: []string{"lane-run"}, Early: true}}, map[string]int{"h": 1}, map[string]bool{"h": true})
+	if strings.Join(mv, ",") != "early-free" {
+		t.Errorf("옮길 줄: %q", mv)
+	}
+}

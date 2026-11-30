@@ -286,9 +286,10 @@ const (
 	pnSince = 3
 	pnWhy   = 4
 
-	// 띄울 차례 turn.tsv 「레인 줄ID」(turn.go)
-	tnLane = 1
-	tnRID  = 2
+	// 띄울 차례 turn.tsv 「레인 줄ID [먼저]」(turn.go)
+	tnLane  = 1
+	tnRID   = 2
+	tnEarly = 3
 
 	// 기계 닿지 않음 reach.tsv(reachRow 칸 차례)
 	rcMach    = 1

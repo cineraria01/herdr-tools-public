@@ -531,7 +531,7 @@ func earlyRows() {
 			ECAPHIT, ECAPM = true, ECAPM+","+only
 			continue
 		}
-		TURNNOW = append(TURNNOW, Row{name, rid}) // 먼저 띄울 차례 — 선행이 아직이어도 이 바퀴가 띄운다(turn.go)
+		TURNNOW = append(TURNNOW, Row{name, rid, "먼저"}) // 먼저 띄울 차례 — 선행이 아직이어도 이 바퀴가 띄운다(turn.go)
 		if why, b := briefBad(brief); b {
 			say("실패 %s: 지시문을 읽지 못함(%s): %s", name, why, brief)
 			continue

@@ -131,6 +131,37 @@ func TestAdviseNoPredOrChain(t *testing.T) {
 	}
 }
 
+// ht-advise-one-why(2026-11-30 — 선행이 아직 작업 중인 줄에 「겹침 풀기」가 나가 운영 에이전트가 「조치 없음」으로 끝났다): 대기 줄 lane-d는
+// 선행 lane-a(w에서 작업 중)가 아직이고, 바퀴가 먼저 띄우려다(turn.tsv 「먼저」) 다른 레인 lane-x와 파일 겹침에 걸렸다(overlap.tsv). 빈 자리 2 →
+// 그 줄 항목 없음. 같은 줄이 선행이 다 들어간 보통 차례(turn.tsv 2칸)거나 선행 판정이 세운 줄(turn.tsv에 없음)이면 각각 항목 있음·없음
+func TestAdviseEarlyOverlapNoItem(t *testing.T) {
+	advFx(t)
+	add := time.Now().Add(-3 * time.Hour).Format("2006-01-02T15:04")
+	q, _ := os.ReadFile(Q)
+	os.WriteFile(Q, append(q, strings.Join([]string{"lane-d", "app", DATA + "/briefs/added/lane-d.md", "lane-a", "-", "wait", "-", "-", "-", add, "-", "m/t1", "normal", "-", "-", "-", "r4"}, "\t")+"\n"...), 0o644)
+	os.WriteFile(DATA+"/overlap.tsv", []byte("lane-d\tlane-x\tcmd/x.go\t-\tapp\n"), 0o644)
+	for _, c := range []struct{ turn, want string }{
+		{"lane-d\tr4\t먼저\n", ""},   // 먼저 띄울 차례 — 선행이 아직
+		{"", ""},                   // 선행 판정이 세움
+		{"lane-d\tr4\n", "lane-d"}, // 선행 다 들어감 — 겹침만 남음
+	} {
+		os.WriteFile(DATA+"/turn.tsv", []byte(c.turn), 0o644)
+		a := adviseNow(time.Now())
+		got := ""
+		for _, it := range a.Items {
+			if it.Key == "free-wait:lane-d" {
+				got = "lane-d"
+			}
+		}
+		var b strings.Builder
+		opsstate.AdviseHuman(&b, a)
+		t.Logf("turn.tsv %q → hc-fill advise:\n%s", c.turn, b.String())
+		if got != c.want {
+			t.Errorf("turn.tsv %q: free-wait:lane-d %q, 바람 %q", c.turn, got, c.want)
+		}
+	}
+}
+
 // ⑧ 새 항목에 사건 한 번, 간격 안·같은 항목이면 되풀이 없음, 새 항목이 또 생기면 그것만 한 번. 판정 못 함은 사건이 아니다
 func TestAdviseTickEvents(t *testing.T) {
 	advFx(t)

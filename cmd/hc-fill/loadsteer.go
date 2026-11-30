@@ -306,12 +306,12 @@ func machAdj(m string) string {
 	return s
 }
 
-// machAdjTags: 조정마다 짧은 낱말(자리 n·멈춤·가벼운 일만·지목만 — 웹 상황판 칩)과 machAdj 글(낱말 + 누가·언제까지·까닭)
+// machAdjTags: 조정마다 짧은 낱말(자리 n·멈춤·가벼운 일만·지목만·등급 n(기본 등급은 안 적음) — 웹 상황판 칩)과 machAdj 글(낱말 + 누가·언제까지·까닭)
 func machAdjTags(m string) ([]string, string) {
 	es, cf := knobEntries(), knobFile()
 	now := time.Now()
 	o, tags := seatsAutoTag(m) // auto 기계의 계산 값과 근거(slots.go)
-	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@"} {
+	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@", "tier@"} {
 		e, ok := es[k+m]
 		if !ok || !e.Live(now) { // 손잡이가 없으면 설정 파일에 정해 둔 값
 			c, ok := cf[k+m]
@@ -320,7 +320,7 @@ func machAdjTags(m string) ([]string, string) {
 			}
 			e = knob.Entry{Value: c.Value, By: "설정 파일", Why: c.Why}
 		}
-		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" {
+		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" || k == "tier@" && e.Value == strconv.Itoa(tierDef) {
 			continue
 		}
 		u := "계속"
@@ -335,6 +335,8 @@ func machAdjTags(m string) ([]string, string) {
 			t = "가벼운 일만"
 		case "pinned_only@":
 			t = "지목만"
+		case "tier@":
+			t = "등급 " + e.Value
 		}
 		o = append(o, fmt.Sprintf("%s(%s · %s · %s)", t, e.By, u, e.Why))
 		tags = append(tags, t)
@@ -427,7 +429,7 @@ func placeCands(lane, p, only string, isa bool) (cands []Machine, repos map[stri
 	if !isa {
 		cands = steer(lane, cands, nstatic > 1)
 		if LIGHT {
-			cands = lightFirst(cands)
+			cands = tierLightFirst(cands, machTier) // 등급이 먼저, 그 등급 안에서 가벼운 일만 기계를 앞으로(tier.go)
 		}
 	}
 	if nstatic == 0 && len(lightOut) > 0 {
@@ -441,22 +443,7 @@ func placeCands(lane, p, only string, isa bool) (cands []Machine, repos map[stri
 // 자리 참·멈춤·연결 안 됨으로 그 순간 하나 남은 것은 관문을 탄다
 func steer(lane string, cs []Machine, gate bool) []Machine {
 	band, busy := float64(knobInt("load_band"))/100, float64(knobInt("load_busy"))/100
-	out := loadOrder(cs, LOADS, band)
-	var a, b []string
-	for i := range cs {
-		a, b = append(a, cs[i].Name), append(b, out[i].Name)
-	}
-	if strings.Join(a, ",") != strings.Join(b, ",") {
-		var d []string
-		for _, m := range out {
-			if l := LOADS[m.Name]; l.OK {
-				d = append(d, fmt.Sprintf("%s(%.2f)", m.Name, l.Per()))
-			} else {
-				d = append(d, m.Name+"(모름)")
-			}
-		}
-		say("부하 차례 %s: %s", lane, strings.Join(d, ","))
-	}
+	out := tierSteer(lane, cs, band) // 등급 차례 안에서 부하 차례(tier.go) — 등급이 모두 같으면 부하 차례 그대로
 	var waited time.Duration
 	if t, err := time.ParseInLocation("2006-01-02T15:04", PADDED, time.Local); err == nil && time.Since(t) > 0 {
 		waited = time.Since(t)
@@ -464,7 +451,11 @@ func steer(lane string, cs []Machine, gate bool) []Machine {
 	if !gate {
 		return out
 	}
-	g, why := loadGate(out, LOADS, busy, waited, time.Duration(knobInt("load_starve"))*time.Minute)
+	starve := time.Duration(knobInt("load_starve")) * time.Minute
+	g, why := loadGate(out, LOADS, busy, waited, starve)
+	if len(g) == 1 && why != "" { // 굶음 막기는 후보가 있는 가장 앞 등급 안에서 가장 덜 바쁜 기계(tier.go — 한 등급이면 같은 답)
+		g, why = loadGate(tierFront(out, machTier), LOADS, busy, waited, starve)
+	}
 	if why != "" {
 		say("부하 %s: %s", lane, why)
 		if len(g) == 0 {
