@@ -1,7 +1,8 @@
 package main
 
-// 메모리 새는 보조 프로세스 끄기(2026-11-30 ht-sweep-leak, docs/hc-sweep/orphans.md 「메모리 새는 보조 프로세스」):설정 sweep.leak_procs(이름 쉼표 목록, 없거나 「-」면 끔)에
-// 이름이 정확히 같고 이 사용자 것인 프로세스 가운데 메모리가 sweep.leak_gb(기본 8)를 넘는 것이 있고, 이 기계에 도는 검증이 0(hc-lane merger
+// 메모리 새는 보조 프로세스 끄기(2026-11-30 ht-sweep-leak, docs/hc-sweep/orphans.md 「메모리 새는 보조 프로세스」): 손잡이 sweep_leak_procs
+// (이름 쉼표 목록, 기본 「-」 = 끔, 기계 줄 sweep_leak_procs@<기계>가 앞선다 — 워커 맥에는 설정 파일 config가 없어 손잡이로, ht-leak-knob)에
+// 이름이 정확히 같고 이 사용자 것인 프로세스 가운데 메모리가 sweep_leak_gb(기본 8)를 넘는 것이 있고, 이 기계에 도는 검증이 0(hc-lane merger
 // --spec-idle의 verifies= — 병합기와 같은 셈)이면 그 pid 하나에 SIGTERM. 이름마다 한 바퀴에 하나(가장 큰 것), 끄기 직전 그 pid의 이름·주인을
 // 다시 본다(pid 재사용). 못 재면(메모리·검증·다시 보기) 모름 = 끄지 않는다. SIGKILL·sudo·다른 사용자는 없다.
 // 「프로세스 강제 종료는 자동으로 하지 않는다」(docs/ops/auto-handle.md)의 단 하나의 예외라 좁게 둔다
@@ -42,21 +43,11 @@ type leakProc struct {
 	gb   float64
 }
 
-func leakRun(dry bool, r runner) {
-	v, ok := conf("sweep.leak_procs", "-")
-	if !ok {
-		fmt.Println("새는 프로세스: 설정을 못 읽어 건너뜀")
-		return
-	}
-	names := leakNames(v)
+func leakRun(dry bool, r runner, kv map[string]string) {
+	machine := sweepMachine()
+	names, limGB := leakKnobs(kv, machine)
 	if len(names) == 0 {
 		return // 기본 끔 — 아무것도 부르지 않는다
-	}
-	g, ok := conf("sweep.leak_gb", "8")
-	limGB, err := strconv.ParseFloat(g, 64)
-	if !ok || err != nil || limGB <= 0 {
-		fmt.Printf("새는 프로세스: sweep.leak_gb 값이 양수가 아님(%s) — 건너뜀\n", g)
-		return
 	}
 	lane := filepath.Join(binDir, "hc-lane")
 	if !executable(lane) {
@@ -64,20 +55,27 @@ func leakRun(dry bool, r runner) {
 	}
 	report := func(msg, key string) bool { return laneReport(r, lane, "hc-leak", msg, key) }
 	state := filepath.Join(stateHome(), "hc-sweep", "leak-kills")
-	for _, l := range leakCheck(names, limGB, lane, sweepMachine(), state, dry, r, report, time.Now()) {
+	for _, l := range leakCheck(names, limGB, lane, machine, state, dry, r, report, time.Now()) {
 		fmt.Println(l)
 	}
 }
 
-// leakNames: 「a,b」 → 이름들(빈칸 뺌, 「-」·빈 값은 없음)
-func leakNames(v string) []string {
-	var o []string
-	for _, n := range strings.Split(v, ",") {
-		if n = strings.TrimSpace(n); n != "" && n != "-" {
-			o = append(o, n)
-		}
+// leakKnobs: 손잡이 sweep_leak_procs@<이 기계>(없으면 공통 sweep_leak_procs)의 이름들과 sweep_leak_gb — 범위 밖 값은 knobVal이 기본(끔·8)으로
+func leakKnobs(kv map[string]string, machine string) ([]string, float64) {
+	v := knobVal(kv, "sweep_leak_procs@"+machine)
+	if v == "" { // 기계 줄은 기본이 없다 — 빈 값이면 공통으로
+		v = knobVal(kv, "sweep_leak_procs")
 	}
-	return o
+	gb, _ := strconv.ParseFloat(knobVal(kv, "sweep_leak_gb"), 64)
+	return leakNames(v), gb
+}
+
+// leakNames: 「a,b」 → 이름들(「-」는 없음 — 꼴은 손잡이가 이미 봤다)
+func leakNames(v string) []string {
+	if v == "-" || v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
 }
 
 // leakCheck: 한 바퀴. 찍을 줄들을 돌려준다
@@ -149,14 +147,14 @@ func leakCheck(names []string, limGB float64, lane, machine, state string, dry b
 			record(fmt.Sprintf("leak:%s:%d", c.name, c.pid), c.name, "메모리 큰 보조 프로세스 끄기 실패: "+err.Error(), "-", "-", what)
 			continue
 		}
-		msg := fmt.Sprintf("%s pid %d %.2fGB 끔 — 스왑 %s (%s, 문턱 sweep.leak_gb %g, 검증 0)", c.name, c.pid, c.gb, swap, machine, limGB)
+		msg := fmt.Sprintf("%s pid %d %.2fGB 끔 — 스왑 %s (%s, 문턱 sweep_leak_gb %g, 검증 0)", c.name, c.pid, c.gb, swap, machine, limGB)
 		lines = append(lines, "새는 프로세스 끔: "+msg)
 		record(fmt.Sprintf("leak:%s:%d", c.name, c.pid), c.name, "메모리 큰 보조 프로세스 끔(SIGTERM)", "-", "-", msg)
 		if !report(msg, fmt.Sprintf("hc-leak:%s:%d:%s", c.name, c.pid, hStamp(now))) {
 			lines = append(lines, "새는 프로세스 알림 실패(hc-lane report)")
 		}
 		if k := leakCount(state, c.name, now); k == leakRepeat+1 {
-			rep := fmt.Sprintf("%s를 24시간에 %d번 끔(%s) — 되풀이, 사람이 본다(끄기는 계속, 멈추려면 sweep.leak_procs에서 뺀다)", c.name, k, machine)
+			rep := fmt.Sprintf("%s를 24시간에 %d번 끔(%s) — 되풀이, 사람이 본다(끄기는 계속, 멈추려면 손잡이 sweep_leak_procs에서 빼거나 이 기계만 sweep_leak_procs@%s -)", c.name, k, machine, machine)
 			report(rep, "hc-leak-repeat:"+c.name+":"+now.Format("2006-01-02"))
 			lines = append(lines, "새는 프로세스 되풀이: "+rep)
 		}

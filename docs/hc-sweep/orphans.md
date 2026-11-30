@@ -40,6 +40,7 @@
 - 설정 키: `sweep.wt_suffix`(기본 `.wt`), `sweep.orphan_keep`(보지 않을 실행 파일 이름 — `ps comm`(argv[0])으로 견주어 `…/Herdr Core.app/…/herdr-core`처럼 공백 든 경로도 맞음, 기본 `codebase-memory-mcp herdr-core`), `sweep.orphan_kill`(`on`·`off`, 기본 `off` = 찍고 closed.log에 pid·명령마다 「고아 관찰」 한 줄 — 기록을 며칠 보고 `on`).
   설정 도구(`herdr-tools-config`, sync.list `local`)가 곁에 없는 기계는 늘 기본값이라 off(관찰만)다.
   켜려면 그 기계에 도구가 있어야 한다.
+  모든 기계의 hc-sweep에 닿아야 하는 값은 손잡이로 둔다(손잡이 설정 파일 `knobs.tsv`는 모든 기계에 깔린다, [손잡이](../ops/knobs.md)) — 설정 파일 `config`는 지휘·제어 기계에만 있다.
 - 레인 지시문(`hc-lane --print-steps`) 끝 단계에 「끝내기 전 `pgrep -fl <작업 트리>/`로 확인, 자기 셸·에이전트는 빼고 정확한 pid로 kill」 줄이 붙는다.
 - 쓰기·읽기 레인 지시문(`--print-steps`, `--read` 포함 — hc-fill run 지시문도 이것을 쓴다) 머리에 「임시 파일은 `mktemp -d` 새 폴더, `rm -rf`·`rm -f`에 변수·와일드카드 경로 금지(꼭 지우면 글자 그대로나 `"${X:?}"`)」 줄이 붙는다.
   그런 rm은 Claude Code가 권한 창을 띄워 무인 레인을 멈춘다.
@@ -48,7 +49,9 @@
 
 - 2026-11-30 ht-sweep-leak — 워커 맥 한 대의 스왑이 18GB까지 찼다. macOS 영상 디코더 보조 프로세스(XPC 서비스) 하나가 메모리 45GB(`top` MEM — `ps` rss는 작게 보였다, 대부분 스왑)를 쥐었고, 그 pid 하나를 끄자 몇 분 뒤 스왑이 0.3GB로 풀렸다. 사용자 결정 「정해 둔 프로세스만 자동으로 끄기 (추천)」.
 - 「프로세스 강제 종료는 자동으로 하지 않는다」([자동 처리](../ops/auto-handle.md))의 단 하나의 예외라 좁다.
-- 설정(그 기계 개인 설정): `sweep.leak_procs`(프로세스 이름 쉼표 목록, 없거나 `-`면 끔 — 기본), `sweep.leak_gb`(그 프로세스 하나의 메모리 문턱 GB, 없으면 8).
+- 값은 손잡이([손잡이](../ops/knobs.md)): `sweep_leak_procs`(프로세스 이름 쉼표 목록 — `A-Za-z0-9._-` 낱말만, 기본 `-` = 끔), 기계 줄 `sweep_leak_procs@<기계>`(있으면 그 기계에서는 이것이 앞선다, `-`면 그 기계만 끔 — 기계 이름은 `HC_LANE_MACHINE`, 없으면 호스트 이름의 첫 마디), `sweep_leak_gb`(그 프로세스 하나의 메모리 문턱 GB, 0 초과 소수, 기본 8). 범위 밖 값은 버리고 기본이다.
+  - 2026-11-30 ht-leak-knob: 처음에는 설정 파일 `config`의 `sweep.leak_procs`·`sweep.leak_gb`였는데, 이 기능이 필요한 워커 맥에는 그 파일이 없어(손잡이 설정 파일만 깔린다) 손잡이로 옮겼다. 옛 설정 키는 읽지 않는다.
+- 켜는 법: 모든 기계면 개인 설정 저장소의 손잡이 설정 파일 `knobs.tsv`에 `sweep_leak_procs <이름>` 한 줄(herdr-sync가 모든 기계에 깐다), 한 기계만이면 `sweep_leak_procs@<기계> <이름>`. 잠깐이면 지휘 기계에서 `hc-fill knob set sweep_leak_procs <이름> --why …`(원격 참조로 읽는 기계 — `sweep.knobs_repo`를 둔 기계 — 에 닿는다).
 - 대상: `ps -A -o pid=,uid=,comm=`의 이름(경로의 끝 마디)이 목록의 한 이름과 글자 그대로 같고(무늬·부분 일치 없음) 이 사용자 것.
   리눅스 comm은 15자로 잘리니 더 긴 이름은 잘린 그대로 적는다.
 - 메모리: macOS는 `top -l 1 -stats pid,mem -pid …`의 MEM(스왑·압축분까지), 리눅스는 `/proc/<pid>/status`의 VmRSS+VmSwap. 못 재면 모름이라 끄지 않는다.
@@ -59,5 +62,5 @@
 - 기록: 사건 `hc-leak` 한 줄(「<이름> pid <n> <크기>GB 끔 — 스왑 <끄기 전> (…)」, [운영 사건](../ops/events.md))과 `~/.claude-tasks/closed.log`(`leak:<이름>:<pid>`).
   끈 기록 `<상태>/hc-sweep/leak-kills`로 같은 이름을 24시간에 세 번 넘게 끄면 「되풀이 — 사람이 본다」 사건을 그날 한 번 더 낸다(끄기는 계속).
 - `hc-sweep --dry-run`은 「새는 프로세스 끌 것: …」(검증이 돌면 「검증 n 도는 중 — 이번 바퀴는 건너뜀」)만 찍고 아무것도 끄거나 쓰지 않는다.
-- 끄는 법: 그 기계 설정 `sweep.leak_procs -`(또는 줄을 지움).
-- 시험 `cmd/hc-sweep/leak_test.go`: 문턱 넘음+검증 0이면 그 pid 하나만, 안 끔 갈래(검증 1·셈 실패·꼴 모름·목록 밖·부분 일치·다른 사용자·문턱 아래·못 잼·pid의 이름·주인이 바뀜·사라짐), 기본 끔은 아무 호출도 없음, dry-run, 이름마다 하나, 되풀이 셈, 리눅스 재기.
+- 끄는 법: `knobs.tsv`의 `sweep_leak_procs` 줄을 지우거나 `-`로(모든 기계), 한 기계만이면 `sweep_leak_procs@<기계> -`. 잠깐 켠 손잡이는 `hc-fill knob unset sweep_leak_procs`.
+- 시험 `cmd/hc-sweep/leak_test.go`: 문턱 넘음+검증 0이면 그 pid 하나만, 안 끔 갈래(검증 1·셈 실패·꼴 모름·목록 밖·부분 일치·다른 사용자·문턱 아래·못 잼·pid의 이름·주인이 바뀜·사라짐), 기본 끔은 아무 호출도 없음(범위 밖 이름도), 손잡이 기계 줄 앞섬·다른 기계 줄 영향 없음·gb 범위 밖은 8(`TestLeakKnobs`), 설정 파일 없이 손잡이 설정 파일만으로 돎(`TestLeakKnobFileOnly`), dry-run, 이름마다 하나, 되풀이 셈, 리눅스 재기.

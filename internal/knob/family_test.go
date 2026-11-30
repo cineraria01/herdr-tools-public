@@ -47,3 +47,43 @@ func TestLaneNiceRange(t *testing.T) {
 		t.Errorf("기계 줄은 기본이 없어야(없으면 공통 lane_nice로): %+v", d)
 	}
 }
+
+// sweep_leak_*(ht-leak-knob): 이름 목록은 a-zA-Z0-9._- 낱말만(빈칸·/ 거절), 기계 줄은 기본 없음, 문턱은 양의 소수
+func TestSweepLeakKnobs(t *testing.T) {
+	for _, n := range []string{"sweep_leak_procs", "sweep_leak_procs@box-1"} {
+		d, ok := Find(n)
+		if !ok {
+			t.Fatalf("%s가 없다", n)
+		}
+		for _, v := range []string{"-", "ExampleDecoderXPC", "a.b_c-1,X"} {
+			if d.Check(v) != nil {
+				t.Errorf("%s %q 거절됨", n, v)
+			}
+		}
+		for _, v := range []string{"Big App", "/usr/libexec/X", "a,,b", ""} {
+			if d.Check(v) == nil {
+				t.Errorf("%s %q 받아짐", n, v)
+			}
+		}
+	}
+	if d, _ := Find("sweep_leak_procs"); d.Default != "-" {
+		t.Errorf("기본은 끔(-)이어야: %+v", d)
+	}
+	if d, _ := Find("sweep_leak_procs@box-1"); d.Default != "" || d.Per != "기계" {
+		t.Errorf("기계 줄은 기본이 없어야(없으면 공통으로): %+v", d)
+	}
+	d, ok := Find("sweep_leak_gb")
+	if !ok || d.Default != "8" || d.Check(d.Default) != nil {
+		t.Fatalf("sweep_leak_gb: %+v", d)
+	}
+	for _, v := range []string{"8", "0.01", "1.5", "1024"} {
+		if d.Check(v) != nil {
+			t.Errorf("sweep_leak_gb %q 거절됨", v)
+		}
+	}
+	for _, v := range []string{"0", "-1", "0.0", "x", "", "NaN", "Inf", "1025"} {
+		if d.Check(v) == nil {
+			t.Errorf("sweep_leak_gb %q 받아짐", v)
+		}
+	}
+}

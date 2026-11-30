@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/knob"
 )
 
 // fakeLeak: 가짜 ps·top·sysctl·검증 셈. 부른 명령 줄을 적는다
@@ -152,27 +154,80 @@ func TestLeakGoneBeforeKill(t *testing.T) {
 	}
 }
 
-// 기본 「-」·빈 값 → 아무 호출도 없음(leakRun은 conf가 「-」를 주면 바로 돌아간다)
+// 기본(손잡이 없음)·「-」·범위 밖 이름 → 아무 호출도 없음
 func TestLeakDefaultOff(t *testing.T) {
 	if n := leakNames("-"); n != nil {
 		t.Fatal(n)
 	}
-	if n := leakNames(" , "); n != nil {
-		t.Fatal(n)
-	}
-	if n := leakNames("A, B"); fmt.Sprint(n) != "[A B]" {
+	if n := leakNames("A,B"); fmt.Sprint(n) != "[A B]" {
 		t.Fatal(n)
 	}
 	ob, otd := binDir, tasksDir
 	t.Cleanup(func() { binDir, tasksDir = ob, otd })
-	binDir, tasksDir = t.TempDir(), t.TempDir() // 설정 도구 없음 = 기본값 「-」
-	var calls []string
-	leakRun(false, func(_ time.Duration, _ []string, name string, args ...string) result {
-		calls = append(calls, name)
-		return result{}
-	})
-	if len(calls) != 0 {
-		t.Fatalf("기본 끔인데 부름: %v", calls)
+	binDir, tasksDir = t.TempDir(), t.TempDir()
+	for _, kv := range []map[string]string{nil, {"sweep_leak_procs": "-"}, {"sweep_leak_procs": "Big App"}, {"sweep_leak_procs": "/usr/libexec/X"}} {
+		var calls []string
+		leakRun(false, func(_ time.Duration, _ []string, name string, args ...string) result {
+			calls = append(calls, name)
+			return result{}
+		}, kv)
+		if len(calls) != 0 {
+			t.Fatalf("%v: 끔인데 부름: %v", kv, calls)
+		}
+	}
+}
+
+// 손잡이(ht-leak-knob): 기계 줄 sweep_leak_procs@<이 기계>가 공통보다 앞서고(「-」면 이 기계만 끔), 다른 기계 줄은 영향 없음. gb 범위 밖은 8
+func TestLeakKnobs(t *testing.T) {
+	for _, c := range []struct {
+		kv    map[string]string
+		names string
+		gb    float64
+	}{
+		{nil, "[]", 8},
+		{map[string]string{"sweep_leak_procs": "X"}, "[X]", 8},
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "-"}, "[]", 8},
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-2": "-"}, "[X]", 8},
+		{map[string]string{"sweep_leak_procs@box-1": "Y,Z"}, "[Y Z]", 8},
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_procs@box-1": "a b"}, "[X]", 8}, // 기계 줄 범위 밖 = 없는 것
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "0.01"}, "[X]", 0.01},
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "0"}, "[X]", 8},
+		{map[string]string{"sweep_leak_procs": "X", "sweep_leak_gb": "-3"}, "[X]", 8},
+	} {
+		n, g := leakKnobs(c.kv, "box-1")
+		if fmt.Sprint(n) != c.names || g != c.gb {
+			t.Errorf("%v → %v %g, 바람 %s %g", c.kv, n, g, c.names, c.gb)
+		}
+	}
+}
+
+// 설정 파일 config 없이(워커 맥) 손잡이 설정 파일 knobs.tsv의 sweep_leak_procs만으로 끄기 단계가 돈다 — 이 기계 줄 「-」면 아무 호출도 없음
+func TestLeakKnobFileOnly(t *testing.T) {
+	oh, ob, otd := home, binDir, tasksDir
+	t.Cleanup(func() { home, binDir, tasksDir = oh, ob, otd })
+	home, binDir, tasksDir = t.TempDir(), t.TempDir(), t.TempDir() // 저장 파일·설정 도구 없음
+	t.Setenv("HC_LANE_MACHINE", "box-1")
+	cd := t.TempDir()
+	t.Setenv("HERDR_TOOLS_CONFIG", cd)
+	oos := leakOS
+	t.Cleanup(func() { leakOS = oos })
+	leakOS = "darwin"
+	for _, c := range []struct {
+		file string
+		runs bool
+	}{
+		{"sweep_leak_procs ExampleDecoderXPC\n", true},
+		{"sweep_leak_procs ExampleDecoderXPC\nsweep_leak_procs@box-2 -\n", true},
+		{"sweep_leak_procs ExampleDecoderXPC\nsweep_leak_procs@box-1 -\n", false},
+	} {
+		if err := os.WriteFile(filepath.Join(cd, knob.ConfName), []byte(c.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeLeak{ps: leakPS(), top: leakTop(), idle: "load=1.00 cpus=8 verifies=0 gates=0\n"}
+		leakRun(true, f.run, knobVals(time.Now()))
+		if ran := strings.Contains(strings.Join(f.calls, "\n"), "ps -A"); ran != c.runs {
+			t.Errorf("%q: 돎 %v, 바람 %v (%v)", c.file, ran, c.runs, f.calls)
+		}
 	}
 }
 

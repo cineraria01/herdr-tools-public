@@ -288,6 +288,12 @@
 # nas_quota_pct	85
 # — 에이전트가 만들고 쥔 ego 작업 공간이 이만큼 그대로면(목록 지문이 안 바뀜) 닫음(0이면 끔 — 목록도 안 읽음) (범위 0~10080 분)
 # sweep_ego_idle	120
+# — 메모리 새는 보조 프로세스 — 이름(ps comm 끝 마디, 글자 그대로)이 같고 이 사용자 것인 프로세스 하나가 sweep_leak_gb를 넘고 이 기계에 도는 검증이 0이면 그 pid에 SIGTERM(쉼표, - = 끔 — 기계 줄 sweep_leak_procs@<기계>가 앞선다) (범위 -|이름,이름… 프로세스)
+# sweep_leak_procs	-
+# — 그 기계에서 끌 새는 보조 프로세스 이름(공통 sweep_leak_procs를 덮음, -면 그 기계만 끔) (범위 -|이름,이름… 프로세스)
+# sweep_leak_procs@<기계>	<값>
+# — sweep_leak_procs 프로세스 하나의 메모리 문턱(소수 가능 — macOS top MEM·리눅스 VmRSS+VmSwap) (범위 0<값≤1024 GB)
+# sweep_leak_gb	8
 
 ## selfexec
 # — 상주 고리(hc-lane watch·merger, hc-fill watch, herdr-balance --watch, hc-job-server)가 새로 깔린 판으로 스스로 넘어간다(0이면 끔 — 손으로 다시 띄울 때까지 옛 판) (범위 0~1)

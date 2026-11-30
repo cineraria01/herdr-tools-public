@@ -19,7 +19,7 @@ import (
 	"herdr-tools/internal/lockx"
 )
 
-// Def: 등록 표 한 줄. Enum이 있으면 그 낱말 가운데 하나, 없으면 Min~Max 정수
+// Def: 등록 표 한 줄. Enum이 있으면 그 낱말 가운데 하나, Frac이면 양의 소수, 없으면 Min~Max 정수
 type Def struct {
 	Name     string   // 손잡이 이름(Tool의 설정 키와 같으면 그 키를 덮는다)
 	Tool     string   // 읽는 도구
@@ -27,6 +27,7 @@ type Def struct {
 	Min, Max int64    // 정수 범위(닫힌 구간)
 	Enum     []string // 낱말 값
 	List     bool     // 쉼표로 나눈 이름 목록(글자 a-zA-Z0-9_.-), 「-」 = 비움
+	Frac     bool     // 양의 소수(0 < 값 ≤ Max, Min은 안 씀)
 	Unit     string   // 단위(분·시간 등, 표시용)
 	Remote   bool     // 다른 기계의 도구가 읽음 — 원격 참조 Ref에 싣는다
 	Desc     string
@@ -203,6 +204,11 @@ var Defs = []Def{
 	{Name: "nas_quota_gb", Tool: "hc-sweep", Default: "2048", Min: 1, Max: 1000000, Unit: "GB", Remote: true, Desc: "NAS 공유 폴더 할당량(DSM 값 — GiB로 셈)"},
 	{Name: "nas_quota_pct", Tool: "hc-sweep", Default: "85", Min: 50, Max: 99, Unit: "%", Remote: true, Desc: "NAS 사용량이 할당량의 이만큼을 넘으면 기한 전이라도 지키지 않는(KEEP·문서 참조) 등록된 qa 묶음을 옮긴날 오래된 것부터 지워 80% 아래로(사건 hc-nas-quota)"},
 	{Name: "sweep_ego_idle", Tool: "hc-sweep", Default: "120", Min: 0, Max: 10080, Unit: "분", Remote: true, Desc: "에이전트가 만들고 쥔 ego 작업 공간이 이만큼 그대로면(목록 지문이 안 바뀜) 닫음(0이면 끔 — 목록도 안 읽음)"},
+	// 메모리 새는 보조 프로세스 끄기(2026-11-30 ht-sweep-leak → ht-leak-knob, docs/hc-sweep/orphans.md) — 사용자 「정해 둔 프로세스만 자동으로 끄기
+	// (추천)」. 워커 맥에는 설정 파일 config가 없어 손잡이로 둔다(손잡이 설정 파일 knobs.tsv는 모든 기계에 깔린다)
+	{Name: "sweep_leak_procs", Tool: "hc-sweep", Default: "-", List: true, Unit: "프로세스", Remote: true, Desc: "메모리 새는 보조 프로세스 — 이름(ps comm 끝 마디, 글자 그대로)이 같고 이 사용자 것인 프로세스 하나가 sweep_leak_gb를 넘고 이 기계에 도는 검증이 0이면 그 pid에 SIGTERM(쉼표, - = 끔 — 기계 줄 sweep_leak_procs@<기계>가 앞선다)"},
+	{Name: "sweep_leak_procs@", Per: "기계", Tool: "hc-sweep", List: true, Unit: "프로세스", Remote: true, Desc: "그 기계에서 끌 새는 보조 프로세스 이름(공통 sweep_leak_procs를 덮음, -면 그 기계만 끔)"},
+	{Name: "sweep_leak_gb", Tool: "hc-sweep", Default: "8", Frac: true, Max: 1024, Unit: "GB", Remote: true, Desc: "sweep_leak_procs 프로세스 하나의 메모리 문턱(소수 가능 — macOS top MEM·리눅스 VmRSS+VmSwap)"},
 }
 
 // Find: 표에서 이름으로. 묶음 손잡이(「접두@값」)는 Name을 그 저장 이름으로 바꾼 사본을 돌려준다
@@ -253,6 +259,9 @@ func (d Def) Range() string {
 	if d.List {
 		return "-|이름,이름…"
 	}
+	if d.Frac {
+		return fmt.Sprintf("0<값≤%d", d.Max)
+	}
 	return fmt.Sprintf("%d~%d", d.Min, d.Max)
 }
 
@@ -276,6 +285,12 @@ func (d Def) Check(v string) error {
 			}
 		}
 		return fmt.Errorf("%s 값은 %s 가운데 하나다: %q", d.Name, d.Range(), v)
+	}
+	if d.Frac {
+		if f, err := strconv.ParseFloat(v, 64); err != nil || !(f > 0 && f <= float64(d.Max)) { // NaN·Inf도 여기서 거절
+			return fmt.Errorf("%s 값은 %s 소수다(%s): %q", d.Name, d.Range(), d.Unit, v)
+		}
+		return nil
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < d.Min || n > d.Max || strconv.FormatInt(n, 10) != v {

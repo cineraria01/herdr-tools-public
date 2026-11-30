@@ -139,10 +139,10 @@
 
 ## hc-leak
 
-- 뜻: 그 기계의 hc-sweep이 설정 `sweep.leak_procs`에 이름이 든 보조 프로세스 하나가 메모리 `sweep.leak_gb`GB를 넘고 도는 검증이 0이라 그 pid에 SIGTERM을 보냈다([고아 프로세스](../hc-sweep/orphans.md) 「메모리 새는 보조 프로세스」). 글에 이름·pid·크기·끄기 전 스왑·기계가 있다.
+- 뜻: 그 기계의 hc-sweep이 손잡이 `sweep_leak_procs`(또는 기계 줄 `sweep_leak_procs@<기계>`)에 이름이 든 보조 프로세스 하나가 메모리 `sweep_leak_gb`GB를 넘고 도는 검증이 0이라 그 pid에 SIGTERM을 보냈다([고아 프로세스](../hc-sweep/orphans.md) 「메모리 새는 보조 프로세스」). 글에 이름·pid·크기·끄기 전 스왑·기계가 있다.
 - 또는 같은 이름을 24시간에 세 번 넘게 껐다(「되풀이 — 사람이 본다」, 그날 한 번). 끄기는 계속한다.
 - 흔한 까닭: macOS 보조 프로세스(XPC 서비스)가 메모리를 놓지 않아 스왑이 참. 끈 뒤 스왑이 풀리기까지 몇 분 걸린다.
-- 받으면: 알리기만이다 — 그 프로세스는 필요하면 스스로 다시 뜬다. 그 기계 `sysctl vm.swapusage`로 스왑이 풀렸는지 본다. 멈추려면 그 기계 설정에서 그 이름을 `sweep.leak_procs`에서 뺀다(`-`면 끔).
+- 받으면: 알리기만이다 — 그 프로세스는 필요하면 스스로 다시 뜬다. 그 기계 `sysctl vm.swapusage`로 스왑이 풀렸는지 본다. 멈추려면 손잡이 설정 파일 `knobs.tsv`에서 그 이름을 `sweep_leak_procs`에서 빼거나(`-`면 끔), 그 기계만 `sweep_leak_procs@<기계> -`.
 - 사람에게: 되풀이가 오면 — 무엇이 그 프로세스를 자꾸 키우는지(영상 앱·재생 탭 등) 사람이 본다.
 - 다음: `hc-sweep --dry-run`
 

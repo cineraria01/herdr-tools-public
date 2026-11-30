@@ -36,10 +36,6 @@ jobtmp.root        ~/.hctmp.noindex
 jobtmp.grace_min   10
 # hc-sweep Tailscale 점검: 꺼져 있으면(Tailscale is stopped.) 한 시간에 다시 켤 횟수(없으면 3, 0이면 다시 켜지 않고 hc-tailscale 알림만)
 sweep.tailscale_up_per_hour 3
-# hc-sweep 메모리 새는 보조 프로세스(docs/hc-sweep/orphans.md 「메모리 새는 보조 프로세스」): 이름(ps comm의 끝 마디, 글자 그대로) 쉼표 목록
-# — 없거나 -면 끔. 그 프로세스 하나가 이 GB를 넘고 이 기계에 도는 검증이 0이면 그 pid에 SIGTERM(없으면 8)
-sweep.leak_procs   ExampleDecoderXPCService
-sweep.leak_gb      8
 
 # hc-lane: --brief 사본 자리(대상 기계 경로, ~ 는 그 기계 집. 없으면 지시문과 같은 폴더),
 # -- 뒤 명령이 없을 때 실행 명령 틀({brief} 자리에 사본 경로, 셸 문법. 없으면 -- 뒤 명령이 꼭 있어야 함),

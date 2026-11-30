@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | SSD 낮음(주의·위험) | 그 기계 hc-sweep(5분마다) | 있는 정리만 차례로: 안 쓴 Go 캐시 → 밀린 임시 폴더(사람이 고른 종류만) → NAS 보관 한 번([디스크 쓸기](../hc-sweep/disk-sweep.md) 「SSD 낮음」) | hc-sweep 한 줄 `<상태>/hc-sweep/disk-act` — 기계 수치 조각이 2분마다 함께 읽음 | 정리 뒤에도 위험 → `hc-disk-low` 사건, `human` |
 | 메모리 낮음 | 대기열(hc-fill 바퀴) | 그 기계에 새 레인·감사를 안 띄움(`skip_why` 「메모리 낮음 n GB/m GB」) — 돌던 일은 그대로, 값이 돌아오면 저절로 풂([부하](../hc-fill/load-steer.md) 「메모리 낮음」) | 그 기계 `skip_why`(이번 바퀴에 건너뛰었으면 `auto`, 띄울 것이 없었으면 `none`) | 없음(값을 보고 사람이 판단) |
-| 메모리 새는 보조 프로세스(설정 `sweep.leak_procs`에 이름이 든 것만) | 그 기계 hc-sweep(5분마다) | 그 프로세스 하나가 `sweep.leak_gb`를 넘고 도는 검증이 0이면 그 pid에 SIGTERM([고아 프로세스](../hc-sweep/orphans.md) 「메모리 새는 보조 프로세스」) | 사건 `hc-leak`·closed.log(`attention[]`의 메모리 항목 처리 상태에는 아직 안 실림) | 같은 이름을 24시간에 세 번 넘게 끔 → `hc-leak` 「되풀이 — 사람이 본다」 |
+| 메모리 새는 보조 프로세스(손잡이 `sweep_leak_procs`·`sweep_leak_procs@<기계>`에 이름이 든 것만) | 그 기계 hc-sweep(5분마다) | 그 프로세스 하나가 `sweep_leak_gb`를 넘고 도는 검증이 0이면 그 pid에 SIGTERM([고아 프로세스](../hc-sweep/orphans.md) 「메모리 새는 보조 프로세스」) | 사건 `hc-leak`·closed.log(`attention[]`의 메모리 항목 처리 상태에는 아직 안 실림) | 같은 이름을 24시간에 세 번 넘게 끔 → `hc-leak` 「되풀이 — 사람이 본다」 |
 | 닿지 않는 기계(대기열 기계) | 대기열 | 지금의 끊김 처리 그대로 — 레인은 기다리고 다시 닿으면 이어 띄움([닿지 않음](../hc-fill/unreach.md)·[이어 띄우기](../hc-fill/revive.md)) | `auto` | 손잡이 `unreach`분 넘게 끊김(`reach.tsv`) → `human` |
 | 닿지 않는 기계(대기열 밖) | 없음 | — | `none` | — |
 | 막힌 레인·놀고 있는 자리 등 손댈 것 | 운영 에이전트(손잡이 `ops_agent 조치`, [운영 에이전트](agent.md)) | 관문·틀의 「스스로/사람에게」 선 그대로 — 새 권한 없음 | 도는 실행이 맡은 열쇠 → `auto`, 「사람이 정한다」로 넘긴 열쇠 → `human`, 손잡이 `advise_claim`분 안 그 대상 일지 조치 → `done`, 칠 명령이 없는 항목 → `human` | 운영 에이전트가 넘길 때 |
@@ -30,7 +30,7 @@
 - 운영 에이전트: `hc-fill knob set ops_agent 끔 --why …`.
 - SSD 자동 정리: 그 기계 설정 `sweep.disk_free_gb 0`(옛 키 — 0만 먹는다, 그 기계의 SSD 정리·알림 끔) 또는 문턱 손잡이 `web_ssd_crit_pct`·`web_ssd_crit_gb`·`web_ssd_warn_pct`를 모두 0(모든 기계·화면의 SSD 항목도 꺼짐). 밀린 임시 폴더만 끄려면 설정 `sweep.tmp_backlog_only`를 비운다.
 - 메모리: `hc-fill knob set web_mem_warn_pct 0 --why …`(대기열 건너뜀·화면 항목 모두).
-- 메모리 새는 보조 프로세스 끄기: 그 기계 설정 `sweep.leak_procs -`(기본이 끔 — 시험 `cmd/hc-sweep/leak_test.go` `TestLeakDefaultOff`).
+- 메모리 새는 보조 프로세스 끄기: 손잡이 설정 파일 `knobs.tsv`의 `sweep_leak_procs` 줄을 지우거나 `-`, 한 기계만 `sweep_leak_procs@<기계> -`, 잠깐 켠 것은 `hc-fill knob unset sweep_leak_procs`(기본이 끔 — 시험 `cmd/hc-sweep/leak_test.go` `TestLeakDefaultOff`·`TestLeakKnobs`).
 - 꺼 두면 지금과 같다 — 시험 `tests/util/hcsweepssdlow_test.go`(「sweep.disk_free_gb 0이면 끔」)·`cmd/hc-fill/memlow_test.go`(「손잡이 0이면 끔」).
 
 ## 시험
