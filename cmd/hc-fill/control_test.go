@@ -24,7 +24,7 @@ const ctlFakeHC = `#!/bin/sh
 case "$1" in
 machine) [ -n "${FAKE_MLS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_MLS"; exit 0;;
 ls) [ -n "${FAKE_LS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_LS"; exit 0;;
-exec) ;;
+exec) [ -n "${FAKE_EXEC_FAIL-}" ] && exit 1;;
 *) exit 2;;
 esac
 while [ "$1" != -- ]; do shift; done; shift
@@ -41,6 +41,10 @@ func ctlSetup(t *testing.T) (src, dst string) {
 	src, dst = t.TempDir(), t.TempDir()
 	bin := t.TempDir()
 	if err := os.WriteFile(bin+"/hc", []byte(ctlFakeHC), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 진짜 launchctl을 부르지 않게(대기열 지킴이 작업이 실렸나 — FAKE_LAUNCHD가 있으면 실림)
+	if err := os.WriteFile(bin+"/launchctl", []byte("#!/bin/sh\n[ -n \"${FAKE_LAUNCHD-}\" ] && exit 0\nexit 113\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

@@ -160,7 +160,8 @@ func ctlSize(p string) (n int64, files int, ok bool) {
 
 func ctlStatus() int {
 	say("제어 기계(설정 local): %s", LOCAL)
-	switch st, _ := ctlIsCtl(); st {
+	st, _ := ctlIsCtl()
+	switch st {
 	case tri.Yes:
 		say("이 기계: 제어 기계다")
 	case tri.No:
@@ -170,6 +171,9 @@ func ctlStatus() int {
 	}
 	if m := ctlMark(); m != "" {
 		say("대기열: 넘김 표식 — %s", m)
+		if w := ctlLaunchd(); w != "" {
+			say("%s", w)
+		}
 	} else if b := ctlBusy(); b != "" {
 		say("대기열: 돌고 있음(%s)", b)
 	} else {
@@ -180,6 +184,11 @@ func ctlStatus() int {
 			say("상태: %s %d바이트 %d개", it.src, n, f)
 		} else {
 			say("상태: %s 없음", it.src)
+		}
+	}
+	if st == tri.Yes && ctlMark() == "" { // 지금 제어 기계라면 그 설정 명령이 이 기계에서 도는지(controlready.go)
+		for _, l := range ctlReady("이 기계", LOCAL, true) {
+			say("%s", l)
 		}
 	}
 	return 0
@@ -280,6 +289,7 @@ func ctlTar(w io.Writer, items []ctlItem, to string) error {
 
 // ctlHandoff <기계> [--dry-run]: 0 넘김(또는 dry-run), 1 못 함(이 기계 상태는 그대로), 75 대기열이 돎·제어 기계인지 모름
 func ctlHandoff(to string, dry bool) int {
+	knobLoad() // 손잡이 저장 파일은 넘기며 옮겨진다 — 끝의 준비 줄(pr_human·nas_retention_host)이 옮기기 전 값을 읽게(감사 atpbd7b 중간 1)
 	st, names := ctlIsCtl()
 	switch {
 	case st == tri.Unknown:
@@ -362,6 +372,7 @@ func ctlHandoff(to string, dry bool) int {
 		say("받는 쪽: ~/.local/share/hc-fill-handoff/%s.tar.part로 받아 크기·sha256 대조 뒤 풂, 같은 자리에 있던 것은 .before-%s", stamp, stamp)
 		say("이 기계: 대조가 맞으면 보낸 것마다 이름을 <경로>.moved-%s로 바꿈(지우지 않음)", stamp)
 		say("%s", line)
+		ctlAfterSay(to)
 		say("dry-run — 아무것도 바꾸지 않았다")
 		return 0
 	}
@@ -415,6 +426,7 @@ func ctlHandoff(to string, dry bool) int {
 	say("넘김 끝: %d곳 %d바이트 sha256 %s → %s", len(items), size, sha, to)
 	say("이 기계 사본: 이름 끝에 .moved-%s, 넘김 표식 %s", stamp, ctlMarkPath())
 	say("%s", line)
+	ctlAfterSay(to)
 	say("다음: 이 기계의 대기열 지킴이는 내린 채로 두고, 설정 줄을 바꿔 깐 뒤 %s에서 대기열 지킴이를 띄운다. 그때까지 이 기계의 대기열 명령은 표식에 막힌다(75). 되돌리기는 %s에서 hc-fill control handoff %s", to, to, LOCAL)
 	return 0
 }
