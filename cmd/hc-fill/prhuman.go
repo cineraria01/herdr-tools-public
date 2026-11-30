@@ -239,7 +239,7 @@ func phLanded(e *prEnt, fam []string) bool {
 	return false
 }
 
-// phRoute: 글을 고칠 곳에 넘긴다 — how(빈 값 = 이 바퀴엔 못 함). 뺀 제출이 있으면 그 레인이 작업 트리째 살아 있을 때 보내고(relandLive),
+// phRoute: 글을 고칠 곳에 넘긴다 — how(빈 값 = 이 바퀴엔 못 함). 뺀 제출이 있으면 그 레인 실행이 살아 있을 때 보내고(relandLive — 작업 트리는 글이 다시 만들게 한다),
 // 아니면 이어 쓰는 레인. 뺀 것이 없으면 살아 있는(병합 줄에 안 선) 지금 레인에 보내고, 아니면 막는 글이면 이어 쓰는 레인, 아니면 지휘에 알림만
 func (r *prRun) phRoute(e *prEnt, cur string, ns []Row, pulled, from string, block bool) string {
 	q := qrow(cur)
@@ -301,7 +301,8 @@ func phAudit(lane string) string {
 func phMsg(e *prEnt, ns []Row, pulled, lane string) string {
 	s := "hc-fill: PR #" + e.Num + "에 사람 리뷰가 왔다 — " + phWarn + "."
 	if pulled != "" {
-		s += " 착지를 막으려고 네 제출을 병합 줄에서 뺐다(refs/merge-failed/" + pulled + ")."
+		// 살아 있음은 실행으로만 본다(relandLive — 작업 트리는 안 본다, ht-bounce-one-owner C) — 작업 트리가 없으면 다시 만들게
+		s += " 착지를 막으려고 네 제출을 병합 줄에서 뺐다(refs/merge-failed/" + pulled + "). 작업 트리가 없으면 git worktree add 로 거기서 다시 만든다."
 	}
 	if a := phAudit(lane); a != "" {
 		s += " 기다리던 감사 지적도 함께 고친다: `hc-lane audit-report " + a + "`."

@@ -277,7 +277,7 @@ func rmCmd(args []string) {
 			st, undo = r.F(qState), rmUndo(r)
 		}
 		qRm(name)
-		jot("rm", name, why, "됨", undo, "상태 "+st) // 잠금 안 — 자동 다시 맞춤이 줄 없음과 이 기록을 함께 본다(reland.go relandGone)
+		jot("rm", name, why, "됨", undo, "상태 "+st) // 잠금 안 — 소유 맞추기가 줄 없음과 이 기록을 함께 본다(overlap2.go — rm된 줄의 쓰기 소유를 풂)
 	})
 	if rc != 0 {
 		exit(rc)

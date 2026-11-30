@@ -228,7 +228,8 @@ func parkTick() {
 // 주차 뒤 닫힘은 hc-lane 감시가 조용히 넘긴다(handedOff). 반환: 이제 없음(닫았거나 이미 없음)·남긴 까닭
 func parkClose(n, a, m string) (bool, string) { return endClose(n, a, m, "주차") }
 
-// endClose <레인> <주소> <기계> <마지막 보고>: parkClose와 같되 마지막 보고를 고른다 — 반송된 줄(bounce.go)은 제출하고 끝낸 옛 실행을 「제출」로 닫는다
+// endClose <레인> <주소> <기계> <마지막 보고>: parkClose와 같되 마지막 보고를 고른다 — 반송된 줄(bounce.go)은 제출하고 끝낸 옛 실행을 「제출」로 닫는다.
+// 빈 값이면 마지막 보고를 가리지 않는다(hc-fill이 맡겼다 거둔 반송의 실행 — bounceAssigned, 쉼·조용함은 그대로 본다)
 func endClose(n, a, m, want string) (bool, string) {
 	if EVBAD || m != LOCAL && (!connHas(m) || has(evUnk(), m)) {
 		return false, "사건 모름"
@@ -248,11 +249,14 @@ func endClose(n, a, m, want string) (bool, string) {
 	EV = evNoClean()
 	l := runlast(n, a, a[strings.LastIndexByte(a, '/')+1:]+"@"+strconv.FormatInt(t.Created, 10), "")
 	EV = saved
-	if evF(l, evState) != want {
+	if want != "" && evF(l, evState) != want {
 		return false, "그 실행의 마지막 보고가 " + want + " 아님(" + dash(evF(l, evState)) + ")"
 	}
 	if v := rest.Ask(restRun, a, LOCAL); v.State != rest.Quiet { // 상태 done·idle은 턴 끝일 뿐 — 활동·모름은 다음 바퀴(모름이 이어지면 그 기계 hc-sweep이)
 		return false, rest.Why(v)
+	}
+	if want == "" {
+		want = "맡김 거둔" // 출력 글만(위 판정은 끝났다)
 	}
 	if dry {
 		fmt.Println(P + want + " 터미널 닫을 " + a + " (" + n + ")")

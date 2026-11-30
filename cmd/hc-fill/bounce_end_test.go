@@ -66,7 +66,7 @@ func fixers(t *testing.T, n, lane string) int {
 		if b.N != n || b.over() {
 			continue
 		}
-		if b.What == "보냄" && lalive(b.Arg, lane) {
+		if (b.What == "보냄" || b.What == "기다림") && lalive(b.Arg, lane) { // 기다림: 맡긴 실행이 아직 고치는 중(C)
 			k++
 		}
 		for _, x := range b.Names[1:] {
@@ -83,15 +83,18 @@ func fixers(t *testing.T, n, lane string) int {
 
 func ledger(t *testing.T) string { t.Helper(); s, _ := readFile(DATA + "/reland.tsv"); return s }
 
-// 사건 1 · B만 착지(-reland 남음): 자동 제출 뒤 작업 트리가 지워진 원래 실행이 살아 있는데 충돌 반송 → 옛 판 길은 -reland 하나(원래 실행에는
-// 고치라는 글 없음). -reland가 착지하면 같은 바퀴에 원래 줄의 반송이 끝(장부 끝·쓰기 소유 풂·뒤 레인이 기다리던 소유가 사라짐)이고 살아 있는
-// 원래 실행에 「끝」 한 번 — 고치는 실행은 늘 0~1개
+// 사건 1 · 옛 판 줄과 섞임(장면 9): 자동 제출 뒤 작업 트리가 지워진 원래 실행이 살아 있는데 충돌 반송 → C 전 옛 판이 -reland 하나를 넣었다
+// (장부 넣음·대기열 -reland 줄, 원래 실행에는 고치라는 글 없음 — C 뒤 판은 그 줄을 만들지 않고 읽기만). -reland가 착지하면 같은 바퀴에 원래 줄의
+// 반송이 끝(장부 끝·쓰기 소유 풂·뒤 레인이 기다리던 소유가 사라짐)이고 살아 있는 원래 실행에 「끝」 한 번 — 고치는 실행은 늘 0~1개
 func TestBounceEndRelandLands(t *testing.T) {
 	_, _, n := beFix(t, "l-x")
 	EV = []string{rlEv(utcnow(), "l-x", n, "착지 실패(종료 3, 충돌 a.go)", "t9")}
+	appendLine(DATA+"/reland.tsv", strings.Join([]string{n, "l-x", "l-x", "넣음", "l-x-reland", utcnow(), "t9", "자동 다시 맞춤 넣음 l-x-reland", "-"}, "\t"))
+	os.WriteFile(DATA+"/l-x-reland.md", []byte("# l-x-reland\n"), 0o644)
+	appendLine(Q, pad16("l-x-reland", "app", DATA+"/l-x-reland.md", "-", "-", "wait", "-", "-", "-", "2026-11-22T00:00", "-", "t9", "high", "-", "no-audit").Line())
 	MQP, MQS, MQBAD = "", nil, ""
-	relandTick()
-	if qrow("l-x-reland") == nil || len(sendsTo("here/t5")) != 0 {
+	relandTick() // 옛 넣음이 이 반송을 받았다 — C 판은 다시 다루지 않는다(맡김도 다시 띄움도 없음)
+	if qrow("l-x-reland") == nil || len(sendsTo("here/t5")) != 0 || qrow("l-x").F(qState) != "up" {
 		t.Fatalf("옛 판 길: -reland 하나, 원래 실행에 보냄 없음: %v %q", qRows(), sendsTo("here/t5"))
 	}
 	if k := fixers(t, n, "l-x"); k != 1 {
@@ -102,7 +105,7 @@ func TestBounceEndRelandLands(t *testing.T) {
 		t.Fatalf("-reland 착지 전: 원래 줄 소유 유지·끝 아님: %v\n%s", OREC, ledger(t))
 	}
 	led := readRows(DATA + "/reland.tsv")
-	if s, _, end := stBounce(qrow("l-x"), 0, led, nil, nil, ""); end || s != "반송됨 — l-x-reland 가 다시 맞춤 중" {
+	if s, _, end := stBounce(qrow("l-x"), 0, led, nil, nil, "", stSee{}); end || s != "반송됨 — l-x-reland 가 다시 맞춤 중" {
 		t.Fatalf("status: -reland 착지 전은 끝 아님: %q %v", s, end)
 	}
 	if owners("l-y", "app") == nil {
@@ -121,7 +124,7 @@ func TestBounceEndRelandLands(t *testing.T) {
 		t.Fatalf("살아 있는 원래 실행에 끝 한 번: %q", m)
 	}
 	led = readRows(DATA + "/reland.tsv")
-	if s, _, end := stBounce(qrow("l-x"), 0, led, nil, nil, ""); !end || s != "반송됨 → l-x-reland 착지" {
+	if s, _, end := stBounce(qrow("l-x"), 0, led, nil, nil, "", stSee{}); !end || s != "반송됨 → l-x-reland 착지" {
 		t.Fatalf("status: 끝: %q %v", s, end)
 	}
 	if k := fixers(t, n, "l-x"); k != 0 {
@@ -156,7 +159,7 @@ func TestBounceEndInMain(t *testing.T) {
 	if m := sendsTo("here/t5"); len(m) != 1 || !strings.Contains(m[0], "같은 내용이 이미 기본 가지에 있다. 다시 내지 마라") {
 		t.Fatalf("working인 원래 실행에도 끝 한 번: %q", m)
 	}
-	if s, _, end := stBounce(qrow("l-m"), 0, readRows(DATA+"/reland.tsv"), nil, nil, ""); !end || s != "반송됨 — 이미 main" {
+	if s, _, end := stBounce(qrow("l-m"), 0, readRows(DATA+"/reland.tsv"), nil, nil, "", stSee{}); !end || s != "반송됨 — 이미 main" {
 		t.Fatalf("status: %q %v", s, end)
 	}
 	if k := fixers(t, n, "l-m"); k != 0 {
@@ -321,7 +324,7 @@ func TestBounceEndOldLedger(t *testing.T) {
 	if len(OREC) != 1 || strings.Count(ledger(t), "\t끝\t") != 1 {
 		t.Fatalf("줄 접수 전 반송의 끝·반송 전 착지로는 지금 반송을 끝내지 않는다: %v\n%s", OREC, ledger(t))
 	}
-	if s, _, end := stBounce(qrow("l-o"), 0, readRows(DATA+"/reland.tsv"), nil, nil, ""); end || s != "" {
+	if s, _, end := stBounce(qrow("l-o"), 0, readRows(DATA+"/reland.tsv"), nil, nil, "", stSee{}); end || s != "" {
 		t.Fatalf("status: 지금 반송은 보냄(원래 실행이 고침): %q %v", s, end)
 	}
 }

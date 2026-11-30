@@ -334,7 +334,9 @@ func (m *M) frontArgs() []string {
 	return append(a, m.B)
 }
 
-// stackConflictWhy: 쌓인 맨 앞을 기준 위에 얹다 부딪힌 반송 까닭 — 다시 맞춤 길(「착지 실패(종료 3, 충돌 …)」)과 자기 커밋만 옮기는 법
+// stackConflictWhy: 쌓인 맨 앞을 기준 위에 얹다 부딪힌 반송 까닭 — 충돌 반송 꼴(「착지 실패(종료 3, 충돌 …)」 — hc-fill이 주인을 정한다)과
+// 자기 커밋만 옮기는 법. 옮기는 법(「다시 맞추기: …」)은 사건 글에만 — 레인 터미널 글은 까닭 머리뿐이고(notify.go), hc-fill의 맡김 글·반송 절이
+// 「사건에 다시 맞추기 줄이 있으면 그대로」를 말한다
 func (m *M) stackConflictWhy(e entry) string {
 	r := m.stk[e.s]
 	// 파일은 P부터(자기 커밋만) — 맨 앞이면 선행은 이미 들었으니 P→기준은 그 사이 기본 가지 변경뿐이다(자동 갈래점은 선행 파일까지 섞는다)

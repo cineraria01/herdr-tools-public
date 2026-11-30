@@ -7,9 +7,12 @@ package main
 // state_done분(상태 한 장이 끝난 레인을 숨기는 손잡이 — 같은 값·같은 비교)이 넘은 줄은 기본 표에서 빠진다(--all은 모두).
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/tri"
 )
 
 // stMark: 레인의 가장 늦은 착지 표식 — 초와 그 표식이 가리키는 커밋
@@ -69,7 +72,7 @@ func stFailed(out string) map[string]int64 {
 // 줄(넣음)은 그 줄이 착지하기 전까지 「반송됨 — <줄> 가 다시 맞춤 중」(끝 아님 — 겹침 소유와 같은 뜻), 보냄·다시 냄 등(원래 레인이 고침)은 빈 값
 // ② 장부에 그 레인 줄이 없는 반송(방금 반송돼 처리 전·다시 맞춤 꺼짐·옛 줄 — failed가 nil이면 안 봄): 원격 반송 참조가 있고 마지막 사건이
 // 정리됨이고 터미널이 없으면 글만 사실대로 「반송됨(이어 받은 줄 기록 없음)」 — 끝난 줄로 세지도 숨기지도 않는다(모름을 끝남으로 읽지 않는다)
-func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live string) (string, int64, bool) {
+func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live string, see stSee) (string, int64, bool) {
 	s, ok := sinceOf(r)
 	if pos != 0 || !ok {
 		return "", 0, false
@@ -86,14 +89,68 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 		case b.over():
 			return "반송됨 — 이미 main", end, true
 		case b.What == "넣음": // 옛 판 다시 맞춤 줄 — 그 줄이 착지해야 끝(bounceEnd)
-			return "반송됨 — " + b.Arg + " 가 다시 맞춤 중", 0, false
+			q := qrow(b.Arg)
+			if q != nil && q.F(qState) == "up" && (see.Alive == nil || see.Alive(q.F(qAddr), b.Arg) != "") || q != nil && q.F(qState) == "wait" {
+				return "반송됨 — " + b.Arg + " 가 다시 맞춤 중", 0, false
+			}
+			// 그 줄이 대기열에서 빠졌거나(rm) 실행이 없다(셸만 남음·터미널 없음) — 끝이면 끝, 아니면 고칠 실행이 없다고(지휘 t3yx 조사 ①)
+			if t, e, ok := stBounceEnd(b, r.F(qProj), see); ok {
+				return t, e, true
+			}
+			if q == nil {
+				return "반송됨 — " + b.Arg + " 빠짐(대기열에서 지움 — 고칠 실행 없음)", 0, false
+			}
+			return "반송됨 — " + b.Arg + " 실행 없음(고칠 실행 없음)", 0, false
 		}
 		return "", 0, false
 	}
 	if fs, ok := failed[name]; ok && fs >= since && last.F(lsState) == "정리됨" && live == "" {
+		// 장부에 없는 반송도 끝은 bounceEnd로 — 옛 판 -reland 줄로 착지했거나 같은 내용이 이미 main이면 끝(지휘 t3yx 조사 ②), 모름은 끝 아님
+		b := bnRec{N: fmt.Sprintf("%d-%s", fs, name), Lane: name, At: time.Unix(fs, 0).UTC().Format("2006-01-02T15:04:05Z"), Names: []string{name}}
+		for l := range see.Marks {
+			if l != name && relandSuf.ReplaceAllString(l, "") == name {
+				b.Names = append(b.Names, l)
+			}
+		}
+		if t, e, ok := stBounceEnd(b, r.F(qProj), see); ok {
+			return t, e, true
+		}
 		return "반송됨(이어 받은 줄 기록 없음)", 0, false
 	}
 	return "", 0, false
+}
+
+// stSee: status·상태 한 장이 이미 읽은 것 — 착지 표식(레인마다 가장 늦은 것, status만)과 그 주소·이름 터미널의 지금(stLive, 빈 값 = 실행 없음)
+type stSee struct {
+	Marks map[string]stMark
+	Alive func(addr, name string) string
+}
+
+// stBounceEnd <반송> <프로젝트>: 반송 끝을 bounceEnd 한 곳으로 — status는 사건을 읽지 않으니, 같은 착지가 함께 두는 착지 표식(그 반송 이름들의 것)을
+// 착지 사건 꼴로 넘긴다. 끝이면 글·끝난 초. 반송 커밋이 main에 있는지는 bounceEnd가 본다(git — 이 갈래에 든 드문 줄만)
+func stBounceEnd(b bnRec, p string, see stSee) (string, int64, bool) {
+	saved, bad := EV, EVBAD
+	defer func() { EV, EVBAD = saved, bad }()
+	EV, EVBAD = nil, false
+	for _, l := range b.Names {
+		if m, ok := see.Marks[l]; ok {
+			EV = append(EV, strings.Join([]string{time.Unix(m.Sec, 0).UTC().Format("2006-01-02T15:04:05Z"), "-", "-", l, "착지", head(m.SHA, 8), "착지 표식"}, "\t"))
+		}
+	}
+	res, why := bounceEnd(b, p)
+	if res != tri.Yes {
+		return "", 0, false
+	}
+	var end int64
+	for _, l := range b.Names {
+		if m, ok := see.Marks[l]; ok && "착지 "+l == why {
+			end = m.Sec
+		}
+	}
+	if l, ok := strings.CutPrefix(why, "착지 "); ok {
+		return "반송됨 → " + l + " 착지", end, true
+	}
+	return "반송됨 — 이미 main", end, true
 }
 
 // stSentAt <대기열 줄> <장부 요청 ID → 바꾼 시각>: 되돌려준 시각(초). 손으로 넣은 줄·장부에 없음은 0(모름)

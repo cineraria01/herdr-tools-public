@@ -176,7 +176,9 @@ func asDone(line, rr string) {
 	aupd(auAid, cv{atState, "taken"}, cv{atFlags, f})
 	auAfl = f
 	fmt.Println("대기열이 제출 " + auLn + " ← 판정 " + auAid + " (" + head(auSha, 8) + "): " + line)
-	msg := "hc-fill: 대기열이 판정 " + auAid + " 를 레인 대신 제출했다 — hc-lane verdict·land 는 하지 않는다. 지시문 정리 절차의 hc-lane clean 줄만 돌리고 끝낸다"
+	// 반송 알림 뒤 맡김(ht-bounce-one-owner C — 사건 1: clean 중에 받은 병합기 반송 글로 레인이 스스로 작업 트리를 다시 만들어 고쳤고, 그 옆에
+	// 다시 맞춤 레인이 하나 더 떴다)은 hc-fill 맡김 글 하나로만 — 그 전에는 작업 트리를 만들지 않는다
+	msg := "hc-fill: 대기열이 판정 " + auAid + " 를 레인 대신 제출했다 — hc-lane verdict·land 는 하지 않는다. 지시문 정리 절차의 hc-lane clean 줄만 돌리고 끝낸다. 병합기 반송 알림이 오면 hc-fill 맡김 글을 기다린다(그 전에는 작업 트리를 만들거나 다시 내지 않는다)"
 	if rr != "" {
 		msg += " (그 앞에 hc-lane report 착지 " + head(auSha, 8) + " 를 부른다 — 대기열의 report 종료 " + rr + ")"
 	}

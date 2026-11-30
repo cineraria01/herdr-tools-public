@@ -139,7 +139,11 @@ func TestStatusBounceEnd(t *testing.T) {
 	if o := call(); !strings.Contains(line(o, "old"), nolog) || !strings.Contains(line(o, "fresh"), nolog) || strings.Contains(o, "숨김") {
 		t.Errorf("장부 없음:\n%s", o)
 	}
-	// 장부가 넣음을 적은 뒤 → 다시 맞춤 중(끝 아님 — 넣은 뒤도 지금까지), 그 줄 착지로 끝을 적은 뒤 → 끝남(넣은 뒤는 끝 시각까지)
+	// 장부가 넣음을 적은 뒤(옛 판 — 그 -reland 줄이 대기열에 기다림) → 다시 맞춤 중(끝 아님 — 넣은 뒤도 지금까지), 그 줄 착지로 끝을 적은 뒤 → 끝남
+	// (넣은 뒤는 끝 시각까지). 그 줄이 대기열에 없으면 「빠짐」 — TestStatusBounceOldReland
+	if err := appendLine(Q, row("fresh-reland").Set(qState, "wait").Set(qAddr, "-").Line()); err != nil {
+		t.Fatal(err)
+	}
 	led2 := ledger + strings.Join([]string{fs(30, "fresh"), "fresh", "fresh", "넣음", "fresh-reland", utc(5)}, "\t") + "\n"
 	if err := os.WriteFile(DATA+"/reland.tsv", []byte(led2), 0o644); err != nil {
 		t.Fatal(err)
@@ -163,5 +167,50 @@ func TestStatusBounceEnd(t *testing.T) {
 		if l := line(bad, n); strings.Contains(l, "반송됨") || l == "" {
 			t.Errorf("원격 모름(%s): %q", n, l)
 		}
+	}
+}
+
+// 옛 판 장부가 남은 대기열(지휘 t3yx 조사, ht-bounce-one-owner C): 끝은 bounceEnd 한 곳 — status는 같은 착지가 두는 착지 표식을 그 함수에 넘긴다.
+// ① 장부 마지막이 넣음인데 그 -reland 줄이 rm됐거나 실행이 없으면(셸만 남음) 「다시 맞춤 중」이 아니다 — 그 줄 이름으로 착지했으면 끝, 아니면
+// 「빠짐」·「실행 없음」(끝 아님). ② 장부에 없는 반송이 옛 -reland 줄로 착지했으면 끝(표식 없음·main 모름은 지금처럼 「이어 받은 줄 기록 없음」)
+func TestStatusBounceOldReland(t *testing.T) {
+	setData(t)
+	for _, n := range []string{"x1", "x2", "x3", "x4", "x5", "x2-reland"} {
+		os.WriteFile(DATA+"/"+n+".md", []byte("# "+n+"\n"), 0o644)
+		if err := appendLine(Q, pad16(n, "app", DATA+"/"+n+".md", "-", "-", "up", "here", "t-"+n, "-", "2026-11-22T00:00", "-", "t9", "normal", "-", "auto").Line()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _ := sinceOf(qrow("x1"))
+	b := int64(num(s)) + 10 // 줄 접수 뒤 반송
+	n := func(l string) string { return fmt.Sprintf("%d-%s", b, l) }
+	tm := time.Unix(b, 0).UTC().Format("2006-01-02T15:04:05Z")
+	var led []Row
+	for _, l := range []string{"x1", "x2", "x3"} {
+		led = append(led, splitRow(strings.Join([]string{n(l), l, l, "넣음", l + "-reland", tm, "t9", "자동 다시 맞춤 넣음", "-"}, "\t")))
+	}
+	alive := map[string]string{}
+	see := stSee{Marks: map[string]stMark{"x3-reland": {b + 60, "abcdef1234567890"}, "x4-reland": {b + 120, "1234567890abcdef"}, "x5-reland": {b - 60, "ffff"}},
+		Alive: func(a, nm string) string { return alive[a+" "+nm] }}
+	last := splitRow("x\t정리됨\t-\t10:00\t-\t-\tfresh\t-")
+	failed := map[string]int64{"x4": b, "x5": b}
+	for _, c := range []struct {
+		lane, want string
+		end        bool
+	}{
+		{"x1", "반송됨 — x1-reland 빠짐(대기열에서 지움 — 고칠 실행 없음)", false}, // ① rm된 -reland
+		{"x2", "반송됨 — x2-reland 실행 없음(고칠 실행 없음)", false},         // ① 줄은 있는데 실행 없음(셸만 남음)
+		{"x3", "반송됨 → x3-reland 착지", true},                       // ① rm됐지만 그 줄 이름으로 착지
+		{"x4", "반송됨 → x4-reland 착지", true},                       // ② 장부 없음 + 옛 -reland 줄로 착지
+		{"x5", "반송됨(이어 받은 줄 기록 없음)", false},                      // ② 착지 표식이 반송 앞 — 끝 아님
+	} {
+		got, end, done := stBounce(qrow(c.lane), 0, led, failed, last, "", see)
+		if got != c.want || done != c.end || done && end == 0 {
+			t.Errorf("%s: %q 끝 %v(%d), 바람 %q %v", c.lane, got, done, end, c.want, c.end)
+		}
+	}
+	alive["t-x2-reland x2-reland"] = "working" // 실행이 있으면 지금처럼
+	if got, _, done := stBounce(qrow("x2"), 0, led, failed, last, "", see); got != "반송됨 — x2-reland 가 다시 맞춤 중" || done {
+		t.Errorf("실행 있음: %q %v", got, done)
 	}
 }

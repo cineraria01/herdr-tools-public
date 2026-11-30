@@ -3,26 +3,16 @@ package main
 import (
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestRelandName(t *testing.T) {
-	for _, c := range []struct {
-		base string
-		k    int
-		want string
-	}{
-		{"fill-gc", 1, "fill-gc-reland"},
-		{"fill-gc", 2, "fill-gc-reland2"},
-		{"abcdefghij-abcdefghij-abcdefghij", 1, "abcdefghij-abcdefghij-abc-reland"},
-		{"abcdefghij-abcdefghij-abcd-efgh", 2, "abcdefghij-abcdefghij-ab-reland2"},
-		{"abcdefghijabcdefghijabcd-xyzw", 1, "abcdefghijabcdefghijabcd-reland"}, // 자른 끝 - 는 뗀다
-	} {
-		got := relandName(c.base, c.k)
-		if got != c.want || !okname(got) {
-			t.Errorf("relandName(%q,%d) = %q, 바람 %q", c.base, c.k, got, c.want)
+// 옛 판 다시 맞춤 줄 이름(<바탕>-reland, -reland<k>)은 읽기만 — 그 줄의 반송은 장부에 바탕이 없으면 이름에서 바탕을 찾는다
+// (ht-bounce-one-owner C: -reland 새 줄은 더 만들지 않는다)
+func TestRelandOldNameBase(t *testing.T) {
+	for in, want := range map[string]string{"fill-gc-reland": "fill-gc", "fill-gc-reland2": "fill-gc", "fill-gc": "fill-gc", "a-reland-x": "a-reland-x"} {
+		if got := relandSuf.ReplaceAllString(in, ""); got != want {
+			t.Errorf("%q → %q, 바람 %q", in, got, want)
 		}
 	}
 }
@@ -33,94 +23,117 @@ func rlEv(tm, lane, n, why, to string) string {
 	return strings.Join([]string{tm, "box", "-", lane, "막힘", "-", msg, "-", to, "-", "-", "-"}, "\t")
 }
 
-// relandTick: rebase 충돌 반송만 다시 맞춤 줄로(같은 프로젝트·주인·높음·감사 끔), 검증 실패·since 앞·원격에 없는 반송은 안 넣음,
-// 같은 바탕 레인은 reland_max번까지 그 뒤 막힘, 같은 반송은 두 번 넣지 않음
-func TestRelandTick(t *testing.T) {
-	setData(t)
-	git := func(dir string, a ...string) {
-		t.Helper()
-		c := exec.Command("git", a...)
-		c.Dir = dir
-		if o, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, o)
+// rlPush: 기본 가지에 없는 반송 커밋 하나를 refs/merge-failed/<n>에(bnRepo 위 — 작업 클론은 origin/main으로 되돌린다)
+func rlPush(t *testing.T, w string, git func(string, ...string), n string) {
+	t.Helper()
+	if err := os.WriteFile(w+"/"+n+".txt", []byte(n+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(w, "add", "--", n+".txt")
+	git(w, "commit", "-q", "-m", n+": 일")
+	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/"+n)
+	git(w, "reset", "-q", "--hard", "origin/main")
+}
+
+// rlUp: 반송됨 대기 줄을 다시 띄운 것처럼(같은 줄 ID로 떠 있음·새 주소)
+func rlUp(t *testing.T, lane, addr string) {
+	t.Helper()
+	r := qrow(lane)
+	if r == nil || qset(true, r.F(qRID), lane, "up", "here", addr, "-", "-", "") != 0 {
+		t.Fatalf("다시 띄운 줄로 못 바꿈: %v", r)
+	}
+}
+
+// noReland: 대기열에 -reland 줄이 없다(장면마다)
+func noReland(t *testing.T) {
+	t.Helper()
+	for _, r := range qRows() {
+		if relandSuf.MatchString(r.F(qName)) {
+			t.Fatalf("-reland 줄이 생김: %v", qRows())
 		}
 	}
-	for k, v := range map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t",
-		"GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
-		t.Setenv(k, v)
+}
+
+// 장면 4·6(원래 실행 없음 · 다시 반송): rebase 충돌 반송도 그 레인 줄을 같은 이름·같은 줄 ID의 반송됨 대기로(충돌 절 — 충돌 파일·좁은 확인·
+// --verdict 없이 다시 냄), 새 줄 0. 줄 없음·since 앞·원격에 없음·병합기 기계 아님은 띄우지 않는다. 다시 띄운 실행이 또 반송되면 같은 줄로
+// 횟수+1, reland_max(2)를 넘으면 주인 지휘에 막힘 한 번. 같은 반송은 두 번 다루지 않는다. 모든 장면에서 고치는 실행 0~1
+func TestRelandTick(t *testing.T) {
+	w, git := bnRepo(t)
+	for _, n := range []string{"100-l-a", "200-l-c", "300-l-a", "400-l-a", "500-l-b"} {
+		rlPush(t, w, git, n)
 	}
-	o, w := DATA+"/o.git", DATA+"/w"
-	git(DATA, "init", "-q", "--bare", "-b", "main", o)
-	git(DATA, "init", "-q", "-b", "main", w)
-	git(w, "commit", "-q", "--allow-empty", "-m", "base")
-	git(w, "remote", "add", "origin", o)
-	for _, n := range []string{"100-l-a", "300-l-a-reland", "400-l-a-reland2", "500-l-b"} {
-		git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/"+n)
-	}
-	// 가짜 hc-lane: report 인자를 한 줄로
-	os.WriteFile(DATA+"/hc-lane", []byte("#!/bin/sh\nprintf '%s|' \"$@\" >>"+DATA+"/reports\necho >>"+DATA+"/reports\n"), 0o755)
-	t.Setenv("PATH", DATA+":"+os.Getenv("PATH"))
-	confLines = lines("local here\nrepo app here " + w + "\nmerger app box\n")
-	LOCAL, MGM, dry, EVBAD, CONN = "here", " box", false, false, []string{"box"}
-	MQP, MQS, MQBAD = "", nil, ""
+	os.Remove(DATA + "/reland.tsv")
+	row := bnRow(t, "l-a")
 	conflict := "착지 실패(종료 3, 충돌 a.go b.go)"
 	EV = []string{rlEv("2026-11-22T00:00:00Z", "l-a", "100-l-a", conflict, "t9")}
 	relandTick() // 첫 바퀴: 기록 파일만 만든다(그 앞 반송은 안 봄)
-	if q := qRows(); len(q) != 0 || !isFile(DATA+"/reland.tsv") {
-		t.Fatalf("첫 바퀴는 기록 파일만, 넣지 않는다: %v", q)
+	if r := qrow("l-a"); r.F(qState) != "up" || !isFile(DATA+"/reland.tsv") {
+		t.Fatalf("첫 바퀴는 기록 파일만: %v", r)
 	}
 	os.WriteFile(DATA+"/reland.tsv", []byte("#since\t2026-11-22T00:00:00Z\n"), 0o644)
-	// 검증 실패 — 안 넣음 · 원격에 없음 — 기록만 · since 앞 — 안 봄 · 병합기 기계 아님 — 안 봄
+	// 줄 없음(대기열 밖·검증 실패) · 원격에 없음 · since 앞 · 병합기 기계 아님
 	EV = append(EV,
 		rlEv("2026-11-22T00:01:00Z", "l-c", "200-l-c", "착지 실패(종료 1)", "t9"),
 		rlEv("2026-11-22T00:02:00Z", "l-d", "250-l-d", conflict, "t9"),
 		rlEv("2026-11-21T23:00:00Z", "l-b", "500-l-b", conflict, "t9"),
 		strings.Replace(rlEv("2026-11-22T00:03:00Z", "l-e", "260-l-e", conflict, "-"), "\tbox\t", "\tother\t", 1),
 	)
+	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	r := qrow("l-a-reland")
-	if r == nil || r.F(qProj) != "app" || r.F(qState) != "wait" || r.F(qOwner) != "t9" || r.F(qPrio) != "high" || r.F(qAudit) != "no-audit" {
-		t.Fatalf("다시 맞춤 줄: %v", r)
+	r := qrow("l-a")
+	if r == nil || r.F(qState) != "wait" || rowMode(r) != mBounced || r.F(qRID) != row.F(qRID) || r.F(qAudit) != "auto" || len(qRows()) != 1 {
+		t.Fatalf("충돌 반송 → 같은 줄 반송됨 대기, 새 줄 없음: %v", qRows())
 	}
-	if len(qRows()) != 1 {
-		t.Fatalf("다른 반송은 넣지 않는다: %v", qRows())
-	}
-	b, _ := readFile(r.F(qBrief))
-	for _, s := range []string{"git fetch origin refs/merge-failed/100-l-a ", "충돌 파일(병합기가 3자 합침으로 본 것): a.go b.go", "/s/merger-logs/l-a.log", "머리 l-a:", "rebase --abort 금지"} {
-		if !strings.Contains(b, s) {
-			t.Errorf("지시문에 %q 없음:\n%s", s, b)
+	noReland(t)
+	sec := bounceSec("l-a")
+	for _, s := range []string{"git fetch origin refs/merge-failed/100-l-a ", "### 충돌 파일(병합기가 3자 합침으로 본 것)\na.go b.go", "/s/merger-logs/l-a.log",
+		"머리 l-a:", "--abort 금지", "푼 파일 둘레의 빌드·시험만", "--verdict 없이", "이 반송을 고치는 실행은 이것 하나"} {
+		if !strings.Contains(sec, s) {
+			t.Errorf("반송 절에 %q 없음:\n%s", s, sec)
 		}
 	}
+	if strings.Contains(sec, "### 실패 줄") {
+		t.Errorf("충돌 반송 절에 실패 줄 묶음:\n%s", sec)
+	}
 	rep, _ := readFile(DATA + "/reports")
-	if !strings.Contains(rep, "report|중간|-|자동 다시 맞춤 넣음 l-a-reland — l-a") || !strings.Contains(rep, "--to|t9|--key|hf:reland:100-l-a|") {
-		t.Fatalf("주인 알림: %q", rep)
+	if !strings.Contains(rep, "report|중간|-|반송 다시 띄움 l-a — ") || !strings.Contains(rep, "--to|t9|--key|hf:reland:100-l-a|") || strings.Count(rep, "\n") != 1 {
+		t.Fatalf("주인 알림 한 번: %q", rep)
 	}
+	if k := fixers(t, "100-l-a", "l-a"); k != 1 {
+		t.Fatalf("고치는 실행 %d개", k)
+	}
+	MQP, MQS, MQBAD = "", nil, ""
 	relandTick() // 같은 반송을 다시 보지 않는다
-	if rep, _ = readFile(DATA + "/reports"); len(qRows()) != 1 || strings.Count(rep, "\n") != 1 {
-		t.Fatalf("두 번 넣음: %v", qRows())
+	if rep2, _ := readFile(DATA + "/reports"); rep2 != rep || len(qRows()) != 1 {
+		t.Fatalf("두 번 다룸: %q %v", rep2, qRows())
 	}
-	// 다시 맞춤이 또 반송 → 둘째(-reland2), 그것도 반송 → 상한(2) 넘어 막힘
-	os.WriteFile(Q, nil, 0o644)
-	EV = append(EV, rlEv("2026-11-22T01:00:00Z", "l-a-reland", "300-l-a-reland", conflict, "t9"))
+	// 다시 띄운 실행이 또 반송 → 같은 줄로 둘째, 그것도 반송 → 상한(2) 넘어 막힘(줄은 떠 있는 그대로)
+	rlUp(t, "l-a", "here/t6")
+	EV = append(EV, rlEv("2026-11-22T01:00:00Z", "l-a", "300-l-a", conflict, "t9"))
+	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	if qrow("l-a-reland2") == nil {
-		t.Fatalf("둘째 다시 맞춤: %v", qRows())
+	if r := qrow("l-a"); r.F(qState) != "wait" || !strings.Contains(bounceSec("l-a"), "refs/merge-failed/300-l-a ") || fixers(t, "300-l-a", "l-a") != 1 {
+		t.Fatalf("다시 반송 → 같은 줄 반송됨 대기: %v", r)
 	}
-	EV = append(EV, rlEv("2026-11-22T02:00:00Z", "l-a-reland2", "400-l-a-reland2", conflict, "t9"))
+	rlUp(t, "l-a", "here/t7")
+	EV = append(EV, rlEv("2026-11-22T02:00:00Z", "l-a", "400-l-a", conflict, "t9"))
+	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
 	rep, _ = readFile(DATA + "/reports")
-	if len(qRows()) != 1 || !strings.Contains(rep, "report|막힘|-|l-a-reland2 병합기 rebase 충돌로 또 반송 — 자동 다시 맞춤 2번 넘음") {
-		t.Fatalf("상한 막힘: %v %q", qRows(), rep)
+	if r := qrow("l-a"); r.F(qState) != "up" || len(qRows()) != 1 || !strings.Contains(rep, "report|막힘|-|l-a 병합기 rebase 충돌로 또 반송 — 자동 다시 맞춤 2번 넘음") {
+		t.Fatalf("상한 막힘(줄 그대로): %v %q", qRows(), rep)
 	}
+	noReland(t)
 	rl, _ := readFile(DATA + "/reland.tsv")
-	for _, s := range []string{"250-l-d\tl-d\tl-d\t없음", "100-l-a\tl-a\tl-a\t넣음\tl-a-reland", "400-l-a-reland2\tl-a-reland2\tl-a\t상한"} {
+	for _, s := range []string{"250-l-d\tl-d\tl-d\t없음", "200-l-c\tl-c\tl-c\t줄 없음", "100-l-a\tl-a\tl-a\t다시 띄움\tl-a\t", "300-l-a\tl-a\tl-a\t다시 띄움\tl-a\t", "400-l-a\tl-a\tl-a\t상한"} {
 		if !strings.Contains(rl, s) {
 			t.Errorf("기록에 %q 없음:\n%s", s, rl)
 		}
 	}
-	// 끔(reland_max 0) — 원격에 실제 있는 새 반송이어도 대기열·처리 장부·주인 알림이 모두 그대로(R-31: 원격에 없는 반송은 켜져 있어도 줄이 안 늘어 끄기를 못 가렸다)
+	// 끔(reland_max 0) — 원격에 실제 있는 새 반송이어도 대기열·처리 장부·주인 알림이 모두 그대로(R-31)
 	confLines = append(confLines, "reland_max 0")
-	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/600-l-f")
+	rlPush(t, w, git, "600-l-f")
+	bnRow(t, "l-f")
 	EV = append(EV, rlEv("2026-11-22T03:00:00Z", "l-f", "600-l-f", conflict, "t9"))
 	snap := func() string {
 		q, _ := readFile(Q)
@@ -156,9 +169,8 @@ func rlFakeGit(t *testing.T) {
 // R-15: 원격 참조 조회는 「<40/64자 16진>\trefs/merge-failed/<n>」 줄만 있을 때 있음, --exit-code 종료 2·빈 출력일 때만 없음,
 // 나머지(한 낱말·빈 출력+0·실패·꼴 틀린 줄)는 모름 — 모름이면 장부·대기열을 안 바꾸고 다음 바퀴에 다시 본다
 func TestRelandFindStrict(t *testing.T) {
-	w, git := rlRepo(t)
-	CONN = []string{"box"}
-	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/100-l-a")
+	w, git := bnRepo(t)
+	rlPush(t, w, git, "100-l-a")
 	rlFakeGit(t)
 	for _, c := range []struct{ mode, n, want string }{
 		{"part", "100-l-a", "모름"}, {"empty0", "100-l-a", "모름"}, {"fail", "100-l-a", "모름"}, {"trail", "100-l-a", "모름"},
@@ -173,26 +185,28 @@ func TestRelandFindStrict(t *testing.T) {
 	if l, _ := readFile(DATA + "/lsr.log"); !strings.Contains(l, "ls-remote --exit-code origin refs/merge-failed/") {
 		t.Errorf("--exit-code로 묻지 않음: %q", l)
 	}
-	// 빈 출력+0 뒤 다음 바퀴에 정상 응답 — 첫 바퀴는 아무것도 안 적고, 둘째 바퀴에 넣는다
+	// 빈 출력+0 뒤 다음 바퀴에 정상 응답 — 첫 바퀴는 아무것도 안 적고, 둘째 바퀴에 같은 이름 다시 띄움
+	bnRow(t, "l-a")
 	EV = []string{rlEv("2026-11-22T00:01:00Z", "l-a", "100-l-a", "착지 실패(종료 3, 충돌 a.go)", "t9")}
 	os.WriteFile(DATA+"/lsmode", []byte("empty0"), 0o644)
 	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	if rl, _ := readFile(DATA + "/reland.tsv"); strings.Contains(rl, "100-l-a") || len(qRows()) != 0 {
+	if rl, _ := readFile(DATA + "/reland.tsv"); strings.Contains(rl, "100-l-a") || qrow("l-a").F(qState) != "up" {
 		t.Fatalf("모름인데 적음: %q %v", rl, qRows())
 	}
 	os.WriteFile(DATA+"/lsmode", []byte("real"), 0o644)
 	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	if qrow("l-a-reland") == nil {
-		t.Fatalf("복구 뒤 넣지 않음: %v", qRows())
+	if r := qrow("l-a"); r.F(qState) != "wait" || rowMode(r) != mBounced {
+		t.Fatalf("복구 뒤 다시 띄우지 않음: %v", qRows())
 	}
+	noReland(t)
 }
 
 // R-17: 기능을 켠 첫 정상 바퀴(사건 0개여도)에 #since를 적고, 그 뒤 도착한 반송은 처리한다.
 // 사건을 못 읽은 바퀴·병합기 기계가 연결 안 된 바퀴는 기준을 적지 않는다(그 사이 반송을 앞 이력으로 버리지 않게)
 func TestRelandSinceFirst(t *testing.T) {
-	w, git := rlRepo(t)
+	w, git := bnRepo(t)
 	os.Remove(DATA + "/reland.tsv")
 	EV, CONN = nil, nil // box 연결 안 됨 — 그 기계의 사건을 못 봤다
 	relandTick()
@@ -210,41 +224,43 @@ func TestRelandSinceFirst(t *testing.T) {
 	if !strings.HasPrefix(rl, "#since\t") {
 		t.Fatalf("첫 정상 바퀴에 기준 없음: %q", rl)
 	}
-	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/100-l-a")
+	rlPush(t, w, git, "100-l-a")
+	bnRow(t, "l-a")
 	EV = []string{rlEv(strings.TrimPrefix(lines(rl)[0], "#since\t"), "l-a", "100-l-a", "착지 실패(종료 3, 충돌 a.go)", "t9")}
 	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	if qrow("l-a-reland") == nil {
+	if r := qrow("l-a"); r.F(qState) != "wait" || rowMode(r) != mBounced {
 		t.Fatalf("켠 뒤 도착한 반송을 처리하지 않음: %v", qRows())
 	}
 }
 
-// R-18: 31자 원래 이름의 사슬 — 앞 등록 이름의 바탕을 장부에서 찾아 사슬 전체에 reland_max(2)를 건다(잘린 이름에서 새 바탕을 만들지 않는다)
+// 장면 9 · R-18(옛 판과 섞임): 옛 판이 넣은 31자 바탕의 -reland 줄이 또 반송되면 그 줄 이름 그대로 반송됨 대기(새 -reland2 없음), 바탕은
+// 장부의 바탕을 잇고(잘린 이름에서 새 바탕을 만들지 않는다) 옛 넣음도 횟수에 든다 — 둘째 반송에서 상한(2)
 func TestRelandLongChain(t *testing.T) {
-	w, git := rlRepo(t)
-	CONN = []string{"box"}
+	w, git := bnRepo(t)
 	long := "abcdefghij-abcdefghij-abcdefghi" // 31자
+	old := "abcdefghij-abcdefghij-abc-reland"
 	conflict := "착지 실패(종료 3, 충돌 a.go)"
-	EV = nil
-	lane := long
-	for i := 1; i <= 4; i++ {
-		n := strconv.Itoa(i) + "00-x" + strconv.Itoa(i)
-		git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/"+n)
-		EV = append(EV, rlEv("2026-11-22T0"+strconv.Itoa(i)+":00:00Z", lane, n, conflict, "t9"))
-		os.WriteFile(Q, nil, 0o644)
+	appendLine(DATA+"/reland.tsv", "100-x1\t"+long+"\t"+long+"\t넣음\t"+old+"\t2026-11-22T00:30:00Z\tt9\t자동 다시 맞춤 넣음\t-")
+	appendLine(DATA+"/reland.tsv", "100-x1\t"+long+"\t"+long+"\t알림\t넣음\t2026-11-22T00:30:00Z")
+	bnRow(t, old)
+	for i, n := range []string{"200-x2", "300-x3"} {
+		rlPush(t, w, git, n)
+		EV = append(EV, rlEv("2026-11-22T0"+string(rune('1'+i))+":00:00Z", old, n, conflict, "t9"))
 		MQP, MQS, MQBAD = "", nil, ""
 		relandTick()
-		if q := qRows(); len(q) == 1 {
-			lane = q[0].F(qName)
+		if len(qRows()) != 1 {
+			t.Fatalf("줄을 더하지 않는다: %v", qRows())
+		}
+		if i == 0 {
+			if r := qrow(old); r.F(qState) != "wait" || rowMode(r) != mBounced {
+				t.Fatalf("옛 -reland 줄은 그 이름으로 반송됨 대기: %v", r)
+			}
+			rlUp(t, old, "here/t6")
 		}
 	}
 	rl, _ := readFile(DATA + "/reland.tsv")
-	if c := strings.Count(rl, "\t넣음\tabcdefghij"); c != 2 { // 결과 칸이 넣음인 줄(알림 줄은 「알림\t넣음\t<시각>」)
-		t.Fatalf("자동 등록 %d번, 바람 2:\n%s", c, rl)
-	}
-	for _, s := range []string{"100-x1\t" + long + "\t" + long + "\t넣음\tabcdefghij-abcdefghij-abc-reland\t",
-		"200-x2\tabcdefghij-abcdefghij-abc-reland\t" + long + "\t넣음\tabcdefghij-abcdefghij-ab-reland2\t",
-		"300-x3\tabcdefghij-abcdefghij-ab-reland2\t" + long + "\t상한"} {
+	for _, s := range []string{"200-x2\t" + old + "\t" + long + "\t다시 띄움\t" + old + "\t", "300-x3\t" + old + "\t" + long + "\t상한"} {
 		if !strings.Contains(rl, s) {
 			t.Errorf("기록에 %q 없음:\n%s", s, rl)
 		}
@@ -253,15 +269,15 @@ func TestRelandLongChain(t *testing.T) {
 
 // R-19: 등록과 알림을 따로 적는다 — 알림이 실패하면(종료 3) 다음 바퀴에 같은 키로 다시, 된 뒤에는 다시 안 보낸다
 func TestRelandNotifyRetry(t *testing.T) {
-	w, git := rlRepo(t)
-	CONN = []string{"box"}
+	w, git := bnRepo(t)
 	os.WriteFile(DATA+"/hc-lane", []byte("#!/bin/sh\nprintf '%s|' \"$@\" >>"+DATA+"/reports\necho >>"+DATA+"/reports\n"+
 		"[ ! -e "+DATA+"/report-fail ] || exit 3\n"), 0o755)
-	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/100-l-a")
+	rlPush(t, w, git, "100-l-a")
+	bnRow(t, "l-a")
 	EV = []string{rlEv("2026-11-22T00:01:00Z", "l-a", "100-l-a", "착지 실패(종료 3, 충돌 a.go)", "t9")}
 	os.WriteFile(DATA+"/report-fail", nil, 0o644)
 	relandTick()
-	if qrow("l-a-reland") == nil {
+	if r := qrow("l-a"); r.F(qState) != "wait" {
 		t.Fatalf("등록 안 됨: %v", qRows())
 	}
 	os.Remove(DATA + "/report-fail")

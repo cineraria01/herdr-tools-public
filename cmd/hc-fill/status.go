@@ -478,7 +478,9 @@ func statusCmd(args []string) {
 			if in.Land, end = stEnd(r, in.Pos, x.marks); in.Land != "" {
 				done = true
 			} else {
-				in.Bnc, end, done = stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live)
+				in.Bnc, end, done = stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live, stSee{Marks: x.marks, Alive: func(a, n string) string {
+					return stLive(terms, termsOK, conn, connKnown, a, n)
+				}})
 				in.BncEnd = done
 			}
 			in.Rev = rvNote(rvl, r, in.Live)

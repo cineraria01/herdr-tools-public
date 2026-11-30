@@ -110,7 +110,7 @@ func stateThresholds() opsstate.Thresholds {
 // stateUpLane: 떠 있는(up) 대기열 줄 하나 → 상태 한 장의 레인(stateCollectF의 한 단계). x는 last.tsv 줄(없으면 nil), live는 stLive,
 // ma·maOK는 그 프로젝트 병합기 살아 있음 기록(바퀴가 읽은 큐 — 차례), bat은 도는 묶음 덧말(mqBatch, 아니면 빈 값), led는 다시 맞춤 장부
 // (반송 뒤 끝남 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다. 그 글은 끝남이 아니다)
-func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led []Row, now time.Time) opsstate.Lane {
+func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led []Row, see stSee, now time.Time) opsstate.Lane {
 	name := r.F(qName)
 	pos, known := maPos(ma, maOK, name)
 	if !known {
@@ -129,7 +129,7 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	if ma.St == "alive" && (pos > 0 || bat != "") {
 		wait = &opsstate.WaitOn{Kind: opsstate.WaitMerge}
 	}
-	in.Bnc, _, in.BncEnd = stBounce(r, pos, led, nil, x, live)
+	in.Bnc, _, in.BncEnd = stBounce(r, pos, led, nil, x, live, see)
 	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: live != "", Wait: wait}
 	if pr, u := prOf(name); pr != "" { // PR 거울(pr.go)
 		ln.PR = strings.TrimSpace(pr + " " + u)
@@ -256,7 +256,9 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		if _, ok := bats[p]; !ok {
 			bats[p] = mqBatch(ma, now)
 		}
-		ln := stateUpLane(r, last[name], live, ma, maOK, bats[p][name], rld, now)
+		ln := stateUpLane(r, last[name], live, ma, maOK, bats[p][name], rld, stSee{Alive: func(a, n string) string { // 옛 -reland 줄의 실행(stBounce)
+			return stLive(terms, termsOK, conn, connKnown, a, n)
+		}}, now)
 		s.Lanes = append(s.Lanes, ln)
 		predQueued(f.Pred, ln, r.F(qProj), true)
 		if strings.HasPrefix(ln.Stage, "막힘") { // 막힘 뒤 움직임(advise.go adviseMoving) — 막힘 레인만 한 번 읽는다

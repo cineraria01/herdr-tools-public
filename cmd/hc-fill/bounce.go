@@ -2,11 +2,12 @@ package main
 
 // 반송 다시 띄우기(2026-11-26 ht-bounce-relaunch — 한 프로젝트의 레인 둘이 병합기 검증 실패로 반송됐는데 레인 터미널은
 // 이미 끝나 있었고, 대기열 줄은 「감사 통과 — 대기열이 제출함」으로 남아 지휘가 「-r2」 레인을 손으로 넣어 cherry-pick했다).
-// 자동 다시 맞춤(reland.go)의 같은 바퀴·장부·횟수·원래 레인에 보냄 길을 넓힌다: rebase 충돌(종료 3)은 지금처럼 <레인>-reland 줄,
-// 그 밖의 반송(검증 실패 등 — 「병합기: 착지 실패(종료 …」, refs/merge-failed/<n> 로 옮김)은 그 레인의 대기열 줄을 같은 이름·같은 줄 ID로
-// 「반송됨」 대기(14칸 bounced)로 되돌리고, 다음 띄우기가 run 지시문 끝에 반송 절(bounceSec — 반송 커밋으로 옮기기·병합기 로그의 실패 줄·
-// 지휘 메모 coord-notes)을 붙인다. 줄이 없으면(지휘가 rm) 안 띄움, 반송 커밋이 이미 기본 가지에 있으면(git cherry — 다른 이름으로
-// cherry-pick해 들어간 것도) 안 띄움, 상한(reland_max)이면 주인 지휘에 막힘.
+// 자동 다시 맞춤(reland.go)의 같은 바퀴·장부·횟수·원래 실행에 맡김 길과 한 길이다: 원래 실행이 없으면 반송(rebase 충돌이든 검증 실패 등
+// 그 밖이든 — 「병합기: 착지 실패(종료 …」, refs/merge-failed/<n> 로 옮김)은 그 레인의 대기열 줄을 같은 이름·같은 줄 ID로 「반송됨」 대기
+// (14칸 bounced)로 되돌리고, 다음 띄우기가 run 지시문 끝에 반송 절(bounceSec — 반송 커밋으로 옮기기·충돌 파일이나 병합기 로그의 실패 줄·
+// 지휘 메모 coord-notes)을 붙인다(ht-bounce-one-owner C, 2026-11-30 — 충돌은 <레인>-reland 새 줄이던 것을 이 길에 합쳤다). 줄이 없으면
+// (대기열 밖 레인·지휘가 rm) 안 띄움, 반송 커밋이 이미 기본 가지에 있으면(git cherry — 다른 이름으로 cherry-pick해 들어간 것도) 안 띄움,
+// 상한(reland_max)이면 주인 지휘에 막힘.
 // ponytail: 반송 커밋의 시작은 hc-lane --resume(주차 가지 전용, 반송 가지는 R-15로 거절) 대신 절의 fetch·reset --keep — 다시 맞춤 지시문과 같은 길
 
 import (
@@ -16,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"herdr-tools/internal/journal"
 	"herdr-tools/internal/tri"
 )
 
@@ -88,15 +88,17 @@ func bounceInMain(p, n string) tri.State {
 	return tri.Yes
 }
 
-// bounceGate: 충돌 아닌 반송을 다시 띄울 수 있나 — 그 레인의 떠 있는(up) 대기열 줄이 있고 반송 커밋이 아직 기본 가지에 없다.
-// 거짓이면 장부에 적었거나(줄 없음·이미 main·줄 바뀜) 다음 바퀴에(모름). 이미 이 반송으로 반송됨으로 돌린 줄(적기 전에 끊긴 바퀴)은
-// 기록만 잇고, 다른 반송으로 반송됨인 줄(아직 안 뜸)은 이 반송으로 절을 다시 쓴다
+// bounceGate: 반송의 주인을 정할 수 있나 — 그 레인의 떠 있는(up) 대기열 줄이 있고 반송 커밋이 아직 기본 가지에 없다.
+// 거짓이면 장부에 적었거나(줄 없음·이미 main·줄 바뀜) 다음 바퀴에(모름). 줄이 없으면 대기열 밖에서 띄운 레인이거나 지휘가 rm한 줄이다 —
+// 어느 쪽이든 hc-fill은 맡기지도 띄우지도 않는다(병합기 반송 글대로 주인 지휘가 정한다. 11-27 rm --force 직후의 반송에 -reland가 들어가 지휘가
+// 닫은 레인이 되살아났다). 이미 이 반송으로 반송됨으로 돌린 줄(적기 전에 끊긴 바퀴)은 기록만 잇고, 다른 반송으로 반송됨인 줄(아직 안 뜸)은
+// 이 반송으로 절을 다시 쓴다
 func bounceGate(n, lane, p string, rec func(string, string), recTell func(string, string, string)) bool {
 	r := qrow(lane)
 	bounced := r != nil && r.F(qState) == "wait" && rowMode(r) == mBounced
 	switch {
 	case r == nil || r.F(qProj) != p:
-		say("반송 다시 띄움 안 함 %s: 대기열에 그 레인 줄이 없다(지휘가 뺌 — refs/merge-failed/%s)", lane, n)
+		say("반송 다시 맞춤 안 함 %s: 대기열에 그 레인 줄이 없다(대기열 밖 레인·지휘가 뺌 — 주인 지휘가 정한다, refs/merge-failed/%s)", lane, n)
 		rec("줄 없음", "-")
 		return false
 	case bounced && strings.Contains(bounceSec(lane), "refs/merge-failed/"+n+" "):
@@ -120,54 +122,23 @@ func bounceGate(n, lane, p string, rec func(string, string), recTell func(string
 	}
 }
 
-// relandGone <레인> <프로젝트> <큐 이름> <대기열 줄>: rebase 충돌 반송의 레인을 지휘가 뺐나(hc-fill rm — 대기열에 그 프로젝트의 그 이름 줄이
-// 없고 일지에 rm 됨 기록, ht-fill-smalls-1128 — 11-27 rm --force 직후의 반송에 -reland가 들어가 지휘가 닫은 레인이 되살아났다).
-// 지웠으면 한 줄·「줄 없음」을 적고 참, 일지를 못 읽으면(모름) 적지 않고 참(다음 바퀴에). 대기열 밖에서 띄운 레인(줄도 rm 기록도 없음)은 거짓 — 지금처럼
-// shortcut: rm 기록은 시각을 가리지 않는다 — 지운 이름을 대기열 밖 레인이 다시 쓰면 그 반송도 안 맞춘다, 겪으면 rm 시각을 제출 시각과 견준다
-func relandGone(lane, p, n string, rows []Row, rec func(string, string)) bool {
-	for _, r := range rows {
-		if r.F(qName) == lane && r.F(qProj) == p {
-			return false
-		}
-	}
-	es, _, err := journal.Read(journal.Filter{Action: "rm", Target: lane})
-	if err != nil {
-		say("다시 맞춤 보류 %s: 대기열에서 지워진 레인인지 모름(일지를 못 읽음: %v) — 다음 바퀴에", lane, err)
-		return true
-	}
-	for _, e := range es {
-		if e.Tool == "hc-fill" && e.Result == "됨" {
-			say("반송 다시 띄움 안 함 %s: 대기열에서 지워진 레인(refs/merge-failed/%s)", lane, n)
-			rec("줄 없음", "-")
-			return true
-		}
-	}
-	return false
-}
-
 func bounceMsg(lane, n string) string {
-	return fmt.Sprintf("반송 다시 띄움 %s — 병합기가 제출을 돌려보냄(refs/merge-failed/%s), 같은 이름으로 그 실패만 고치러 다시 띄운다", lane, n)
+	return fmt.Sprintf("반송 다시 띄움 %s — 병합기가 제출을 돌려보냄(refs/merge-failed/%s), 같은 이름으로 그것만 고치러 다시 띄운다(이 반송을 고치는 실행은 그것 하나)", lane, n)
 }
 
 // bounceRelaunch: 그 줄을 반송됨 대기로 — 절 파일을 먼저 쓰고(끊겨도 다음 바퀴 bounceGate가 잇는다) 줄을 바꾼 뒤 장부·알림.
-// live가 거짓(원래 레인에 보낸 뒤 기다림이 지남)인데 원래 레인이 아직 살아 있으면 띄우지 않고 지휘에 넘긴다(같은 이름·작업 트리가 겹친다)
-func bounceRelaunch(n, lane, base, why string, r Row, live bool, rec func(string, string), recTell func(string, string, string)) {
-	owner := dash(r.F(evTo))
+// 같은 이름 옛 실행이 아직 있으면(맡긴 뒤 쉼) 띄우기의 takeover가 그 실행을 받는다 — 여기서는 보지 않는다. files: 충돌 파일(충돌 아닌 반송은 빈 값)
+func bounceRelaunch(n, lane, base, why, files, rule string, r Row, recTell func(string, string, string)) {
 	q := qrow(lane)
-	p := q.F(qProj)
-	if !live {
-		if a, st := relandLive(lane, p, n); st == "살아 있음" {
-			if aesc(lane, owner, fmt.Sprintf("%s 반송 뒤 원래 레인(%s)에 보냈는데 %d분 안에 다시 내지 않았다 — 지휘 판단 (refs/merge-failed/%s)", lane, a, relandWait(), n), "hf:reland:"+n) == 0 {
-				rec("넘김", a)
-			}
-			return
-		}
-	}
 	lg := "모름(사건 글이 잘림)"
 	if m := relandLog.FindStringSubmatch(r.F(evMsg)); m != nil {
 		lg = m[1]
 	}
-	sec := bounceSecText(lane, n, r.F(evMach), why, lg, r.F(evMsg), bounceFails(r.F(evMach), lg), bounceNotes(q.F(qMach), lane))
+	s := bnSec{Lane: lane, N: n, Mach: r.F(evMach), Why: why, Log: lg, Ev: r.F(evMsg), Files: files, Rule: rule, Notes: bounceNotes(q.F(qMach), lane)}
+	if files == "" {
+		s.Fails = bounceFails(r.F(evMach), lg)
+	}
+	sec := bounceSecText(s)
 	if err := os.MkdirAll(DATA+"/bounce", 0o755); err != nil {
 		say("반송 다시 띄움 보류 %s: %v", lane, err)
 		return
@@ -207,30 +178,50 @@ func bounceNotes(m, lane string) string {
 	return strings.TrimSpace(o)
 }
 
-// bounceSecText: 반송 절 — 끝 줄바꿈 하나
-func bounceSecText(lane, n, mach, why, lg, ev, fails, notes string) string {
+// bnSec: 반송 절의 재료 — Files가 있으면 rebase 충돌 반송(실패 줄 대신 충돌 파일), Rule은 저장소 문서 규칙(relandDocsRule)
+type bnSec struct {
+	Lane, N, Mach, Why, Log, Ev string
+	Files, Fails, Notes, Rule   string
+}
+
+// bounceSecText: 반송 절 — 끝 줄바꿈 하나. 충돌·충돌 아님은 3·4번 줄과 끝 묶음만 다르다(ht-bounce-one-owner C — 옛 -reland 지시문의
+// 좁은 확인·감사 없이 다시 냄을 충돌 절로 옮겼다: 같은 커밋이 이미 감사를 거쳤고, rebase하면 승인 커밋이 바뀐다)
+func bounceSecText(s bnSec) string {
 	switch {
-	case fails == "" && wdEvRe.MatchString(ev):
-		fails = "(병합기 로그 없음 — 지휘가 거뒀다. 위 사건 글의 까닭을 고친다)"
-	case fails == "":
-		fails = "(로그를 못 읽음 — 위 로그 경로를 hc file read --on " + mach + " 로 본다)"
+	case s.Files != "":
+	case s.Fails == "" && wdEvRe.MatchString(s.Ev):
+		s.Fails = "(병합기 로그 없음 — 지휘가 거뒀다. 위 사건 글의 까닭을 고친다)"
+	case s.Fails == "":
+		s.Fails = "(로그를 못 읽음 — 위 로그 경로를 hc file read --on " + s.Mach + " 로 본다)"
 	}
-	if notes == "" {
-		notes = "(없음)"
+	if s.Notes == "" {
+		s.Notes = "(없음)"
 	}
-	return fmt.Sprintf(`## 반송 — 병합기가 이 레인의 제출을 돌려보냈다 (hc-fill, %[8]s)
-위 본 작업은 끝나 감사를 거쳐 제출됐는데, 병합기(기계 %[3]s)가 %[4]s로 refs/merge-failed/%[2]s 에 돌려보냈다. hc-fill이 같은 이름으로 다시 띄웠다 — 그 실패만 고쳐 다시 낸다.
+	steps := fmt.Sprintf(`3. 아래 실패 줄의 원인을 고쳐 커밋한다(제목 머리 %[1]s:). 실패가 이 레인 탓이 아니면(기준 쪽 시험·병합기 환경) 고치지 말고 hc-lane report 막힘 - "<까닭>" 을 부르고 멈춘다.
+4. 고친 둘레의 빌드·시험과 저장소 검증 뒤, 위 감사·착지 절차대로 다시 낸다(hc-lane report 완료 → 감사 판정 → land). 다시 주차하지 않는다.
+### 실패 줄(병합기 로그)
+%[2]s
+`, s.Lane, s.Fails)
+	if s.Files != "" {
+		steps = fmt.Sprintf(`3. 커밋 제목은 원래 그대로 둔다(머리 %[1]s: — 이 이름을 --after로 기다리는 레인이 풀리게). 충돌을 푼 파일 둘레의 빌드·시험만 돌린다(그 파일이 든 묶음·꾸러미의 빌드와 그 파일을 다루는 시험) — 전체 검증은 병합기가 착지 때 돈다. 충돌을 풀며 기능 코드의 뜻(동작)을 바꿔야 했으면 착지하지 말고 hc-lane report 막힘 - "<까닭>" 을 부르고 멈춘다.
+4. 이 절이 위 감사·착지 절보다 앞선다: 충돌만 풀었으면 감사를 다시 받지 않고 hc-lane land main(--verdict 없이 — rebase로 승인 커밋이 바뀌었다)으로 다시 낸 뒤 정리 절차대로. 다시 주차하지 않는다.
+### 충돌 파일(병합기가 3자 합침으로 본 것)
+%[2]s
+`, s.Lane, s.Files)
+	}
+	rule := ""
+	if s.Rule != "" {
+		rule = "### 이 저장소의 문서 규칙\n" + s.Rule + "\n"
+	}
+	return fmt.Sprintf(`## 반송 — 병합기가 이 레인의 제출을 돌려보냈다 (hc-fill, %[7]s)
+위 본 작업은 끝나 제출됐는데, 병합기(기계 %[3]s)가 %[4]s로 refs/merge-failed/%[2]s 에 돌려보냈다. hc-fill이 같은 이름으로 다시 띄웠다(이 반송을 고치는 실행은 이것 하나) — 그것만 고쳐 다시 낸다.
 - 병합기 로그: %[5]s (기계 %[3]s의 경로 — 이 기계가 아니면 hc file read --on %[3]s <경로>)
 - 병합기 사건: %[6]s
 1. 이 작업 트리를 반송된 제출로 옮긴다: git fetch origin refs/merge-failed/%[2]s 뒤 git reset --keep FETCH_HEAD
-2. git rebase origin/main — 충돌은 양쪽 내용을 살려 풀고 고친 파일을 경로로 git add 한 뒤 git rebase --continue. stash·rebase --skip·--abort 금지.
-3. 아래 실패 줄의 원인을 고쳐 커밋한다(제목 머리 %[1]s:). 실패가 이 레인 탓이 아니면(기준 쪽 시험·병합기 환경) 고치지 말고 hc-lane report 막힘 - "<까닭>" 을 부르고 멈춘다.
-4. 고친 둘레의 빌드·시험과 저장소 검증 뒤, 위 감사·착지 절차대로 다시 낸다(hc-lane report 완료 → 감사 판정 → land). 다시 주차하지 않는다.
-### 실패 줄(병합기 로그)
-%[7]s
-### 지휘 메모(coord-notes)
+2. 병합기 사건에 「다시 맞추기: git rebase --onto …」가 있으면 그 줄대로(쌓인 제출 — 자기 커밋만 옮긴다), 없으면 git rebase origin/main — 충돌은 양쪽 내용을 살려 풀고 고친 파일을 경로로 git add 한 뒤 git rebase --continue. stash·rebase --skip·--abort 금지.
+%[8]s### 지휘 메모(coord-notes)
 %[9]s
-`, lane, n, mach, why, lg, ev, fails, time.Now().Format("2006-01-02 15:04"), notes)
+%[10]s`, s.Lane, s.N, s.Mach, s.Why, s.Log, s.Ev, time.Now().Format("2006-01-02 15:04"), steps, s.Notes, rule)
 }
 
 // ── 반송의 끝(ht-bounce-one-owner B, 2026-11-30 — 다른 이름(-reland)이 착지했는데 원래 줄의 쓰기 소유가 rm 뒤까지 24분 남아 뒤 레인 둘을 막았고,
@@ -252,6 +243,7 @@ type bnRec struct {
 	LastAt        string   // 마지막 결과 줄 시각(UTC)
 	Names         []string // 착지를 볼 이름: 레인 + 옛 판이 넣은 다시 맞춤 줄(넣음)
 	Relaunched    bool     // 이 반송으로 줄을 반송됨 대기로 돌림(다시 띄움) — 다시 쌓기(restack.go)가 돌린 반송됨 대기와 가른다
+	Sent          []string // 맡긴 실행 주소(보냄) — 시간이 넘어 다시 띄우면 띄우기가 그 실행을 받는다(bounceAssigned)
 }
 
 // over: 끝남(끝·이미 main)
@@ -280,8 +272,25 @@ func bnLedger(rows []Row) []bnRec {
 			out[i].Names = append(out[i].Names, r.F(rlArg))
 		}
 		out[i].Relaunched = out[i].Relaunched || r.F(rlWhat) == "다시 띄움"
+		if r.F(rlWhat) == "보냄" && !has(out[i].Sent, r.F(rlArg)) {
+			out[i].Sent = append(out[i].Sent, r.F(rlArg))
+		}
 	}
 	return out
+}
+
+// bounceAssigned <레인> <주소>: 그 주소 실행이 hc-fill이 맡겼다가 시간이 넘어 거둔 반송의 실행인가 — 그 레인의 마지막 반송이 다시 띄움이고 그
+// 반송을 그 주소에 맡겼었다(이 바퀴 장부 BNS). 띄우기의 takeover가 그 옛 실행을 마지막 보고(제출·막힘·중간 …)를 가리지 않고 닫는다(감사 atpb9hq
+// 중간 2 — 「제출」이 아니면 닫지 못해 반송됨 대기 줄이 알림 없이 멈췄다)
+func bounceAssigned(lane, addr string) bool {
+	var l bnRec
+	ok := false
+	for _, b := range BNS {
+		if b.Lane == lane && (!ok || b.Sec >= l.Sec) {
+			l, ok = b, true
+		}
+	}
+	return ok && l.What == "다시 띄움" && has(l.Sent, addr)
 }
 
 // bnLast <반송들> <레인> <초>: 그 레인의 그 초(줄 접수·실행 시작) 뒤 가장 늦은 반송(큐 이름 초) — 없으면 거짓

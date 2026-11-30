@@ -39,8 +39,9 @@ func stallDone(q Row, ev, sha string) (bool, bool) {
 // 맞춤이 이어받았다). (a) 착지: 레인 표식 refs/hc-landed/<레인>/<초>가 그 줄 접수(없으면 완료) 뒤이고 기본 브랜치에 듦 — 병합기는
 // 묶음이어도 구성원마다 refs/merge-done/<레인>과 이 표식을 한 원자 push로 둔다(result.go done) (b) 줄에 있음: 큐 refs/merge-queue/
 // *-<레인>이나 그 sha의 큐 항목(착지 중 표식 refs/herdr/landing은 큐 항목이 있을 때만 착지 중 — internal/landing) (c) 반송 뒤
-// 이어받음: refs/merge-failed/<이름>이 그 sha이고 reland.tsv에 그 이름의 「넣음」(다시 맞춤 레인)이나 「보냄」(원래 레인에 보내 다시
-// 내기를 기다림 — 안 내면 reland가 넣는다). 반송 큐 이름의 레인 칸은 다시 맞춤 레인이 아니라 가지 이름일 수 있어 sha로 맞춘다.
+// 이어받음: refs/merge-failed/<이름>이 그 sha이고 reland.tsv에 그 이름의 「보냄」(원래 실행에 맡겨 다시 내기를 기다림 — 안 내면 같은
+// 이름 다시 띄움)이나 옛 판 「넣음」(다시 맞춤 레인). 다시 띄움은 줄이 반송됨 대기라 여기 오지 않는다. 반송 큐 이름의 레인 칸은 가지
+// 이름일 수 있어 sha로 맞춘다.
 // 원격 없는 저장소(기본이 refs/heads/)에는 병합기가 없다. lcFetch가 FR·FB를 채운 뒤 부른다.
 // (a)는 onlandHit — 표식에 더해 기본 브랜치의 접수 뒤 커밋 제목 머리 「<이름>:」도 착지로 본다(2026-11-22 지휘 — clean-renamed-submit 등
 // 착지한 레인에 경보). 이름은 레인 이름과 그 레인이 낸 이름(stallNames). refs/merge-done/<레인>은 hc-landed 표식과 한 push라 따로 보지

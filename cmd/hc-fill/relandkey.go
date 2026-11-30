@@ -6,21 +6,23 @@ import (
 	"strings"
 )
 
-// relandKey: 주인 알림 키 — 넣음은 up(반송 막힘 열쇠 + :up — relandUp)이 있으면 그것, 없으면(열쇠 없는 옛 반송·옛 장부 줄)
-// hf:reland:<큐 이름>. 원래 레인에 보냄은 그 뒤 「:sent」(같은 반송이 보냄 뒤 넣음이 되면 hc-lane report --key가 같은 키를 이미
-// 있다고 보고 넣음 알림을 삼켰다 — 작업 중 발견해 함께 고침)
+// relandKey: 주인 알림 키 — 반송의 첫 결정(맡김 보냄·다시 띄움, 옛 판 넣음)은 up(반송 막힘 열쇠 + :up — relandUp)이 있으면 그것.
+// 없으면(열쇠 없는 옛 반송·맡긴 뒤 시간이 넘은 다시 띄움) 보냄은 hf:reland:<큐 이름>:sent, 나머지는 hf:reland:<큐 이름>. 기다림은 늘 :wait
+// (같은 반송의 뒤 알림이 앞 알림과 같은 키면 hc-lane report --key가 이미 있다고 보고 삼킨다 — 작업 중 발견해 함께 고침)
 func relandKey(n, res, up string) string {
 	switch {
+	case res == "기다림":
+		return "hf:reland:" + n + ":wait"
+	case up != "" && up != "-":
+		return up
 	case res == "보냄":
 		return "hf:reland:" + n + ":sent"
-	case res == "넣음" && up != "" && up != "-":
-		return up
 	}
 	return "hf:reland:" + n
 }
 
-// relandUp: 반송 사건(병합기 fail()) 열쇠 + :up — 자동 다시 맞춤이 그 반송을 받았다는 풀림 열쇠(ht-reland-quiet: 한 문이 그 「충돌
-// 반송」 막힘을 풀림으로, 넣음 사건을 소식으로 읽는다 — docs/hc-lane/watch.md 「종류별 풀림」). 열쇠 없는 옛 반송은 빈 값
+// relandUp: 반송 사건(병합기 fail()) 열쇠 + :up — hc-fill이 그 반송의 주인을 정했다는 풀림 열쇠(ht-reland-quiet: 한 문이 그 「충돌
+// 반송」 막힘을 풀림으로, 맡김·다시 띄움 사건을 소식으로 읽는다 — docs/hc-lane/watch.md 「종류별 풀림」). 열쇠 없는 옛 반송은 빈 값
 func relandUp(r Row) string {
 	if k := r.F(evRKey); k != "" && k != "-" {
 		return k + ":up"

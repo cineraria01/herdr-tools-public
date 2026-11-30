@@ -46,14 +46,12 @@ func TestEditDuringRunRefused(t *testing.T) {
 	}
 }
 
-// fill/R-215: 원래 레인에 hc send가 응답을 잃으면(255 — 받았는지 모름) 같은 바퀴에 다시 맞춤 레인을 넣지 않는다.
-// 보낸 시도를 먼저 「보냄」으로 적고, 원래 레인이 reland_wait분 안에 다시 내는지 본 뒤에만 다시 맞춤
+// fill/R-215: 원래 레인에 hc send가 응답을 잃으면(255 — 받았는지 모름) 같은 바퀴에 다시 띄우지 않는다(ht-bounce-one-owner C 뒤 — 옛 판은
+// 다시 맞춤 레인). 보낸 시도를 먼저 「보냄」으로 적고, 원래 레인이 reland_wait분 안에 다시 내는지 본 뒤에만 그 실행을 보고 같은 이름 다시 띄움
 func TestRelandSendLost(t *testing.T) {
-	w, git := rlRepo(t)
-	git(w, "push", "-q", "origin", "HEAD:refs/merge-failed/100-l-live")
-	if err := os.MkdirAll(w+".wt/l-live", 0o755); err != nil {
-		t.Fatal(err)
-	}
+	w, git := bnRepo(t)
+	rlPush(t, w, git, "100-l-live")
+	bnRow(t, "l-live")
 	// 받은 기록은 남기고 연결 오류 255
 	if err := os.WriteFile(DATA+"/hc", []byte("#!/bin/sh\nprintf '%s|' \"$@\" >>"+DATA+"/sends\necho >>"+DATA+"/sends\nexit 255\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -70,26 +68,27 @@ func TestRelandSendLost(t *testing.T) {
 	if strings.Count(sends, "send|here/t1|") != 1 {
 		t.Fatalf("원래 레인에 보낸 시도: %q", sends)
 	}
-	if qrow("l-live-reland") != nil {
-		t.Fatalf("hc send 응답을 잃었는데 같은 바퀴에 다시 맞춤을 넣었다: %v", qRows())
+	if qrow("l-live").F(qState) != "up" || len(qRows()) != 1 {
+		t.Fatalf("hc send 응답을 잃었는데 같은 바퀴에 다시 띄웠다: %v", qRows())
 	}
 	rl, _ := readFile(DATA + "/reland.tsv")
 	if !strings.Contains(rl, "100-l-live\tl-live\tl-live\t보냄\there/t1\t") {
 		t.Fatalf("보낸 시도 기록(보냄) 없음: %q", rl)
 	}
-	tick() // 기다리는 동안: 다시 보내지도 넣지도 않는다
-	if s2, _ := readFile(DATA + "/sends"); s2 != sends || qrow("l-live-reland") != nil {
+	tick() // 기다리는 동안: 다시 보내지도 띄우지도 않는다
+	if s2, _ := readFile(DATA + "/sends"); s2 != sends || qrow("l-live").F(qState) != "up" {
 		t.Fatalf("기다리는 동안 또 처리: %q %v", s2, qRows())
 	}
-	// reland_wait분이 지나도 다시 안 냄 → 그때 다시 맞춤 한 번
+	// reland_wait분이 지나도 다시 안 냄(그 실행은 쉼) → 그때 같은 이름 다시 띄움 한 번
 	old := regexp.MustCompile(`(\t보냄\there/t1\t)[0-9TZ:-]+`).ReplaceAllString(rl, "${1}2026-11-22T00:02:00Z")
 	if err := os.WriteFile(DATA+"/reland.tsv", []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	tick()
-	if qrow("l-live-reland") == nil {
-		t.Fatalf("기다림이 지났는데 다시 맞춤을 안 넣었다: %v", qRows())
+	if r := qrow("l-live"); r.F(qState) != "wait" || rowMode(r) != mBounced || len(qRows()) != 1 {
+		t.Fatalf("기다림이 지났는데 다시 띄우지 않았다: %v", qRows())
 	}
+	// 맡김을 다시 보내지 않는다(같은 이름 실행 — 거둠 글 없이 띄우기의 takeover가 받는다)
 	if s3, _ := readFile(DATA + "/sends"); s3 != sends {
 		t.Fatalf("기다림 뒤 원래 레인에 또 보냄: %q", s3)
 	}
