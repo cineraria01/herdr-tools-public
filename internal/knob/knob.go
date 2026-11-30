@@ -160,11 +160,11 @@ var Defs = []Def{
 	// ht-merger-front-steady(2026-11-26): 도는 맨 앞 무리를 그대로 · 착지 스크립트 저장소의 추측 실패는 차례 근거(범인은 옆으로 빼 혼자 착지 검증)
 	{Name: "merger_front_freeze", Tool: "hc-merger", Default: "1", Enum: []string{"0", "1"}, Remote: true, Desc: "맨 앞 무리를 기다리는 동안 그 구성원을 바꾸지 않음 — 새 제출·끼어든 제출은 다음 무리로(0이면 바퀴마다 줄 차례로 다시 고름, HC_LANE_MERGER_FRONT_FREEZE)"},
 	{Name: "merger_aside", Tool: "hc-merger", Default: "1", Enum: []string{"0", "1"}, Remote: true, Desc: "착지 스크립트 저장소 — 추측 시험 실패면 직접 검증 없이 줄여 범인을 가르고, 범인은 옆으로 빼 혼자 착지 스크립트로(뒤 무리는 그 없이 추측). 0이면 추측 실패를 다른 기계에 한 번 더 뒤 묶음째 직접 검증(HC_LANE_MERGER_ASIDE)"},
-	{Name: "merger_idle_load", Tool: "hc-merger", Default: "50", Min: 1, Max: 10000, Unit: "%", Remote: true, Desc: "검증 기계 한가함 = 1분 부하가 코어 수의 이만큼 밑(HC_LANE_SPEC_IDLE_LOAD)"},
-	{Name: "merger_busy_wait", Tool: "hc-merger", Default: "30", Min: 0, Max: 3600, Unit: "초", Remote: true, Desc: "검증 일꾼이 한가해지길 기다리는 상한, 넘으면 바쁨(HC_LANE_SPEC_BUSY_WAIT)"},
+	{Name: "merger_idle_load", Tool: "hc-merger", Default: "50", Min: 1, Max: 10000, Unit: "%", Remote: true, Desc: "검증 기계 고르기의 부하 상한 — 검증 0 기계 가운데 1분 부하가 코어 수의 이만큼을 넘으면 차례 뒤(거르지는 않음)(HC_LANE_SPEC_IDLE_LOAD)"},
+	{Name: "merger_busy_wait", Tool: "hc-merger", Default: "30", Min: 0, Max: 3600, Unit: "초", Remote: true, Desc: "검증 일꾼이 그 기계의 도는 검증 0을 기다리는 상한, 넘으면 바쁨(HC_LANE_SPEC_BUSY_WAIT)"},
 	{Name: "merger_busy_max", Tool: "hc-merger", Default: "2", Min: 0, Max: 20, Unit: "번", Remote: true, Desc: "같은 맨 앞의 바쁨이 이만큼 넘으면 다시 고르지 않음 — 착지 실행 워커의 끊김도 같은 상한(HC_LANE_SPEC_BUSY_MAX)"},
 	// ht-merger-land-offload(2026-11-26): 직접 검증 착지(준비 훅·hc-lane land·착지 스크립트)를 병합기 기계 대신 워커에서
-	{Name: "merger_land_on", Tool: "hc-merger", Default: "auto", List: true, Unit: "기계", Remote: true, Desc: "직접 검증 착지를 돌릴 기계 — auto(검증 기계 목록에서 검증 자리 남은·코어당 부하 가장 낮은 워커, 닿는 워커가 없을 때만 병합기 기계) · local(병합기 기계) · 기계 목록(쉼표, 그 안에서만)(HC_LANE_MERGER_LAND_ON)"},
+	{Name: "merger_land_on", Tool: "hc-merger", Default: "auto", List: true, Unit: "기계", Remote: true, Desc: "직접 검증 착지를 돌릴 기계 — auto(추측과 같은 고르기: 검증 0인 워커를 검증 기계 목록 차례로, 모두 검증 중이면 병합기 기계) · local(병합기 기계) · 기계 목록(쉼표, 사람이 덮어씀 — 그 안에서만)(HC_LANE_MERGER_LAND_ON)"},
 	// ht-merger-shards(2026-11-26): 맨 앞 추측 하나를 검증 기계 여럿에 나눠 — 검증 스크립트가 HERDR_VERIFY_SHARD 계약을 따르는 저장소만 켠다
 	{Name: "merger_shards", Tool: "hc-merger", Default: "1", Min: 1, Max: 8, Unit: "몫", Remote: true, Desc: "맨 앞 추측을 이만큼의 서로 다른 검증 기계에 몫(HERDR_VERIFY_SHARD=i/K)으로 나눠 돌리고 한 기계에서 마무리(1이면 끔 — 지금 그대로, docs/hc-lane/merger-spec-verify.md 「나눠 돌리기」, HC_LANE_MERGER_SHARDS)"},
 	// ht-merger-gate-slot(2026-11-26): 병합 검증 우선 자리 — 그 검증 기계에서는 병합 검증이 레인 검증 잠금·부하를 기다리지 않는다

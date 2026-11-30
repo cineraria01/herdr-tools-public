@@ -181,7 +181,7 @@ func TestShardRecheckSkipsGrabbed(t *testing.T) {
 		t.Fatalf("잡힌 v2를 뺀다: %v", got)
 	}
 	s.idle("v1", verifyBusy)
-	s.idle("v3", loadBusy)
+	s.idle("v3", verifyBusy) // 부하만 높은 검증 0 기계는 잡힌 것이 아니다(고르기 기준 하나 — pick_test.go)
 	if got := m.shardRecheck(vs); len(got) != 3 {
 		t.Fatalf("모두 잡혔으면 그대로: %v", got)
 	}

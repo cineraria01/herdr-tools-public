@@ -104,22 +104,22 @@ func TestPickSkipsVerifyBusyMachine(t *testing.T) {
 	}
 }
 
-// ① 부하가 높은 기계도 바쁨 — 목록 차례는 한가한 기계끼리의 차례
+// ① 부하가 높은 검증 0 기계는 상한 안 검증 0 기계 뒤(ht-merger-pick-one — 거르지 않고 차례에만, 그대로 주는 것은 pick_test.go)
 func TestPickSkipsLoadBusyMachine(t *testing.T) {
 	s := specFx(t)
 	s.idle("v1", loadBusy)
 	s.sub(1000000001, "a", false)
 	s.round(1)
 	if d := s.dispatched(); len(d) != 1 || d[0][0] != "v2" {
-		t.Fatalf("① 부하 높은 v1을 건너뛰고 v2에: %v", d)
+		t.Fatalf("① 부하 높은 v1 뒤로 — v2에: %v", d)
 	}
 }
 
-// ② 모두 바쁨 → 맡기지 않고 곧바로 front_local 길: 1(기본)이면 병합기 기계 직접 검증 한 번, 일지 까닭 「맡길 한가한 기계 없음」
+// ② 모두 검증 중 → 맡기지 않고 곧바로 front_local 길: 1(기본)이면 병합기 기계 직접 검증 한 번, 일지 까닭 「맡길 한가한 기계 없음」
 func TestPickAllBusyVerifiesLocally(t *testing.T) {
 	s := specFx(t)
 	s.idle("v1", verifyBusy)
-	s.idle("v2", loadBusy)
+	s.idle("v2", verifyBusy)
 	s.sub(1000000001, "a", false)
 	s.round(1)
 	if got := strings.Join(s.lines(s.landlog), " "); got != "verify|a" || len(s.dispatched()) != 0 || !s.onMain("a.txt") {
@@ -260,16 +260,17 @@ func TestParseIdle(t *testing.T) {
 			t.Errorf("parseIdle(%q) = %v", in, got)
 		}
 	}
-	if i, _ := parseIdle(idleOut); !i.idle(50) || (idleInfo{load: 4, cpus: 8}).idle(50) || (idleInfo{cpus: 8, verifies: 1}).idle(50) {
-		t.Error("한가함 = 검증 0 · 부하 < 코어×%")
+	if i, _ := parseIdle(idleOut); !i.free() || !(idleInfo{load: 40, cpus: 8}).free() || (idleInfo{cpus: 8, verifies: 1}).free() {
+		t.Error("고를 수 있음 = 검증 0(부하는 차례에만 — pick_test.go)")
 	}
 }
 
-// ⑥ 미리 검증은 한가한 기계가 없으면 띄우지 않고 다음 바퀴에 다시 본다
+// ⑥ 미리 검증은 검증 0인 기계가 없으면 띄우지 않고 다음 바퀴에 다시 본다(병합 검증 자리도 안 씀)
 func TestPreSpecNeedsIdle(t *testing.T) {
+	gateKnob(t, "v2")
 	s := preFx(t)
 	s.idle("v1", verifyBusy)
-	s.idle("v2", loadBusy)
+	s.idle("v2", laneBusy)
 	s.pre("p", time.Now().Unix(), false)
 	s.round(1)
 	if d := s.dispatched(); len(d) != 0 {

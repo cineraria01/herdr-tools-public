@@ -102,7 +102,7 @@ func TestLandOnWorker(t *testing.T) {
 	if r := runs(); len(r) != 1 || r[0] != "v1" || !s.onMain("a.txt") || strings.Join(s.lines(s.landlog), " ") != "verify|a" {
 		t.Fatalf("① v1에서 착지: 실행 %v 착지 %v\n%s", r, s.lines(s.landlog), jdump())
 	}
-	if l := landOnRows(t); len(l) != 1 || !strings.HasPrefix(l[0], "v1(검증 자리 남음 · 코어당 부하 0.00") {
+	if l := landOnRows(t); len(l) != 1 || !strings.HasPrefix(l[0], "v1(검증 0 · 코어당 부하 0.00") {
 		t.Fatalf("① 일지 착지 실행: %q", l)
 	}
 	if r := s.refs(landClaims); len(r) != 0 || s.has("refs/merge-queue/1000000001-a") {
@@ -113,20 +113,7 @@ func TestLandOnWorker(t *testing.T) {
 	}
 }
 
-// ② 모든 워커가 검증 중(문턱 넘음) → 병합기 기계가 아니라 코어당 부하가 가장 낮은 워커
-func TestLandOnLeastBusyWorker(t *testing.T) {
-	s, runs := landFx(t)
-	s.idle("v1", "load=12.00 cpus=8 verifies=1")
-	s.idle("v2", "load=4.00 cpus=8 verifies=2")
-	s.sub(1000000001, "a", false)
-	s.round(1)
-	if r := runs(); len(r) != 1 || r[0] != "v2" || !s.onMain("a.txt") {
-		t.Fatalf("② v2에서: %v", r)
-	}
-	if l := landOnRows(t); len(l) != 1 || !strings.HasPrefix(l[0], "v2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.50") {
-		t.Fatalf("② 까닭: %q", l)
-	}
-}
+// ② 모든 워커가 검증 중 → pick_test.go TestPickAllVerifyingGoesMerger(front_local 1 병합기 기계 · 0 가장 덜 바쁜 워커)
 
 // ③ 손잡이 local → 지금과 같음(병합기 기계, 워커 실행 없음) · ④ 기계 목록 → 그 안에서만
 func TestLandOnKnobLocalAndList(t *testing.T) {
@@ -320,23 +307,5 @@ func TestLandParse(t *testing.T) {
 		if got := fmt.Sprintf("%d|%s", rc, lost); got != want {
 			t.Errorf("%q → %q, 기대 %q", in, got, want)
 		}
-	}
-}
-
-// landBest: 자리 남은 기계 먼저, 그 안에서 코어당 부하(코어 수가 달라도 견준다)
-func TestLandBest(t *testing.T) {
-	c := func(m string, load float64, cpus, v int, ok bool) *landCand {
-		x := &landCand{ok: ok}
-		x.v.Machine, x.i = m, idleInfo{load: load, cpus: cpus, verifies: v}
-		return x
-	}
-	if b := landBest([]*landCand{c("a", 1, 4, 1, true), c("b", 9, 16, 0, true), c("c", 2, 16, 0, true), c("d", 0, 8, 0, false)}); b == nil || b.v.Machine != "c" {
-		t.Fatalf("자리 남은 c(0.125)가 먼저: %+v", b)
-	}
-	if b := landBest([]*landCand{c("a", 8, 4, 1, true), c("b", 8, 16, 2, true)}); b == nil || b.v.Machine != "b" {
-		t.Fatalf("모두 검증 중이면 코어당 부하: %+v", b)
-	}
-	if landBest([]*landCand{c("a", 0, 4, 0, false)}) != nil {
-		t.Fatal("닿은 것 없으면 nil")
 	}
 }

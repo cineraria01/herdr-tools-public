@@ -81,6 +81,7 @@ func (m *M) vtag() string {
 	if err != nil {
 		return ", 직접 검증(모름)"
 	}
+	why := "모름" // 건너뜀 줄이 끝내 없을 때 — 착지가 기록을 넘겼는데 안 건너뜀 · 기록 없음(ht-merger-pick-one — 11-30 「모름」 7번은 모두 앞 것)
 	for _, l := range strings.Split(string(b), "\n") {
 		switch {
 		// 검증 스크립트가 건너뛴 표시 줄 — 계약 꼴 「건너뜀 검증」과 Go 검증 판의 「▸ 건너뜀 — 검증 기록」(docs/hc-lane/merger-spec-verify.md)
@@ -88,6 +89,10 @@ func (m *M) vtag() string {
 			return fmt.Sprintf(", 검증 건너뜀(추측 %s · %s)", m.vw.id, m.vw.mach)
 		case strings.HasPrefix(l, "hc-lane land: 추측 트리(") && strings.Contains(l, "rebase한 트리가 다르다"):
 			return ", 직접 검증(기준 움직임)"
+		case strings.HasPrefix(l, "hc-lane land: 이 트리는 이미 검증 통과(") && strings.Contains(l, "HERDR_VERIFIED_TREE"):
+			why = "추측 통과 — 검증 스크립트가 건너뛰지 않음"
+		case strings.HasPrefix(l, "hc-lane land: 추측 트리 ") && strings.Contains(l, "의 검증 기록이 없다"):
+			why = "추측 기록 없음"
 		}
 		// 착지 스크립트 저장소의 빠른 길 — 통과 트리 이후 0개면 건너뜀, 아니면 그만큼 좁힌 검증(ht-spec-overrun — 늘 「모름」이었다)
 		if g := narrowRe.FindStringSubmatch(l); g != nil {
@@ -97,7 +102,7 @@ func (m *M) vtag() string {
 			return ", 직접 검증(추측 통과 뒤 바뀐 파일 " + g[1] + "개)" // 파일 수 — 묶음은 그 파일로 가린 만큼만 돈다
 		}
 	}
-	return ", 직접 검증(모름)"
+	return ", 직접 검증(" + why + ")"
 }
 
 // whyMain: hc-lane merger --why [N] — 이 기계 병합기 일지의 최근 N번(기본 20) 착지 한 줄 요약

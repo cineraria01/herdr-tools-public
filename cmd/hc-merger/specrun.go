@@ -67,7 +67,7 @@ func (m *M) spec() (specDecision, string) {
 }
 
 func (m *M) specDecide() (specDecision, string) {
-	m.vw, m.wre, m.sfid, m.vers, m.sided = vwhy{why: "모름"}, "", "", nil, false
+	m.vw, m.wre, m.sfid, m.landOff, m.sided = vwhy{why: "모름"}, "", "", landOff{}, false
 	c, ok := m.specLoad()
 	if ok {
 		m.vers = c.vers // 착지 실행 기계 후보(landon.go)
@@ -95,12 +95,12 @@ func (m *M) specDecide() (specDecision, string) {
 	// 혼자가 하나뿐인 기계를 먼저 가져가 맨 앞 k−1을 병합기가 직접 검증했다)
 	par := m.parCap(disp) // 묶음 실패로 줄인 바퀴 — 앞 무리를 함께 가른다(culprit.go)
 	soloDone := !disp || par
-	if !disp {
-		m.specSolo(c, busy, now, false)
-	}
 	var ff frontFail
 	if disp { // 맨 앞이 실패·모름이면 뒤 추측보다 먼저 다시 띄운다(specfront.go — 한 번 더 확인 · 손잡이 front_local 0의 다시 띄움)
 		ff = m.specFrontRedo(c, specWalk(m.btree, groups, c.rows), busy, now)
+	}
+	if m.landFirst(c, specWalk(m.btree, groups, c.rows), busy, ff, disp); !disp { // 맨 앞이 먼저 — 직접 검증이면 착지 기계를 뒤보다 먼저(landon.go)
+		m.specSolo(c, busy, now, false)
 	}
 	var ps []prefix
 	if par {

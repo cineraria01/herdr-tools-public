@@ -9,11 +9,13 @@ package main
 // 판정(judge)·일지·반송·사건 길로 간다.
 //
 //   - 손잡이 land_on(공통 merger_land_on, 프로젝트별 merger_land_on@<프로젝트>, 옛 길 <일지 폴더>/land_on, HC_LANE_MERGER_LAND_ON):
-//     auto(기본) · local(지금처럼 병합기 기계) · 기계 목록(쉼표 — 그 안에서만). 후보는 검증 기계 목록(refs/herdr/verifiers — 기계와 그
-//     기계의 클론)의 기계에서 병합기 기계를 뺀 것. 후보를 함께 재어(--spec-idle, verifierpick.go) 도는 저장소 검증이 없는(검증 자리
-//     남음) 기계 가운데 코어당 부하가 가장 낮은 기계, 모두 검증 중이면 코어당 부하가 가장 낮은 기계 — 한가함 문턱(idle_load)을 넘었다고
-//     병합기 기계로 떨어지지 않는다. 병합기 기계는 손잡이 local·목록에 병합기 기계를 넣었을 때, 또는 닿는 워커가 하나도 없을 때만(그때
-//     운영 사건 한 번, 맨 앞 제출마다). 검증 기계 목록이 없거나 제출 기록 없는 손 제출이 든 묶음은 지금 그대로 병합기 기계(사건·일지 줄 없음).
+//     auto(기본 — 아래 규칙) · local(병합기 기계) · 기계 목록(쉼표 — 사람이 덮어씀, 그 안에서만. 목록의 기계가 검증 기계 목록에 없거나
+//     병합기 기계라 후보가 줄면 까닭 칸·status에 알림). 고르기는 추측과 한 곳(verifierpick.go specPick — 같은 잰 값·같은 busy): 후보는
+//     검증 기계 목록(refs/herdr/verifiers)의 기계에서 병합기 기계·이 바퀴에 맡긴 기계·이 맨 앞의 죽은 기계를 뺀 것, 차례는 검증 0 →
+//     검증 0·부하 높음 → 병합 검증 자리. 맨 앞이 이 바퀴 직접 검증으로 갈 것이 짓기 전에 정해지면 뒤 추측·미리 줄보다 먼저 고른다
+//     (landFirst). 모두 검증 중이면 병합기 기계(손잡이 front_local 1 — 사용자 11-30 「4 = 제어 + 직접 검증」), front_local 0이거나
+//     병합기 기계에 준비 훅 명령이 없으면 코어당 부하가 가장 낮은 검증 중 워커. 닿는 워커가 하나도 없으면 병합기 기계 + 운영 사건 한 번
+//     (맨 앞 제출마다). 검증 기계 목록이 없거나 제출 기록 없는 손 제출이 든 묶음은 지금 그대로 병합기 기계(사건·일지 줄 없음).
 //   - 착지 차례(원격 refs/hc-merger/land/<기본>): 맡기기 전에 후보 커밋을 부모로 한 차례 커밋을 없을 때만(lease) 올리고, 착지의 기본
 //     브랜치 push에 그 참조 삭제 + 본 값 lease를 함께 싣는다(HERDR_LAND_PUSH_EXTRA — 큐 표식과 같은 원자 push). 병합기가 차례를 지운
 //     실행은 기본 브랜치에 넣지 못한다 — 워커가 죽었다고 보고 다른 워커에 다시 맡겨도 두 기계가 함께 넣지 않는다. 바퀴의 착지 전에
@@ -30,7 +32,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"herdr-tools/internal/hcjson"
@@ -46,10 +47,13 @@ const (
 	lostNoCmd    = "준비 훅 명령 없음"           // landParse: 워커의 준비 훅이 127(그 기계에 도구 없음) — 끊김 길 + 사건 한 번
 )
 
-// landOff: M에 묻는 착지 실행 상태 — 이번 바퀴 검증 기계 목록(specDecide가 채움)
+// landOff: M에 묻는 착지 실행 상태 — 바퀴마다 specDecide가 비우고 채운다
 type landOff struct {
 	vers   []verified.Verifier
-	lclaim string // 이번 바퀴에 올린 착지 차례 커밋
+	lclaim string          // 이번 바퀴에 올린 착지 차례 커밋
+	pc     *specCtx        // 이번 바퀴 추측 상태(잰 값) — 착지 고르기도 같은 값으로(landFirst)
+	pbusy  map[string]bool // 이번 바퀴에 맡긴 기계(추측·미리 줄·착지)
+	lp     landChoice      // 짓기 전에 고른 착지 실행 기계(맨 앞이 먼저)
 }
 
 func (m *M) claimRef() string { return landClaims + m.base }
@@ -92,117 +96,138 @@ func (m *M) landDeadAdd(mach string) {
 	}
 }
 
-// landCand: 후보 하나의 재기
-type landCand struct {
-	v    verified.Verifier
-	i    idleInfo
-	ok   bool
-	note string
-	gate bool // 병합 검증 자리가 빔(merger_gate@<기계> 1 · 도는 병합 검증 0)
+// landChoice: 착지 실행 기계를 고른 결과 — 빈 Machine이면 병합기 기계(까닭은 localTag로 시작, 고를 것이 없으면 빈 까닭 — 지금 그대로·
+// 일지 줄 없음). ev면 운영 사건 한 번. set = 이 바퀴에 이미 골랐다(landFirst)
+type landChoice struct {
+	v   verified.Verifier
+	why string
+	ev  bool
+	set bool
 }
 
-// landPick: 이번 착지를 돌릴 기계와 까닭. 빈 Machine이면 병합기 기계(까닭은 localTag로 시작, 고를 것이 없으면 빈 까닭 — 지금 그대로·
-// 일지 줄 없음). ev면 운영 사건 한 번
-func (m *M) landPick() (verified.Verifier, string, bool) {
+// landFirst: 짓기 전에(specrun.go specDecide) — 바퀴의 잰 값·busy를 착지 고르기에 넘기고, 맨 앞이 이 바퀴 직접 검증으로 가면(손잡이
+// front_dispatch 0 · 맨 앞 추측의 실패·모름이 손잡이 front_local 1·착지 스크립트로) 착지 실행 기계를 뒤 추측·미리 줄보다 먼저 골라 busy에
+// 적는다(맨 앞이 먼저). 짓기 뒤에야 직접 검증이 정해지는 바퀴(맨 앞 기다림 상한 등)는 착지 때 이 바퀴에 맡기고 남은 기계에서 고른다
+func (m *M) landFirst(c *specCtx, st []specStep, busy map[string]bool, ff frontFail, disp bool) {
+	m.pc, m.pbusy = c, busy
+	switch {
+	case len(st) == 0 || specFront(st) != specLand:
+		return // 통과(검증 건너뜀)·도는 중
+	case !disp:
+	case ff.kind != ffUnknown || st[0].row.state == specConflict:
+		return // 반송·줄이기·다시 맡김·맨 앞을 짓기 전(짓기가 맨 앞부터 고른다)·충돌(검증 전 rebase에서 멈춤)
+	case !m.frontLocal() && m.hasVerifier(c.vers) && m.hb == "":
+		return // 손잡이 front_local 0 — 기다림
+	}
+	m.lp = m.landChoose()
+	if m.lp.set = true; m.lp.v.Machine != "" {
+		busy[m.lp.v.Machine] = true
+		fmt.Printf("hc-lane merger: 맨 앞이 먼저 — 착지 실행 기계 %s 를 뒤 추측·미리 줄보다 먼저 고름(%s)\n", m.lp.v.Machine, m.lp.why)
+	}
+}
+
+// landChoose: 이번 착지를 돌릴 기계와 까닭 — 고르기 한 곳(verifierpick.go specPick)의 착지 쪽 머리: 손잡이 land_on·죽은 기계·모두 검증 중
+func (m *M) landChoose() landChoice {
 	mode, in := m.landMode()
 	if mode == "local" {
-		return verified.Verifier{}, localTag + "손잡이 local", false
+		return landChoice{why: localTag + "손잡이 local"}
 	}
 	for _, e := range m.b {
 		if e.d == "" { // 판정이 후보 가지 끝(로컬)을 본다 — 원격에서 rebase하면 못 본다
-			return verified.Verifier{}, "", false
+			return landChoice{}
 		}
 	}
 	dead := m.landDead()
 	if len(dead) > m.busyMax() {
-		return verified.Verifier{}, fmt.Sprintf("%s맡긴 워커가 %d번 죽음(%s, 손잡이 busy_max %d)", localTag, len(dead), strings.Join(dead, "·"), m.busyMax()), true
+		return landChoice{why: fmt.Sprintf("%s맡긴 워커가 %d번 죽음(%s, 손잡이 busy_max %d)", localTag, len(dead), strings.Join(dead, "·"), m.busyMax()), ev: true}
 	}
-	skip := map[string]bool{}
+	c, busy := m.pc, m.pbusy
+	if c == nil { // 추측 참조를 못 읽은 바퀴 — 착지 혼자 잰다
+		c, busy = &specCtx{vers: m.vers}, map[string]bool{}
+	}
+	skip, narrow, n := map[string]bool{}, m.landNarrow(mode, in, c.vers), 0
 	for _, d := range dead {
 		skip[d] = true
 	}
-	var cs []*landCand
-	var cord []string
-	listed := false
-	for _, v := range m.vers {
-		if v.Machine == m.mme || mode == "list" && !in[v.Machine] {
-			continue
-		}
-		listed = true
+	for _, v := range c.vers {
 		switch {
-		case cordoned(v.Machine): // 격리(저장소 읽기 막힘 — verifierpick.go)는 재지 않고 까닭에만
-			cord = append(cord, v.Machine+" 격리")
-		case !skip[v.Machine]:
-			cs = append(cs, &landCand{v: v})
+		case v.Machine == m.mme:
+		case mode == "list" && !in[v.Machine]:
+			skip[v.Machine] = true
+		default:
+			n++
 		}
 	}
 	switch {
-	case !listed && mode == "auto": // 검증 기계 목록 없음 — 지금 그대로
-		return verified.Verifier{}, "", false
-	case !listed && in[m.mme]:
-		return verified.Verifier{}, localTag + "손잡이 목록", false
-	case !listed:
-		return verified.Verifier{}, localTag + "손잡이 목록의 기계가 검증 기계 목록에 없음", true
+	case n == 0 && mode == "auto": // 검증 기계 목록 없음 — 지금 그대로
+		return landChoice{}
+	case n == 0 && in[m.mme]:
+		return landChoice{why: localTag + "손잡이 목록" + narrow}
+	case n == 0:
+		return landChoice{why: localTag + "손잡이 목록의 기계가 검증 기계 목록에 없음" + narrow, ev: true}
 	}
-	var wg sync.WaitGroup
-	for _, c := range cs {
-		wg.Add(1)
-		go func(c *landCand) {
-			defer wg.Done()
-			c.i, c.ok, c.note = probeRemote(c.v.Machine)
-			c.gate = c.ok && gateOn(c.v.Machine) && c.i.gateFree()
-		}(c)
+	if v := m.specPick(c, busy, skip, "", true); v.Machine != "" {
+		return landChoice{v: v, why: fmt.Sprintf("%s · 코어당 부하 %.2f", pickWord[c.idle[v.Machine]], c.perCore[v.Machine]) + narrow}
 	}
-	wg.Wait()
-	best := landBest(cs)
-	if best == nil {
-		var notes []string
-		for _, c := range cs {
-			notes = append(notes, c.v.Machine+" "+c.note)
+	// 고를 기계 없음 — 후보마다 까닭, 검증 중이면 코어당 부하가 가장 낮은 것을 남긴다(front_local 0·병합기 기계 명령 없음)
+	var notes []string
+	var least verified.Verifier
+	verifying := false
+	for _, v := range c.vers {
+		mach, st := v.Machine, c.idle[v.Machine]
+		switch {
+		case mach == m.mme || mode == "list" && !in[mach]:
+		case skip[mach]:
+			notes = append(notes, mach+" 죽음")
+		case cordoned(mach):
+			notes = append(notes, mach+" 격리")
+		case busy[mach]:
+			notes, verifying = append(notes, mach+" 이 바퀴 맡김"), true
+		default:
+			notes = append(notes, mach+" "+pickWord[st])
+			if st == idBusy || st == idGate {
+				if verifying = true; least.Machine == "" || c.perCore[mach] < c.perCore[least.Machine] {
+					least = v
+				}
+			}
 		}
-		for _, d := range dead {
-			notes = append(notes, d+" 죽음")
-		}
-		notes = append(notes, cord...)
-		if in[m.mme] {
-			return verified.Verifier{}, localTag + "손잡이 목록 — 닿는 워커 없음", false
-		}
-		return verified.Verifier{}, localTag + "닿는 워커 없음(" + strings.Join(notes, " · ") + ")", true
 	}
-	why := "검증 자리 남음"
 	switch {
-	case best.i.verifies == 0:
-	case best.gate:
-		why = "병합 검증 자리 — 레인 검증과 함께"
-	default:
-		why = "모두 검증 중 — 가장 덜 바쁨"
+	case !verifying && in[m.mme]:
+		return landChoice{why: localTag + "손잡이 목록 — 닿는 워커 없음" + narrow}
+	case !verifying:
+		return landChoice{why: localTag + "닿는 워커 없음(" + strings.Join(notes, " · ") + ")" + narrow, ev: true}
+	case least.Machine == "" || m.frontLocal() && m.localNoCmd() == "":
+		return landChoice{why: localTag + "모두 검증 중(" + strings.Join(notes, " · ") + ")" + narrow}
 	}
-	return best.v, fmt.Sprintf("%s · 코어당 부하 %.2f", why, best.i.load/float64(best.i.cpus)), false
+	return landChoice{v: least, why: fmt.Sprintf("모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 %.2f", c.perCore[least.Machine]) + narrow}
 }
 
-// landBest: 잰 후보 가운데 도는 검증이 없는 기계 먼저, 다음 병합 검증 자리가 빈 기계(추측 검증 고르기와 같은 기준 — verifierpick.go),
-// 그 안에서 코어당 부하가 가장 낮은 기계(같으면 목록 차례). 닿은 것이 없으면 nil
-func landBest(cs []*landCand) *landCand {
-	var ok []*landCand
-	for _, c := range cs {
-		if c.ok {
-			ok = append(ok, c)
+// landNarrow: 손잡이 목록(사람이 덮어씀)일 때 까닭 칸 끝에 붙일 알림 — 「 · 손잡이 목록 merger_land_on」, 목록의 기계가 병합기 기계이거나
+// 검증 기계 목록에 없어 실제 후보가 줄었으면 그 기계들(11-30 — 낡은 목록이 검증 0인 기계를 막았다). 목록이 아니면 빈 값
+func (m *M) landNarrow(mode string, in map[string]bool, vers []verified.Verifier) string {
+	if mode != "list" {
+		return ""
+	}
+	has := map[string]bool{}
+	for _, v := range vers {
+		has[v.Machine] = true
+	}
+	var ns []string
+	for x := range in {
+		switch {
+		case x == m.mme:
+			ns = append(ns, x+" 병합기 기계")
+		case !has[x]:
+			ns = append(ns, x+" 검증 기계 목록에 없음")
 		}
 	}
-	sort.SliceStable(ok, func(a, b int) bool {
-		x, y := ok[a].i, ok[b].i
-		if (x.verifies == 0) != (y.verifies == 0) {
-			return x.verifies == 0
-		}
-		if ok[a].gate != ok[b].gate {
-			return ok[a].gate
-		}
-		return x.load/float64(x.cpus) < y.load/float64(y.cpus)
-	})
-	if len(ok) == 0 {
-		return nil
+	if len(ns) == 0 {
+		return " · 손잡이 목록 merger_land_on"
 	}
-	return ok[0]
+	sort.Strings(ns)
+	fmt.Printf("hc-lane merger: 손잡이 merger_land_on 목록이 착지 후보를 줄인다 — %s (목록을 고치거나 지워 auto로)\n", strings.Join(ns, " · "))
+	return " · 손잡이 목록 merger_land_on 후보 줄어듦 — " + strings.Join(ns, " · ")
 }
 
 // landPrep: 착지 직전(착지 중 표식 뒤) — 착지 차례가 남아 있으면 기다리거나 치운다. 쉬면 false(후보를 치우고 큐는 그대로)
@@ -285,13 +310,19 @@ func (m *M) unclaim(sha string) bool {
 	return runO("push", "-q", "--force-with-lease="+m.claimRef()+":"+sha, "origin", ":"+m.claimRef()) == 0
 }
 
-// landExec: 착지 실행 — 직접 검증이면 기계를 골라(landPick) 일지에 한 줄, 워커면 그 클론에서(runRemote), 아니면 지금처럼(runCandidate)
+// landExec: 착지 실행 — 직접 검증이면 기계를 골라(짓기 전에 골랐으면 그것 — landFirst, 아니면 landChoose) 일지에 한 줄, 워커면 그 클론에서
+// (runRemote), 아니면 지금처럼(runCandidate)
 func (m *M) landExec() int {
 	nc := m.localNoCmd()
 	if m.vw.id != "" && nc == "" { // 맨 앞 추측 통과 — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
 		return m.runLocal("")
 	}
-	v, why, ev := m.landPick()
+	lp := m.lp
+	if !lp.set {
+		lp = m.landChoose()
+	}
+	m.lp = landChoice{}
+	v, why, ev := lp.v, lp.why, lp.ev
 	if why == "" {
 		return m.runLocal(nc)
 	}
@@ -301,7 +332,8 @@ func (m *M) landExec() int {
 	}
 	fmt.Printf("hc-lane merger: 착지 실행 — %s(%s)\n", mach, why)
 	m.jround(jLandOn, mach+"("+why+")", "")
-	m.stLandOn(mach + "(" + why + ")") // 상태 한 장의 마지막 착지 실행 결정(staterec.go)
+	// 상태 한 장의 마지막 착지 실행 결정(staterec.go) — 까닭은 고른 때의 값이라 「<시각> 고를 때」를 붙인다(착지가 수십 분 이어져도 지금 일로 안 읽게)
+	m.stLandOn(mach + "(" + time.Now().Format("15:04") + " 고를 때 " + why + ")")
 	if ev {
 		m.landEvent(why)
 	}
@@ -330,7 +362,7 @@ func (m *M) landExec() int {
 }
 
 // runLocal: 병합기 기계에서 착지(runCandidate). 준비 훅이 명령 없음(127)이면 워커와 같이 기계 문제 — 일시 실패로 세지 않고 반송하지
-// 않는다. 이 맨 앞에서 처음이면(prev 빈 값) 운영 사건 한 번 + <일지 폴더>/landnocmd에 적어 다음 바퀴 다른 착지 실행 기계로(landPick —
+// 않는다. 이 맨 앞에서 처음이면(prev 빈 값) 운영 사건 한 번 + <일지 폴더>/landnocmd에 적어 다음 바퀴 다른 착지 실행 기계로(landChoose —
 // 병합기 기계는 워커 후보가 아니다). 이미 그랬는데 또 여기면(갈 기계 없음 — 손잡이 local·닿는 워커 없음 등) 막힘 사건 한 번. 둘 다 큐를
 // 둔 채 쉬고(후보를 치우고 rcLost), 갈 기계가 없는 동안은 바퀴마다 이 기계에서 다시 해 본다(도구를 깔면 그 바퀴에 착지)
 func (m *M) runLocal(prev string) int {

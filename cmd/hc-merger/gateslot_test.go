@@ -142,12 +142,12 @@ func TestGateSlotTakenNotChosen(t *testing.T) {
 	}
 }
 
-// ⑤ 옛 꼴 --spec-idle(gates 칸 없음 — 옛 판 워커) → 병합 검증 자리는 모름(안 고름). 한가함 판정은 그대로(옛 꼴 verifies=0은 한가함)
+// ⑤ 옛 꼴 --spec-idle(gates 칸 없음 — 옛 판 워커) → 병합 검증 자리는 모름(안 고름). 검증 0 판정은 그대로(옛 꼴 verifies=0은 고른다 — pick_test.go)
 func TestGateOldIdleFormatUnknown(t *testing.T) {
 	gateKnob(t, "v1", "v2")
 	s := specFx(t)
 	s.idle("v1", "load=0.50 cpus=8 verifies=1")
-	s.idle("v2", "load=7.00 cpus=8 verifies=0")
+	s.idle("v2", "load=7.00 cpus=8 verifies=2")
 	s.sub(1000000001, "a", false)
 	s.round(1)
 	if got := strings.Join(s.lines(s.landlog), " "); got != "verify|a" || len(s.dispatched()) != 0 {

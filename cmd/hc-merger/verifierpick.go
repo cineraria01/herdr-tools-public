@@ -1,22 +1,25 @@
 package main
 
-// 맡길 검증 기계 고르기(merger-verifier-pick, 2026-11-24 — 「맨 앞도 검증 기계에」 첫 실사용에서 병합기가 레인 검증이 도는 첫 기계에 맨 앞을
-// 맡겨 600초를 기다렸다). 「빈 검증 기계」는 이제 병합기의 추측이 안 도는 기계가 아니라 **실제로 한가한** 기계다:
+// 무거운 검증을 어디서 돌릴지 — 고르기 한 곳(ht-merger-pick-one, 2026-11-30 사용자 「둘 다 다시 짜기」. 앞선 갈래 merger-verifier-pick 11-24 ·
+// ht-merger-gate-slot 11-26 · ht-merger-land-offload 11-26의 landPick·landBest를 하나로). 한 바퀴의 무거운 검증 전부(맨 앞 추측·맨 앞 착지
+// 실행·맨 앞 혼자·앞 무리·뒤 추측·미리 줄)를 specPick 하나가 같은 잰 값(이 바퀴 처음 한 번)과 같은 busy(이 바퀴에 맡긴 기계)로 배정한다.
+// 결정표는 docs/hc-lane/merger.md 「검증 기계 고르기」, 표 시험은 pick_test.go.
 //
-//   - 맡기기 전에 후보 기계마다 싼 확인 한 번(hc exec --on <기계> --json --timeout <상한> -- hc-lane merger --spec-idle — 그 기계에서 도는
-//     저장소 검증 수·1분 부하·코어 수, 읽기만). 바퀴에 처음 고를 때 후보 전부를 함께 부르고 그 바퀴 동안 그 값을 쓴다(후보 수만큼만).
-//     한가함 = 도는 검증 0 이고 부하가 코어 수의 손잡이 idle_load %(기본 50) 밑. 확인을 못 한 기계(안 닿음·시간 넘김·꼴이 다름)는
-//     모름 — 고르지 않는다. 목록 차례는 한가한 기계끼리의 차례다.
-//   - 일꾼(--spec-verify)은 검증 전에 같은 확인을 손잡이 busy_wait 초(기본 30) 동안 본다. 그새 바빠져 한가해지지 않으면 검증하지 않고
-//     spec 참조를 state=busy(그 기계, 본문에 기다린 것 한 줄)로 고쳐 쓰고 끝난다. 「바쁨」은 통과도 실패도 아니다(반송·범인 판정에 안 쓴다).
-//   - 병합기는 맨 앞이 「바쁨」이면 기다림 상한을 기다리지 않고 그 바퀴에 바쁨을 낸 기계들을 뺀 한가한 기계로 다시 띄운다. 같은 제출의
-//     바쁨이 손잡이 busy_max(기본 2)번을 넘거나 남은 한가한 기계가 없으면 손잡이 front_local대로.
+//   - 재기: 후보 기계마다 싼 확인 한 번(hc exec --on <기계> --json --timeout <상한> -- hc-lane merger --spec-idle — 그 기계에서 도는
+//     저장소 검증 수·1분 부하·코어 수, 읽기만). 확인을 못 한 기계(안 닿음·시간 넘김·꼴이 다름)는 모름 — 고르지 않는다.
+//   - 기준 하나: 「도는 검증 0」인 기계를 검증 기계 목록 차례로(사람이 정한 우선순위 — 빠른 기계 앞, 시끄러운 기계 맨 뒤). 부하는 거르지
+//     않고 차례에만: 코어당 부하가 손잡이 idle_load %(기본 50)를 넘은 검증 0 기계는 상한 안 검증 0 기계 뒤(방금 「내줌」으로 비운 기계를
+//     남은 1분 부하로 바쁨으로 보지 않게 — 11-30 17:02·18:02). 그다음 병합 검증 자리(ht-merger-gate-slot — 손잡이 merger_gate@<기계> 1 ·
+//     그 기계에 병합 검증 0, 코어당 부하 낮은 차례, HERDR_VERIFY_GATE=1로 레인 검증과 다른 잠금. 미리 줄은 안 씀).
+//   - 맨 앞이 먼저: 맨 앞이 이 바퀴 직접 검증으로 갈 것이 짓기 전에 정해지면(landFirst — landon.go) 착지 실행 기계를 뒤 추측·미리 줄보다
+//     먼저 고르고 busy에 적는다(11-30 11:31·17:03 — 둘째 제출 추측을 띄운 기계에 맨 앞 착지를 보내 스스로 기다림).
+//   - 일꾼(--spec-verify)은 검증 전에 같은 확인을 손잡이 busy_wait 초(기본 30) 동안 본다. 도는 검증이 0이 아니면(병합 검증 자리를 받은
+//     일꾼은 다른 병합 검증이 돌면) 검증하지 않고 spec 참조를 state=busy(그 기계, 본문에 기다린 것 한 줄)로 고쳐 쓰고 끝난다 — 부하로는
+//     바쁨이 아니다. 「바쁨」은 통과도 실패도 아니다(반송·범인 판정에 안 쓴다).
+//   - 병합기는 맨 앞이 「바쁨」이면 기다림 상한을 기다리지 않고 그 바퀴에 바쁨을 낸 기계들을 뺀 기계로 다시 띄운다. 같은 제출의
+//     바쁨이 손잡이 busy_max(기본 2)번을 넘거나 남은 기계가 없으면 손잡이 front_local대로.
 //
-//   - 병합 검증 자리(ht-merger-gate-slot, 2026-11-26 — 「게이트 우선」): 손잡이 merger_gate@<기계> 1인 기계는 한가하지 않아도 그 기계에
-//     병합 검증(--spec-idle의 gates — 추측 일꾼·착지 실행)이 안 돌면 한가한 기계 다음으로(코어당 부하 낮은 차례) 맡기고 HERDR_VERIFY_GATE=1을
-//     준다(검증 스크립트가 레인 검증과 다른 잠금을 쥔다). 그 일꾼은 다른 병합 검증이 돌 때만 바쁨. 계약은 docs/hc-lane/merger-spec-verify.md.
-//
-// 손잡이는 모두 병합기 일지 폴더의 파일(바퀴마다 읽어 바로 먹는다) > 환경 변수 > 기본. 일꾼 쪽 값(busy_wait·idle_load)은 병합기가 띄울 때 넘긴다.
+// 손잡이는 모두 병합기 일지 폴더의 파일(바퀴마다 읽어 바로 먹는다) > 환경 변수 > 기본. 일꾼 쪽 값(busy_wait)은 병합기가 띄울 때 넘긴다.
 
 import (
 	"fmt"
@@ -54,9 +57,23 @@ func (i idleInfo) String() string {
 	return s
 }
 
-// idle: 도는 검증이 없고 부하가 코어 수의 pct% 밑
-func (i idleInfo) idle(pct int) bool {
-	return i.verifies == 0 && workermac.Below(i.load, i.cpus, pct)
+// free: 도는 검증 0 — 고르기의 기준 하나(부하는 차례에만 — pickState)
+func (i idleInfo) free() bool { return i.verifies == 0 }
+
+// pickState: 잰 값 하나 → 고르기 상태(결정표 — docs/hc-lane/merger.md 「검증 기계 고르기」). ok=false(못 잼)면 모름.
+// pct = 손잡이 idle_load(코어당 부하 상한 %), gate = 그 기계가 병합 검증 자리를 받음(merger_gate@<기계> 1)
+func pickState(i idleInfo, ok bool, pct int, gate bool) int {
+	switch {
+	case !ok:
+		return idUnknown
+	case i.free() && workermac.Below(i.load, i.cpus, pct):
+		return idIdle
+	case i.free():
+		return idHot
+	case gate && i.gateFree():
+		return idGate
+	}
+	return idBusy
 }
 
 // gateFree: 병합 검증 자리가 빔 — 도는 병합 검증 0(gates 칸을 모르면 false)
@@ -223,10 +240,10 @@ func (m *M) knobInt(file, env string, def, min int) int {
 	return intSetting(env, m.knobStr(file, env), def, min)
 }
 
-// idleLoad: 손잡이 idle_load(HC_LANE_SPEC_IDLE_LOAD, %, 기본 50) — 부하가 코어 수의 이만큼 밑이어야 한가함
+// idleLoad: 손잡이 idle_load(HC_LANE_SPEC_IDLE_LOAD, %, 기본 50) — 검증 0 기계 가운데 코어당 부하가 이만큼을 넘으면 차례 뒤(pickState)
 func (m *M) idleLoad() int { return m.knobInt("idle_load", "HC_LANE_SPEC_IDLE_LOAD", 50, 1) }
 
-// busyWait: 손잡이 busy_wait(HC_LANE_SPEC_BUSY_WAIT, 초, 기본 30) — 일꾼이 한가해지길 기다리는 상한, 넘으면 「바쁨」
+// busyWait: 손잡이 busy_wait(HC_LANE_SPEC_BUSY_WAIT, 초, 기본 30) — 일꾼이 그 기계의 도는 검증 0을 기다리는 상한, 넘으면 「바쁨」
 func (m *M) busyWait() int { return m.knobInt("busy_wait", "HC_LANE_SPEC_BUSY_WAIT", 30, 0) }
 
 // busyMax: 손잡이 busy_max(HC_LANE_SPEC_BUSY_MAX, 번, 기본 2) — 같은 맨 앞 제출의 「바쁨」이 이만큼을 넘으면 다시 고르지 않고 front_local
@@ -237,13 +254,17 @@ func idleMax() int {
 	return intSetting("HC_LANE_SPEC_IDLE_MAX", os.Getenv("HC_LANE_SPEC_IDLE_MAX"), 15, 1)
 }
 
-// 한가함 확인 결과
+// 고르기 상태(pickState) — 고르는 차례 idIdle → idHot → idGate. landLive도 idUnknown·idIdle·idBusy를 살아 있음 값으로 빌려 쓴다
 const (
-	idUnknown = iota
-	idIdle
-	idBusy
-	idGate // 한가하지 않지만 병합 검증 자리가 빔(손잡이 merger_gate@<기계> 1 — 한가한 기계 다음에 고른다)
+	idUnknown = iota // 못 잼 — 고르지 않음
+	idIdle           // 검증 0 · 코어당 부하 idle_load% 밑
+	idBusy           // 검증 중 — 고르지 않음(착지 실행만 모두 검증 중일 때 — landon.go landChoose)
+	idGate           // 검증 중이지만 병합 검증 자리가 빔(손잡이 merger_gate@<기계> 1)
+	idHot            // 검증 0 · 코어당 부하 idle_load% 넘음 — 상한 안 검증 0 기계 뒤
 )
+
+// pickWord: 고르기 상태의 글(「검증 기계 고르기 — …」 줄·착지 실행 까닭)
+var pickWord = [...]string{"모름", "검증 0", "검증 중", "병합 검증 자리", "검증 0·부하 높음"}
 
 // gateOn: 손잡이 merger_gate@<기계>가 1(병합 검증 자리를 받은 기계)
 func gateOn(mach string) bool { return rk["merger_gate@"+mach] == "1" }
@@ -292,6 +313,7 @@ func (m *M) idleProbeAll(c *specCtx, busy map[string]bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var notes, skipped []string
+	why := map[string]string{} // 기계 → 잰 값(못 재면 까닭)
 	for _, v := range c.vers {
 		// 재지 않는 기계도 까닭과 함께 찍는다 — 목록의 기계가 줄에서 빠져 보이지 않게(spec-script-land 다)
 		if v.Machine == m.mme {
@@ -310,34 +332,32 @@ func (m *M) idleProbeAll(c *specCtx, busy map[string]bool) {
 		go func(mach string) {
 			defer wg.Done()
 			i, ok, txt := probeRemote(mach)
-			st := idUnknown
-			switch {
-			case !ok:
-			case i.idle(pct):
-				st, txt = idIdle, i.String()
-			case gateOn(mach) && i.gateFree():
-				st, txt = idGate, i.String()
-			default:
-				st, txt = idBusy, i.String()
+			if ok {
+				txt = i.String()
 			}
 			mu.Lock()
-			c.idle[mach] = st
+			defer mu.Unlock()
+			c.idle[mach], why[mach] = pickState(i, ok, pct, gateOn(mach)), txt
 			if ok {
 				c.perCore[mach] = i.load / float64(i.cpus)
 			}
-			notes = append(notes, mach+" "+[...]string{"모름", "한가함", "바쁨", "병합 검증 자리"}[st]+"("+txt+")")
-			mu.Unlock()
 		}(v.Machine)
 	}
 	wg.Wait()
+	for _, v := range c.vers { // 목록 차례로(고르는 차례와 같게)
+		if st, ok := c.idle[v.Machine]; ok {
+			notes = append(notes, v.Machine+" "+pickWord[st]+"("+why[v.Machine]+")")
+		}
+	}
 	if len(notes) > 0 {
-		fmt.Printf("hc-lane merger: 검증 기계 한가함 — %s\n", strings.Join(append(notes, skipped...), " · "))
+		fmt.Printf("hc-lane merger: 검증 기계 고르기 — %s (차례: 검증 0 → 검증 0·부하 높음(idle_load %d%%) → 병합 검증 자리, 같은 칸은 목록 차례)\n",
+			strings.Join(append(notes, skipped...), " · "), pct)
 	}
 }
 
-// specPick: 맡길 한가한 검증 기계 — 목록 차례로, skip(이 제출에 바쁨을 낸 기계)은 빼고, avoid가 아닌 것을 먼저(없으면 avoid).
-// 한가한 기계가 없고 gate면 병합 검증 자리가 빈 기계(idGate)를 코어당 부하 낮은 차례로(같은 avoid 규칙, 고르면 c.gpick에 적는다).
-// 병합기 기계·이 바퀴에 맡긴(또는 추측이 도는) 기계·바쁨·모름인 기계는 고르지 않는다. 없으면 빈 값
+// specPick: 고르기 한 곳 — 맡길 검증 기계. 목록 차례로, skip(이 제출에 바쁨을 낸 기계·착지의 죽은 기계·손잡이 목록 밖)은 빼고, avoid가
+// 아닌 것을 먼저(없으면 avoid). 차례는 검증 0(idIdle) → 검증 0·부하 높음(idHot) → gate면 병합 검증 자리(idGate, 코어당 부하 낮은 차례 —
+// 고르면 c.gpick에 적는다). 병합기 기계·이 바퀴에 맡긴(또는 추측이 도는) 기계·격리·검증 중·모름인 기계는 고르지 않는다. 없으면 빈 값
 func (m *M) specPick(c *specCtx, busy, skip map[string]bool, avoid string, gate bool) verified.Verifier {
 	var cand []verified.Verifier
 	for _, v := range c.vers {
@@ -362,8 +382,13 @@ func (m *M) specPick(c *specCtx, busy, skip map[string]bool, avoid string, gate 
 		}
 		return same
 	}
-	if v := pick(idIdle); v.Machine != "" || !gate {
-		return v
+	for _, want := range []int{idIdle, idHot} {
+		if v := pick(want); v.Machine != "" {
+			return v
+		}
+	}
+	if !gate {
+		return verified.Verifier{}
 	}
 	sort.SliceStable(cand, func(a, b int) bool { return c.perCore[cand[a].Machine] < c.perCore[cand[b].Machine] })
 	v := pick(idGate)
@@ -376,7 +401,7 @@ func (m *M) specPick(c *specCtx, busy, skip map[string]bool, avoid string, gate 
 	return v
 }
 
-// specFree: 맡길 한가한 검증 기계(목록 차례), 없으면 병합 검증 자리
+// specFree: 맡길 검증 기계(specPick — 건너뛸 기계 없이), 없으면 병합 검증 자리
 func (m *M) specFree(c *specCtx, busy map[string]bool) verified.Verifier {
 	return m.specPick(c, busy, nil, "", true)
 }
@@ -426,28 +451,28 @@ func (m *M) specBusyRedo(c *specCtx, r *specRow, busy map[string]bool, lanes str
 	return true
 }
 
-// specBusyWait: 일꾼 — 검증 전에 이 기계가 한가해지길 HC_LANE_SPEC_BUSY_WAIT초(병합기 손잡이 busy_wait가 넘긴 값, 기본 30)까지 본다.
-// 한가하면 ""(로그에 기다린 초 한 줄), 끝내 바쁘거나 못 재면 기다린 것 한 줄(「바쁨」 결과의 본문).
-// 기다리는 동안 waitf에 「부하 대기 — <기계> <잰 값> · 기준 부하 <pct>%」 한 줄을 잴 때마다 덮어쓰고 끝나면 지운다(ht-merger-state-record —
-// 기다리는 동안 로그가 조용해 병합기·hc-fill이 멈춤으로 봤다. 병합기가 진행을 잴 때 이 줄을 읽어 기록 단계 load-wait로 — staterec.go)
+// specBusyWait: 일꾼 — 검증 전에 이 기계에 도는 검증이 0이 되길(병합 검증 자리를 받은 일꾼은 도는 병합 검증이 0이 되길)
+// HC_LANE_SPEC_BUSY_WAIT초(병합기 손잡이 busy_wait가 넘긴 값, 기본 30)까지 본다 — 부하로는 물러나지 않는다(고르기 기준 하나 — specPick.
+// 11-30 18:02 방금 끈 추측의 남은 1분 부하로 검증 0인 기계가 30초 만에 바쁨). 되면 ""(로그에 기다린 초 한 줄), 끝내 안 되거나 못 재면
+// 기다린 것 한 줄(「바쁨」 결과의 본문). 기다리는 동안 waitf에 「부하 대기 — <기계> <잰 값> · 도는 검증 0을 기다림」 한 줄을 잴 때마다
+// 덮어쓰고 끝나면 지운다(ht-merger-state-record — 병합기가 진행을 잴 때 이 줄을 읽어 기록 단계 load-wait로 — staterec.go)
 func specBusyWait(lf *os.File, waitf string) string {
 	max := intSetting("HC_LANE_SPEC_BUSY_WAIT", os.Getenv("HC_LANE_SPEC_BUSY_WAIT"), 30, 0)
-	pct := intSetting("HC_LANE_SPEC_IDLE_LOAD", os.Getenv("HC_LANE_SPEC_IDLE_LOAD"), 50, 1)
-	gate := os.Getenv("HERDR_VERIFY_GATE") == "1" // 병합 검증 자리 — 레인 검증·부하로는 물러나지 않고 다른 병합 검증만 기다린다
+	gate := os.Getenv("HERDR_VERIFY_GATE") == "1" // 병합 검증 자리 — 레인 검증으로는 물러나지 않고 다른 병합 검증만 기다린다
 	t0 := time.Now()
 	defer os.Remove(waitf)
 	for {
 		i, ok := idleProbe()
 		waited := int(time.Since(t0).Seconds())
-		if err := os.WriteFile(waitf, []byte(fmt.Sprintf("부하 대기 — %s %s · 기준 부하 %d%%\n", machine(), i, pct)), 0o666); err != nil {
+		if err := os.WriteFile(waitf, []byte(fmt.Sprintf("부하 대기 — %s %s · 도는 검증 0을 기다림\n", machine(), i)), 0o666); err != nil {
 			fmt.Fprintf(lf, "hc-lane merger: 부하 대기 표시를 쓰지 못했다: %v\n", err)
 		}
-		if ok && (i.idle(pct) || gate && i.gateFree()) {
+		if ok && (i.free() || gate && i.gateFree()) {
 			what := ""
 			if gate {
 				what = ", 병합 검증 자리"
 			}
-			fmt.Fprintf(lf, "hc-lane merger: 검증 자리 기다림 %d초(%s, 기준 부하 %d%%%s)\n", waited, i, pct, what)
+			fmt.Fprintf(lf, "hc-lane merger: 검증 자리 기다림 %d초(%s%s)\n", waited, i, what)
 			return ""
 		}
 		left := time.Duration(max)*time.Second - time.Since(t0)
@@ -456,7 +481,7 @@ func specBusyWait(lf *os.File, waitf string) string {
 			if !ok {
 				what = "잴 수 없음"
 			}
-			s := fmt.Sprintf("waited %s %s %ds (busy_wait %ds, idle_load %d%%)", machine(), what, waited, max, pct)
+			s := fmt.Sprintf("waited %s %s %ds (busy_wait %ds)", machine(), what, waited, max)
 			fmt.Fprintf(lf, "hc-lane merger: 검증 자리를 %d초 안에 못 얻었다(%s) — 바쁨\n", max, what)
 			return s
 		}

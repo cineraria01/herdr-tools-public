@@ -231,16 +231,16 @@
 # — 착지 스크립트 저장소 — 추측 시험 실패면 직접 검증 없이 줄여 범인을 가르고, 범인은 옆으로 빼 혼자 착지 스크립트로(뒤 무리는 그 없이 추측). 0이면 추측 실패를 다른 기계에 한 번 더 뒤 묶음째 직접 검증(HC_LANE_MERGER_ASIDE) (범위 0|1)
 # merger_aside	1
 # merger_aside@<프로젝트>	1
-# — 검증 기계 한가함 = 1분 부하가 코어 수의 이만큼 밑(HC_LANE_SPEC_IDLE_LOAD) (범위 1~10000 %)
+# — 검증 기계 고르기의 부하 상한 — 검증 0 기계 가운데 1분 부하가 코어 수의 이만큼을 넘으면 차례 뒤(거르지는 않음)(HC_LANE_SPEC_IDLE_LOAD) (범위 1~10000 %)
 # merger_idle_load	50
 # merger_idle_load@<프로젝트>	50
-# — 검증 일꾼이 한가해지길 기다리는 상한, 넘으면 바쁨(HC_LANE_SPEC_BUSY_WAIT) (범위 0~3600 초)
+# — 검증 일꾼이 그 기계의 도는 검증 0을 기다리는 상한, 넘으면 바쁨(HC_LANE_SPEC_BUSY_WAIT) (범위 0~3600 초)
 # merger_busy_wait	30
 # merger_busy_wait@<프로젝트>	30
 # — 같은 맨 앞의 바쁨이 이만큼 넘으면 다시 고르지 않음 — 착지 실행 워커의 끊김도 같은 상한(HC_LANE_SPEC_BUSY_MAX) (범위 0~20 번)
 # merger_busy_max	2
 # merger_busy_max@<프로젝트>	2
-# — 직접 검증 착지를 돌릴 기계 — auto(검증 기계 목록에서 검증 자리 남은·코어당 부하 가장 낮은 워커, 닿는 워커가 없을 때만 병합기 기계) · local(병합기 기계) · 기계 목록(쉼표, 그 안에서만)(HC_LANE_MERGER_LAND_ON) (범위 -|이름,이름… 기계)
+# — 직접 검증 착지를 돌릴 기계 — auto(추측과 같은 고르기: 검증 0인 워커를 검증 기계 목록 차례로, 모두 검증 중이면 병합기 기계) · local(병합기 기계) · 기계 목록(쉼표, 사람이 덮어씀 — 그 안에서만)(HC_LANE_MERGER_LAND_ON) (범위 -|이름,이름… 기계)
 # merger_land_on	auto
 # merger_land_on@<프로젝트>	auto
 # — 맨 앞 추측을 이만큼의 서로 다른 검증 기계에 몫(HERDR_VERIFY_SHARD=i/K)으로 나눠 돌리고 한 기계에서 마무리(1이면 끔 — 지금 그대로, docs/hc-lane/merger-spec-verify.md 「나눠 돌리기」, HC_LANE_MERGER_SHARDS) (범위 1~8 몫)

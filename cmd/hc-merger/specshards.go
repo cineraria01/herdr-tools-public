@@ -156,14 +156,13 @@ func (m *M) shardMore(c *specCtx, busy map[string]bool, v verified.Verifier) (ve
 // shardBusyRedo가 다시 맡긴다)
 func (m *M) shardRecheck(vs []verified.Verifier) []verified.Verifier {
 	ok := make([]bool, len(vs))
-	pct := m.idleLoad()
 	var wg sync.WaitGroup
 	for j, v := range vs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			i, got, _ := probeRemote(v.Machine)
-			ok[j] = got && (i.idle(pct) || gateOn(v.Machine) && i.gateFree())
+			ok[j] = got && (i.free() || gateOn(v.Machine) && i.gateFree()) // 고르기와 같은 기준(verifierpick.go specPick)
 		}()
 	}
 	wg.Wait()

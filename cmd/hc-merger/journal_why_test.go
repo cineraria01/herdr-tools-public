@@ -182,7 +182,9 @@ func TestVtagFromLandLog(t *testing.T) {
 		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n건너뜀 검증 — 이 트리(t)는 이미 통과(refs/herdr/verified)\n", ", 검증 건너뜀(추측 0123abcd · v1)"},
 		{"hc-lane land: 이 트리는 이미 검증 통과(x) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n▸ 건너뜀 — 검증 기록 x (병합기: 같은 트리·같은 검증 스크립트의 원격 통과 기록)\n", ", 검증 건너뜀(추측 0123abcd · v1)"},
 		{"hc-lane land: 추측 트리(abc)와 rebase한 트리가 다르다 — 검증을 그대로 돈다\nok\n", ", 직접 검증(기준 움직임)"},
-		{"hc-lane land: 추측 트리 abc 의 검증 기록이 없다(또는 검증 스크립트가 다름) — 검증을 그대로 돈다\n", ", 직접 검증(모름)"},
+		{"hc-lane land: 추측 트리 abc 의 검증 기록이 없다(또는 검증 스크립트가 다름) — 검증을 그대로 돈다\n", ", 직접 검증(추측 기록 없음)"},
+		// 11-30 한 웹 저장소의 7번(「모름」이던 것): 착지가 기록을 넘겼는데 검증 스크립트가 건너뜀 줄 없이 가볍게 다시 돎
+		{"hc-lane land: 이 트리는 이미 검증 통과(refs/herdr/verified/963452f98c1b) — HERDR_VERIFIED_TREE를 검증에 넘긴다\n▸ api/ 변경 없음: go 시험 건너뜀\n▸ 검증 통과\n", ", 직접 검증(추측 통과 — 검증 스크립트가 건너뛰지 않음)"},
 		{"    x_test.go:3: 건너뜀 검증 — 시험 출력\n", ", 직접 검증(모름)"},
 	} {
 		os.WriteFile(m.lgf, []byte(c.log), 0o666)

@@ -172,7 +172,7 @@ func TestOverCapNoLocalRedispatches(t *testing.T) {
 		t.Fatalf("라 한가한 v2에 다시: 띄움 %v 사건 %v 착지 %v", d, s.evs(), s.lines(s.landlog))
 	}
 	// 다: 재지 않은 기계(추측이 도는 v1)도 한가함 줄에 까닭과 함께
-	if !strings.Contains(out, "검증 기계 한가함 — v2 한가함(") || !strings.Contains(out, " · v1 추측 도는 중") {
+	if !strings.Contains(out, "검증 기계 고르기 — v2 검증 0(") || !strings.Contains(out, " · v1 추측 도는 중") {
 		t.Fatalf("다 한가함 줄에 v1 추측 도는 중:\n%s", out)
 	}
 	if rc := s.verifyOn(d[0]); rc != 0 { // 느린 v1이 뒤늦게 끝남 — 참조가 바뀌어 결과를 남기지 않는다
