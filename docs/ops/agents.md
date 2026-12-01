@@ -40,7 +40,7 @@ herdr-tools로 <할 일>을 해라. 먼저 쓸 도구의 `<도구> --skill`을 �
 
 - `{"lanes":[…],"mergers":[…]}` — 사람용 표와 같은 사실. `mergers`는 표 끝 병합기 줄 글 그대로.
 - 칸(lanes[]): `lane` · `project` · `state` · `code` · `address` · `owner` · `priority` · `after` · `only` · `last` · `note`
-- `state`는 표의 상태 글(대기·떠 있음(working)·끝남·모름(연결 안 됨)·띄우기 거절 — …), `code`는 대기열 파일의 상태 값(wait·up·sent …), `after`·`only`는 목록(없으면 빈 목록), `last`는 마지막 보고(없으면 빈 글), `note`는 표의 비고에서 마지막 보고를 뺀 글.
+- `state`는 표의 상태 글 — `hc-fill status`의 단계 칸과 같은 글(대기·작업 중(working)·완료 <sha>·제출됨(…)·반송됨 — 곧 다시 띄움(…)·착지 …·모름(연결 안 됨)·띄우기 거절 — …), `code`는 대기열 파일의 상태 값(wait·up·sent …), `after`·`only`는 목록(없으면 빈 목록), `last`는 마지막 보고(없으면 빈 글), `note`는 표의 비고에서 마지막 보고를 뺀 글.
 
 ### hc-fill machine --json
 

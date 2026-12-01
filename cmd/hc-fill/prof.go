@@ -8,6 +8,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
+	"time"
 )
 
 func prOfFile() string { return DATA + "/pr-of.tsv" }
@@ -69,6 +71,22 @@ func prOfAdd(lane, orig string) {
 	}
 	if err := prOfPut(lane, orig); err != nil {
 		die("%v", err)
+	}
+}
+
+// prOfSoon <원래>: 원래 레인이 대기열이 같은 이름으로 다시 띄울 반송 줄이면(반송됨 대기, 또는 떠 있는 줄의 단계가 status·ls와 같은
+// stViews 「반송됨 — 곧 다시 띄움」) 알림 한 줄 — 막지는 않는다(11-30 이어받기 레인과 다시 띄운 원래 레인이 같은 일을 둘 했다)
+func prOfSoon(orig string) {
+	q := qrow(orig)
+	if orig == "" || orig == "-" || q == nil {
+		return
+	}
+	soon := q.F(qState) == "wait" && rowMode(q) == mBounced
+	if !soon && q.F(qState) == "up" {
+		soon = strings.HasPrefix(stViews([]Row{q}, stReadSrc(), time.Now())[0].Stage, stSoonHead)
+	}
+	if soon {
+		fmt.Fprintf(os.Stderr, "알림: %s은 대기열이 같은 이름으로 다시 띄울 차례다 — 이어받기 레인을 넣으면 같은 일이 둘 뜬다\n", orig)
 	}
 }
 

@@ -169,7 +169,9 @@ func secG(k *K) {
 	write(k.t, T+"/git.log", "")
 	k.run("ls")
 	k.check("ls는 조회한 원격 표식의 로컬 조상을 확인해 실제 착지를 표시",
-		gLine(k.out, "show-mark ", "선행 들어감") && !hasF(T+"/git.log", "ls-remote"))
+		// 표식 조회(refs/hc-landed/<선행>/*·표식만 묻는 refs/hc-landed/*)는 없다 — ls가 status와 같은 단계를 내려고 도는 프로젝트 한 번의
+		// 큐·표식·반송 조회(stViews, ht-status-one-stage)는 선행 판정에 쓰지 않는다
+		gLine(k.out, "show-mark ", "선행 들어감") && !hasF(T+"/git.log", "refs/hc-landed/main-split") && !hasE(T+"/git.log", `ls-remote origin refs/hc-landed/\*$`))
 	// 표식 조회 실패는 선행 미착지와 다르다. 먼저 띄울 수 있는 줄도 그 바퀴에는 보류한다.
 	for _, fault := range []string{"목록", "객체"} {
 		k.fresh()

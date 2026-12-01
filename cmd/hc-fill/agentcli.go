@@ -18,7 +18,7 @@ import (
 type lsRow struct {
 	Lane     string   `json:"lane"`
 	Project  string   `json:"project"`
-	State    string   `json:"state"`    // 표의 상태 칸 글(대기·떠 있음(working)·끝남·모름(…) 등)
+	State    string   `json:"state"`    // 표의 상태 칸 글 — status 단계 칸과 같은 글(대기·작업 중(working)·제출됨(…)·반송됨 — 곧 다시 띄움(…)·모름(…) 등)
 	Code     string   `json:"code"`     // 대기열 파일의 상태 값(wait·up·sent …)
 	Address  string   `json:"address"`  // 터미널 주소(대기면 -)
 	Owner    string   `json:"owner"`    // 주인 지휘(-는 모든 지휘)

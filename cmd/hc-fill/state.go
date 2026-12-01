@@ -123,7 +123,7 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, BySub: bySub, Batch: bat, Bg: bg != "", Live: live}
 	var ar Row // 마지막 감사 차수 줄 — 정상 기다림(laneWait)과 그 기다림이 끝난 때(laneWaitEnd)도 여기서
 	if r.F(qAudit) == "auto" {
-		in.Aud = anote(name)
+		in.Aud = anoteRow(name, r)
 		ar = alast(name)
 	}
 	// 대기열이 세워 둔 정상 기다림 — 완료 뒤 멈춤(stallTick)과 같은 한 곳(stall.go laneWait). 실행은 확정한 실행 키(try.tsv)
@@ -133,6 +133,7 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 		if t, _, end := stBounce(r, pos, led, nil, x, live, see); !end {
 			in.Bnc = t // 아직 열린 반송의 글 — 반송의 끝은 바퀴가 끝 칸에
 		}
+		in.Fix = stFix(r, led)
 	}
 	// 터미널이 살아 있으면 열림. 끝 칸이 있으면 연결을 모르는 것(「?」)은 열림이 아니다 — 꺼진 기계의 끝난 줄이 「모름」으로 남았다(11-30)
 	open := live != "" && !(in.End.Kind != "" && strings.HasPrefix(live, "?"))

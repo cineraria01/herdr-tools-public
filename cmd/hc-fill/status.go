@@ -35,6 +35,8 @@ type stIn struct {
 	Bnc   string  // 아직 열린 반송의 글(stBounce가 끝 아님으로 낸 글 — 「반송됨 — <줄> 가 다시 맞춤 중」 등, status_done.go), 아니면 빈 값
 	Rev   string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
 	VWait string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
+	BWhy  string  // 반송됨 대기 줄의 까닭(stBounceWhy — 「곧 다시 띄움(<까닭>)」), 모르면 빈 값
+	Fix   string  // 지금 실행이 이 줄의 반송을 고치는 중이면 그 덧말(stFix — 「반송 고치는 중(…)」), 아니면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
@@ -61,8 +63,8 @@ func stStep(in stIn) (string, string) {
 		if in.Pin != "" { // 선행은 들어갔다 — 「선행 기다림」이 아니라 진짜 까닭(ht-advise-only-stuck)
 			return "대기(묶인 기계 " + in.Pin + ")", kWait
 		}
-		if in.Mode == mBounced { // bounce.go
-			return "반송됨 — 다시 띄움 대기", kWait
+		if in.Mode == mBounced { // bounce.go — 대기열이 같은 이름으로 다시 띄울 차례(「끝남」·「이어 받은 줄 기록 없음」으로 읽혀 지휘가 이어받기 레인을 더 넣었다, 11-30)
+			return stSoon(in.BWhy), kWait
 		}
 		if in.Mode == mParked {
 			return "대기(주차 — 선행 기다림)", kWait
@@ -120,6 +122,45 @@ func stStep(in stIn) (string, string) {
 
 // stNoTerm: 떠 있음 줄의 터미널이 없고 끝 칸도 없을 때의 글(status·state·ls가 같은 글)
 const stNoTerm = "터미널 없음(끝 모름)"
+
+// stSoonHead: 대기열이 같은 이름으로 다시 띄울 반송 줄의 글 머리(add --pr-of 알림이 이 글로 안다)
+const stSoonHead = "반송됨 — 곧 다시 띄움"
+
+// stSoon <까닭>: 「반송됨 — 곧 다시 띄움(<까닭>)」, 까닭을 모르면 괄호 없이
+func stSoon(why string) string {
+	if why == "" {
+		return stSoonHead
+	}
+	return stSoonHead + "(" + why + ")"
+}
+
+var bnEvLine = regexp.MustCompile(`(?m)^- 병합기 사건: (.+)$`)
+
+// stBounceWhy <레인>: 반송됨 대기 줄의 까닭 — 다음 띄우기에 붙일 절(bounceFile)의 병합기 사건 한 마디(bounceWhy), 다시 쌓기 절이면
+// 「다시 쌓기」(restack.go), 절을 못 읽으면 빈 값
+func stBounceWhy(lane string) string {
+	s := bounceSec(lane)
+	if m := bnEvLine.FindStringSubmatch(s); m != nil {
+		return bounceWhy(m[1])
+	}
+	if strings.Contains(s, "## 다시 쌓기") {
+		return "다시 쌓기 — 선행이 바뀜"
+	}
+	return ""
+}
+
+// stFix <줄> <다시 맞춤 장부>: 이 줄 접수 뒤 마지막 반송을 지금 실행이 고치는 중이면 「반송 고치는 중(refs/merge-failed/<n>)」 — 장부가
+// 다시 띄움(같은 이름 새 실행)·보냄·기다림(원래 실행에 맡김)이고 끝나지 않았다(bnLast — 끝은 bounceEnd가 장부에 적는다). 아니면 빈 값
+func stFix(r Row, led []Row) string {
+	s, ok := sinceOf(r)
+	if !ok {
+		return ""
+	}
+	if b, ok := bnLast(bnLedger(led), r.F(qName), int64(num(s))); ok && (b.What == "다시 띄움" || b.What == "보냄" || b.What == "기다림") {
+		return "반송 고치는 중(refs/merge-failed/" + b.N + ")"
+	}
+	return ""
+}
 
 var mqNameRe = regexp.MustCompile(`^refs/merge-queue/([0-9]{10})-(.+)$`)
 var landedRe = regexp.MustCompile(`^refs/hc-landed/[^/]+/([0-9]+)$`)
@@ -313,18 +354,60 @@ func statusCmd(args []string) {
 		statusTick()
 		exit(0)
 	}
-	// 터미널·연결은 한 번씩. 못 읽으면 살아 있음을 모르는 채로(끝남이 아니라 모름)
-	var terms []lsTerm
-	termsOK := false
-	if out, rc := run("hc", "ls", "--json"); rc == 0 && sub(out) != "" { // 빈 응답은 빈 목록이 아니다(ls와 같음)
-		terms, termsOK = lsTerms(sub(out))
+	now := time.Now()
+	doneMin, hidden := knobInt("state_done"), 0
+	for i, v := range stViews(rows, stReadSrc(), now) {
+		r := rows[i]
+		// 끝 칸이 적힌 줄(rowEnd — 끝난 줄은 넣은 뒤를 끝난 때까지)이 끝난 지 state_done분 넘었으면 기본 표에서 뺀다. 터미널이 살아 있으면
+		// (정리 중) 안 빼고, 연결을 모르는 것은 끝 칸이 이기니 뺀다(opsstate.Finished와 같다)
+		if v.End.Done() && !all && (v.Live == "" || strings.HasPrefix(v.Live, "?")) && stOld(v.End.At, r.F(qAdded), doneMin, now) {
+			hidden++
+			continue
+		}
+		t := now
+		if v.End.Done() && v.End.At > 0 {
+			t = time.Unix(v.End.At, 0)
+		}
+		fmt.Println(stLine(r.F(qName), dash(r.F(qMach)), stAge(r.F(qAdded), t), v.Stage, v.Est))
 	}
-	var conn []string
-	connKnown := false
+	if hidden > 0 {
+		fmt.Printf("끝난 레인 %d개 숨김(--all로 모두)\n", hidden)
+	}
+	maPrint()
+	statusTick()
+	exit(0)
+}
+
+// stSrc: 한 번 읽은 터미널 목록·연결 — status·ls·add --pr-of 알림이 같은 재료로 같은 단계를 낸다(ht-status-one-stage)
+type stSrc struct {
+	Terms     []lsTerm
+	TermsOK   bool // 못 읽으면 살아 있음을 모르는 채로(끝남이 아니라 모름)
+	Conn      []string
+	ConnKnown bool
+}
+
+// stReadSrc: hc ls·hc machine ls 한 번씩(빈 응답은 빈 목록이 아니다 — ls와 같음)
+func stReadSrc() stSrc {
+	var s stSrc
+	if out, rc := run("hc", "ls", "--json"); rc == 0 && sub(out) != "" {
+		s.Terms, s.TermsOK = lsTerms(sub(out))
+	}
 	if raw, rc := run("hc", "machine", "ls", "--json"); rc == 0 {
-		conn, connKnown = jsonList(raw, "machines", "name", isConnected)
+		s.Conn, s.ConnKnown = jsonList(raw, "machines", "name", isConnected)
 	}
-	// 병합기 줄·착지 표식: 떠 있는 줄이 있는 프로젝트마다 ls-remote 한 번
+	return s
+}
+
+// stV: 한 줄의 단계 — status 단계 칸과 ls 상태 칸이 같은 글(같은 순간 두 명령이 다른 말을 하지 않게 — 11-30 ls 「대기 … 선행」·status 「작업 중」)
+type stV struct {
+	Stage, Est string
+	Live       string  // stLive(떠 있음 줄만)
+	End        rowEndV // 줄의 끝 칸(rowEnd)
+}
+
+// stViews <줄들>: 줄마다 단계(stStage)·예상. 원격 조회는 떠 있는 줄이 있는 프로젝트마다 ls-remote 한 번(병합기 줄·착지 표식·반송 참조)
+func stViews(rows []Row, src stSrc, now time.Time) []stV {
+	alive := func(a, n string) string { return stLive(src.Terms, src.TermsOK, src.Conn, src.ConnKnown, a, n) }
 	type rem struct {
 		ok     bool
 		queue  []string          // 줄 차례(mqOrder)
@@ -344,7 +427,7 @@ func statusCmd(args []string) {
 		if r.F(qState) != "up" || rems[p] != nil {
 			continue
 		}
-		x := &rem{bat: mqBatch(mr[p], time.Now())}
+		x := &rem{bat: mqBatch(mr[p], now)}
 		rems[p] = x
 		if repo := repoOf(p, LOCAL); repo != "" {
 			if out, rc := run("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/hc-landed/*", "refs/merge-failed/*"); rc == 0 {
@@ -364,38 +447,27 @@ func statusCmd(args []string) {
 			x.estWhy = why
 		}
 		if len(x.queue) > 0 && x.bat[x.queue[0]] != "" && !mqHeld(mr[p], x.queue[0]) {
-			x.ran = max(0, time.Now().Unix()-max(x.subs[0], last))
+			x.ran = max(0, now.Unix()-max(x.subs[0], last))
 		}
-	}
-	now := time.Now()
-	doneMin, hidden := knobInt("state_done"), 0
-	// show: 끝 칸이 적힌 줄(rowEnd — 끝난 줄은 넣은 뒤를 끝난 때까지)이 끝난 지 state_done분 넘었으면 기본 표에서 뺀다. 터미널이 살아 있으면
-	// (정리 중) 안 빼고, 연결을 모르는 것은 끝 칸이 이기니 뺀다(opsstate.Finished와 같다)
-	show := func(r Row, e rowEndV, live, stage, est string) {
-		if e.Done() && !all && (live == "" || strings.HasPrefix(live, "?")) && stOld(e.At, r.F(qAdded), doneMin, now) {
-			hidden++
-			return
-		}
-		t := now
-		if e.Done() && e.At > 0 {
-			t = time.Unix(e.At, 0)
-		}
-		fmt.Println(stLine(r.F(qName), dash(r.F(qMach)), stAge(r.F(qAdded), t), stage, est))
 	}
 	ovs, rvl, rld := readRows(DATA+"/overlap.tsv"), readRows(rvFile()), readRows(DATA+"/reland.tsv")
-	for _, r := range rows {
+	out := make([]stV, len(rows))
+	for i, r := range rows {
 		name, addr := r.F(qName), r.F(qAddr)
 		in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: lsFirst(DATA+"/last.tsv", name)}
 		in.End, _ = rowEnd(r)
 		if in.State == "wait" {
 			in.Pin, _ = pinOf(name, r.F(qRID))
 			in.Ovl = ovWaitNote(name, ovs)
+			if in.Mode == mBounced {
+				in.BWhy = stBounceWhy(name)
+			}
 		}
 		if in.State == "up" {
-			in.Live = stLive(terms, termsOK, conn, connKnown, addr, name)
+			in.Live = alive(addr, name)
 			in.Bg, in.VWait = hangBgWait(name, addr), stVWait(addr, name, in.Live, now)
 			if r.F(qAudit) == "auto" {
-				in.Aud = anote(name)
+				in.Aud = anoteRow(name, r)
 			}
 			x := rems[r.F(qProj)]
 			in.Batch = x.bat[name]
@@ -409,11 +481,10 @@ func statusCmd(args []string) {
 				}
 			}
 			if in.End.Kind == "" { // 아직 열린 반송의 글만 — 반송의 끝은 바퀴가 끝 칸에 적는다(rowEndJudge)
-				if t, _, end := stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live, stSee{Marks: x.marks, Alive: func(a, n string) string {
-					return stLive(terms, termsOK, conn, connKnown, a, n)
-				}}); !end {
+				if t, _, end := stBounce(r, in.Pos, rld, x.failed, in.Last, in.Live, stSee{Marks: x.marks, Alive: alive}); !end {
 					in.Bnc = t
 				}
+				in.Fix = stFix(r, rld)
 			}
 			in.Rev = rvNote(rvl, r, in.Live)
 			stage := stStage(in)
@@ -426,7 +497,7 @@ func statusCmd(args []string) {
 			if h := prHumanNote(name); h != "" { // 사람 리뷰(prhuman.go) — 꺼져 있으면 줄이 전과 같다
 				stage += " · " + h
 			}
-			show(r, in.End, in.Live, stage, stEstimate(in.Pos, x.runs, x.ran, x.estWhy))
+			out[i] = stV{Stage: stage, Est: stEstimate(in.Pos, x.runs, x.ran, x.estWhy), Live: in.Live, End: in.End}
 			continue
 		}
 		stage := stStage(in)
@@ -436,14 +507,9 @@ func statusCmd(args []string) {
 		if l, why := laneWeight(r); in.State == "wait" && (l || r.F(qWeight) == "normal") { // 무게(weight.go) — 추정 보통은 지금 줄 그대로
 			stage += " · " + why
 		}
-		show(r, in.End, "", stage, "")
+		out[i] = stV{Stage: stage, End: in.End}
 	}
-	if hidden > 0 {
-		fmt.Printf("끝난 레인 %d개 숨김(--all로 모두)\n", hidden)
-	}
-	maPrint()
-	statusTick()
-	exit(0)
+	return out
 }
 
 // statusTick: 표 끝에 바퀴 계측 한 줄(tick.go — 지휘가 바퀴가 느려진 것을 바로 본다). 기록이 없으면 찍지 않는다

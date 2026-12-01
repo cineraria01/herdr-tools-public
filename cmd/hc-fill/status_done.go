@@ -102,6 +102,8 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 				return "반송됨 — " + b.Arg + " 빠짐(대기열에서 지움 — 고칠 실행 없음)", 0, false
 			}
 			return "반송됨 — " + b.Arg + " 실행 없음(고칠 실행 없음)", 0, false
+		case b.What == "상한":
+			return stBounceCap, 0, false
 		}
 		return "", 0, false
 	}
@@ -116,9 +118,28 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 		if t, e, ok := stBounceEnd(b, r.F(qProj), see); ok {
 			return t, e, true
 		}
-		return "반송됨(이어 받은 줄 기록 없음)", 0, false
+		return stBounceNext(rlRead(led), b), 0, false
 	}
 	return "", 0, false
+}
+
+// stBounceCap: 다시 맞춤 횟수 상한이라 대기열이 다시 띄우지 않는 반송(relandOne 「상한」 — 주인 지휘에 막힘)
+const stBounceCap = "반송됨 — 자동 다시 맞춤 상한 넘음(지휘 판단 기다림)"
+
+// stBounceNext <장부> <반송>: 장부에 아직 없는 반송(바퀴가 처리 전)을 다음 바퀴 relandTick·relandOne이 같은 이름으로 다시 띄울지 — 이 줄은 떠
+// 있고 실행이 없다(맡길 원래 실행 없음). 판정은 relandTick과 같은 장부 읽기(rlRead)로: 자동 다시 맞춤이 꺼졌거나(relandOn) 반송이 장부
+// #since 앞이면(relandTick이 보지 않는다) 지금 글 그대로, 그 바탕의 센 반송(cnt.others)이 reland_max면 상한, 아니면 「곧 다시 띄움」.
+// 반송 커밋이 이미 main인지는 위 stBounceEnd가 봤다(모름이면 다음 바퀴 bounceGate가 미룬다)
+// ponytail: #since는 반송 사건 시각과 견주는데 status는 사건을 안 읽어 큐 이름의 제출 초로 견준다 — 제출이 #since 앞이고 반송이 뒤인 반송은
+// 지금 글로 남는다(다시 맞춤을 켠 바퀴의 드문 경계)
+func stBounceNext(bk rlBook, b bnRec) string {
+	if !relandOn() || b.At < bk.since {
+		return "반송됨(이어 받은 줄 기록 없음)"
+	}
+	if bk.cnt.others(bk.base(b.Lane), b.N) >= relandMax() {
+		return stBounceCap
+	}
+	return stSoon("병합기가 돌려보냄 — 다음 바퀴가 같은 이름으로")
 }
 
 // stSee: status·상태 한 장이 이미 읽은 것 — 착지 표식(레인마다 가장 늦은 것, status만)과 그 주소·이름 터미널의 지금(stLive, 빈 값 = 실행 없음)

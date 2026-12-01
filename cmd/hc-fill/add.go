@@ -109,6 +109,7 @@ func addCmd(args []string) {
 	if !projectKnown(prj) {
 		die("설정에 repo 줄이 없는 프로젝트: %s", prj)
 	}
+	prOfSoon(prof)
 	if !strings.HasPrefix(brief, "/") {
 		wd, _ := os.Getwd()
 		brief = wd + "/" + brief

@@ -196,14 +196,14 @@ func secB(k *K) {
 	k.run("run")
 	k.check("hc machine ls 빈 출력: 종료 1, 띄우지 않음", k.rc == 1 && !exists(ll))
 
-	// 10. ls: 떠 있음 · 끝남
+	// 10. ls: 떠 있음 · 끝남(상태 칸은 status 단계와 같은 글 — ht-status-one-stage)
 	k.fresh()
 	k.add("e1")
 	k.add("e2")
 	k.run("run")
 	k.lj("box-1/e1:claude-code:e1")
 	k.run("ls")
-	k.check("ls: 살아 있으면 떠 있음, 사라졌는데 끝 칸이 없으면 「터미널 없음(끝 모름)」(끝남은 끝 칸만)", grep(k.out, "e1.*떠 있음") && grep(k.out, `e2.*터미널 없음\(끝 모름\)`))
+	k.check("ls: 살아 있으면 작업 중, 사라졌는데 끝 칸이 없으면 「터미널 없음(끝 모름)」(끝남은 끝 칸만)", grep(k.out, `e1.*작업 중\(`) && grep(k.out, `e2.*터미널 없음\(끝 모름\)`))
 
 	// 10b. 끝난 레인 정리
 	gcl, last := k.T+"/gc.log", k.DATA+"/gc.last"

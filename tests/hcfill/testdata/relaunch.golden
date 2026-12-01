@@ -231,8 +231,8 @@ $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
 ea                       app        터미널 없음(끝 모름) box-1/ea                 -        보통 선행 pz 기계 box-1 주차에서 이어 띄움 
 ne                       app        터미널 없음(끝 모름) box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
-pl                       app        떠 있음(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
-ad                       app        떠 있음(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
+pl                       app        작업 중(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
+ad                       app        작업 중(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
 -- 대기열
 ea up box-1 box-1/ea resumed <줄1>
 ne up box-1 box-1/ne no-early <줄2>
@@ -337,11 +337,11 @@ read box-2/ad
 ## ls 반송됨
 $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
-ea                       app        터미널 없음(끝 모름) box-1/ea                 -        보통 주차 abcdef12 <시각> lane/ea 준비 · 선행 pz 기계 box-1 주차에서 이어 띄움 
+ea                       app        주차         box-1/ea                 -        보통 주차 abcdef12 <시각> lane/ea 준비 · 선행 pz 기계 box-1 주차에서 이어 띄움 
 ne                       app        터미널 없음(끝 모름) box-1/ne                 -        보통 보고 없음 · 선행 pz 기계 box-1 먼저 띄움 끔 
-pl                       app        떠 있음(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
-ad                       app        떠 있음(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
-bq                       app        대기         -                        -        보통 기계 box-2 반송됨 — 같은 이름으로 다시 띄움 대기
+pl                       app        작업 중(working) box-1/pl                 -        보통 보고 없음 · 기계 box-1 
+ad                       app        작업 중(working) box-2/ad                 -        보통 보고 없음 · 기계 box-2
+bq                       app        반송됨 — 곧 다시 띄움 -                        -        보통 기계 box-2
 -- 대기열
 ea up box-1 box-1/ea resumed <줄1>
 ne up box-1 box-1/ne no-early <줄2>
@@ -431,12 +431,12 @@ $ hc-fill ls (종료 0)
 레인                   프로젝트 상태         주소                   주인   우선 선행·비고
 o1                       app        대기         -                        -        보통 
 o2                       app        대기         -                        -        보통 선행 pz 기계 box-1 먼저 띄움 끔
-o3                       app        떠 있음(working) box-1/o3                 -        보통 먼저 띄움(선행 기다림 pz) 기계 box-1
-o4                       app        대기         -                        -        보통 주차(선행 pz — 들어가면 lane/o4 에서 이어 띄움) 기계 box-1
-o5                       app        떠 있음(working) box-1/o5                 -        보통 선행 pz 기계 box-1 주차에서 이어 띄움
-o6                       app        대기         -                        -        보통 기계 box-2 반송됨 — 같은 이름으로 다시 띄움 대기
-o7                       app        떠 있음(working) box-1/o7                 -        보통 쌓아 띄움 기계 box-1
-o8                       app        떠 있음(working) box-2/o8                 -        보통 주차(선행 - — 들어가면 lane/o8 에서 이어 띄움) 기계 box-2
+o3                       app        작업 중(working) box-1/o3                 -        보통 먼저 띄움(선행 기다림 pz) 기계 box-1
+o4                       app        대기(주차 — 선행 기다림) -                        -        보통 주차(선행 pz — 들어가면 lane/o4 에서 이어 띄움) 기계 box-1
+o5                       app        작업 중(working) box-1/o5                 -        보통 선행 pz 기계 box-1 주차에서 이어 띄움
+o6                       app        반송됨 — 곧 다시 띄움 -                        -        보통 기계 box-2
+o7                       app        작업 중(working) · 쌓아 띄움 box-1/o7                 -        보통 쌓아 띄움 기계 box-1
+o8                       app        작업 중(working) box-2/o8                 -        보통 주차(선행 - — 들어가면 lane/o8 에서 이어 띄움) 기계 box-2
 -- 대기열
 o1 wait - - - 
 o2 wait - - no-early <줄6>
@@ -460,7 +460,7 @@ o2                       -            -        대기
 o3                       box-1        -        작업 중(working)
 o4                       -            -        대기(주차 — 선행 기다림)
 o5                       box-1        -        작업 중(working)
-o6                       -            -        반송됨 — 다시 띄움 대기
+o6                       -            -        반송됨 — 곧 다시 띄움
 o7                       box-1        -        작업 중(working) · 쌓아 띄움
 o8                       box-2        -        작업 중(working)
 -- 대기열

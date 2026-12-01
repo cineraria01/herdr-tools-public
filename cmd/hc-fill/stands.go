@@ -193,6 +193,85 @@ func alast(n string) Row {
 	return last
 }
 
+// anote <레인>: ls 비고의 자동 감사 상태(그 레인의 마지막 감사 차수)
+func anote(n string) string { return anoteRow(n, qrow(n)) }
+
+// anoteRow <레인> <대기열 줄>: anote — 이미 읽은 줄로(ls·status·state가 줄마다 대기열을 다시 읽지 않게). 마지막 차수가 지금 실행 것이
+// 아니면(aOldRun) 차수가 없는 것과 같다
+func anoteRow(n string, q Row) string {
+	fin := conf("audit_final")
+	if _, ok := readFile(DATA + "/audit.tsv"); !ok {
+		return "" // 셸 판: awk가 파일을 못 열면 빈 글
+	}
+	var id, r, s, f, v, fl string
+	x := alast(n)
+	if aOldRun(q, x) {
+		x = nil
+	}
+	g := x != nil
+	if g && x.NF() >= atNF {
+		id, r, s, f, v, fl = x.F(atID), x.F(atRound), x.F(atState), x.F(atFixes), x.F(atVerdict), x.F(atFlags)
+	} else if g {
+		r, f, s = x.F(atoRound), x.F(atoFixes), "old"
+	}
+	switch {
+	case !g:
+		return "자동 감사(완료 기다림)"
+	case s == "opening" || s == "queued":
+		if q := qrow("audit-" + id); q != nil && q.F(qState) == "wait" { // 감사 줄이 아직 안 떴다
+			if m := aseatMin("audit-" + id); m >= 0 {
+				return "감사 대기(자리 없음 " + strconv.FormatInt(m, 10) + "분)"
+			}
+			return "감사 대기(" + r + "번째)"
+		}
+		return "감사 중(" + r + "번째)"
+	case s == "deliver":
+		if v == "pass" {
+			return "감사 통과 — " + aWaitNote(aWaitOf(x)) // 대기열이 보류한 통과는 무엇을 기다리는지
+		}
+		return "감사 지적 " + f + "번째 — 수거 기다림"
+	case s == "taken":
+		if v == "pass" && inlist("asubok", fl) {
+			return asubAud
+		}
+		if v == "pass" {
+			if fin != "" {
+				return "감사 통과 받음(최종 대기)"
+			}
+			return "감사 통과 받음"
+		}
+		return "감사 지적 " + f + "번째"
+	case s == "superseded":
+		return "새 완료 — 다음 감사 기다림"
+	case s == "nosha" || s == "escalate:nosha":
+		return "지휘로 넘김(완료 sha 없음)"
+	case s == "coord" || strings.HasPrefix(s, "escalate:"):
+		return "지휘로 넘김"
+	}
+	return "옛 감사 기록"
+}
+
+// aOldRun <대기열 줄> <마지막 차수>: 그 차수가 지금 줄의 실행 것이 아닌가 — 반송 뒤 같은 이름으로 다시 띄운 새 실행이 일하는 동안 옛 실행의
+// 「감사 통과 — 대기열이 제출함」이 단계로 남았다(11-30 ht-status-one-stage). 반송됨 대기 줄(새 실행이 아직 안 뜸)은 옛 실행 것, 떠 있는 줄은
+// 확정한 실행 키(try.tsv)가 차수의 부모 실행과 다를 때. 실행 키가 아직 확정 전이면 줄 접수 뒤 마지막 반송을 같은 이름으로 다시 띄웠을 때만
+// (그 실행은 새 실행이다 — 감사 낮음 1), 실행 칸 없는 옛 차수는 그대로
+func aOldRun(q, x Row) bool {
+	switch {
+	case q == nil || x == nil || x.NF() < atNF:
+		return false
+	case q.F(qState) == "wait":
+		return rowMode(q) == mBounced
+	case q.F(qState) != "up" || !auRunKeyRe.MatchString(x.F(atRun)):
+		return false
+	}
+	if run := attemptRun(q.F(qName), q.F(qAddr)); run != "" {
+		return x.F(atRun) != run
+	}
+	s, ok := sinceOf(q)
+	b, ok2 := bnLast(bnLedger(readRows(DATA+"/reland.tsv")), q.F(qName), int64(num(s)))
+	return ok && ok2 && b.What == "다시 띄움"
+}
+
 // aWaitNote: 보류한 통과의 단계 글 꼬리(「감사 통과 — 」 뒤)
 func aWaitNote(kind, pred string) string {
 	switch kind {

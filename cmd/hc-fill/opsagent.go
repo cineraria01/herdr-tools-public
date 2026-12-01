@@ -500,7 +500,7 @@ func oaWrite(r oaRun, s opsstate.State, items []opsstate.Item, tmpl, work string
 - 손댈 것 목록(json, hc-fill advise --json 꼴): %s
 - 이번에 맡긴 항목(새로 생겼거나 지난번에 못 푼 것): %s
 - 상태 한 장(json, hc-fill state --json 꼴): %s
-- 결과 파일: %s — 끝낼 때 쓴다(쓰면 끝난 것으로 본다). 첫 줄 = 한 줄 요약. 넘길 것은 줄마다 「사람이 정한다: <무엇·왜·권하는 선택>」, hc-fill 밖 명령을 판단만으로 둔 것은 줄마다 「하려던 것: <명령> — <까닭>」
+- 결과 파일: %s — 끝낼 때 쓴다(쓰면 끝난 것으로 본다). 첫 줄 = 한 줄 요약. 넘길 것은 줄마다 「사람이 정한다: <무엇·왜·권하는 선택>」(넘길 것이 없으면 그 줄을 쓰지 않는다), hc-fill 밖 명령을 판단만으로 둔 것은 줄마다 「하려던 것: <명령> — <까닭>」
 `, r.ID, r.Mode, time.Unix(r.Deadline, 0).Format("2006-01-02 15:04"), r.Dir+"/items.json", strings.Join(r.Keys, ", "), r.Dir+"/state.json", r.Dir+"/result")
 	p := r.Dir + "/brief.md"
 	return p, writeAtomic(p, tmpl+foot)
@@ -539,6 +539,8 @@ func oaFinish(st *oaState, now time.Time) {
 		l = strings.TrimSpace(l)
 		switch {
 		case l == "":
+		case strings.HasPrefix(l, "사람이 정한다:") && !oaAsk(l): // 넘길 것 없음 — 막힘 사건 없이 일지에만
+			jotBy("운영 에이전트 "+r.ID, "넘길 것 없음", "-", strings.TrimSpace(strings.TrimPrefix(l, "사람이 정한다:")), "막힘 안 보냄", "-", "결과 파일")
 		case strings.HasPrefix(l, "사람이 정한다:"):
 			asks = append(asks, l)
 		case strings.HasPrefix(l, "하려던 것:"):

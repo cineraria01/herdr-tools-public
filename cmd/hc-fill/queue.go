@@ -535,57 +535,6 @@ func qRm(n string) {
 	}
 }
 
-// anote <레인>: ls 비고의 자동 감사 상태(그 레인의 마지막 감사 차수)
-func anote(n string) string {
-	fin := conf("audit_final")
-	if _, ok := readFile(DATA + "/audit.tsv"); !ok {
-		return "" // 셸 판: awk가 파일을 못 열면 빈 글
-	}
-	var id, r, s, f, v, fl string
-	x := alast(n)
-	g := x != nil
-	if g && x.NF() >= atNF {
-		id, r, s, f, v, fl = x.F(atID), x.F(atRound), x.F(atState), x.F(atFixes), x.F(atVerdict), x.F(atFlags)
-	} else if g {
-		r, f, s = x.F(atoRound), x.F(atoFixes), "old"
-	}
-	switch {
-	case !g:
-		return "자동 감사(완료 기다림)"
-	case s == "opening" || s == "queued":
-		if q := qrow("audit-" + id); q != nil && q.F(qState) == "wait" { // 감사 줄이 아직 안 떴다
-			if m := aseatMin("audit-" + id); m >= 0 {
-				return "감사 대기(자리 없음 " + strconv.FormatInt(m, 10) + "분)"
-			}
-			return "감사 대기(" + r + "번째)"
-		}
-		return "감사 중(" + r + "번째)"
-	case s == "deliver":
-		if v == "pass" {
-			return "감사 통과 — " + aWaitNote(aWaitOf(x)) // 대기열이 보류한 통과는 무엇을 기다리는지(stands.go)
-		}
-		return "감사 지적 " + f + "번째 — 수거 기다림"
-	case s == "taken":
-		if v == "pass" && inlist("asubok", fl) {
-			return asubAud
-		}
-		if v == "pass" {
-			if fin != "" {
-				return "감사 통과 받음(최종 대기)"
-			}
-			return "감사 통과 받음"
-		}
-		return "감사 지적 " + f + "번째"
-	case s == "superseded":
-		return "새 완료 — 다음 감사 기다림"
-	case s == "nosha" || s == "escalate:nosha":
-		return "지휘로 넘김(완료 sha 없음)"
-	case s == "coord" || strings.HasPrefix(s, "escalate:"):
-		return "지휘로 넘김"
-	}
-	return "옛 감사 기록"
-}
-
 var thenHeadRe = regexp.MustCompile(`^## 이어서: ([a-z0-9_-]*) `)
 
 // thenNames <지시문>: 그 지시문의 「## 이어서: <이름> 」 이름들

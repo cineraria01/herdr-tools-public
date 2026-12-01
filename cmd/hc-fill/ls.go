@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
 // lsTerm: hc ls --json 한 터미널(jq '[.address, (.status // "-" | tostring)] | @tsv'에 이름을 더함)
@@ -145,8 +146,9 @@ func lsLine(c ...string) string {
 
 func init() { register("ls", lsCmd) }
 
-// ls 명령. 셸 판과 다름: 「떠 있음」은 주소와 이름이 함께 맞을 때만(재사용된 주소의 남의 터미널은 「끝남」), 그 기계가 연결 안 됨이면
-// 「모름(연결 안 됨)」, hc machine ls가 실패해 연결을 모르면 목록에 없는 원격 레인은 「모름(연결 확인 못 함)」
+// ls 명령. 상태 칸은 status 단계 칸과 같은 글(stViews 한 곳 — ht-status-one-stage, 같은 순간 두 명령이 다른 말을 했다): 살아 있음은 주소와
+// 이름이 함께 맞을 때만, 그 기계가 연결 안 됨이면 「모름(연결 안 됨)」, hc machine ls가 실패해 연결을 모르면 목록에 없는 원격 레인은
+// 「모름(연결 확인 못 함)」. hc ls를 못 읽으면 멈춘다(status는 모름으로 잇는다)
 func lsCmd(args []string) {
 	out, rc := Cmd{Name: "hc", Args: []string{"ls", "--json"}, Err: errPass}.Run()
 	if rc != 0 || sub(out) == "" { // 빈 응답은 빈 목록이 아니다 — 읽은 것이 없다(아스트라 E04)
@@ -156,10 +158,9 @@ func lsCmd(args []string) {
 	if !ok {
 		die("hc ls --json 출력을 읽지 못했다")
 	}
-	var conn []string
-	connKnown := false
+	src := stSrc{Terms: terms, TermsOK: true}
 	if raw, mrc := run("hc", "machine", "ls", "--json"); mrc == 0 {
-		conn, connKnown = jsonList(raw, "machines", "name", isConnected)
+		src.Conn, src.ConnKnown = jsonList(raw, "machines", "name", isConnected)
 	}
 	js := lsWantJSON(args)
 	var jrows []lsRow
@@ -174,59 +175,22 @@ func lsCmd(args []string) {
 		maPrint() // 병합기 한 줄(mergeralive.go)은 표 끝에
 		exit(0)
 	}
-	led := readRows(rvFile()) // 꺼져 죽음·이어 띄움 기록(revive.go)
+	var rows []Row
 	for _, l := range readLines(Q) {
-		f := splitRow(l) // 빈 칸을 건너뛰지 않는다 — 줄 ID 없는 옛 줄에 끝 칸을 적으면 17칸이 빈 값(rowEndSet)
+		rows = append(rows, splitRow(l)) // 빈 칸을 건너뛰지 않는다 — 줄 ID 없는 옛 줄에 끝 칸을 적으면 17칸이 빈 값(rowEndSet)
+	}
+	views := stViews(rows, src, time.Now())
+	for i, f := range rows {
 		name, proj, brief, after, only, state, addr, stuck := f.F(qName), f.F(qProj), f.F(qBrief), f.F(qAfter), f.F(qOnly), f.F(qState), f.F(qAddr), f.F(qStuck)
 		reply, owner, prio, em, ak, ovk := f.F(qReply), f.F(qOwner), f.F(qPrio), rowMode(f), f.F(qAudit), f.F(qOverlap)
-		live, lr, s, a, rvx := "", "", "", "", ""
-		switch state {
-		case "wait":
-			s, a = "대기", "-"
-			if w := rejWhy(name, f.F(qRID)); w != "" {
-				s = "띄우기 거절 — " + w
-			}
-		case "sent":
-			s, a = "되돌려줌", addr
-		default:
-			m := LOCAL
-			if i := strings.IndexByte(addr, '/'); i >= 0 {
-				m = addr[:i]
-			}
-			for _, t := range terms {
-				if t.Addr == addr && t.Name == name {
-					live = t.Status
-					break
-				}
-			}
-			// 줄의 끝 칸(rowend.go)이 연결·터미널 목록보다 앞선다 — 꺼진 기계의 끝난 줄이 「모름(연결 안 됨)」이었다(11-30)
-			if e, ended := rowEnd(f); ended {
-				st, _ := e.stage(name)
-				switch {
-				case e.Kind == endDead:
-					s = "꺼져 죽음"
-				case live != "": // 끝났는데 터미널이 아직(정리 중)
-					s = "끝남(" + st + ") 떠 있음(" + live + ")"
-				default:
-					s = "끝남(" + st + ")"
-				}
-			} else if connKnown && m != LOCAL && !has(conn, m) {
-				live = ""
-				s = "모름(연결 안 됨)"
-			} else {
-				switch {
-				case live != "":
-					s = "떠 있음(" + live + ")"
-				case !connKnown && m != LOCAL: // 연결을 모르면 목록에 없음 ≠ 끝남(아스트라 E04)
-					s = "모름(연결 확인 못 함)"
-				default:
-					s = stNoTerm // 끝 칸 없이 터미널만 없다 — 끝남은 끝 칸만(rowend.go)
-				}
-				if rvx = rvNote(led, f, live); strings.HasPrefix(rvx, "꺼져 죽음") { // 끝남·빈 셸로 되살아남(떠 있음(-)) — revive.go
-					s = "꺼져 죽음"
-				}
-			}
-			a = addr
+		s, live, lr, a := views[i].Stage, views[i].Live, "", addr
+		if strings.HasPrefix(live, "?") { // 모름은 살아 있음이 아니다(먼저 띄움 선행 판정 lsEls)
+			live = ""
+		}
+		if state == "wait" {
+			a = "-"
+		}
+		if state != "wait" && state != "sent" {
 			// 마지막 보고: run이 바퀴마다 적은 last.tsv(레인 상태 sha8 사건시각 한줄 읽은시각 fresh|old)
 			if x := lsFirst(DATA+"/last.tsv", name); x != nil {
 				if x.F(lsState) == "-" {
@@ -270,14 +234,9 @@ func lsCmd(args []string) {
 			note += " 주차에서 이어 띄움"
 		case mStacked:
 			note = stackNote(name) + strings.TrimPrefix(note, "선행 "+after)
-		case mBounced:
-			note += " 반송됨 — 같은 이름으로 다시 띄움 대기"
 		}
 		if stuck != "-" {
 			note += " 상태 안 잡힘 남김 " + stuck
-		}
-		if rvx != "" {
-			note += " " + rvx
 		}
 		if dash(reply) != "-" {
 			note += " 받은편지 " + strings.SplitN(reply, ":", 2)[0]
@@ -291,7 +250,9 @@ func lsCmd(args []string) {
 		case strings.HasPrefix(ak, "audit="):
 			note += " 감사 대상 " + strings.TrimPrefix(ak, "audit=")
 		case ak == "auto":
-			note += " " + anote(name)
+			if a := anoteRow(name, f); a == "" || !strings.Contains(s, a) { // 상태 칸이 이미 감사 단계면 겹쳐 적지 않는다(빈 글은 전처럼)
+				note += " " + a
+			}
 		}
 		switch ovk {
 		case "overlap-ok":
@@ -311,7 +272,7 @@ func lsCmd(args []string) {
 				note += " " + x
 			}
 		}
-		if h := prHumanNote(name); h != "" { // 사람 리뷰(prhuman.go) — 꺼져 있으면 줄이 전과 같다
+		if h := prHumanNote(name); h != "" && state != "up" { // 사람 리뷰(prhuman.go) — 떠 있는 줄은 상태 칸(stViews)에 있다
 			note += " " + h
 		}
 		note = strings.TrimPrefix(note, " ")

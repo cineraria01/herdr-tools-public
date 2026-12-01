@@ -318,13 +318,13 @@ func TestRowEndOldQueue(t *testing.T) {
 		}
 	}
 
-	// ls: 끝난 줄은 연결과 상관없이 끝남(…)
+	// ls: 끝난 줄은 연결과 상관없이 끝 칸 글(상태 칸은 status 단계와 같은 글 — ht-status-one-stage)
 	lsOut := captured(t, func() {
 		defer func() { recover() }()
 		lsCmd(nil)
 	})
 	for _, l := range strings.Split(lsOut, "\n") {
-		if strings.HasPrefix(l, "xland-03 ") && !strings.Contains(l, "끝남(착지 beef0001") {
+		if strings.HasPrefix(l, "xland-03 ") && (!strings.Contains(l, "착지 beef0001 ") || strings.Contains(l, "모름")) {
 			t.Errorf("ls 꺼진 기계의 착지한 줄: %q", l)
 		}
 		if strings.HasPrefix(l, "dead-a ") && !strings.Contains(l, "꺼져 죽음") {

@@ -99,6 +99,63 @@ func (c rlCount) add(base, n string) {
 	c[base][n] = true
 }
 
+// rlBook: 장부(reland.tsv)를 읽은 것 — relandTick과 status·ls(stBounceNext)가 같은 since·센 반송·바탕으로 다시 띄움·상한을 정한다
+// (ht-status-one-stage 감사 중간 1 — 따로 짠 판정이 #since 앞 반송을 「곧 다시 띄움」이라 했다)
+type rlBook struct {
+	since  string            // #since(UTC) — 그 앞 반송은 보지 않는다, 머리 줄이 없으면 「~」
+	seen   map[string]bool   // 결과가 적힌 반송
+	cnt    rlCount           // 바탕마다 센 반송
+	pend   map[string]Row    // 원래 실행에 맡기고 다시 냄을 기다리는 반송(보냄)
+	waited map[string]bool   // 주인 지휘에 기다림을 알린 반송
+	bases  map[string]string // 넣음·다시 띄움 줄 이름 → 바탕
+	told   map[string]bool   // 「반송\t결과」 알림이 간 것
+	tell   []Row             // 알림글이 있는 결과 줄
+}
+
+// rlRead <장부 줄>: 장부 읽기
+func rlRead(rows []Row) rlBook {
+	b := rlBook{since: "~", seen: map[string]bool{}, cnt: rlCount{}, pend: map[string]Row{}, waited: map[string]bool{}, bases: map[string]string{}, told: map[string]bool{}}
+	for _, r := range rows {
+		switch n := r.F(rlFailed); {
+		case n == "#since":
+			b.since = r.F(rlSinceAt)
+		case r.F(rlWhat) == "알림":
+			b.told[n+"\t"+r.F(rlArg)] = true
+		case r.F(rlWhat) == "보냄" || r.F(rlWhat) == "기다림": // 원래 실행에 맡기고 다시 냄을 기다리는 반송 — 뒤 줄(다시 냄·다시 띄움 등)이 있으면 끝난 것
+			if !b.seen[n] {
+				if r.F(rlWhat) == "보냄" {
+					b.pend[n] = r
+					b.cnt.add(r.F(rlBase), n)
+				} else {
+					b.waited[n] = true
+				}
+			}
+			if r.F(rlMsg) != "" {
+				b.tell = append(b.tell, r)
+			}
+		case n != "":
+			b.seen[n] = true
+			delete(b.pend, n)
+			if r.F(rlWhat) == "넣음" || r.F(rlWhat) == "다시 띄움" { // 넣음: 옛 판 -reland 줄
+				b.cnt.add(r.F(rlBase), n)
+				b.bases[r.F(rlArg)] = r.F(rlBase)
+				if r.F(rlMsg) != "" {
+					b.tell = append(b.tell, r)
+				}
+			}
+		}
+	}
+	return b
+}
+
+// base <레인>: 그 레인 반송의 바탕 — 옛 판 다시 맞춤 줄은 넣은 줄의 바탕을 잇는다(잘린 이름에서 새 바탕을 만들면 횟수가 다시 시작됐다, R-18)
+func (b rlBook) base(lane string) string {
+	if x := b.bases[lane]; x != "" {
+		return x
+	}
+	return relandSuf.ReplaceAllString(lane, "")
+}
+
 // others <바탕> <반송>: 그 바탕에서 이 반송을 뺀 센 수 — 맡긴 반송이 시간이 넘어 다시 띄움이 되어도 두 번 세지 않는다
 func (c rlCount) others(base, n string) int {
 	k := len(c[base])
@@ -135,40 +192,12 @@ func relandTick() {
 		say("다시 맞춤 보류: %s 를 못 읽음", rf)
 		return
 	}
-	since, seen, cnt, pend, waited := "~", map[string]bool{}, rlCount{}, map[string]Row{}, map[string]bool{}
-	bases, told := map[string]string{}, map[string]bool{}
-	var tell []Row
+	var rows []Row
 	for _, l := range lines(text) {
-		r := splitRow(l)
-		switch n := r.F(rlFailed); {
-		case n == "#since":
-			since = r.F(rlSinceAt)
-		case r.F(rlWhat) == "알림":
-			told[n+"\t"+r.F(rlArg)] = true
-		case r.F(rlWhat) == "보냄" || r.F(rlWhat) == "기다림": // 원래 실행에 맡기고 다시 냄을 기다리는 반송 — 뒤 줄(다시 냄·다시 띄움 등)이 있으면 끝난 것
-			if !seen[n] {
-				if r.F(rlWhat) == "보냄" {
-					pend[n] = r
-					cnt.add(r.F(rlBase), n)
-				} else {
-					waited[n] = true
-				}
-			}
-			if r.F(rlMsg) != "" {
-				tell = append(tell, r)
-			}
-		case n != "":
-			seen[n] = true
-			delete(pend, n)
-			if r.F(rlWhat) == "넣음" || r.F(rlWhat) == "다시 띄움" { // 넣음: 옛 판 -reland 줄
-				cnt.add(r.F(rlBase), n)
-				bases[r.F(rlArg)] = r.F(rlBase)
-				if r.F(rlMsg) != "" {
-					tell = append(tell, r)
-				}
-			}
-		}
+		rows = append(rows, splitRow(l))
 	}
+	bk := rlRead(rows)
+	since, seen, cnt, pend, waited, told, tell := bk.since, bk.seen, bk.cnt, bk.pend, bk.waited, bk.told, bk.tell
 	for _, r := range tell { // 등록·보냄은 됐는데 주인 알림이 안 간 것 — 같은 키로 다시
 		if !told[r.F(rlFailed)+"\t"+r.F(rlWhat)] {
 			ow := r.F(rlOwner)
@@ -192,10 +221,7 @@ func relandTick() {
 			continue
 		}
 		seen[qm[1]] = true
-		base := bases[r.F(evLane)]
-		if base == "" {
-			base = relandSuf.ReplaceAllString(r.F(evLane), "")
-		}
+		base := bk.base(r.F(evLane))
 		if pr, ok := pend[qm[1]]; ok {
 			relandPend(rf, qm[1], mm[1], base, r, mx, cnt, pr, waited[qm[1]], mg)
 			continue
