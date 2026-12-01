@@ -20,9 +20,31 @@ const Version = 1
 const File = "state.json"
 
 // PreVerifiedTag: 병합기 일지 착지 줄 까닭 칸(과 착지 사건 글)의 검증 길 — 미리 돌린 검증(추측 검증·미리 줄)이 같은 부모·같은 내용으로
-// 통과해 착지가 검증을 다시 돌리지 않음. 꼴 「, 미리 검증한 판 그대로 착지(검증 통과 <추측 아이디 8> · <검증한 기계>[ · 착지 스크립트 0개])」
+// 통과해 착지가 검증을 다시 돌리지 않음. 꼴 「, 미리 검증한 판 그대로 착지([PreBefore|PreAfter]검증 통과 <추측 아이디 8> · <검증한 기계>[ · 착지 스크립트 0개])」
 // (ht-land-fail-logs, 2026-12-01 — 옛 글 「, 검증 건너뜀(추측 …)」을 읽는 쪽이 「검증 없이 들어갔다」로 읽었다)
 const PreVerifiedTag = ", 미리 검증한 판 그대로 착지("
+
+// PreBefore·PreAfter: PreVerifiedTag 괄호 안 머리 — 그 검증을 띄운 때가 착지 무리의 마지막 제출보다 앞(미리 줄 — 완료 보고 뒤 감사 동안
+// 띄운 미리 검증의 적중)인가 뒤(제출 뒤 병합기가 띄운 추측 검증)인가. 꼴 「…착지(제출 전 미리 검증 통과 <아이디> · <기계>…)」. 둘 다 없는
+// 「…착지(검증 통과 …)」는 가름 없음(띄운 시각·제출 시각을 모름, 또는 12-01 ht-smalls-1201 전 글 — 미리 검증의 효과를 셀 수 없었다)
+const (
+	PreBefore = "제출 전 미리 "
+	PreAfter  = "제출 뒤 추측 "
+)
+
+// PreVerifiedWhen: 일지 까닭 칸 why가 미리 검증 그대로 착지면 PreBefore·PreAfter, 가름 없음·미리 검증 아님은 ""
+func PreVerifiedWhen(why string) string {
+	_, r, ok := strings.Cut(why, PreVerifiedTag)
+	switch {
+	case !ok:
+		return ""
+	case strings.HasPrefix(r, PreBefore):
+		return PreBefore
+	case strings.HasPrefix(r, PreAfter):
+		return PreAfter
+	}
+	return ""
+}
 
 // preVerifiedOld: 옛 판 병합기가 쓴 같은 뜻의 글(일지에 남은 줄 — 판이 섞이는 동안 읽기만)
 const preVerifiedOld = ", 검증 건너뜀("

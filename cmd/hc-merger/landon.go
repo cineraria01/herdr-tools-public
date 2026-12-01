@@ -462,7 +462,7 @@ func (m *M) runRemote(v verified.Verifier) (int, string) {
 		if rc, lost, st := landStep(v.Machine, cm, res); st == stepDone {
 			return m.landFinish(v.Machine, cm, v.Path, rc, lost)
 		}
-		m.flySave(&flight{cm: cm, mach: v.Machine, path: v.Path, t0: time.Now().Unix(), lgf: m.lgf, why: m.vw.why, vid: m.vw.id, vmach: m.vw.mach})
+		m.flySave(&flight{cm: cm, mach: v.Machine, path: v.Path, t0: time.Now().Unix(), lgf: m.lgf, why: m.vw.why, vid: m.vw.id, vmach: m.vw.mach, vat: m.vw.at})
 		m.stLandFly()
 		return rcFly, ""
 	}

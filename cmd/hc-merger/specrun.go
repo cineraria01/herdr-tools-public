@@ -187,7 +187,7 @@ func (m *M) specDecide() (specDecision, string) {
 	switch {
 	case d == specLandFast:
 		fmt.Printf("hc-lane merger: 추측 검증 통과 — %s (트리 %s, %s) 착지가 검증을 건너뛴다\n", st[0].g.lanes, first8(st[0].row.tree), st[0].row.machine)
-		m.vw = vwhy{why: "통과", id: first8(st[0].row.id), mach: st[0].row.machine}
+		m.vw = vwhy{why: "통과", id: first8(st[0].row.id), mach: st[0].row.machine, at: st[0].row.at}
 		return d, st[0].row.tree
 	case d == specWaitFront && m.wmach != "-":
 		fmt.Printf("hc-lane merger: 추측 검증 도는 중 — %s (%s) 결과를 기다린다\n", st[0].g.lanes, st[0].row.machine)

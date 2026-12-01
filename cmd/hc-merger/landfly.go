@@ -42,6 +42,7 @@ type flight struct {
 	t0, miss       int64
 	lgf, why       string
 	vid, vmach     string // 검증 길(vwhy)의 추측 아이디·기계 — 판정 일지 글이 손잡이 0과 같게(CR-4)
+	vat            int64  // 그 추측을 띄운 시각(vwhy.at — 제출 전·뒤 가름, 옛 기록은 0)
 	cand, ctree    string // 후보 가지 끝·그 트리(landBehind가 채움 — flyRow)
 }
 
@@ -182,7 +183,7 @@ func (m *M) flyClaim() bool {
 
 // text: 착지 중 기록의 글 — 머리 줄, 클론, 착지 로그, 검증 길 까닭, 추측 아이디, 그 기계
 func (f *flight) text() string {
-	return fmt.Sprintf("%s %s %d %d\n%s\n%s\n%s\n%s\n%s\n", f.cm, f.mach, f.t0, f.miss, f.path, f.lgf, f.why, f.vid, f.vmach)
+	return fmt.Sprintf("%s %s %d %d\n%s\n%s\n%s\n%s\n%s\n%d\n", f.cm, f.mach, f.t0, f.miss, f.path, f.lgf, f.why, f.vid, f.vmach, f.vat)
 }
 
 func parseFlight(s string) (*flight, bool) {
@@ -199,17 +200,18 @@ func parseFlight(s string) (*flight, bool) {
 	if e1 != nil || e2 != nil {
 		return nil, false
 	}
-	for len(ls) < 6 { // 옛 판 기록(까닭까지 네 줄)
+	for len(ls) < 7 { // 옛 판 기록(까닭까지 네 줄 · 띄운 시각 줄 없음)
 		ls = append(ls, "")
 	}
-	return &flight{cm: h[0], mach: h[1], t0: t0, miss: miss, path: ls[1], lgf: ls[2], why: ls[3], vid: ls[4], vmach: ls[5]}, true
+	vat, _ := strconv.ParseInt(ls[6], 10, 64) // 없거나 못 읽으면 0(가름 없음 — 판정은 그대로)
+	return &flight{cm: h[0], mach: h[1], t0: t0, miss: miss, path: ls[1], lgf: ls[2], why: ls[3], vid: ls[4], vmach: ls[5], vat: vat}, true
 }
 
 // flyTick: 착지 중 — 결과를 한 번 읽는다(landStep). 끝났거나 끊겼으면(못 읽음이 landMiss×landPoll 이어짐·landWait 넘김 포함) 기록을 지우고
 // 바퀴 안 기다림과 같은 길(landFinish → landLost 또는 landDone)로 판정한 뒤 true. 도는 중이면 기록을 고쳐 두고 false
 func (m *M) flyTick() bool {
 	f := m.fly
-	m.lgf, m.ls0, m.vw, m.lclaim = f.lgf, f.t0, vwhy{why: f.why, id: f.vid, mach: f.vmach}, f.cm
+	m.lgf, m.ls0, m.vw, m.lclaim = f.lgf, f.t0, vwhy{why: f.why, id: f.vid, mach: f.vmach, at: f.vat}, f.cm
 	m.mlab, m.mbn = lanesOf(m.b), fmt.Sprint(len(m.b))
 	rc, lost, st := landStep(f.mach, f.cm, f.path+".land-wt/"+f.cm[:12]+".rc")
 	now := time.Now().Unix()

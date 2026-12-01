@@ -21,7 +21,13 @@ func TestStatsReportReadsJournalWhy(t *testing.T) {
 			jr[i] = l + ", 직접 검증(추측 실패)"
 		}
 	}
-	if got := statsReport(ev, jr, "2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z"); got != want {
+	got := statsReport(ev, jr, "2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z")
+	// 미리 검증 그대로 착지 셈 줄(ht-smalls-1201 5 — 검증 길을 읽어 새로 생긴 줄)만 빼고 나머지 표는 그대로
+	pv := "미리 검증 그대로 착지: 3 (제출 전 미리 검증 0 · 제출 뒤 추측 검증 0 · 가름 없음 3)\n"
+	if !strings.Contains(got, pv) {
+		t.Errorf("옛 글 「검증 건너뜀」 착지는 가름 없음으로 센다:\n%s", got)
+	}
+	if got = strings.Replace(got, pv, "", 1); got != want {
 		t.Errorf("검증 길이 붙은 일지가 표를 바꿨다\n--- 받음\n%s--- 바람\n%s", got, want)
 	}
 	// 반송 까닭 묶음: 「착지 실패(종료 1), 직접 검증(추측 실패)」 → 「종료 1」

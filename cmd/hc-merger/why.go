@@ -21,8 +21,36 @@ import (
 	"herdr-tools/internal/opsstate"
 )
 
-// vwhy: 이번 착지의 검증 길. why가 비면 모름(일지에 붙이지 않는다). id가 있으면 맨 앞 추측이 통과(착지 로그로 마저 가른다)
-type vwhy struct{ why, id, mach string }
+// vwhy: 이번 착지의 검증 길. why가 비면 모름(일지에 붙이지 않는다). id가 있으면 맨 앞 추측이 통과(착지 로그로 마저 가른다),
+// at은 그 추측을 띄운 시각(0 = 모름 — 제출 전·뒤를 가르지 않는다, preWhen)
+type vwhy struct {
+	why, id, mach string
+	at            int64
+}
+
+// preWhen: 통과한 맨 앞 추측을 띄운 때가 착지 무리의 마지막 제출(큐 이름 <UTC초>-<레인>)보다 앞이면 mergerstate.PreBefore(미리 줄 — 완료
+// 보고 뒤 감사 동안 띄운 미리 검증의 적중), 같거나 뒤면 PreAfter(제출 뒤 추측 검증), 띄운 시각·제출 시각을 모르면 ""(가름 없음 — ht-smalls-1201 5)
+func (m *M) preWhen() string {
+	var last int64
+	for _, e := range m.b {
+		n := strings.TrimPrefix(e.q, "refs/merge-queue/")
+		if qLane(n) == "" {
+			return ""
+		}
+		s, err := strconv.ParseInt(n[:10], 10, 64)
+		if err != nil {
+			return ""
+		}
+		last = max(last, s)
+	}
+	switch {
+	case m.vw.at <= 0 || last == 0:
+		return ""
+	case m.vw.at < last:
+		return mergerstate.PreBefore
+	}
+	return mergerstate.PreAfter
+}
 
 // frontWhy: 맨 앞 무리를 병합기가 직접 검증하는(손잡이 front_local 0이면 기다리는) 까닭. rows = 이번 바퀴에 읽은 추측 전부(옛 기준의 같은
 // 무리를 찾는다), over = 맨 앞 기다림 상한을 넘김, disp = 맨 앞도 검증 기계에 맡김(merger-verify-dispatch — 그러면 줄이 없다는 것은 빈
@@ -91,7 +119,7 @@ func (m *M) vtag() string {
 		switch {
 		// 검증 스크립트가 건너뛴 표시 줄 — 계약 꼴 「건너뜀 검증」과 Go 검증 판의 「▸ 건너뜀 — 검증 기록」(docs/hc-lane/merger-spec-verify.md)
 		case strings.HasPrefix(l, "건너뜀 검증"), strings.HasPrefix(l, "▸ 건너뜀 — 검증 기록"):
-			return fmt.Sprintf("%s검증 통과 %s · %s)", mergerstate.PreVerifiedTag, m.vw.id, m.vw.mach)
+			return fmt.Sprintf("%s%s검증 통과 %s · %s)", mergerstate.PreVerifiedTag, m.preWhen(), m.vw.id, m.vw.mach)
 		case strings.HasPrefix(l, "hc-lane land: 추측 트리(") && strings.Contains(l, "rebase한 트리가 다르다"):
 			return ", 직접 검증(기준 움직임)"
 		case strings.HasPrefix(l, "hc-lane land: 이 트리는 이미 검증 통과(") && strings.Contains(l, "HERDR_VERIFIED_TREE"):
@@ -102,7 +130,7 @@ func (m *M) vtag() string {
 		// 착지 스크립트 저장소의 빠른 길 — 통과 트리 이후 0개면 건너뜀, 아니면 그만큼 좁힌 검증(ht-spec-overrun — 늘 「모름」이었다)
 		if g := narrowRe.FindStringSubmatch(l); g != nil {
 			if g[1] == "0" {
-				return fmt.Sprintf("%s검증 통과 %s · %s · 착지 스크립트 0개)", mergerstate.PreVerifiedTag, m.vw.id, m.vw.mach)
+				return fmt.Sprintf("%s%s검증 통과 %s · %s · 착지 스크립트 0개)", mergerstate.PreVerifiedTag, m.preWhen(), m.vw.id, m.vw.mach)
 			}
 			return ", 직접 검증(추측 통과 뒤 바뀐 파일 " + g[1] + "개)" // 파일 수 — 묶음은 그 파일로 가린 만큼만 돈다
 		}

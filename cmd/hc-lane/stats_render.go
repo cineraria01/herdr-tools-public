@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 // stOpt: --by project · --daily n(loc = 날짜 경계 시간대 — 그 기계)
@@ -255,6 +257,17 @@ func (r *stRes) mergerLines(p func(string, ...any)) {
 		wl = append(wl, fmt.Sprintf("%s %d", w, r.whys[w]))
 	}
 	p("돌려보낸 까닭: %s", orDefault(strings.Join(wl, " · "), "없음"))
+	// 미리 검증 그대로 착지(ht-smalls-1201 5) — 착지 한 번(후보 SHA)마다, 제출 전 미리 검증의 적중과 제출 뒤 추측 검증의 통과를 갈라. 없으면 줄 없음
+	seen, pre := map[string]bool{}, map[string]int{}
+	for _, ld := range r.lands {
+		if ld.merger && ld.pre && !seen[ld.group] {
+			seen[ld.group] = true
+			pre[ld.preWhen]++
+		}
+	}
+	if len(seen) > 0 {
+		p("미리 검증 그대로 착지: %d (제출 전 미리 검증 %d · 제출 뒤 추측 검증 %d · 가름 없음 %d)", len(seen), pre[mergerstate.PreBefore], pre[mergerstate.PreAfter], pre[""])
+	}
 }
 
 func (r *stRes) seatLines(p func(string, ...any)) {

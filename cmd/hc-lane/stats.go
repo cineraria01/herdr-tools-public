@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/events"
+	"herdr-tools/internal/mergerstate"
 )
 
 func init() { register("stats", thenExit(statsCmd), noHelp) }
@@ -180,6 +181,8 @@ type stLand struct {
 	merger     bool
 	group, key string // 착지 묶음 열쇠(후보 SHA·레인/sha) — 착지 수는 이것으로 한 번
 	batch      int
+	pre        bool   // 병합기 일지 까닭이 미리 검증 그대로 착지(mergerstate.PreVerified)
+	preWhen    string // 그 가운데 제출 전·뒤(mergerstate.PreVerifiedWhen — 가름 없음은 빈 값)
 }
 
 func stT(s string) (int64, bool) {
@@ -382,7 +385,8 @@ func stCollect(evl, jrl []string, since, until string) *stRes {
 			sa = -1
 		}
 		b, _ := strconv.Atoi(f[6])
-		ld := stLand{at: at, subAt: sa, merger: true, group: f[10], batch: b, why: "제출 사건 없음"}
+		ld := stLand{at: at, subAt: sa, merger: true, group: f[10], batch: b, why: "제출 사건 없음",
+			pre: mergerstate.PreVerified(f[11]), preWhen: mergerstate.PreVerifiedWhen(f[11])}
 		if x, ok := subEv[f[3]]; ok {
 			ld.run, ld.sub, ld.why = x.run, x.sha, ""
 			if x.run == "-" {

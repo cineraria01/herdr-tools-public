@@ -44,12 +44,13 @@ func TestJournalWhyFastSkip(t *testing.T) {
 	if len(d) != 1 || s.verifyOn(d[0]) != 0 {
 		t.Fatalf("띄움·통과: %v", d)
 	}
-	s.enqueue(1000000001, "p", sha)
+	// 제출은 미리 줄을 띄운 뒤(큐 이름의 초 = 제출한 때, hc-lane submit) — 일지 글은 「제출 전 미리 검증 통과」(ht-smalls-1201 5)
+	s.enqueue(int(time.Now().Unix())+60, "p", sha)
 	s.round(1)
 	if got := strings.Join(s.lines(s.landlog), " "); got != "fast|p" {
 		t.Fatalf("빠른 착지여야: %q", got)
 	}
-	if w, want := s.jwhy("p", "착지"), "병합기 착지, 미리 검증한 판 그대로 착지(검증 통과 "+d[0][1][:8]+" · v1)"; w != want {
+	if w, want := s.jwhy("p", "착지"), "병합기 착지, 미리 검증한 판 그대로 착지(제출 전 미리 검증 통과 "+d[0][1][:8]+" · v1)"; w != want {
 		t.Fatalf("① 일지 까닭 %q, 바람 %q", w, want)
 	}
 	// 착지 사건 글에도 같은 글(지휘·레인이 읽는 착지 알림 — 옛 「검증 건너뜀(추측 …)」을 「검증 없이 들어갔다」로 읽었다)
@@ -59,7 +60,7 @@ func TestJournalWhyFastSkip(t *testing.T) {
 			landed = e
 		}
 	}
-	if !strings.Contains(landed, ", 미리 검증한 판 그대로 착지(검증 통과 "+d[0][1][:8]+" · v1)") || strings.Contains(landed, "검증 건너뜀") {
+	if !strings.Contains(landed, ", 미리 검증한 판 그대로 착지(제출 전 미리 검증 통과 "+d[0][1][:8]+" · v1)") || strings.Contains(landed, "검증 건너뜀") {
 		t.Fatalf("① 착지 사건 글: %q", landed)
 	}
 	t.Logf("착지 사건: %s", landed)

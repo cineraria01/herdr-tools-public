@@ -15,7 +15,7 @@ import (
 const statsDefHealth = "정의(건강) · 한 번에 착지 = 기간에 착지한 작업 가운데 그 착지 구간(그 작업의 직전 착지 — 기간 앞이어도 — 뒤, 착지 전)의 완료 SHA가 하나인 것(같은 SHA 다시 보고는 한 번), " +
 	"병합기 돌려보냄 겪음 = 그 구간에 그 작업의 제출이 일지에서 돌려보내짐\n" +
 	"정의(건강) · 막힘: 도구 = 한 문(hc-lane watch)이 운영으로 보는 막힘(종류 칸·도구 이름 표), 레인 = 그 밖 — 둘의 합이 「레인 자리」의 막힘 n, 착지 100건당은 착지 수로 나눔\n" +
-	"정의(건강) · 운영 막힘 → 풀림 = 열쇠 있는 운영 막힘(같은 이름·열쇠는 안 풀린 동안 한 번 — 풀린 뒤 다시 막히면 새 막힘)부터 한 문의 풀림(같은 이름의 같은 열쇠 또는 열쇠 + :up, 막힘 아님) 첫 사건까지 — 관측 마감까지 없으면 안 풀림\n" +
+	"정의(건강) · 운영 막힘 → 풀림 = 열쇠 있는 운영 막힘(같은 이름·열쇠는 안 풀린 동안 한 번 — 풀린 뒤 다시 막히면 새 막힘)부터 한 문의 풀림(갈래 표의 그 종류 규칙 — 운영 막힘은 같은 이름의 같은 열쇠 또는 열쇠 + :up, 맨 앞 못 맡김은 그 레인 착지) 첫 사건까지 — 관측 마감까지 없으면 안 풀림\n" +
 	"정의(건강) · 기계별 착지 = 작업(레인 터미널 실행)의 사건을 적은 기계마다 착지 수. --by project: 작업의 저장소 = 그 작업 사건의 13칸(없거나 둘이면 모름). --daily n: 그 기계 시간대로 하루씩\n"
 
 func (r *stRes) healthLines(p func(string, ...any), m stLM, tool, lane int) {
@@ -48,7 +48,18 @@ func stPer100(c, n int) string {
 	return fmt.Sprintf("%.1f", float64(c)*100/float64(n))
 }
 
-// opsRestore: 운영 막힘 → 풀림 — 풀림 짝은 한 문의 판정(gate.go opsKeyDone) 그대로
+// gev: 한 문(gate.go)이 읽는 사건 꼴 — 종류 칸은 isOps로 읽은 그대로(14칸)
+func (x stEv) gev() events.Event {
+	k := events.KindLane
+	if x.ops {
+		k = events.KindOps
+	}
+	return events.Event{Time: x.t, Term: x.term, Lane: x.lane, State: x.st, SHA: x.sha, Msg: x.msg, Run: x.run, Key: x.key, Kind: k, N: 14}
+}
+
+// opsRestore: 운영 막힘 → 풀림 — 풀림 짝은 한 문의 판정 그대로: 갈래 표에서 그 막힘의 종류(classify)가 가진 풀림 규칙. 운영 막힘은
+// opsKeyDone(열쇠 + :up), 병합기 「맨 앞 못 맡김」은 frontDone(그 맨 앞 레인의 착지 — ht-smalls-1201: 열쇠로만 봐 늘 안 풀림이었다).
+// 풀림 규칙이 없는 종류(사람이 정한다 등)는 마감까지 안 풀림
 func (r *stRes) opsRestore() string {
 	var dl []int64
 	open, nokey := 0, 0
@@ -66,12 +77,13 @@ func (r *stRes) opsRestore() string {
 			continue // 안 풀린 동안의 다시 보고
 		}
 		upAt[k] = ""
-		xe := events.Event{Lane: x.lane, Key: x.key, State: x.st}
+		xe := x.gev()
+		done := classify(xe).done
 		for _, y := range r.evs[i+1:] {
-			if y.t >= r.until {
+			if y.t >= r.until || done == nil {
 				break
 			}
-			if opsKeyDone(xe, events.Event{Lane: y.lane, Key: y.key, State: y.st}) {
+			if done(xe, y.gev()) {
 				t0, _ := stT(x.t)
 				t1, _ := stT(y.t)
 				dl, upAt[k] = append(dl, t1-t0), y.t

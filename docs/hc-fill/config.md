@@ -43,7 +43,7 @@
 - 코어·메모리는 마지막 바퀴의 `load.tsv`(코어 3칸·메모리 전체 17칸 — 상황판 `machines[].cores`·`mem_total`) 값이다. 아직 못 쟀으면 레인 1(상한 2)로 두고, 잰 뒤 다음 바퀴에 맞춘다.
 - 손잡이 넷(기본은 2026-11-30 손으로 적힌 레인 수에 가장 가깝게 맞춘 값): `seat_cores` 3 · `seat_mem_gb` 4 · `seat_mem_reserve_gb` 4 · `seat_max` 5(「기계마다 동시 5개」). 넷 다 설정 줄(`seat_cores 3`)로 둘 수도 있고, 범위 밖이면 기본.
 - 숫자를 적은 줄은 그대로다. 손잡이 `seats@<기계>`는 auto 위에서도 상한을 덮는다(레인상한은 계산 값 그대로).
-- 근거는 조정 칸에 보인다: `hc-fill status`·`hc-fill machine` 기계 줄 「조정 자리 4(자동: 코어 12·메모리 16GB)」, 상태 한 장 `machines[].steer`·`steer_tags`, 상황판 칩. 시험 `cmd/hc-fill/slots_test.go`.
+- 근거는 조정 칸에 보인다: `hc-fill status`·`hc-fill machine` 기계 줄 「조정 자리 4(자동: 코어 12·메모리 16GB)」, 상태 한 장 `machines[].steer`·`steer_tags`, 상황판 기계 카드(자리는 자리 점, 자리 밖 조정 낱말은 칩, 손잡이 원문은 카드를 편 칸 「설정」). 시험 `cmd/hc-fill/slots_test.go`.
 
 ## 부하 여유 (`seat_flex@<기계>`)
 
