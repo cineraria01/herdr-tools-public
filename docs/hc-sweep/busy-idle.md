@@ -42,7 +42,7 @@
   - 모름(닫지 않음): ps 실패, 세션 파일·기록·meta를 못 읽음·JSON 아님, 세션 id 꼴이 아님, 끝 표시 없는 배경 작업이 있는데 쥔 프로세스를 못 읽음(lsof 없음·실패·꼴 다름), **Claude인데 세션 자료 없음**(`status.app`에 `claude`가 들었는데 그 pid 나무에 세션 파일이 없다·세션 폴더가 아예 없다 — 「Claude인데 세션 자료 없음」), **앱 모름**(상태는 있는데 `status.app`이 없거나 꼴이 다르다). 모름이어도 상태가 `sweep_r3`만큼 그대로면(R3) 지금처럼 닫는다 — 끝없이 남지 않게.
     - 까닭(ht-rest-one-gate, 2026-11-28): 옛 판은 세션 파일을 못 찾으면 모두 「Claude가 아님 = 쉼」으로 봐, Claude의 폴더·파일 꼴이 바뀌면 조용히 쉼으로 떨어졌다. Claude 판별은 코어가 화면으로 읽은 앱 이름(`status.app`, 실측 `claude-code`)이고, 이름이 바뀐 판도 `claude`가 들면 Claude로 본다.
     - 세션 자리: Claude 자신의 규칙 `<설정 집>/sessions/<pid>.json`(설정 집 = `CLAUDE_CONFIG_DIR` 또는 `~/.claude`)은 macOS·리눅스 같은 코드다(Claude 2.1.332 바이너리 — `join(<설정 집>, "sessions")`). 리눅스 워커에서 Claude를 띄우면 같은 자리에 생긴다. `CLAUDE_CONFIG_DIR`로 다른 집에 띄운 Claude는 그 자리를 못 찾아 모름이다(닫지 않는 쪽 — R3에 닫힘).
-- 닫는 길은 하나다: 모든 규칙(R1·R2·R3, 착지한 레인 교착 풀기, 분리·깨끗한 작업 트리, 끝난 keep 셸)은 `judge`에서 나오고, `settle`(judge + quiet)이 낸 쉼 판정을 받아야 `closeTerm`이 hc kill을 한다(쉼이 아닌 판정·0값은 거절). `TestEveryCloseGoesThroughSettle`이 hc kill은 closeTerm에만, closeTerm은 settle 뒤에만 있는지 본다.
+- 닫는 길은 하나다: 모든 규칙(R1·R2·R3, 착지·제출·주차한 레인 교착 풀기, 분리·깨끗한 작업 트리, 끝난 keep 셸)은 `judge`에서 나오고, `settle`(judge + quiet)이 낸 쉼 판정을 받아야 `closeTerm`이 hc kill을 한다(쉼이 아닌 판정·0값은 거절). `TestEveryCloseGoesThroughSettle`이 hc kill은 closeTerm에만, closeTerm은 settle 뒤에만 있는지 본다.
 - 기록: 쉼 판정으로 남긴 터미널은 실제 쓸기에서 `남김: <주소> <이름> — 안에서 일이 도는 중(<신호>)` 또는 `— 쉼 모름(<까닭>)` 한 줄을 찍고 `~/.claude-tasks/closed.log`에 「남김(안에서 일이 도는 중)」·「남김(쉼 모름)」을 적는다 — 같은 주소·이름·세션·종류는 한 번만(바퀴마다 되풀이하지 않음).
 - `--dry-run`은 판정과 까닭만 찍고 closed.log에 쓰지 않는다.
 - 닫지 않은 터미널의 작업 임시 폴더는 그대로다(작업 임시 지우기는 닫힘을 따른다 — [작업별 임시 폴더](job-tmp.md)).
@@ -66,7 +66,7 @@
   | hc-sweep `settle` | R1·R2·R3 닫기 | 안 닫음 | R3만 닫음 | `sweep_r3`(지금 그대로) |
   | hc-fill `endClose`(주차·반송 닫기) | 레인 터미널 닫기 | 안 닫음, 「… 남김: 안에서 일이 도는 중(…)」, 다음 바퀴 | 안 닫음, 다음 바퀴 | 그 기계의 hc-sweep이 나중에 닫는다 |
   | hc-fill `aCloseTerm`(감사 터미널, 수거 뒤·판정 넘긴 뒤) | 감사 터미널 닫기 | 안 닫음, 「감사 터미널 남김 …」 | 같음 | 지금 상한 그대로: `audit_close`바퀴 · 수거 뒤 「정리 필요」 한 번 |
-  | hc-lane clean `auditCloseBusy` | 끝난 감사 터미널 닫기 | 안 닫음, 「끝난 감사 터미널 <주소> 남김 — …」, termGate가 지금처럼 멈춤 | 같음 | 지금처럼 clean 멈춤 → hc-fill 바퀴·hc-sweep |
+  | hc-lane clean `auditCloseBusy`(hc-sweep이 레인 터미널을 닫은 뒤 그 실행을 넘겨 부른 바깥 clean — 2026-12-02부터) | 끝난 감사 터미널 닫기 | 안 닫음, 「끝난 감사 터미널 <주소> 남김 — …」, termGate가 지금처럼 멈춤 | 같음 | 지금처럼 clean 멈춤 → hc-fill 바퀴·hc-sweep |
   | hc-fill `oaFinish`·`oaClose`(운영 에이전트) | 턴 끝남으로 치기 · 닫기 | 끝으로 안 침 · 안 닫고 다음 띄우기 직전에 다시 | 같음 | `ops_agent_timeout`(시간 넘김이면 끝 — 그래도 닫기는 쉼일 때만) |
   | hc-job-server `step` | 멈춘 루프 끄고 다시 띄움 | 안 끔(까닭은 바뀔 때만 한 줄) | `HC_JOB_STALE`의 네 배(기본 6시간 — hc-sweep R3 기본과 같다) 넘게 그대로일 때만 끔 | 그 네 배 |
   | hc-fill `aAutoSubmit` | 대기열이 레인 대신 제출 | 안 제출, 판정은 턴 중일 때처럼 전달(깨우기 간격 그대로 — 레인이 스스로 받는다), 글 끝에 「대기열이 대신 제출하지 않았다: 레인 터미널 안에서 일이 도는 중(…)」 | 같음(까닭 「쉼 모름(…)」) | 깨우기(지금 흐름) |

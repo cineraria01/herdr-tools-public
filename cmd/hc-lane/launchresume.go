@@ -12,10 +12,13 @@ import (
 	"herdr-tools/internal/proc"
 )
 
-// parkLeftClean: 주차한 실행의 hc-lane clean이 그때 그 폴더를 쓰던 터미널(도는 감사 등)에 막혀 작업 트리가 남았으면(ht-submit-still-stands —
-// 그 뒤 clean을 다시 부르는 길이 없어 이어 띄우기가 「워크트리 폴더가 이미 있다」로 거절됐다), 띄우기 전에 지금 있는 clean을 한 번 부른다.
-// 안전 검사는 clean 그대로(쓰는 터미널·커밋 안 된 변경이면 멈춤, 「주차됨」은 원격 refs/park/<레인>이 그 커밋일 때만). 못 지우면 아래 「이미 있다」 거절 그대로
-func parkLeftClean() {
+// leftClean: 같은 이름을 다시 띄울 때(반송 다시 띄움·주차 이어 띄움·새로 — --revive 빼고) 앞 실행의 작업 트리가 남았으면 띄우기 전에 지금 있는
+// 바깥 clean을 한 번 부른다. 남는 까닭: 주차 뒤 clean이 그 폴더를 쓰던 터미널에 막힘(ht-submit-still-stands), 그리고 2026-12-02 ht-lane-stop-first부터
+// 레인이 스스로 지우지 않아 hc-fill이 닫은 실행(주차 parkClose·반송된 옛 실행 endClose)의 폴더는 hc-sweep이 다시 보지 않는다 — 반송이 제출 뒤
+// hc-sweep 한 바퀴 안에 오면 「워크트리 폴더가 이미 있다」로 거절됐다(지휘 덧붙임 2). 안전 검사는 clean 그대로: 쓰는 터미널·쥔 프로세스(종료 75)면
+// 이번에는 일시 실패(다음 바퀴에 다시 — 옛 실행의 자식이 끝나는 사이), 커밋 안 된 변경·어느 표식도 안 쥔 커밋이면 지우지 않고 아래 「이미 있다」
+// 거절 그대로. 반송된 커밋은 병합기 반송 보관(refs/merge-failed/<초>-<레인>)이 쥘 때만 「보존됨」 — 커밋을 잃는 길은 없다
+func leftClean() {
 	if xrun(nil, io.Discard, "test", "-e", wt) != 0 {
 		return
 	}
@@ -23,11 +26,21 @@ func parkLeftClean() {
 	if on != "" {
 		a = append(a, "--on", on)
 	}
-	errf("hc-lane: --resume: 주차 뒤 남은 작업 트리 %s — hc-lane clean 을 한 번 부른다\n", wt)
+	errf("hc-lane: 앞 실행이 남긴 작업 트리 %s — 띄우기 전에 hc-lane clean 을 한 번 부른다\n", wt)
 	c := exec.Command(selfPath, a...)
 	c.Stdout, c.Stderr = os.Stderr, os.Stderr
-	if err := proc.Run(c); err != nil { // 결과는 바로 뒤 「이미 있나」가 다시 본다
-		errf("hc-lane: --resume: 남은 작업 트리를 지우지 못했다(%v) — 그대로 둔다\n", err)
+	switch rc := code(proc.Run(c)); rc { // 결과는 바로 뒤 「이미 있나」가 다시 본다
+	case 0:
+	case 75:
+		// 이 띄우기는 일시 실패(1)라 hc-fill이 다른 기계로 갈 수 있다 — 이 폴더는 그 기계 hc-sweep의 「다음 바퀴」 정리로 넘겨 쓰는 쪽이 끝나면
+		// 거두게 한다(감사 atpdw11 중간 1). 그사이 옛 실행의 임대가 남아 다른 기계 띄우기는 「이미 돎」(11)으로 기다리다 정리가 임대를 놓으면 뜬다
+		later := "그 기계 hc-sweep이 다음 바퀴에 거둔다"
+		if xrun(os.Stderr, os.Stderr, "hc-sweep", "--later", repo, branch, wt) != 0 {
+			later = "다음 바퀴 넘기기 실패(hc-sweep --later) — 같은 이름 다시 띄우기가 다시 본다"
+		}
+		die("앞 실행이 남긴 작업 트리 %s 를 아직 쓰는 쪽이 있다(위 clean 출력) — %s", wt, later)
+	default:
+		errf("hc-lane: 남은 작업 트리를 지우지 못했다(clean 종료 %d) — 그대로 둔다\n", rc)
 	}
 }
 

@@ -1,6 +1,6 @@
 package hclane_test
 
-// sweep-landed-keep: 레인이 자기 작업 트리를 hc-lane clean으로 정리하면(착지·제출·주차 뒤 마지막 단계) 자기 터미널의 hc keep을 끈다.
+// sweep-landed-keep: 레인이 자기 작업 트리에 hc-lane clean을 부르면(착지·제출·주차 뒤 — 2026-12-02부터 지우기는 hc-sweep에 미룸) 자기 터미널의 hc keep을 끈다.
 // Herdr 창에 붙인 터미널은 keep이 켜져 있어, 에이전트가 끝나면 셸로 바뀐 채 status 없이 남아 그 기계 hc-fill 자리를 붙잡았다
 // (2026-11-21 mini-m4 land-claim-net 13시간). 다른 레인을 정리하는 clean(hc-sweep·gc가 부름)과 dry-run은 keep을 건드리지 않는다.
 
@@ -26,9 +26,11 @@ func keepOffSec(k *K) {
 	k.land("ko-self")
 	os.Remove(k.HCLOG)
 	k.runE([]string{"HC_TERMINAL_ID=t5ko", "HC_LANE=ko-self"}, "clean", "--repo", k.R, "--branch", "ko-self")
-	k.check("keepoff: 자기 레인 clean → 종료 0·정리", k.rc == 0 && k.gone("ko-self"))
+	// ht-lane-stop-first: 레인 안 clean은 지우지 않는다(정리는 hc-sweep이 터미널을 닫은 뒤) — keep 끄기는 그대로
+	k.check("keepoff: 자기 레인 clean → 종료 0·미룸(지우지 않음)", k.rc == 0 && k.kept("ko-self") && k.last(`"clean":"deferred"`))
 	k.check("keepoff: 자기 레인 clean이 자기 터미널 keep을 끔(hc keep t5ko --off)", k.keepOff("t5ko"))
 
+	k.run("clean", "--repo", k.R, "--branch", "ko-self") // hc-sweep의 바깥 정리
 	os.Remove(k.HCLOG)
 	k.runE([]string{"HC_TERMINAL_ID=t5ko", "HC_LANE=ko-self"}, "clean", "--repo", k.R, "--branch", "ko-self")
 	k.check("keepoff: 이미 정리됨(nothing)이어도 자기 레인이면 keep을 끔", k.rc == 0 && k.last(`"clean":"nothing"`) && k.keepOff("t5ko"))

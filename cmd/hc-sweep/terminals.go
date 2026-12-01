@@ -15,6 +15,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 		fmt.Println("터미널 쓸기 건너뜀: ~/.claude-tasks/keep을 못 읽음(보호 목록을 모름)")
 		return 0
 	}
+	retryCleans(dry, run) // 앞 바퀴가 닫고 미룬 작업 트리 정리(stopfirst.go)
 	now := float64(time.Now().UnixNano()) / 1e6
 	list, _ := terms.([]any)
 	var listed []map[string]any
@@ -36,12 +37,17 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 			continue
 		}
 		f := facts{worktree: triOf(linkedWorktree(str(t, "cwd")))}
-		var wtRepo, wtBranch string
+		var wtRepo, wtBranch, wtTop string
 		sub := submitted(t, "")
 		if isWorker(t) && f.worktree == yes && (sub || now-orNow(t, now) >= 30*minute) {
-			// 착지한 깨끗한 작업 트리: 닫고 hc-lane clean(교착 풀기)
+			// 착지했거나 제출·주차·완료 표식이 HEAD를 쥔 깨끗한 작업 트리: 닫고 → hc-lane clean(stopfirst.go — 레인은 스스로 지우지 않는다. 그 폴더를
+			// 쓰는 터미널·쥔 프로세스 0은 clean이 보고, 그 실행의 끝난 감사 터미널은 clean이 닫는다 — auditDone)
 			if wtRepo, wtBranch, f.wtwhy = landedClean(t, run, ""); wtRepo != "" {
 				f.worktree, f.unlanded = no, no
+				wtTop = str(t, "cwd")
+				if top := hcGit(run, wtTop, 20, "rev-parse", "--show-toplevel"); top.err == nil && top.rc == 0 && strings.HasPrefix(top.out, "/") {
+					wtTop = strings.TrimSpace(top.out)
+				}
 			}
 		}
 		var dtRepo, dtTop string
@@ -105,13 +111,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 			jobDrop(str(t, "address"), str(t, "name"))
 		}
 		if wtRepo != "" && strings.HasPrefix(res, "닫힘") {
-			ok, msg := laneClean(wtRepo, wtBranch, run)
-			fail := ""
-			if !ok {
-				fail = " 실패"
-			}
-			record(str(t, "address"), str(t, "name"), "작업 트리 정리(hc-lane clean "+wtBranch+")"+fail, wtRepo, "-", msg)
-			fmt.Printf("작업 트리 정리%s: %s %s — %s\n", fail, wtRepo, wtBranch, msg)
+			stopFirstClean(str(t, "address"), str(t, "name"), runKey(t), wtRepo, wtBranch, wtTop, run)
 		}
 		if dtRepo != "" && strings.HasPrefix(res, "닫힘") {
 			line, why, msg, bad := detachedAfterClose(dtRepo, dtTop, run)

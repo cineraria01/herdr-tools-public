@@ -129,6 +129,6 @@ func parkMain(args []string) int {
 		die("park: 주차 사건을 쓰지 못했다(가지는 %s 에 있다) — 같은 줄을 다시", pr)
 	}
 	short, _ := gitQ("rev-parse", "--short", sh)
-	fmt.Printf("hc-lane park: 주차 %s → %s (%s). 다음: 착지·정리 절차의 hc-lane clean 줄 → 턴을 끝낸다\n", short, pr, lk)
+	fmt.Printf("hc-lane park: 주차 %s → %s (%s). 다음: 턴을 끝낸다(작업 트리는 이 터미널을 닫은 뒤 hc-sweep·이어 띄우기가 지운다 — 레인 안에서 clean을 부르지 않는다)\n", short, pr, lk)
 	return 0
 }

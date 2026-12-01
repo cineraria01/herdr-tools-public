@@ -1,6 +1,20 @@
 #!/bin/sh
-# 가짜 hc-sweep(ht-rest-one-gate): --rest <터미널>만 — 물은 터미널을 $HCLOG.rest에 적고, HC_FAKE_REST(REST 한 줄 꼴 그대로)가 있으면 그것을,
-# 없으면 쉼 한 줄. 다른 인자는 옛 판처럼 종료 2
-[ "$1" = --rest ] || exit 2
-printf '%s\n' "$2" >>"$HCLOG.rest"
-if [ -n "${HC_FAKE_REST-}" ]; then printf '%s\n' "$HC_FAKE_REST"; else printf 'REST\tquiet\t-\t-\tend\n'; fi
+# 가짜 hc-sweep(ht-rest-one-gate): --rest <터미널> — 물은 터미널을 $HCLOG.rest에 적고, HC_FAKE_REST(REST 한 줄 꼴 그대로)가 있으면 그것을,
+# 없으면 쉼 한 줄. --holders <폴더> …(ht-lane-stop-first) — 물은 폴더를 $HCLOG.holders에 적고, HC_FAKE_HOLDERS가 있으면 그 한 줄과
+# 종료 HC_FAKE_HOLDERS_RC(기본 1 — 쥔 것 있음, 3 모름), 없으면 종료 0(쥔 것 없음). --later <저장소> <가지> <폴더> — 인자를 $HCLOG.later에.
+# 다른 인자는 옛 판처럼 종료 2
+case "$1" in
+--rest)
+  printf '%s\n' "$2" >>"$HCLOG.rest"
+  if [ -n "${HC_FAKE_REST-}" ]; then printf '%s\n' "$HC_FAKE_REST"; else printf 'REST\tquiet\t-\t-\tend\n'; fi
+  ;;
+--holders)
+  printf '%s\n' "$2" >>"$HCLOG.holders"
+  if [ -n "${HC_FAKE_HOLDERS-}" ]; then printf '%s\n' "$HC_FAKE_HOLDERS"; exit "${HC_FAKE_HOLDERS_RC:-1}"; fi
+  ;;
+--later)
+  shift
+  printf '%s\n' "$*" >>"$HCLOG.later"
+  ;;
+*) exit 2 ;;
+esac

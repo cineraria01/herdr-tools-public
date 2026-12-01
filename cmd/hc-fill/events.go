@@ -228,6 +228,9 @@ func parkTick() {
 // 주차 뒤 닫힘은 hc-lane 감시가 조용히 넘긴다(handedOff). 반환: 이제 없음(닫았거나 이미 없음)·남긴 까닭
 func parkClose(n, a, m string) (bool, string) { return endClose(n, a, m, "주차") }
 
+// killWaitMax: endClose가 hc kill 뒤 끝남을 기다리는 초(hc-sweep closeTerm과 같은 30 — 시험이 줄인다)
+var killWaitMax = 30
+
 // endClose <레인> <주소> <기계> <마지막 보고>: parkClose와 같되 마지막 보고를 고른다 — 반송된 줄(bounce.go)은 제출하고 끝낸 옛 실행을 「제출」로 닫는다.
 // 빈 값이면 마지막 보고를 가리지 않는다(hc-fill이 맡겼다 거둔 반송의 실행 — bounceAssigned, 쉼·조용함은 그대로 본다)
 func endClose(n, a, m, want string) (bool, string) {
@@ -264,6 +267,18 @@ func endClose(n, a, m, want string) (bool, string) {
 	}
 	if _, rc := (Cmd{Name: "hc", Args: []string{"kill", a}, Err: errMerge}).Run(); rc != 0 {
 		return false, fmt.Sprintf("hc kill 종료 %d", rc)
+	}
+	// kill은 비동기다 — 끝남(없음·finished·그 주소가 다른 실행)을 30초까지 본 뒤에만 「닫힘」(hc-sweep closeTerm과 같은 확인). 같은 바퀴의 같은 이름
+	// 띄우기가 그 폴더를 거두려면(hc-lane leftClean) 옛 터미널이 끝나 있어야 한다(ht-lane-stop-first, 감사 atpdw11 중간 1). 못 보면 다음 바퀴
+	for i := 0; ; i++ {
+		g, found, err := hcGet(a)
+		if err == nil && (!found || g.State == "finished" || g.Created != t.Created) {
+			break
+		}
+		if i == killWaitMax {
+			return false, fmt.Sprintf("hc kill 뒤 %d초 안에 끝남을 못 봄 — 다음 바퀴에", killWaitMax)
+		}
+		time.Sleep(time.Second)
 	}
 	fmt.Println(want + " 터미널 닫음 " + a + " (" + n + ", " + dash(t.Status) + ")")
 	return true, ""

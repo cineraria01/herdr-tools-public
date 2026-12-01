@@ -22,6 +22,7 @@ var (
 	td, did         string
 	owner, saved    string
 	cleanSubmitTell = regexp.MustCompile(`^refs/merge-queue/[0-9]+-(.+)$`)
+	cleanFailTell   = regexp.MustCompile(`^refs/merge-failed/[0-9]+-(.+)$`)
 )
 
 // cj: clean 결과 JSON 한 줄
@@ -35,7 +36,13 @@ func cj(state, reason string) {
 }
 
 // stop: 오류 출력에 알리고(자세한 목록은 30줄까지) JSON, 종료 1
-func stop(msg string, detail ...string) {
+func stop(msg string, detail ...string) { stopAs(1, "stopped", msg, detail...) }
+
+// stopHeld: 그 폴더를 아직 쓰는 쪽(살아 있는 터미널·쥔 프로세스, 또는 그 확인 실패)이 있어 멈춤 — 종료 75·「held」. 쓰는 쪽이 끝나면 같은 clean이
+// 지운다(hc-sweep은 다음 바퀴에, 같은 이름 다시 띄우기는 일시 실패로 다음 바퀴에 — ht-lane-stop-first)
+func stopHeld(msg string, detail ...string) { stopAs(75, "held", msg, detail...) }
+
+func stopAs(rc int, state, msg string, detail ...string) {
 	errf("hc-lane clean: %s\n", msg)
 	if len(detail) > 0 && detail[0] != "" {
 		ls := strings.Split(detail[0], "\n")
@@ -54,8 +61,8 @@ func stop(msg string, detail ...string) {
 	} else {
 		errf("hc-lane clean: 아무것도 지우지 않았다. 원인을 고친 뒤 같은 명령을 다시 돌린다(폴더를 rm -rf로 직접 지우지 않는다)\n")
 	}
-	cj("stopped", msg)
-	os.Exit(1)
+	cj(state, msg)
+	os.Exit(rc)
 }
 
 // termGate: 작업 폴더에서 도는 살아 있는 다른 터미널이 없음을 확정한다 — 모르거나(hc ls 실패·판독 오류·기계 연결 모름) 있으면 멈춘다.
@@ -63,20 +70,20 @@ func stop(msg string, detail ...string) {
 func termGate(when string) {
 	ps, r := termPairs()
 	if r != 0 {
-		stop(termWhy(r) + ": " + when + "이 폴더에서 도는 터미널을 확인하지 못했다")
+		stopHeld(termWhy(r) + ": " + when + "이 폴더에서 도는 터미널을 확인하지 못했다")
 	}
 	busy := busyTerms(ps, true)
 	// 이 레인 실행의 판정을 수거한 끝난 감사 터미널은 닫고(cleanaudit.go) 목록을 다시 본다 — 닫은 사이 붙은 터미널도 놓치지 않게
 	if rest := auditCloseBusy(busy); len(rest) < len(busy) && !dry {
 		if ps, r = termPairs(); r != 0 {
-			stop(termWhy(r) + ": " + when + "감사 터미널을 닫은 뒤 이 폴더에서 도는 터미널을 확인하지 못했다")
+			stopHeld(termWhy(r) + ": " + when + "감사 터미널을 닫은 뒤 이 폴더에서 도는 터미널을 확인하지 못했다")
 		}
 		busy = busyTerms(ps, true)
 	} else {
 		busy = rest
 	}
 	if len(busy) > 0 {
-		stop(when+"살아 있는 터미널이 이 폴더에서 돈다(끝났으면 hc kill <주소> 뒤 다시): "+wt, strings.Join(busy, "\n"))
+		stopHeld(when+"살아 있는 터미널이 이 폴더에서 돈다(끝났으면 hc kill <주소> 뒤 다시): "+wt, strings.Join(busy, "\n"))
 	}
 }
 
@@ -188,7 +195,7 @@ func cleanMain(args []string) int {
 		fmt.Printf("정리할 것 없음: 워크트리 %s 와 브랜치 %s 가 이미 없다\n", wt, branch)
 		cleanLease()
 		keepOffSelf()
-		unblockNote()
+		unblockNote(branch + " 작업 트리·가지 정리 끝")
 		cj("nothing", "")
 		return 0
 	}
@@ -197,6 +204,9 @@ func cleanMain(args []string) int {
 		if msg := wtBlockProblem(blk, br, branch, wt); msg != "" {
 			stop(msg)
 		}
+	}
+	if dir && cleanLane() != "" { // 레인이 자기 터미널 안에서 자기 폴더에 — 지우지 않는다(cleanaudit.go cleanDefer)
+		return cleanDefer(blk, reg, br, common, P)
 	}
 	if dir {
 		termGate("")
@@ -214,6 +224,7 @@ func cleanMain(args []string) int {
 	// 2.9) 보관(.qa 복사·archive push)하는 사이 그 폴더에 터미널이 다시 붙었을 수 있다 — 지우기 전에 다시 확인(R-207)
 	if dir && !dry {
 		termGate("보관 뒤 ")
+		holdGate("지우기 직전 ")
 	}
 	// 3) teardown(있으면, 실패해도 계속) → worktree remove → 남은 무시 파일 폴더 → branch -d
 	teardownStep(reg, dir)
@@ -227,7 +238,7 @@ func cleanMain(args []string) int {
 	cleanSummary(here)
 	cleanLease()
 	keepOffSelf()
-	unblockNote()
+	unblockNote(branch + " 작업 트리·가지 정리 끝")
 	if dry {
 		cj("planned", "")
 	} else {

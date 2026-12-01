@@ -6,4 +6,22 @@ __pycache__/
 .DS_Store
 .claude/settings.local.json
 /.bin/
+# 저장소 뿌리에서 go build ./cmd/<도구>가 남기는 바이너리(2026-12-02 ht-lane-stop-first — 경로 목록 커밋에 섞였다). cmd/ 아래 도구 이름 그대로
+/hc-core-relaunch
+/hc-fill
+/hc-job-server
+/hc-lane
+/hc-launchd-guard
+/hc-merger
+/hc-sweep
+/herdr-balance
+/herdr-hooks
+/herdr-settings-merge
+/herdr-sync
+/herdr-tools-config
+/herdr-tools-publish
+/omc-update
+/ovis-split
+/worker-mac-check
+/worker-mac-setup
 .qa/

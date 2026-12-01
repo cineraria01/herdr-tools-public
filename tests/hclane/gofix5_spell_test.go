@@ -37,7 +37,8 @@ func TestGofix5LaneOtherSpelling(t *testing.T) {
 		k.land("c-case")
 		wt := k.R + ".wt/c-case"
 		k.runE([]string{ls("t7", clitest.AltSpelling(k.t, wt, false))}, "clean", "--repo", k.R, "--branch", "c-case")
-		k.check("R-4A02 clean: 다른 철자로 띄운 live 터미널 → 종료 1·그대로", k.rc == 1 && k.kept("c-case") && k.regd("c-case") &&
+		// 살아 있는 터미널 멈춤은 2026-12-02 ht-lane-stop-first부터 종료 75(held — 쓰는 쪽이 끝나면 같은 clean이 지운다)
+		k.check("R-4A02 clean: 다른 철자로 띄운 live 터미널 → 종료 75·그대로", k.rc == 75 && k.kept("c-case") && k.regd("c-case") &&
 			strings.Contains(k.errf(), "t7"))
 		k.runE([]string{ls("t7", "/nonexistent-g5/c-case")}, "clean", "--repo", k.R, "--branch", "c-case")
 		k.check("R-4A02 clean: 대조 — 다른 폴더 터미널은 막지 않음", k.rc == 0 && k.gone("c-case"))

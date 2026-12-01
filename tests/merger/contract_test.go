@@ -233,11 +233,16 @@ func TestMergerContractA(t *testing.T) {
 	}(), strings.Join(ld, "\n"))
 	k.check("충돌: 제출 기록은 refs/merge-failed-meta로", grepE(m.og("for-each-ref", "--format=%(refname)", "refs/merge-failed-meta/"),
 		`^refs/merge-failed-meta/[0-9]{10}-l-d$`) && m.og("for-each-ref", "refs/merge-queue-meta/") == "")
-	// 반송된 제출은 원격 lane/l-d가 그 SHA 그대로여도 큐 표식이 없어 「제출됨」이 아니다 — clean이 가지를 지우지 않는다
+	// 반송된 제출은 원격 lane/l-d가 그 SHA 그대로여도 큐 표식이 없어 「제출됨」이 아니다. 2026-12-02 ht-lane-stop-first(지휘 덧붙임 2)부터는
+	// 병합기 반송 보관 refs/merge-failed/<초>-l-d가 그 커밋을 쥐니 「보존됨(반송)」으로 지운다 — 같은 이름 다시 띄우기가 남은 폴더에 막히지 않게,
+	// 커밋은 원격 보관에 그대로
 	k.sh(m.proj("b"), `git checkout -q --detach`)
+	tip := k.git(m.proj("b"), "rev-parse", "refs/heads/l-d")
 	c := m.K.lane(T, nil, "clean", "--repo", m.proj("b"), "--branch", "l-d")
-	k.check("clean: 반송된 제출(lane 가지만 남음)은 지우지 않음(멈춤)", c.RC == 1 && k.gitOK(m.proj("b"), "show-ref", "-q", "--verify", "refs/heads/l-d") &&
-		!strings.Contains(c.Out+c.Err, "제출됨"), c.Out, c.Err)
+	kept := m.og("for-each-ref", "--format=%(objectname) %(refname)", "refs/merge-failed/")
+	k.check("clean: 반송된 제출은 「보존됨(반송)」으로 지우고, 커밋은 원격 refs/merge-failed에 그대로", c.RC == 0 &&
+		!k.gitOK(m.proj("b"), "show-ref", "-q", "--verify", "refs/heads/l-d") && strings.Contains(c.Out+c.Err, "보존됨(반송)") &&
+		!strings.Contains(c.Out+c.Err, "제출됨") && grepE(kept, "^"+tip+" refs/merge-failed/[0-9]{10}-l-d$"), c.Out, c.Err, kept)
 
 	// 6. 검증 실패도 merge-failed
 	m.lane("a", "l-f", "f.txt", "f")

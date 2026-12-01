@@ -26,8 +26,8 @@ func startBasics(k *K) {
 	k.check("기본: 순서는 env → LANE_* → 실행 명령", k.line("env") < k.line("LANE_REPO="+k.R) && k.line("LANE_BASE=main") < k.line("claude"))
 	k.check("기본: --on 없으면 hc exec 안 씀", !exists(k.HCLOG+".exec"))
 	k.check("기본: 마지막 줄 JSON", strings.Contains(lastLine(k.out), `"lane":"t9zz","name":"lane-a"`))
-	k.check("기본: 착지 절차에 경로·기준", strings.Contains(k.out, "cd "+sq(wt)+" && hc-lane land main") &&
-		strings.Contains(k.out, "cd "+sq(k.R)+" && hc-lane clean --repo "+sq(k.R)+" --branch lane-a"))
+	k.check("기본: 착지 절차에 경로·기준, 정리는 레인이 하지 않음", strings.Contains(k.out, "cd "+sq(wt)+" && hc-lane land main") &&
+		strings.Contains(k.out, "hc-lane clean을 부르지 않는다") && !strings.Contains(k.out, "&& hc-lane clean"))
 
 	// 2. herdr-setup.sh 성공·실패
 	k.mk("t2")
@@ -115,8 +115,8 @@ func startBasics(k *K) {
 	// 7. --print-steps
 	k.run("--print-steps", "--name", "lane-p", "--repo", k.R)
 	wp := k.R + ".wt/lane-p"
-	k.check("print-steps: 종료 0, 경로·검증·정리 줄", k.rc == 0 && strings.Contains(k.out, sq(wp)) && strings.Contains(k.out, "herdr-verify.sh") &&
-		strings.Contains(k.out, "cd "+sq(k.R)+" && hc-lane clean --repo "+sq(k.R)+" --branch lane-p"))
+	k.check("print-steps: 종료 0, 경로·검증 줄, 정리는 hc-sweep 몫(레인 clean 줄 없음)", k.rc == 0 && strings.Contains(k.out, sq(wp)) && strings.Contains(k.out, "herdr-verify.sh") &&
+		strings.Contains(k.out, "hc-sweep") && !strings.Contains(k.out, "&& hc-lane clean"))
 	var steps []string
 	for _, l := range strings.Split(k.out, "\n") {
 		if grep(l, `^[0-9]\. `) {

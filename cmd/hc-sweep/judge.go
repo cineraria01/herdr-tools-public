@@ -181,8 +181,8 @@ func eventRows(path string) ([]events.Event, error) {
 	return rows, sc.Err()
 }
 
-// submitted: 그 터미널(주소·이름, 실행 키 칸이 있으면 <주소>@<created_ms>)의 마지막 hc-lane 사건(정리됨 빼고)이 「제출」·「착지」인가
-// (레인이 제 손을 떠남 — 못 읽으면 false)
+// submitted: 그 터미널(주소·이름, 실행 키 칸이 있으면 <주소>@<created_ms>)의 마지막 hc-lane 사건(정리됨 빼고)이 「제출」·「착지」·「주차」인가
+// (레인이 제 손을 떠남 — 못 읽으면 false). 주차는 2026-12-02 ht-lane-stop-first부터(레인이 스스로 정리하지 않고 턴만 끝낸다)
 func submitted(t map[string]any, path string) bool {
 	rows, err := eventRows(path)
 	if err != nil {
@@ -195,7 +195,7 @@ func submitted(t map[string]any, path string) bool {
 			last = r.State
 		}
 	}
-	return last == "제출" || last == "착지"
+	return last == "제출" || last == "착지" || last == "주차"
 }
 
 // thisRun: 사건 줄이 이 터미널의 이 실행 것인가(B03 — 이름은 다시 쓰인다). 실행 키 칸(10째)이 있으면 <주소>@<created_ms>와 같아야
@@ -264,8 +264,10 @@ func screenTail(address string, r runner) string {
 
 // landedClean: 링크된 작업 트리(cwd)의 레인이 착지했고 깨끗하면 (메인 저장소, 가지, ""), 아니면 ("", "", 까닭).
 // 착지 = git cherry origin/main HEAD에 + 없음 + 착지 증거(이 레인 이름의 hc-lane 사건 착지·제출·완료·판정, 없으면 원격
-// refs/hc-landed/<가지>/*). 깨끗함 = status --porcelain --untracked-files=all이 빔. hc-sweep(작업 트리 때문에 터미널을 남김)과
-// hc-lane gc(터미널 때문에 작업 트리를 남김)가 서로 기다리던 교착을 푼다(2026-11-21 mini-m6-1 16시간). 모르는 값은 남김
+// refs/hc-landed/<가지>/*). 깨끗함 = status --porcelain --untracked-files=all이 빔(실어 보낸 자료뿐이어도 — carriedOnly). hc-sweep(작업 트리 때문에 터미널을 남김)과
+// hc-lane gc(터미널 때문에 작업 트리를 남김)가 서로 기다리던 교착을 푼다(2026-11-21 mini-m6-1 16시간). 모르는 값은 남김.
+// 착지 전 커밋(cherry +)이어도 이 레인 자신의 제출·주차 표식이 HEAD를 그대로 쥐었으면 같다(markHeld — ht-lane-stop-first: 레인은 제출·주차 뒤
+// 턴만 끝내고 정리는 이 쓸기가 닫은 뒤 한다. clean이 같은 표식을 다시 본다)
 func landedClean(t map[string]any, r runner, events string) (string, string, string) {
 	cwd, name := str(t, "cwd"), str(t, "name")
 	git := func(secs int, args ...string) (string, error) {
@@ -279,7 +281,7 @@ func landedClean(t map[string]any, r runner, events string) (string, string, str
 	if err != nil {
 		return "", "", "모름(" + err.Error() + ")"
 	}
-	if strings.TrimSpace(out) != "" {
+	if strings.TrimSpace(out) != "" && !carriedOnly(r, cwd, out) {
 		return "", "", "커밋 안 된 변경"
 	}
 	branch, err := git(20, "symbolic-ref", "--short", "-q", "HEAD")
@@ -294,10 +296,11 @@ func landedClean(t map[string]any, r runner, events string) (string, string, str
 	if err != nil {
 		return "", "", "모름(" + err.Error() + ")"
 	}
-	for _, l := range strings.Split(cherry, "\n") {
-		if strings.HasPrefix(l, "+") {
-			return "", "", "착지 전 커밋(git cherry +)"
+	if strings.Contains("\n"+cherry, "\n+") {
+		if why := markHeld(r, cwd, name, strings.TrimSpace(branch)); why != "" {
+			return "", "", "착지 전 커밋(git cherry +) — " + why
 		}
+		return heldRepo(strings.TrimSpace(branch), common)
 	}
 	// cherry는 병합 커밋을 보지 않는다(R-201): main에 없는 병합이 HEAD에 있으면 그 충돌 풀이가 main에 들었는지 패치로는 모른다 —
 	// 사건·패치 같음은 증거가 아니고, HEAD 자체가 main에 든 표식 커밋의 조상일 때만 착지다
@@ -310,7 +313,7 @@ func landedClean(t map[string]any, r runner, events string) (string, string, str
 		return "", "", "모름(git rev-list 출력 꼴)"
 	}
 	merged := merges != ""
-	branch, mainRepo := strings.TrimSpace(branch), filepath.Dir(strings.TrimSpace(common))
+	branch = strings.TrimSpace(branch)
 	rows, err := eventRows(events)
 	if err != nil && !os.IsNotExist(err) {
 		return "", "", "모름(사건 못 읽음)"
@@ -368,27 +371,16 @@ func landedClean(t map[string]any, r runner, events string) (string, string, str
 			return "", "", "착지 증거 없음(사건·원격 표식)"
 		}
 	}
+	return heldRepo(branch, common)
+}
+
+// heldRepo: (메인 저장소, 가지, "") — git 공통 폴더(common)의 부모가 메인 저장소. 가지·저장소를 모르면 까닭
+func heldRepo(branch, common string) (string, string, string) {
+	mainRepo := filepath.Dir(strings.TrimSpace(common))
 	if branch == "" || !strings.HasPrefix(mainRepo, "/") {
 		return "", "", "가지·메인 저장소 모름"
 	}
 	return mainRepo, branch, ""
-}
-
-// laneClean: 닫은 레인의 작업 트리·가지를 hc-lane clean으로(teardown → worktree remove → branch -D). (성공, 한 줄)
-func laneClean(mainRepo, branch string, r runner) (bool, string) {
-	res := r(340*time.Second, nil, "hc", "exec", "--cwd", mainRepo, "--timeout", "300", "--",
-		filepath.Join(binDir, "hc-lane"), "clean", "--repo", mainRepo, "--branch", branch)
-	if res.err != nil {
-		return false, cutRunes(res.err.Error(), 200)
-	}
-	msg := "-"
-	for _, l := range strings.Split(res.errs+res.out, "\n") {
-		if strings.TrimSpace(l) != "" {
-			msg = l
-			break
-		}
-	}
-	return res.rc == 0, cutRunes(msg, 200)
 }
 
 // keepList: ~/.claude-tasks/keep의 이름·주소. 파일이 없으면 빈 목록, 있는데 못 읽으면 ok=false(그 바퀴는 닫지 않는다 — E12)

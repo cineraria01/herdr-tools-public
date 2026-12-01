@@ -88,7 +88,7 @@ func TestResumeCleansParkedLeftover(t *testing.T) {
 		ps := k.git(k.R+".wt/pl-a", "rev-parse", "HEAD")
 		k.run("--resume", "--name", "pl-a", "--repo", k.R, "--", "claude")
 		k.check("남은 작업 트리를 clean으로 지우고 주차한 가지에서 다시 띄움", k.rc == 0 && k.git(k.R+".wt/pl-a", "rev-parse", "HEAD") == ps &&
-			strings.Contains(k.errf(), "주차 뒤 남은 작업 트리"))
+			strings.Contains(k.errf(), "앞 실행이 남긴 작업 트리")) // 2026-12-02 ht-lane-stop-first: --resume만이 아니라 같은 이름 띄우기 모두(leftClean)
 		write(t, k.R+".wt/pl-b/left.txt", "아직 안 커밋\n")
 		k.run("--resume", "--name", "pl-b", "--repo", k.R, "--", "claude")
 		k.check("clean이 못 지우면 지금처럼 거절, 커밋 안 된 파일 그대로", k.rc != 0 && strings.Contains(k.errf(), "이미 있다") &&

@@ -48,10 +48,13 @@ func TestLandedClean(t *testing.T) {
 	if _, _, why = landedClean(term, seq(ok(""), ok("land-x\n"), ok("/r/.git\n"), ok(""), ok("abc\n")), ev); !strings.HasPrefix(why, "모름") {
 		t.Fatal("깨진 rev-list 출력을 병합 없음으로 봄: " + why)
 	}
-	if _, _, why = landedClean(term, seq(ok("?? x\n")), ev); why != "커밋 안 된 변경" {
+	// 커밋 안 된 변경 — 실어 보낸 자료 목록(carriedOnly)을 못 읽으면 그대로 남김
+	if _, _, why = landedClean(term, seq(ok("?? x\n"), result{rc: 128}), ev); why != "커밋 안 된 변경" {
 		t.Fatal(why)
 	}
-	if _, _, why = landedClean(term, seq(ok(""), ok("land-x\n"), ok("/r/.git\n"), ok("+ abc\n")), ev); !strings.HasPrefix(why, "착지 전") {
+	// 착지 전 커밋 — 제출·주차 표식(markHeld: HEAD · 가지 설정 없음 · ls-remote 빈 답)이 쥐지 않으면 남김
+	head := ok(strings.Repeat("c", 40) + "\n")
+	if _, _, why = landedClean(term, seq(ok(""), ok("land-x\n"), ok("/r/.git\n"), ok("+ abc\n"), head, result{rc: 1}, ok("")), ev); !strings.HasPrefix(why, "착지 전") {
 		t.Fatal(why)
 	}
 	other := map[string]any{"cwd": "/r.wt/land-n", "name": "land-n", "address": "t2", "created_ms": created}

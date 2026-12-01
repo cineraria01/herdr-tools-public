@@ -26,6 +26,7 @@ hc-lane fetch --on <기계> --repo <그 기계 저장소> [<참조…>]         
   결정적 실패는 아무것도 남기지 않고(만든 워크트리는 되돌림) `hc-lane: <까닭>` 한 줄로 끝난다.
   옛 판 hc-lane의 임대 「이미 돎」 종료 10은 새 hc-fill이 일시로 읽고(안전 쪽 — 지금 알림 `launch_fail_warn` 그대로), 새 hc-lane의 11은 옛 hc-fill이 지금 거절 길(멈춤·알림·retry)로 읽는다.
 - `--brief`: 지시문에 `--print-steps` 착지·정리 절차를 붙인 사본(`--read`는 판정 알림 줄)을 대상 기계에 두고 실행 명령의 `{brief}`를 그 경로로 바꾼다.
+  정리 절차는 「1이 착지·제출하면(주차 뒤도) 턴을 끝낸다 — hc-lane clean을 부르지 않는다」다(2026-12-02 ht-lane-stop-first — 작업 트리는 hc-sweep이 그 터미널을 닫고 폴더를 쥔 프로세스가 없음을 본 뒤 지운다, [gc](gc.md)).
   자리는 설정 `lane.brief_dir`(그 기계 경로, `~`는 그 기계 집)의 `<레인>-run.md`, 없으면 지시문과 같은 폴더의 `<이름>-run.md`(그 기계에 같은 경로를 쓸 수 없으면 실패하고 `lane.brief_dir`을 알린다).
   `{brief}`가 없거나 `--brief` 없이 `{brief}`가 있으면 아무것도 만들기 전에 오류.
 - 띄운 직후: 화면에 Claude 폴더 신뢰 질문(`❯ No, exit` / `Yes, I trust this folder`)이 보이면 그 터미널에만 신뢰를 고른다(`lane.auto_trust off`면 안 함).

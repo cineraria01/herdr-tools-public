@@ -327,6 +327,12 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "--rest" && os.Args[2] != "" { // 쉼 묻기(rest.go — 쓸기 잠금·쓸기와 따로, 읽기만)
 		os.Exit(restMain(os.Args[2]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--holders" { // 그 폴더를 쥔 프로세스(stopfirst.go — hc-lane clean이 지우기 직전 묻는다, 읽기만)
+		os.Exit(holdersMain(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--later" { // 그 작업 트리 정리를 다음 바퀴로(stopfirst.go — 같은 이름 다시 띄우기 앞 clean이 막혔을 때)
+		os.Exit(laterMain(os.Args[2:]))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--upstream" { // 판 기록 보기(upstream.go — 읽기만)
 		os.Exit(upstreamPrint(upstream.Path()))
 	}

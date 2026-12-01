@@ -80,7 +80,10 @@ func TestParkCloseKeepShell(t *testing.T) {
 		k := pcSetup(t, "", "주차", "wait", "parked")
 		k.wr("get.json", `{"address":"m/t1","name":"pk","created_ms":1700000000000,"state":"live","cwd":"`+k.wt+`","status":null,"keep":`+c.keep+
 			`,"argv":["/bin/zsh","-l"],"pid":40170,"foreground":`+c.fg+`}`)
-		k.wr("hc", "#!/bin/sh\nd='"+k.d+"'\nprintf '%s\\n' \"$*\" >>\"$d/hc.log\"\ncase \"$1\" in\nget) cat \"$d/get.json\";;\nkill) ;;\n*) exit 2;;\nesac\n")
+		// kill 뒤 get은 not_found(endClose가 끝남을 본다 — ht-lane-stop-first)
+		k.wr("hc", "#!/bin/sh\nd='"+k.d+"'\nprintf '%s\\n' \"$*\" >>\"$d/hc.log\"\ncase \"$1\" in\n"+
+			"get) cat \"$d/get.json\" 2>/dev/null && exit 0; echo '{\"error\":{\"kind\":\"not_found\",\"message\":\"없음\"}}'; exit 3;;\n"+
+			"kill) rm -f \"$d/get.json\";;\n*) exit 2;;\nesac\n")
 		if pc, why := parkCandidate("pk", "r1", "m", "m/t1", ""); pc != c.want || k.pcKills() != c.want%2 {
 			t.Fatalf("keep %s fg %s: %d(바람 %d) kill %d %q", c.keep, c.fg, pc, c.want, k.pcKills(), why)
 		}

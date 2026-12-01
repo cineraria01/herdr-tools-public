@@ -44,11 +44,13 @@ func printSteps(w io.Writer) {
 	fmt.Fprint(w, "   # 저장소에 .claude/herdr-land.sh가 있으면 그 스크립트가 fetch·rebase·검증·push를 하고, 없으면 hc-lane이 같은 순서로 하며 .claude/herdr-verify.sh가 없으면 push하지 않고 실패한다\n")
 	fmt.Fprintf(w, "   # rebase가 충돌로 멈추면(종료 3) 양쪽 내용을 살려 풀고 고친 파일을 git add 한 뒤 git rebase --continue, 그다음 이 줄을 처음부터 다시. 병합기 제출이 기본 브랜치와 충돌해 거절돼도 종료 3이다(rebase는 시작 전 — git rebase origin/%s 부터)\n", base)
 	fmt.Fprint(w, "   # 검증이 실패하면 고쳐 커밋하고 이 줄을 다시. push 거절 횟수(종료 4)나 잠금 기다림 상한(종료 75)으로 끝나면 이 줄을 다시, 최대 20번\n")
-	fmt.Fprint(w, "   # 병합기가 켜진 저장소면 이 줄은 큐에 제출만 하고 끝난다(「제출 … 이 레인은 여기서 끝」) — 착지는 병합기가 알리고, report 착지는 적히지 않는다. 아래 clean은 큐 표식(refs/merge-queue/*-레인이름)에 그대로 있는 가지를 「제출됨」으로 지워 자리를 바로 비운다\n")
-	s(fmt.Sprintf("cd %s && hc-lane clean --repo %s --branch %s", q(repo), q(repo), branch))
-	fmt.Fprint(w, "   # teardown·검사·워크트리·브랜치 정리를 한 번에. clean이 종료 1로 멈추면 출력된 이유를 고치고 같은 줄을 다시 돈다\n")
-	fmt.Fprint(w, "   # 폴더를 rm -rf로 직접 지우지 않는다. 보고는 출력 그대로, 건너뜀은 통과가 아니다\n")
-	fmt.Fprintf(w, "   # 끝내기 전 이 작업 트리 아래에서 도는 배경 프로세스가 없는지 확인한다(pgrep -fl %s). 자기 셸·에이전트는 빼고, 남은 것은 그 정확한 pid로 kill 한다. cwd로만 도는 것(명령 줄에 경로 없음)은 pgrep에 안 보인다\n", q(wt+"/"))
+	fmt.Fprint(w, "   # 병합기가 켜진 저장소면 이 줄은 큐에 제출만 하고 끝난다(「제출 … 이 레인은 여기서 끝」) — 착지는 병합기가 알리고, report 착지는 적히지 않는다\n")
+	// 2026-12-02 ht-lane-stop-first: 레인은 자기 폴더를 지우지 않는다 — 지우는 사이·뒤에 자기 세션·자식이 그 자리에 써 반쯤 지워지거나 되살아났다.
+	// 번호 줄은 그대로 셸에 붙여 도는 명령만이라(s08) 정리 안내는 # 줄로
+	fmt.Fprint(w, "   # 정리: 이 줄이 착지·제출하면(주차 뒤도) 턴을 끝낸다 — hc-lane clean을 부르지 않는다\n")
+	fmt.Fprint(w, "   # 작업 트리·가지는 hc-sweep(5분마다)이 이 터미널을 닫고 그 폴더를 쥔 프로세스가 없음을 본 뒤 hc-lane clean으로 지운다(쓰는 쪽을 먼저 멈춘다). 레인 안에서 clean을 불러도 지우지 않는다\n")
+	fmt.Fprint(w, "   # 폴더를 rm -rf로 직접 지우지 않는다. 커밋 안 된 변경이 남으면 hc-sweep이 닫지도 지우지도 않는다\n")
+	fmt.Fprintf(w, "   # 끝내기 전 이 작업 트리 아래에서 도는 배경 프로세스가 없는지 확인한다(pgrep -fl %s). 자기 셸·에이전트는 빼고, 남은 것은 그 정확한 pid로 kill 한다 — 남으면 hc-sweep이 그 폴더를 지우지 않고 미룬다. cwd로만 도는 것(명령 줄에 경로 없음)은 pgrep에 안 보인다\n", q(wt+"/"))
 }
 
 func readSteps(w io.Writer) {

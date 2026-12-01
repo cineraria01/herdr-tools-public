@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -68,13 +69,18 @@ func wtBlockProblem(blk []string, br bool, branch, wt string) string {
 }
 
 // submitHit: ls-remote 줄 가운데 커밋 s를 가리키는 이 레인(sub)의 큐 표식 refs/merge-queue/<초>-<sub>(첫 것, 없으면 빈 값)
-func submitHit(lrr []string, s, sub string) string {
+func submitHit(lrr []string, s, sub string) string { return tellHit(cleanSubmitTell, lrr, s, sub) }
+
+// failHit: submitHit과 같되 병합기 반송 보관 refs/merge-failed/<초>-<sub>
+func failHit(lrr []string, s, sub string) string { return tellHit(cleanFailTell, lrr, s, sub) }
+
+func tellHit(re *regexp.Regexp, lrr []string, s, sub string) string {
 	for _, ln := range lrr {
 		fs := strings.Fields(ln)
 		if len(fs) != 2 || fs[0] != s {
 			continue
 		}
-		if m := cleanSubmitTell.FindStringSubmatch(fs[1]); m != nil && m[1] == sub {
+		if m := re.FindStringSubmatch(fs[1]); m != nil && m[1] == sub {
 			return fs[1]
 		}
 	}
@@ -103,7 +109,7 @@ func (m *laneMarks) load(lab string) {
 		stop("가지 설정 branch." + branch + ".hcLane 조회 실패(또는 꼴이 틀림): " + v)
 	}
 	m.doneRef, m.parkRef = "refs/merge-done/"+m.sub, "refs/park/"+m.sub
-	out, r := xout("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", m.parkRef, m.doneRef, "refs/heads/lane/"+m.sub)
+	out, r := xout("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-failed/*", m.parkRef, m.doneRef, "refs/heads/lane/"+m.sub)
 	if r != 0 {
 		stop("git ls-remote 실패: " + lab + " · refs/merge-queue/*-" + m.sub)
 	}
@@ -127,6 +133,12 @@ func (m *laneMarks) kept(c, lab, P string) bool {
 	}
 	if contains(m.lrr, s+"\t"+m.parkRef) {
 		fmt.Printf("%s주차됨: %s 은 원격 %s 에 그대로 있다(선행이 들어가면 hc-fill이 이어 띄운다)\n", P, lab, m.parkRef)
+		return true
+	}
+	// 반송된 제출(2026-12-02 ht-lane-stop-first): 병합기가 큐 표식을 refs/merge-failed/<초>-<레인>으로 옮긴 커밋 — 원격이 그대로 쥐니 잃지 않는다.
+	// 반송을 고치는 실행은 그 참조에서 다시 시작한다(반송 절 git fetch origin refs/merge-failed/…). 같은 이름 다시 띄우기 앞 clean이 이것으로 남은 폴더를 거둔다
+	if hit := failHit(m.lrr, s, m.sub); hit != "" {
+		fmt.Printf("%s보존됨(반송): %s 은 병합기 반송 보관 %s 에 그대로 있다\n", P, lab, hit)
 		return true
 	}
 	// 옛 판 주차(원격 lane/<레인>): 이 레인의 마지막 주차·제출 사건이 같은 SHA의 「주차」일 때만 — 반송된 제출 가지와 가른다.

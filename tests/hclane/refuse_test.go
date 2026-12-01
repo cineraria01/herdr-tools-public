@@ -4,7 +4,6 @@ package hclane_test
 // 있나 조회 자체가 실패(hc 실패)하면 거절이 아니라 일시 실패(종료 1) 그대로. 둘 다 작업 트리를 만들지 않는다
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,11 +20,11 @@ func TestLaunchRefuseExit(t *testing.T) {
 		k.run("--name", "rf-r", "--repo", k.R, "--", "true")
 		k.check("원격 가지가 이미 있음(fetch 뒤) → 종료 11", k.rc == 11 && strings.Contains(k.errf(), "원격 브랜치 origin/rf-r 가 이미 있다") && !exists(k.R+".wt/rf-r"))
 
-		if err := os.MkdirAll(k.R+".wt/rf-w", 0o755); err != nil {
-			t.Fatal(err)
-		}
+		// 띄우기 앞 정리(leftClean — 2026-12-02 ht-lane-stop-first)는 바깥 clean이 지울 수 있는 것만 거둔다: 무시되지 않는 파일이 든 폴더는 그대로 거절
+		write(t, k.R+".wt/rf-w/keep.txt", "사람이 둔 파일\n")
 		k.run("--name", "rf-w", "--repo", k.R, "--", "true")
-		k.check("워크트리 폴더가 이미 있음 → 종료 11", k.rc == 11 && strings.Contains(k.errf(), "워크트리 폴더가 이미 있다"))
+		k.check("워크트리 폴더가 이미 있음(지울 수 없는 것) → 종료 11·그대로", k.rc == 11 && strings.Contains(k.errf(), "워크트리 폴더가 이미 있다") &&
+			read(k.R+".wt/rf-w/keep.txt") == "사람이 둔 파일\n")
 
 		k.run("--name", "rf-n", "--repo", k.R, "--brief", k.T+"/없는-지시문.md", "--", "agent", "{brief}")
 		k.check("--brief 지시문 없음 → 종료 11", k.rc == 11 && strings.Contains(k.errf(), "지시문 파일이 없다") && !exists(k.R+".wt/rf-n"))

@@ -555,7 +555,7 @@ func submitCmd() {
 	}
 	srecord(qn, mc, sh)
 	s, _ := gitOut("rev-parse", "--short", sh)
-	fmt.Printf("hc-lane land: 제출 %s → %s (lane/%s) — 병합기(%s)가 %s 에 넣고 결과를 사건(착지·막힘 --name %s)으로 알린다. 이 레인은 여기서 끝(report 착지는 부르지 않아도 된다 — 불러도 적히지 않음). 다음은 지시문의 hc-lane clean 줄(작업 트리 정리)을 돌리고 턴을 끝낸다\n",
+	fmt.Printf("hc-lane land: 제출 %s → %s (lane/%s) — 병합기(%s)가 %s 에 넣고 결과를 사건(착지·막힘 --name %s)으로 알린다. 이 레인은 여기서 끝(report 착지는 부르지 않아도 된다 — 불러도 적히지 않음). 다음은 턴을 끝낸다(작업 트리는 hc-sweep이 이 터미널을 닫은 뒤 hc-lane clean으로 지운다 — 레인 안에서 부르지 않는다)\n",
 		s, q, sln, mg, base, sln)
 	exit(0)
 }

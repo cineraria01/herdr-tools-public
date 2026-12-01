@@ -153,8 +153,11 @@ func s08Steps(k *K) {
 	so, src := k.s08bash("-e", "steps.sh")
 	k.check("착지 절차: 그대로 실행해 종료 0", src == 0)
 	k.check("착지 절차: origin에 레인 커밋이 앞 커밋 위로", k.git(origin(), "log", "-1", "--format=%s", "main") == "land" && lastLine(k.git(origin(), "log", "-2", "--format=%s", "main")) == "c")
-	k.check("착지 절차: 워크트리·브랜치 정리됨(무시 폴더가 남아도)", !exists(wt) && !k.gitOK(k.R, "show-ref", "-q", "--verify", "refs/heads/lane-l"))
+	// ht-lane-stop-first: 레인 절차는 정리하지 않는다 — hc-sweep이 터미널을 닫은 뒤 바깥 clean으로
+	k.check("착지 절차: 레인 절차는 작업 트리·브랜치를 지우지 않음(hc-sweep 몫)", exists(wt) && k.gitOK(k.R, "show-ref", "-q", "--verify", "refs/heads/lane-l"))
 	k.check("착지 절차: herdr-verify.sh를 돌리고 착지", strings.Contains(so, "herdr-verify-ran") && strings.Contains(so, "hc-lane land: 착지"))
+	k.run("clean", "--repo", k.R, "--branch", "lane-l")
+	k.check("착지 뒤 바깥 clean: 워크트리·브랜치 정리됨(무시 폴더가 남아도)", k.rc == 0 && !exists(wt) && !k.gitOK(k.R, "show-ref", "-q", "--verify", "refs/heads/lane-l"))
 	if src != 0 {
 		k.t.Logf("steps.out:\n%s", so)
 	}
