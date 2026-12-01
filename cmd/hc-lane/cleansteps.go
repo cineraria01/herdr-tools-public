@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // cleanHere: 지금 폴더(심볼릭 링크 풂) — 끝에 「지운 폴더 안이었다」 알림용
@@ -413,7 +414,9 @@ func removeWorktree(delOnly bool) {
 		fmt.Printf("[dry-run] git -C %s worktree remove %s\n", q(repo), q(wt))
 		return
 	}
-	// 무시된 파일 때문에 "Directory not empty"로 끝나도 등록은 지워질 수 있다. 등록으로 판정한다.
+	// git은 status를 본 뒤(수정·untracked면 거절) 폴더를 지우는데, 지우기는 첫 실패(지우는 사이 세션 훅이 .omc/에 써 rmdir이
+	// ENOTEMPTY 등)에서 멈추고 그 뒤 항목은 손대지 않으며, 그래도 등록은 지운다 — 종료 코드가 아니라 등록으로 판정하고,
+	// 남은 폴더(추적 파일이 섞일 수 있다)는 removeLeftDir가 마저 지운다(2026-12-01 ht-clean-partial-rm).
 	// 변경이 지움뿐(끊긴 정리)이면 git이 「modified」로 거절하니 --force — 위에서 지움뿐임을 확인했다
 	ra := []string{"git", "-C", repo, "worktree", "remove", wt}
 	if delOnly {
@@ -430,7 +433,9 @@ func removeWorktree(delOnly bool) {
 	addDid("워크트리 등록 제거")
 }
 
-// removeLeftDir: 남은 무시 파일 폴더(등록이 없거나 remove 뒤 남은 것)
+// removeLeftDir: 남은 폴더. reg(이번 실행이 등록을 지움)면 git(delOnly면 wtLeftovers)이 지우기 바로 전에 검사를 마친
+// 폴더라 남은 것(반쯤에서 멈춘 git이 남긴 추적 파일 포함)을 그대로 지운다. 처음부터 등록이 없던 폴더는 아무도 검사하지
+// 않았으니 무시된 것만 있을 때만(leftCheck — wtLeftovers에서도 봤지만 보관·teardown 뒤 다시) 지운다
 func removeLeftDir(reg, dir bool, common string) {
 	if dry {
 		if !reg && dir {
@@ -441,11 +446,32 @@ func removeLeftDir(reg, dir bool, common string) {
 	if !exists() {
 		return
 	}
-	leftCheck("남은", common)
-	if xrun(os.Stdout, os.Stderr, "rm", "-rf", "--", wt) != 0 {
-		stop("남은 폴더를 지우지 못했다: " + wt)
+	if !reg {
+		leftCheck("남은", common)
 	}
-	addDid("남은 무시 파일 폴더 삭제")
+	rmLeft(common)
+	addDid("남은 폴더 삭제")
+}
+
+// rmLeft: rm -rf, 지면 몇 번 다시 — 지우는 사이 그 폴더를 cwd로 둔 세션의 훅이 .omc/에 쓰면 rmdir이 ENOTEMPTY로 진다.
+// 끝까지 지면 남은 것 목록과 함께 멈춘다(무시된 것뿐이면 다음 clean이 등록 없는 폴더 길로 검사해 지운다)
+func rmLeft(common string) {
+	const tries, gap = 4, time.Second // 세 번 다시·1초 간격: 실측 세션 끝 훅 쓰기 무리가 1초 안(2026-12-01 19:40:05~06)
+	for i := 1; ; i++ {
+		if xrun(os.Stdout, os.Stderr, "rm", "-rf", "--", wt) == 0 {
+			return
+		}
+		if i == tries {
+			break
+		}
+		time.Sleep(gap)
+	}
+	ls, _ := xout("sh", "-c", `cd "$1" && find . -mindepth 1 | sed "s|^\./||"`, "hc-lane", wt)
+	next := "무시되지 않는 것이 섞였다 — 다음 clean은 등록 없는 폴더 검사에서 멈추니 남은 것을 확인한 뒤 정리한다"
+	if left, ok := leftover(repo, wt, common); ok && left == "" {
+		next = "남은 것은 .gitignore로 무시된 것뿐 — 쓰는 프로세스가 멈춘 뒤 같은 clean을 다시 돌리면 등록 없는 폴더로 검사해 지운다"
+	}
+	stop(fmt.Sprintf("남은 폴더를 지우지 못했다(%d번 시도, 아래는 남은 것): %s — %s", tries, wt, next), ls)
 }
 
 // removeBranch: branch -d. 보관·제출했으면 병합 여부 대신 확인한 값(btip) 그대로일 때만 지운다

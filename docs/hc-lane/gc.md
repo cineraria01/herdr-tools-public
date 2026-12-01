@@ -5,6 +5,8 @@
   gc는 `.qa/`가 남은 작업 폴더를 지우지 않고 남긴다 — 손으로 지우지 말고 `hc-lane clean`.
   gc도 clean과 같은 탐색(어느 깊이든 `.qa` 폴더 + `git check-ignore`)을 써서 무시된 폴더 안(`build/.qa/`)도 본다.
   탐색이 실패하면 그 작업 폴더를 남기고 종료 1이다(R-3A20).
+- `hc-lane clean`의 남은 폴더: `git worktree remove`는 지우기의 첫 실패(지우는 사이 그 폴더를 cwd로 둔 세션 훅이 `.omc/`에 써 rmdir이 「Directory not empty」)에서 멈추고도 등록은 지워 추적 파일이 남을 수 있다 — 이번 실행이 등록을 지운 폴더는 git이(끊긴 정리면 clean이) 지우기 바로 전에 검사를 마친 것이라 남은 것을 그대로 지우고, 처음부터 등록이 없던 폴더만 「무시된 것뿐」일 때 지운다.
+  `rm -rf`가 지면 1초 간격으로 세 번 다시, 그래도 남으면 남은 것 목록과 함께 멈추고 무시된 것뿐이면 같은 clean을 다시 돌리면 된다고 알린다(2026-12-01 ht-clean-partial-rm — 레인이 자기 세션 안에서 clean을 돌리다 폴더가 반쯤 남아 사람 손이 필요했다).
 
 - `hc-lane gc [--on <기계>] --repo <저장소> [--dry-run] [--integ[=<접두>]] [--remote-branches] [--min-age <시간>]`. 먼저 `--dry-run`으로 본다(`origin/<기본>`은 fetch하지 않고 지금 값으로 판정, `--integ` 판정용 커밋 객체만 받는다 — 참조·작업 폴더·index는 그대로).
 - 작업 폴더·가지: 메인 폴더가 아닌 연결된 작업 트리마다 HEAD가 `origin/<기본>`에 다 들어갔고(조상이거나 `git cherry`에 `+` 없음 — rebase로 들어간 것도), 깨끗하고(추적 변경·untracked 없음, 무시된 보관물 `.qa/` 없음), 그 폴더를 cwd로 쓰는 hc 터미널이 없고, 마지막 git 활동이 `--min-age`(기본 24h)보다 오래됐고 멈춘 rebase·merge·cherry-pick·bisect가 없을 때만 teardown → `worktree remove --force` → `branch -D`. 하나라도 아니면 `남김 <폴더> <까닭>`.
