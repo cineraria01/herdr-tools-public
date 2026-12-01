@@ -168,7 +168,7 @@
 | `lanes[].name` | 레인 이름 |
 | `lanes[].project` | 프로젝트(대기열 줄) |
 | `lanes[].machine` | 기계 |
-| `lanes[].stage` | 단계(`hc-fill status`와 같은 글) |
+| `lanes[].stage` | 단계(`hc-fill status`와 같은 글). 막힘 보고 뒤 답이 간 줄(막힘 뒤 지휘 note — `coord-notes.md` 시각 머리 줄, 또는 병합기 반송을 자동 다시 맞춤이 받은 `reland.tsv` 줄 — [advise](advise.md) `lane-escalated`가 「움직임」으로 보는 같은 읽기)은 터미널 working이면 「작업 중 · 막힘에 지휘 답함(HH:MM)」(종류 `work`), idle·done이면 「쉼 · 막힘에 지휘 답함(HH:MM) — 레인이 아직 안 움직임」(종류 `blocked`), `stage_age_s`는 답부터. 답이 없거나 못 읽음(모름)·답 뒤 새 막힘 보고·답 없이 working은 「막힘: <글>」 그대로(2026-12-01 ht-blocked-answered — 지휘가 답해 고치는 중인 막힘이 다음 보고까지 몇 시간 빨간 막힘이었다) |
 | `lanes[].kind` | 단계 종류 — 단계 글을 만드는 자리(`stStep`)가 함께 정한다(글의 낱말로 가르지 않는다): `wait` 대기(주차·반송 뒤 다시 띄움 대기 포함) · `work` 작업 · `audit` 감사(완료 보고 뒤 판정까지) · `merge` 병합(제출 뒤) · `blocked` 막힘(꺼져 죽음 포함) · `done` 끝남(줄의 끝 칸이 적힌 줄만 — 착지·반송 끝·되돌려줌·끝남) · `unknown` 모름(끊긴 기계, 끝 칸 없이 터미널만 없음 「터미널 없음(끝 모름)」, 끝 칸 전의 착지 보고 「착지 보고 <sha>(끝 확인 전)」) |
 | `lanes[].stage_age_s` | 그 단계에 머문 초 — 끝난 줄은 끝난 지 초 |
 | `lanes[].last_event` | 마지막 사건 한 줄 |

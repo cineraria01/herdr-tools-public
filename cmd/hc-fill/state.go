@@ -112,8 +112,9 @@ func stateThresholds() opsstate.Thresholds {
 
 // stateUpLane: 떠 있는(up) 대기열 줄 하나 → 상태 한 장의 레인(stateCollectF의 한 단계). x는 last.tsv 줄(없으면 nil), live는 stLive,
 // ma·maOK는 그 프로젝트 병합기 살아 있음 기록(바퀴가 읽은 큐 — 차례), bat은 도는 묶음 덧말(mqBatch, 아니면 빈 값), led는 다시 맞춤 장부
-// (아직 열린 반송의 글 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다). 끝남·단계·Done은 줄의 끝 칸만(rowEnd)
-func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led []Row, see stSee, now time.Time) opsstate.Lane {
+// (아직 열린 반송의 글 stBounce — 원격 반송 참조는 읽지 않아 장부에 줄이 없는 반송의 글은 status만 보인다). 끝남·단계·Done은 줄의 끝 칸만(rowEnd).
+// cwd는 그 터미널 폴더(모르면 빈 값), mv는 Facts.Moving — 막힘 줄이면 막힘 뒤 사실(stAns)을 한 번 읽어 단계 글과 mv에 함께 쓴다
+func stateUpLane(r Row, x Row, live, cwd string, ma maRow, maOK bool, bat string, led []Row, see stSee, mv map[string]string, now time.Time) opsstate.Lane {
 	name := r.F(qName)
 	pos, known, bySub := maPos(ma, maOK, name)
 	if !known {
@@ -135,6 +136,11 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 		}
 		in.Fix = stFix(r, led)
 	}
+	if stAns(&in, r, cwd, led, now) { // 막힘 뒤 사실 한 번 — 단계 글(막힘에 답함)과 손댈 것 재료(Facts.Moving)가 같은 값
+		if why := adviseMoving(live, in.Ans); why != "" {
+			mv[name] = why
+		}
+	}
 	// 터미널이 살아 있으면 열림. 끝 칸이 있으면 연결을 모르는 것(「?」)은 열림이 아니다 — 꺼진 기계의 끝난 줄이 「모름」으로 남았다(11-30)
 	open := live != "" && !(in.End.Kind != "" && strings.HasPrefix(live, "?"))
 	ln := opsstate.Lane{Name: name, Project: r.F(qProj), Machine: r.F(qMach), Stage: stStage(in), Kind: stKind(in), Open: open, Wait: wait, Done: in.End.Done(), BgCmd: bg}
@@ -151,6 +157,9 @@ func stateUpLane(r Row, x Row, live string, ma maRow, maOK bool, bat string, led
 			}
 			ln.StageAgeS = ptrI(a)
 		}
+	}
+	if in.Ans.Who != "" && strings.Contains(ln.Stage, in.Ans.text()) { // 막힘에 답한 단계의 나이는 답부터
+		ln.StageAgeS = ptrI(int(max(0, now.Unix()-in.Ans.At.Unix())))
 	}
 	if in.End.Kind != "" && in.End.At > 0 { // 끝난 줄의 단계 나이는 끝난 때부터(status 「넣은 뒤」·숨김과 같은 시계)
 		ln.StageAgeS = ptrI(int(max(0, now.Unix()-in.End.At)))
@@ -263,22 +272,17 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		if _, ok := bats[p]; !ok {
 			bats[p] = mqBatch(ma, now)
 		}
-		ln := stateUpLane(r, last[name], live, ma, maOK, bats[p][name], rld, stSee{Alive: func(a, n string) string { // 옛 -reland 줄의 실행(stBounce)
-			return stLive(terms, termsOK, conn, connKnown, a, n)
-		}}, now)
-		s.Lanes = append(s.Lanes, ln)
-		predQueued(f.Pred, ln, r.F(qProj), true)
-		if strings.HasPrefix(ln.Stage, "막힘") { // 막힘 뒤 움직임(advise.go adviseMoving) — 막힘 레인만 한 번 읽는다
-			cwd := ""
-			for _, t := range hterms {
-				if t.Address == r.F(qAddr) && t.Name == name {
-					cwd = t.Cwd
-				}
-			}
-			if why := adviseMoving(r, last[name], live, cwd, rld, now); why != "" {
-				f.Moving[name] = why
+		cwd := ""
+		for _, t := range hterms {
+			if t.Address == r.F(qAddr) && t.Name == name {
+				cwd = t.Cwd
 			}
 		}
+		ln := stateUpLane(r, last[name], live, cwd, ma, maOK, bats[p][name], rld, stSee{Alive: func(a, n string) string { // 옛 -reland 줄의 실행(stBounce)
+			return stLive(terms, termsOK, conn, connKnown, a, n)
+		}}, f.Moving, now)
+		s.Lanes = append(s.Lanes, ln)
+		predQueued(f.Pred, ln, r.F(qProj), true)
 	}
 	s.Queue.Oldest = oldest
 	predLanded(&f, now) // 겹침 앞 레인 단계 재료(statepred.go)

@@ -37,6 +37,7 @@ type stIn struct {
 	VWait string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
 	BWhy  string  // 반송됨 대기 줄의 까닭(stBounceWhy — 「곧 다시 띄움(<까닭>)」), 모르면 빈 값
 	Fix   string  // 지금 실행이 이 줄의 반송을 고치는 중이면 그 덧말(stFix — 「반송 고치는 중(…)」), 아니면 빈 값
+	Ans   blkAns  // 막힘 단계 줄의 막힘 뒤 사실(stAns — 손댈 것 adviseMoving과 같은 읽기), 안 읽었으면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
@@ -97,6 +98,10 @@ func stStep(in stIn) (string, string) {
 		return "착지 보고 " + sha + "(끝 확인 전)", kUnknown
 	case strings.HasPrefix(in.Rev, "꺼져 죽음"): // 터미널이 없어졌는데 끝 보고가 없다 — 「끝남」·마지막 보고로 묻히지 않게(revive.go)
 		return in.Rev, kBlocked
+	case ls == "막힘" && in.Ans.Who != "" && in.Live == "working": // 막힘에 답이 갔다(ht-blocked-answered — 빨간 막힘이 몇 시간 남았다)
+		return "작업 중 · " + in.Ans.text(), kWork
+	case ls == "막힘" && in.Ans.Who != "" && (in.Live == "idle" || in.Live == "done"): // 레인이 아직 안 받음 — 사람이 볼 것이 남아 막힘 쪽
+		return "쉼 · " + in.Ans.text() + " — 레인이 아직 안 움직임", kBlocked
 	case ls == "막힘":
 		return "막힘: " + dash(msg), kBlocked
 	case ls == "제출" && in.Pos < 0:
@@ -118,6 +123,19 @@ func stStep(in stIn) (string, string) {
 	}
 	// 터미널이 없는데 끝 칸이 없다 — 「끝남」은 끝 칸(rowend.go)만 말한다. 모름은 끝이 아니다(바퀴가 끝을 알면 끝 칸이 적혀 위 갈래로)
 	return stNoTerm, kUnknown
+}
+
+// text: 「막힘에 <답한 쪽>(HH:MM)」 — 답 시각은 이 기계 시계(last.tsv 시각과 같은 꼴)
+func (b blkAns) text() string { return "막힘에 " + b.Who + "(" + b.At.Local().Format("15:04") + ")" }
+
+// stAns <재료> <줄> <cwd> <다시 맞춤 장부> <지금>: 막힘 단계 줄이면 막힘 뒤 사실(blockedAfter)을 한 번 읽어 in.Ans에 — status·ls(stViews)와
+// 상태 한 장(stateUpLane)이 같은 길. 읽었으면 참(막힘 줄만 — 원격 읽기 한 번)
+func stAns(in *stIn, r Row, cwd string, led []Row, now time.Time) bool {
+	if t, _ := stStep(*in); !strings.HasPrefix(t, "막힘: ") {
+		return false
+	}
+	in.Ans = blockedAfter(r, in.Last, cwd, led, now)
+	return true
 }
 
 // stNoTerm: 떠 있음 줄의 터미널이 없고 끝 칸도 없을 때의 글(status·state·ls가 같은 글)
@@ -487,6 +505,7 @@ func stViews(rows []Row, src stSrc, now time.Time) []stV {
 				in.Fix = stFix(r, rld)
 			}
 			in.Rev = rvNote(rvl, r, in.Live)
+			stAns(&in, r, "", rld, now) // cwd를 모르면 저장소 옆 작업 트리(blockedAfter) — 단계 글은 답만 본다
 			stage := stStage(in)
 			if strings.HasPrefix(in.Rev, "이어 띄움") {
 				stage += " · " + in.Rev

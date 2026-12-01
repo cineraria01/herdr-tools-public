@@ -126,24 +126,43 @@ func nudgeAges(now time.Time) map[string]int {
 	return o
 }
 
-// adviseMoving <대기열 줄> <last.tsv 줄> <터미널 상태> <터미널 cwd> <다시 맞춤 장부> <지금>: 막힘 단계 레인이 막힘 뒤 움직이는 까닭 —
-// opsstate.Facts.Moving(ht-advise-stale: 지휘가 note로 답해 고치는 중인 막힘·레인이나 자동 다시 맞춤이 받은 병합기 반송에 lane-escalated가
-// 또 갔다). takenfix.go 「고치는 중」의 (가) 터미널 working (나) 작업 트리 HEAD가 바뀜(여기선 막힘 뒤 커밋 — 막힘 때 HEAD 기록이 없다)에
-// 막힘 뒤 지휘 지시(coord-notes.md 시각 머리 줄)·막힘 뒤 다시 맞춤 장부 줄(넣음·보냄·다시 냄)을 더한다. 빈 값 = 아님·모름(지금처럼 낸다).
-// shortcut: 막힘 시각은 last.tsv의 분이라 그 다음 분부터를 「뒤」로 본다(같은 분의 답은 놓쳐 지금처럼 낸다) — 사건 초를 싣게 되면 그것으로
-func adviseMoving(r, x Row, live, cwd string, led []Row, now time.Time) string {
-	if live == "working" {
+// adviseMoving <터미널 상태> <막힘 뒤 사실>: 막힘 단계 레인이 막힘 뒤 움직이는 까닭 — opsstate.Facts.Moving(ht-advise-stale: 지휘가
+// note로 답해 고치는 중인 막힘·레인이나 자동 다시 맞춤이 받은 병합기 반송에 lane-escalated가 또 갔다). takenfix.go 「고치는 중」의
+// (가) 터미널 working (나) 작업 트리 HEAD가 바뀜(여기선 막힘 뒤 커밋 — 막힘 때 HEAD 기록이 없다)에 막힘 뒤 답(blockedAfter)을 더한다.
+// 빈 값 = 아님·모름(지금처럼 낸다). 단계 글(stStep)은 같은 사실 가운데 답만 본다 — 답 없는 working은 빨간 막힘 그대로
+func adviseMoving(live string, b blkAns) string {
+	switch {
+	case live == "working":
 		return "터미널 working"
+	case b.Why != "":
+		return b.Why
+	case b.Commit:
+		return "막힘 뒤 커밋"
 	}
+	return ""
+}
+
+// blkAns: 막힘 뒤 사실 한 번 읽기(blockedAfter) — 손댈 것(adviseMoving)과 단계 글(stStep 「막힘에 … 답함」)이 같은 값을 쓴다
+type blkAns struct {
+	Who    string    // 막힘에 답한 쪽 — 「지휘 답함」·「자동 다시 맞춤 <넣음|보냄|다시 냄>」, 빈 값 = 답 없음·모름
+	At     time.Time // 그 답의 시각
+	Why    string    // 손댈 것 글(「막힘 뒤 지휘 지시 <시각>」·「자동 다시 맞춤 <무엇>」)
+	Commit bool      // 막힘 뒤 커밋(답은 아님 — 손댈 것만 본다)
+}
+
+// blockedAfter <대기열 줄> <last.tsv 줄> <터미널 cwd> <다시 맞춤 장부> <지금>: 막힘 뒤 다시 맞춤 장부 줄(넣음·보냄·다시 냄)·지휘 지시
+// (coord-notes.md 시각 머리 줄 — 레인 기계에서 읽음)·작업 트리 커밋. 못 읽으면 빈 값(모름은 막힘 쪽).
+// shortcut: 막힘 시각은 last.tsv의 분이라 그 다음 분부터를 「뒤」로 본다(같은 분의 답은 놓쳐 지금처럼 낸다) — 사건 초를 싣게 되면 그것으로
+func blockedAfter(r, x Row, cwd string, led []Row, now time.Time) blkAns {
 	a, ok := stateClockAge(x.F(lsWhen), now)
 	if !ok {
-		return ""
+		return blkAns{}
 	}
 	at := now.Unix() - int64(a) // 막힘이 적힌 분의 시작
 	for _, l := range led {
 		t, err := time.Parse("2006-01-02T15:04:05Z", l.F(rlAt))
 		if l.F(rlLane) == r.F(qName) && err == nil && t.Unix() >= at && inlist(l.F(rlWhat), "넣음,보냄,다시 냄") {
-			return "자동 다시 맞춤 " + l.F(rlWhat)
+			return blkAns{Who: "자동 다시 맞춤 " + l.F(rlWhat), At: t, Why: "자동 다시 맞춤 " + l.F(rlWhat)}
 		}
 	}
 	if cwd == "" {
@@ -155,15 +174,12 @@ func adviseMoving(r, x Row, live, cwd string, led []Row, now time.Time) string {
 h=; [ -z "$1" ] || h=$(git -C "$1" log -1 --format=%ct 2>/dev/null); echo "${n:--} ${h:--}"`, coordNotes(r.F(qName)), cwd)
 	f := strings.Fields(sub(o))
 	if rc != 0 || len(f) != 2 {
-		return ""
+		return blkAns{}
 	}
 	if t, err := time.Parse("2006-01-02T15:04:05Z", f[0]); err == nil && t.Unix() >= at+60 {
-		return "막힘 뒤 지휘 지시 " + f[0]
+		return blkAns{Who: "지휘 답함", At: t, Why: "막힘 뒤 지휘 지시 " + f[0]}
 	}
-	if isDigits(f[1]) && int64(atoi10(f[1])) >= at+60 {
-		return "막힘 뒤 커밋"
-	}
-	return ""
+	return blkAns{Commit: isDigits(f[1]) && int64(atoi10(f[1])) >= at+60}
 }
 
 // adviseKnown: 이미 사건으로 알렸고 지금도 떠 있는 열쇠(<DATA>/advise.tsv의 사라진 때 없는 줄) — opsstate.Facts.Known.
