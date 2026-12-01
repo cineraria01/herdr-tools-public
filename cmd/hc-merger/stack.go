@@ -340,14 +340,20 @@ func (m *M) frontArgs() []string {
 func (m *M) stackConflictWhy(e entry) string {
 	r := m.stk[e.s]
 	// 파일은 P부터(자기 커밋만) — 맨 앞이면 선행은 이미 들었으니 P→기준은 그 사이 기본 가지 변경뿐이다(자동 갈래점은 선행 파일까지 섞는다)
-	fs := "파일 모름(로그)"
+	// 목록은 혼자 충돌과 같은 꼴·상한(conflictList)으로 머리에 한 번 — 상한 없이 두 번 넣어 반송 참조가 사건 글에서 잘렸다(ht-bounce-msg-tail).
+	// 이름은 -z(NUL 구분)로 읽어 빈칸 든 이름도 그대로(conflicts와 같다)
+	var fs []string
 	var o bytes.Buffer // 충돌(종료 1)의 출력이 필요하다 — Out은 0이 아니면 출력을 버린다
-	if gitx.Run("", &o, nil, "-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+r.p, m.B, e.s) == 1 {
-		if _, names, ok := strings.Cut(o.String(), "\n"); ok && strings.TrimSpace(names) != "" {
-			fs = strings.Join(strings.Fields(names), " ")
+	if gitx.Run("", &o, nil, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--merge-base="+r.p, m.B, e.s) == 1 {
+		seen := map[string]bool{}
+		for i, l := range strings.Split(o.String(), "\x00") {
+			if i > 0 && l != "" && !seen[l] { // 첫 칸은 트리
+				seen[l] = true
+				fs = append(fs, l)
+			}
 		}
 	}
-	return "착지 실패(종료 3, 충돌 " + fs + ") — 쌓인 제출 — 선행 " + r.pred + " 위에 자기 커밋을 얹다 충돌: " + fs +
+	return "착지 실패(종료 3, 충돌 " + conflictList(fs) + ") — 쌓인 제출 — 선행 " + r.pred + " 위에 자기 커밋을 얹다 충돌" +
 		". 다시 맞추기: git rebase --onto origin/" + m.base + " " + first8(r.p) + " 로 자기 커밋만 옮겨 풀고 --verdict 없이 다시 낸다"
 }
 

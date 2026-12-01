@@ -70,7 +70,7 @@ func TestStackE2EConflictAtMerger(t *testing.T) {
 		strings.Contains(m.failed(), "-l-c") && !strings.Contains(m.failed(), "-l-a") && !strings.Contains(m.failed(), "-l-b"), m.dm(), m.mainlog(), m.failed())
 	k.check("l-c는 검증을 맡기기 전에 돌려보냄", m.cntV("verify l-c") == 0, read(m.verify))
 	bl := strings.Join(m.ev("l-c", "막힘"), "\n")
-	k.check("반송 사건: 「쌓인 제출 — 선행 l-a 위에 자기 커밋을 얹다 충돌: x.txt」·다시 맞추는 법", strings.Contains(bl, "쌓인 제출 — 선행 l-a 위에 자기 커밋을 얹다 충돌: x.txt") &&
+	k.check("반송 사건: 「충돌 x.txt) — 쌓인 제출 — 선행 l-a 위에 자기 커밋을 얹다 충돌」·다시 맞추는 법", strings.Contains(bl, "충돌 x.txt) — 쌓인 제출 — 선행 l-a 위에 자기 커밋을 얹다 충돌.") &&
 		strings.Contains(bl, "git rebase --onto origin/main "+p[:8]), bl)
 	k.check("선행·같은 묶음의 다른 구성원은 반송 사건 없음", len(m.ev("l-a", "막힘")) == 0 && len(m.ev("l-b", "막힘")) == 0, read(m.EV))
 }

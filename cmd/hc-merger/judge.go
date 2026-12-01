@@ -147,7 +147,16 @@ func (m *M) judge() {
 // 없이 실제 이름 그대로(R-L01 — 다시 맞춤 지시문에 간다)
 func (m *M) conflicts(s string) string {
 	fs, rc := gitx.MergeConflicts("", m.B, s)
-	if rc != 1 || len(fs) == 0 {
+	if rc != 1 {
+		return "파일 모름(로그)"
+	}
+	return conflictList(fs)
+}
+
+// conflictList: 충돌 파일 목록을 반송 글 한 조각으로 — 빈칸으로 잇고 200바이트 안(넘으면 「 …」), 없으면 「파일 모름(로그)」.
+// 혼자 충돌(conflicts)과 쌓인 제출 충돌(stackConflictWhy)이 같은 상한을 쓴다
+func conflictList(fs []string) string {
+	if len(fs) == 0 {
 		return "파일 모름(로그)"
 	}
 	for i := range fs {

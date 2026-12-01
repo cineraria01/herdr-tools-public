@@ -27,7 +27,7 @@ func (m *M) outbox(mt meta, n, st, sha, msg, ln string) bool {
 	case st == "착지" && mt.verdict != "":
 		vk = "hf:" + mt.verdict + ":landed"
 	case st == "막힘": // 반송(fail) — 자동 다시 맞춤이 받으면 이 열쇠 + :up(docs/hc-lane/watch.md 「종류별 풀림」, ht-reland-quiet)
-		vk = "hc-merger-fail:" + n
+		vk = failKey(n)
 	}
 	body := strings.Join([]string{st, sha, msg, ln, mt.owner, mt.host, mt.term, mt.key(n), vk, mt.born, mt.ownerRun}, "\n") + "\n"
 	if err := writeVia(m.mj+"/out/"+n, body); err != nil {

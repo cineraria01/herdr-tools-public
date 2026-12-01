@@ -256,6 +256,40 @@ func requeueHint(ln, why string) string {
 	return ""
 }
 
+// failKey: 반송(막힘) 사건의 결과 열쇠(12칸) — 자동 다시 맞춤이 받으면 이 열쇠 + :up(notify.go outbox)
+func failKey(n string) string { return "hc-merger-fail:" + n }
+
+// failRoom: 반송 사건(send → hc-lane report)의 한 줄 칸(7칸)에 남는 바이트 — 사건 쓰기 상한(events.Record·MaxLine)에서 함께 적힐
+// 다른 칸을 뺀 값. 병합기가 아는 칸(기계·이 터미널·레인·받는 지휘·키, report의 발행 실행 <터미널>@<created_ms>)은 그 값으로, 적는 쪽이
+// 정하는 숫자(turn·created_ms)는 밀리초 시각 자리만큼 넉넉히 본다
+func (m *M) failRoom(mt meta, n, ln string) int {
+	now := time.Now()
+	ms := strconv.FormatInt(now.UnixMilli(), 10)
+	tid := os.Getenv("HC_TERMINAL_ID")
+	run := os.Getenv("HC_LANE_JOB")
+	if run == "" {
+		run = tid + "@" + ms
+	}
+	owner := mt.owner
+	if owner == "" {
+		owner = "*"
+	}
+	if mt.ownerRun != "" {
+		owner += "@" + mt.ownerRun
+	}
+	e := events.Event{Time: utc(now), Machine: m.mme, Term: tid, Lane: ln, State: "막힘", SHA: "-", Turn: ms, To: mt.owner,
+		Run: run, Owner: owner, Key: failKey(n), Repo: os.Getenv("HC_LANE_REPO_ID")}
+	return events.MaxLine - (len(e.Record()) - len("-")) // 빈 한 줄 칸은 「-」로 적힌다
+}
+
+// fitWhy: 까닭을 room 바이트 안으로 — 넘치면 앞을 남기고 「 …」로 줄였다고 적는다(머리 「착지 실패(종료 3, 충돌 …) — 」는 앞에 있어 남는다)
+func fitWhy(why string, room int) string {
+	if len(why) <= room {
+		return why
+	}
+	return bcut(room-len(" …"), why) + " …"
+}
+
 // fail <큐> <제출 SHA> <레인> <기록 SHA|-> <로그|-> <까닭>: 큐 표식을 refs/merge-failed/<이름>, 기록을 refs/merge-failed-meta/<이름>으로
 // 한 번의 원자 push로 옮기고(lane 가지는 둠) 막힘 사건. 옮기기 전에 할 일을 fail/<이름>에 적어 원격을 못 보면 다음 바퀴에 다시 —
 // 그동안 그 제출만 건너뛴다. false = 아직 못 옮김
@@ -282,13 +316,16 @@ func (m *M) fail(q, s, ln, rec, lg, why string) bool {
 	if lg != "" {
 		logTail = ", 로그 " + lg
 	}
-	// 다시 넣는 길(제출 탓이 아닌 반송만 — bounceCause)은 반송 참조 바로 뒤에: 긴 까닭·로그 경로로 사건 한 줄(1000바이트)이 잘려도 남게
-	ob := fmt.Sprintf("병합기: %s — 원본 %s, 기준 %s, %s%s, %s 로 옮김(lane/%s 는 그대로)%s%s", why, first8(s), first8(dashIf(m.B)), mt.key(n), mt.infoTail(), fr, ln,
+	// 꼬리(원본·기준·제출 ID·반송 참조, 제출 탓이 아닌 반송의 다시 넣는 길 — bounceCause, 로그 경로)는 늘 사건 한 줄 칸에 남는다: 넘치면
+	// 앞의 까닭만 줄인다(까닭이 어디서 왔든 — hc-fill 다시 맞춤·requeue가 꼬리를 읽는다, ht-bounce-msg-tail)
+	tail := fmt.Sprintf(" — 원본 %s, 기준 %s, %s%s, %s 로 옮김(lane/%s 는 그대로)%s%s", first8(s), first8(dashIf(m.B)), mt.key(n), mt.infoTail(), fr, ln,
 		requeueHint(ln, why), logTail)
-	// 착지의 실패 줄 요약(landlog.go)은 로그 경로 뒤에 빈칸으로 — 경로를 읽는 쪽(hc-fill 「, 로그 (\S+)」)이 그대로 읽고, 사건 한 줄(1000바이트)에서
+	room := m.failRoom(mt, n, ln)
+	ob := "병합기: " + fitWhy(why, room-len("병합기: ")-len(tail)) + tail
+	// 착지의 실패 줄 요약(landlog.go)은 로그 경로 뒤에 빈칸으로 — 경로를 읽는 쪽(hc-fill 「, 로그 (\S+)」)이 그대로 읽고, 사건 한 줄에서
 	// 잘리면 요약부터 잘린다
 	if lg != "" {
-		ob += failNote(lg, max(160, 880-len(ob)))
+		ob += failNote(lg, max(160, room-len(ob)))
 	}
 	// 옮길 제출 객체가 이 클론에 아직 없으면(큐를 받기 전에 반송 — 이름 꼴) 그 큐 참조를 받는다
 	if runQ("cat-file", "-e", s+"^{commit}") != 0 && fetchr(true, "-q", "origin", "+"+q+":refs/hc-merger/q/"+n) != 0 {
