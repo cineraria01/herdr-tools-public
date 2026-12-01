@@ -104,7 +104,9 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		return 1
 	}
 	steps := sub(so)
-	if rsec != "" && rid == "" && RSRC != srcTree && oldReport(m, lane) != 0 { // 이어 띄움은 같은 일 — 그 보고를 비키지 않는다
+	// 이어 띄움은 같은 일 — 그 보고를 비키지 않는다. 받은편지 요청 줄(rid)이 같은 요청으로 다시 뜨는 것은 반송 다시 띄움뿐 — 반송된 옛 실행의
+	// 「결과: 고침 <반송된 sha>」가 회신에 쓰이지 않게 그 요청 보고도 비킨다(감사 atpbvjo 높음 1, 불변 I4)
+	if rp := strings.TrimSuffix(lane+"."+rid, "."); rsec != "" && RSRC != srcTree && (rid == "" || RSRC == srcBounce) && oldReport(m, rp) != 0 {
 		say("실패 %s @%s: 그 기계의 옛 보고를 비켜 두지 못했다", lane, m)
 		return 1
 	}

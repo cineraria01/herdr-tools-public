@@ -38,11 +38,11 @@ func beEv(tm, term, lane, st, msg string) string {
 	return strings.Join([]string{tm, "here", term, lane, st, "-", msg, "-", "t9", "-", "-", "-"}, "\t")
 }
 
-// beTick: 바퀴의 소유 맞추기(그 머리에서 bounceEndTick)
+// beTick: 바퀴의 반송 전이(relandTick — 끝 판정도 여기, ht-bounce-state)와 소유 맞추기(그 머리에서 bounceEndTick이 장부를 읽음) — run 바퀴 차례
 func beTick(t *testing.T) string {
 	t.Helper()
 	MQP, MQS, MQBAD = "", nil, ""
-	return dupCapture(t, syncOwners)
+	return dupCapture(t, func() { relandTick(); syncOwners() })
 }
 
 // sendsTo: 가짜 hc에 간 hc send 가운데 그 주소로 간 글
@@ -82,6 +82,17 @@ func fixers(t *testing.T, n, lane string) int {
 }
 
 func ledger(t *testing.T) string { t.Helper(); s, _ := readFile(DATA + "/reland.tsv"); return s }
+
+// beSec <레인> <반송>: 그 반송으로 다시 띄울 반송 절(bounceRelaunch가 줄을 반송됨 대기로 돌리기 전에 쓰는 것 — 다시 쌓기 절과 가르는 참조)
+func beSec(t *testing.T, lane, n string) {
+	t.Helper()
+	if err := os.MkdirAll(DATA+"/bounce", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bounceFile(lane), []byte("## 반송 — …\n1. git fetch origin refs/merge-failed/"+n+" 뒤 git reset --keep FETCH_HEAD\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // 사건 1 · 옛 판 줄과 섞임(장면 9): 자동 제출 뒤 작업 트리가 지워진 원래 실행이 살아 있는데 충돌 반송 → C 전 옛 판이 -reland 하나를 넣었다
 // (장부 넣음·대기열 -reland 줄, 원래 실행에는 고치라는 글 없음 — C 뒤 판은 그 줄을 만들지 않고 읽기만). -reland가 착지하면 같은 바퀴에 원래 줄의
@@ -189,6 +200,7 @@ func TestBounceEndResubmitLands(t *testing.T) {
 		t.Fatal("qset")
 	}
 	stale := qrow("l-b") // 바퀴가 먼저 읽은 줄(ROWS)
+	beSec(t, "l-b", n2)
 	os.WriteFile(DATA+"/reland.tsv", []byte("#since\t2026-11-22T00:00:00Z\n"+n2+"\tl-b\tl-b\t다시 띄움\tl-b\t"+utcnow()+"\n"), 0o644)
 	OREC, TERMS = nil, nil
 	if k := fixers(t, n2, "l-b"); k != 1 {
@@ -219,6 +231,7 @@ func TestBounceEndRowShape(t *testing.T) {
 		if tc.try != "" {
 			os.WriteFile(DATA+"/try.tsv", []byte(strings.Join([]string{"l-e", r.F(qRID), tc.try, "-", "auto", tc.try + "/t9", "t9@1"}, "\t")+"\n"), 0o644)
 		}
+		beSec(t, "l-e", n)
 		os.WriteFile(DATA+"/reland.tsv", []byte("#since\t2026-11-22T00:00:00Z\n"+n+"\tl-e\tl-e\t다시 띄움\tl-e\t"+utcnow()+"\n"), 0o644)
 		OREC, TERMS = nil, nil
 		EV = []string{rlEv(utcnow(), "l-e", n, "착지 실패(종료 1)", "t9"),
@@ -273,13 +286,19 @@ func TestBounceHoldQueued(t *testing.T) {
 		if !bounceHold(qrow("l-q")) {
 			t.Errorf("큐에 다시 낸 제출 — 띄우지 않음")
 		}
-	}); !strings.Contains(out, "다시 낸 제출이 병합기에 있다") {
-		t.Fatalf("까닭: %q", out)
+	}); !strings.Contains(out, "이 다시 냄 — 띄우지 않음") {
+		t.Fatalf("까닭(반송 상태 다시 냄): %q", out)
 	}
+	// 다시 냄은 병합기 결과로만 닫힌다(ht-bounce-state — 착지·다시 반송): 큐에서 빠져도 띄우지 않고, 그 이름이 착지하면 끝난 줄로
 	git(w, "push", "-q", "origin", ":"+qref)
 	MQP, MQS, MQBAD = "", nil, ""
-	if bounceHold(qrow("l-q")) {
-		t.Fatalf("큐에서 빠지고 끝도 아니면 띄울 수 있다")
+	if !bounceHold(qrow("l-q")) {
+		t.Fatalf("다시 냄은 결과 전까지 띄우지 않는다")
+	}
+	EV = []string{beEv(time.Now().UTC().Add(time.Minute).Format("2006-01-02T15:04:05Z"), "-", "l-q", "착지", "병합기 착지")}
+	beTick(t)
+	if r := qrow("l-q"); r.F(qState) != "up" || rowMode(r) == mBounced {
+		t.Fatalf("착지 → 끝난 줄: %v\n%s", r, ledger(t))
 	}
 }
 

@@ -96,10 +96,15 @@ func bounceInMain(p, n string) tri.State {
 func bounceGate(n, lane, p string, rec func(string, string), recTell func(string, string, string)) bool {
 	r := qrow(lane)
 	bounced := r != nil && r.F(qState) == "wait" && rowMode(r) == mBounced
+	sec, _, _ := strings.Cut(n, "-")
 	switch {
 	case r == nil || r.F(qProj) != p:
 		say("반송 다시 맞춤 안 함 %s: 대기열에 그 레인 줄이 없다(대기열 밖 레인·지휘가 뺌 — 주인 지휘가 정한다, refs/merge-failed/%s)", lane, n)
 		rec("줄 없음", "-")
+		return false
+	case int64(num(sec)) < rowSince(r): // 지휘가 rm 뒤 같은 이름을 다시 넣었다 — 옛 제출의 반송으로 새 줄을 돌리지 않는다(병합 재감사 중간 5)
+		say("반송 다시 맞춤 안 함 %s: 반송된 제출이 지금 줄 접수 앞이다(줄을 다시 넣음 — refs/merge-failed/%s)", lane, n)
+		rec("줄 바뀜", "-")
 		return false
 	case bounced && strings.Contains(bounceSec(lane), "refs/merge-failed/"+n+" "):
 		recTell("다시 띄움", lane, bounceMsg(lane, n))
@@ -232,98 +237,20 @@ func bounceSecText(s bnSec) string {
 // 반송됨 대기 줄을 끝난 줄(떠 있음·주소 -)로 돌리고, 아직 살아 있는 그 줄 실행에 「끝 — 다시 내지 마라」를 한 번 보낸다. 나머지는 장부만 읽는다:
 // 겹침(ownDone·syncOwners — 쓰기 소유 풂), 띄우기(waitRow — bounceHold), status·advise(stBounce — bnLast).
 
-// bnClosed: 반송의 마지막 결과가 이것이면 다시 보지 않는다 — 끝·이미 main은 끝남, 나머지는 hc-fill이 손대지 않기로 한 것(줄 없음·줄 바뀜·참조 없음)
-var bnClosed = map[string]bool{"끝": true, "이미 main": true, "없음": true, "줄 없음": true, "줄 바뀜": true}
-
-// bnRec: 장부의 반송 하나(알림 줄을 뺀 마지막 결과)
-type bnRec struct {
-	N, Lane, Base string
-	Sec           int64    // 큐 이름 앞 초 — 반송된 제출을 낸 때(줄 접수·실행 시작과 견준다)
-	At            string   // 그 반송의 첫 장부 줄 시각(UTC) — 반송 사건이 이 바퀴 사건에 없을 때 반송 시각 대신
-	What, Arg     string   // 마지막 결과·그 칸
-	LastAt        string   // 마지막 결과 줄 시각(UTC)
-	Names         []string // 착지를 볼 이름: 레인 + 옛 판이 넣은 다시 맞춤 줄(넣음)
-	Relaunched    bool     // 이 반송으로 줄을 반송됨 대기로 돌림(다시 띄움) — 다시 쌓기(restack.go)가 돌린 반송됨 대기와 가른다
-	Sent          []string // 맡긴 실행 주소(보냄) — 시간이 넘어 다시 띄우면 띄우기가 그 실행을 받는다(bounceAssigned)
-}
-
-// over: 끝남(끝·이미 main)
-func (b bnRec) over() bool { return b.What == "끝" || b.What == "이미 main" }
-
-// bnLedger <장부 줄>: 반송마다 bnRec(장부 차례)
-func bnLedger(rows []Row) []bnRec {
-	var out []bnRec
-	at := map[string]int{}
-	for _, r := range rows {
-		n := r.F(rlFailed)
-		sec, _, _ := strings.Cut(n, "-")
-		if n == "" || n == "#since" || !isDigits(sec) {
-			continue
-		}
-		i, ok := at[n]
-		if !ok {
-			i, at[n] = len(out), len(out)
-			out = append(out, bnRec{N: n, Lane: r.F(rlLane), Base: r.F(rlBase), Sec: int64(num(sec)), At: r.F(rlAt), Names: []string{r.F(rlLane)}})
-		}
-		if r.F(rlWhat) == "알림" {
-			continue
-		}
-		out[i].What, out[i].Arg, out[i].LastAt = r.F(rlWhat), r.F(rlArg), r.F(rlAt)
-		if r.F(rlWhat) == "넣음" && r.F(rlArg) != "" && r.F(rlArg) != "-" {
-			out[i].Names = append(out[i].Names, r.F(rlArg))
-		}
-		out[i].Relaunched = out[i].Relaunched || r.F(rlWhat) == "다시 띄움"
-		if r.F(rlWhat) == "보냄" && !has(out[i].Sent, r.F(rlArg)) {
-			out[i].Sent = append(out[i].Sent, r.F(rlArg))
-		}
-	}
-	return out
-}
-
-// bounceAssigned <레인> <주소>: 그 주소 실행이 hc-fill이 맡겼다가 시간이 넘어 거둔 반송의 실행인가 — 그 레인의 마지막 반송이 다시 띄움이고 그
-// 반송을 그 주소에 맡겼었다(이 바퀴 장부 BNS). 띄우기의 takeover가 그 옛 실행을 마지막 보고(제출·막힘·중간 …)를 가리지 않고 닫는다(감사 atpb9hq
-// 중간 2 — 「제출」이 아니면 닫지 못해 반송됨 대기 줄이 알림 없이 멈췄다)
-func bounceAssigned(lane, addr string) bool {
-	var l bnRec
-	ok := false
-	for _, b := range BNS {
-		if b.Lane == lane && (!ok || b.Sec >= l.Sec) {
-			l, ok = b, true
-		}
-	}
-	return ok && l.What == "다시 띄움" && has(l.Sent, addr)
-}
-
-// bnLast <반송들> <레인> <초>: 그 레인의 그 초(줄 접수·실행 시작) 뒤 가장 늦은 반송(큐 이름 초) — 없으면 거짓
-func bnLast(bs []bnRec, lane string, since int64) (bnRec, bool) {
-	var l bnRec
-	ok := false
-	for _, b := range bs {
-		if b.Lane == lane && b.Sec >= since && (!ok || b.Sec >= l.Sec) {
-			l, ok = b, true
-		}
-	}
-	return l, ok
-}
-
-// BNS: 이 바퀴의 장부 반송들(bounceEndTick이 읽고 끝을 더한 것 — 겹침·띄우기가 읽는다). nil이면 읽지 않은 바퀴(아무것도 끝나지 않음)
+// BNS: 이 바퀴의 장부 반송들(relandTick이 전이한 뒤·소유 맞추기 머리 bounceEndTick이 읽은 것 — 쓰기 소유가 읽는다). nil이면 읽지 않은 바퀴
 var BNS []bnRec
 
-// bounceOver <레인> <초>: 그 레인의 그 초 뒤 마지막 반송이 끝났나(이 바퀴 장부)
+// bounceOver <레인> <초>: 그 레인의 그 초 뒤 마지막 반송이 닫힘 착지인가(이 바퀴 장부)
 func bounceOver(lane string, since int64) bool {
 	b, ok := bnLast(BNS, lane, since)
 	return ok && b.over()
 }
 
-// bnBouncedOver <레인> <초>: 그 레인 줄을 반송됨 대기로 돌린 마지막 반송이 끝났나 — 반송됨 대기 줄을 끝난 줄로 돌리고 띄우지 않는 판정(다시 쌓기가
-// 돌린 반송됨 대기는 그 레인의 지난 반송이 끝났어도 그대로 띄운다)
-func bnBouncedOver(lane string, since int64) bool {
-	b, ok := bnLast(BNS, lane, since)
-	return ok && b.over() && b.Relaunched
-}
-
-// bnBounceAt <반송>: 반송 시각 — 이 바퀴 사건의 그 반송 막힘 사건, 없으면 첫 장부 줄
+// bnBounceAt <반송>: 반송 시각 — 받아 적은 사건 시각(옛 꼴 장부면 이 바퀴 사건의 그 반송 막힘 사건, 없으면 첫 장부 줄)
 func bnBounceAt(b bnRec) string {
+	if b.Msg != "" { // 받아 적은 반송 — 장부의 사건 시각
+		return b.At
+	}
 	for _, e := range EV {
 		if x := splitRow(e); x.F(evState) == "막힘" && strings.Contains(x.F(evMsg), "refs/merge-failed/"+b.N+" ") {
 			return x.F(evTime)
@@ -355,10 +282,9 @@ func bounceEnd(b bnRec, p string) (tri.State, string) {
 	}
 }
 
-// bounceEndTick: 바퀴마다 장부의 열린 반송(그 레인 줄이 떠 있음이거나 반송됨 대기이고 줄 접수 뒤의 것)을 bounceEnd로 보고, 끝이면 장부 「끝」 →
-// 반송됨 대기 줄을 끝난 줄로 → 살아 있는 그 줄 실행에 한 번 알림. 장부에 끝이 적혔는데 줄이 아직 반송됨 대기(끊긴 바퀴)면 줄만 잇는다
-// ponytail: 열린 반송마다 바퀴에 git 세 번(bounceInMain) — 끝나면 다시 안 본다. 상한·넘김 뒤 다른 이름으로 풀어 넣은(patch-id가 바뀐) 반송은
-// 그 줄을 rm하기 전까지 바퀴마다 본다, 쌓이면 bounceInMain 결과를 기본 가지 sha로 기억한다
+// bounceEndTick: 소유 맞추기 머리 — 이 바퀴 장부(relandTick이 전이를 마친 것)를 BNS로 읽고(쓰기 소유 풂·겹침이 같은 바퀴에 읽는다), 장부에
+// 닫힘(착지·그만둠)이 적혔는데 줄이 아직 그 반송의 반송됨 대기면(끊긴 바퀴·옛 판이 닫은 상한) 줄만 끝난 줄로 잇는다 — 정해진 상태를 줄에 옮길 뿐
+// 판정하지 않는다(사건을 못 읽은 바퀴에도)
 func bounceEndTick() {
 	BNS = nil
 	rf := DATA + "/reland.tsv"
@@ -366,40 +292,176 @@ func bounceEndTick() {
 		return
 	}
 	BNS = bnLedger(readRows(rf))
-	for i, b := range BNS {
-		if bnClosed[b.What] {
+	for _, q := range qRows() {
+		if q.F(qState) != "wait" || rowMode(q) != mBounced {
 			continue
 		}
-		q := qrow(b.Lane)
-		s, ok := sinceOf(q)
-		if q == nil || !ok || b.Sec < int64(num(s)) || !bnLive(q) {
-			continue
-		}
-		res, why := bounceEnd(b, q.F(qProj))
-		if res != tri.Yes {
-			continue
-		}
-		say("%s반송 끝 %s: %s (refs/merge-failed/%s)", P, b.Lane, why, b.N)
-		if !dry {
-			if err := appendLine(rf, strings.Join([]string{b.N, b.Lane, b.Base, "끝", why, utcnow()}, "\t")); err != nil {
-				say("반송 끝 보류 %s: 장부에 못 씀(%v) — 다음 바퀴에", b.Lane, err)
+		if b, ok := bnRowOf(BNS, q.F(qName)); ok && b.endsRow() {
+			if dry {
+				say("%s반송됨 대기 %s 를 끝난 줄로", P, q.F(qName))
 				continue
 			}
-		}
-		BNS[i].What, BNS[i].Arg, BNS[i].LastAt = "끝", why, utcnow()
-		bnTellEnd(BNS[i], q, why)
-	}
-	for _, q := range qRows() {
-		s, ok := sinceOf(q)
-		if !ok || q.F(qState) != "wait" || rowMode(q) != mBounced || !bnBouncedOver(q.F(qName), int64(num(s))) {
-			continue
-		}
-		if dry {
-			say("%s반송됨 대기 %s 를 끝난 줄로", P, q.F(qName))
-		} else if qset(true, q.F(qRID), q.F(qName), "up", bnEndMach(q), "-", q.F(qStuck), "-", "") != 0 {
-			say("반송 끝 %s: 대기열 줄을 못 바꿈 — 다음 바퀴에", q.F(qName))
+			bnEndRow(q.F(qName), b.N)
 		}
 	}
+}
+
+// bnCtx: 한 바퀴의 판정 맥락 — 옛 꼴 장부 반송의 사건 글(bnEvByRef), 바탕마다 센 반송(같은 바퀴의 주인 고르기가 잇는다)·상한
+type bnCtx struct {
+	arr []bnArr
+	cnt rlCount
+	mx  int
+}
+
+// bnApply <장부> <반송> <사건> <까닭> <바퀴 맥락>: 표 한 칸(bnStep)으로 옮기고 그 할 일 — 바퀴(relandTick)가 열린 반송마다 한 번 부른다.
+// 장부를 못 쓰거나 알림이 안 되면 적지 않고 다음 바퀴에 같은 사실로 다시(한 번만 — 알림은 열쇠가 같다)
+func bnApply(rf string, b bnRec, ev bnEvent, why string, cx *bnCtx) {
+	if ev == "" {
+		return
+	}
+	x, ok := bnStep(b.St, ev)
+	if !ok {
+		say("반송 %s: %s 상태에 「%s」(%s) — 표에 없는 사건, 그대로(refs/merge-failed/%s)", b.Lane, b.St, ev, why, b.N)
+		return
+	}
+	cmd := bnCmd(b)
+	rec := func(res, arg string) bool {
+		if err := appendLine(rf, strings.Join([]string{b.N, b.Lane, b.Base, res, strings.ReplaceAll(arg, "\t", " "), utcnow(), dash(cmd)}, "\t")); err != nil {
+			say("반송 %s 보류: 장부에 못 씀(%v) — 다음 바퀴에", b.Lane, err)
+			return false
+		}
+		say("반송 %s: %s —%s→ %s (%s, refs/merge-failed/%s)", b.Lane, b.St, ev, x.Next, why, b.N)
+		return true
+	}
+	switch x.Do {
+	case bdKeep:
+		if ev == bvUnknown {
+			say("반송 보류 %s: %s — 다음 바퀴에(refs/merge-failed/%s)", b.Lane, why, b.N)
+		}
+	case bdWait:
+		if b.Waited {
+			return
+		}
+		msg := fmt.Sprintf("원래 레인 %s(%s)에 맡긴 반송(refs/merge-failed/%s)을 %d분 넘게 고치는 중 — 새 실행 없이 더 기다린다(%s — 오래 걸리면 지휘 판단)", b.Lane, b.Owner, b.N, relandWait(), why)
+		if err := appendLine(rf, strings.Join([]string{b.N, b.Lane, b.Base, "기다림", b.Owner, utcnow(), dash(cmd), msg, "-"}, "\t")); err != nil {
+			say("다시 맞춤 기다림 %s: 장부에 못 씀(%v) — 다음 바퀴에", b.Lane, err)
+			return
+		}
+		relandTell(rf, b.N, b.Lane, b.Base, "기다림", cmd, msg, "")
+	case bdIntake:
+		relandOne(rf, b, cx.mx, cx.cnt)
+	case bdRelaunch:
+		bnRelaunchLater(rf, b, why, cx.arr)
+	case bdQuit:
+		ref := "refs/merge-failed/" + b.N
+		if b.NoRef {
+			ref = "참조 모름 — 병합기 사건 " + b.At
+		}
+		msg := fmt.Sprintf("%s 반송(%s) 그만둠 — %s. 고칠 실행 없음: 지휘 판단", b.Lane, ref, why)
+		if aesc(b.Lane, dash(cmd), msg, "hf:reland:"+b.N+":quit") == 0 && rec("그만둠", why) {
+			bnEndRow(b.Lane, b.N)
+		}
+	case bdLand:
+		if !rec("끝", why) {
+			return
+		}
+		b.St, b.Close, b.Why = bsClosed, bcLand, why
+		if q := qrow(b.Lane); q != nil {
+			bnTellEnd(b, q, why)
+		}
+		bnEndRow(b.Lane, b.N)
+	case bdSuper:
+		rec("넘어섬", why)
+	case bdSuperEnd: // 장부 「넘어섬 꼴 밖 <뒤 반송>」(줄을 끝내는 닫힘 — 끊긴 바퀴면 bounceEndTick이 잇는다)
+		if rec("넘어섬", bnSuperOther+why) {
+			bnEndRow(b.Lane, b.N)
+		}
+	case bdDrop:
+		rec("지움", why)
+	case bdResub:
+		if b.St == bsAssigned && dash(why) == "-" { // 낸 실행을 모르면 맡긴 주인
+			why = b.Owner
+		}
+		rec("다시 냄", why)
+	case bdOwner:
+		if t, ok := strings.CutPrefix(why, "줄 "); ok { // 이어받기 줄 — 그 줄이 주인, 반송됨 대기 줄은 띄우지 않고 끝난 줄로
+			if rec("넣음", t) {
+				bnEndRow(b.Lane, b.N)
+			}
+			return
+		}
+		rec("주인", why)
+	case bdRemark:
+		if q := qrow(b.Lane); q != nil && qset(true, q.F(qRID), b.Lane, "wait", "-", "-", q.F(qStuck), mBounced.val(), "") == 0 {
+			say("반송 %s: 띄움 대기 줄의 14칸(%s)을 반송됨으로 되돌림 — 반송 절로 띄운다(refs/merge-failed/%s)", b.Lane, why, b.N)
+		}
+	}
+}
+
+// bnRelaunchLater <장부> <반송> <까닭> <이 바퀴 반송 사건>: 맡긴 반송을 띄움 대기로(기다림 시간이 지나 주인이 쉬거나 닫힘) — 반송 참조를 다시 보고
+// 같은 이름 다시 띄움(절·줄 반송됨 대기·장부·주인 지휘에 한 줄, 열쇠 hf:reland:<n>), 이름이 다른 쉬는 주인에는 거둠 한 줄(같은 이름이면 띄우기의
+// takeover가 앞 주인으로 받는다 — bnRevoked). 반송 사건이 이 바퀴에 없으면 절의 사건 글은 「못 읽음」
+func bnRelaunchLater(rf string, b bnRec, why string, arr []bnArr) {
+	lane, n, cmd := b.Lane, b.N, bnCmd(b)
+	p, st := relandFind(n)
+	switch st {
+	case "모름":
+		say("다시 맞춤 보류 %s: 원격 refs/merge-failed/%s 를 못 읽음 — 다음 바퀴에", lane, n)
+		return
+	case "없음":
+		if err := appendLine(rf, strings.Join([]string{n, lane, b.Base, "없음", "-", utcnow(), dash(cmd)}, "\t")); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
+		}
+		return
+	}
+	r := bnEvRow(b) // 받아 적은 사건 글(옛 꼴 장부면 사건 창에서)
+	files, _ := bnAccepts(b.Msg)
+	for _, a := range arr {
+		if a.N == n && r == nil {
+			r, files = a.R, a.Files
+		}
+	}
+	if r == nil {
+		r = splitRow(strings.Join([]string{utcnow(), "-", "-", lane, "막힘", "-", "(이 바퀴 사건에 반송 글이 없다) refs/merge-failed/" + n + " ", "-", "-", "-", "-", "-"}, "\t"))
+	}
+	kind := "rebase 충돌"
+	if files == "" {
+		kind = bounceWhy(r.F(evMsg))
+	}
+	say("다시 맞춤 %s: 원래 레인(%s)에 맡긴 뒤 %d분 — %s, 같은 이름으로 다시 띄움", lane, b.Owner, relandWait(), why)
+	bounceRelaunch(n, lane, b.Base, kind, files, relandDocsRule(p), r, func(res, name, msg string) {
+		if err := appendLine(rf, strings.Join([]string{n, lane, b.Base, res, name, utcnow(), dash(cmd), msg, "-"}, "\t")); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
+		}
+		relandTell(rf, n, lane, b.Base, res, cmd, msg, "")
+	})
+	// 맡김을 거둔다 — 다시 띄움이 이 반송으로 적힌 뒤에만, 이름이 다른 쉬는 주인에만(같은 이름은 띄우기의 takeover가 닫는다 — 글로 깨우면 그동안
+	// 띄우기가 미뤄진다, 감사 atpbccb 낮음 1)
+	if st, tn := relandRun(b.Owner, lane, p, n); st == "쉼" && tn != lane && bnSecRef(lane) == n {
+		if q := qrow(lane); q != nil && q.F(qState) == "wait" && rowMode(q) == mBounced {
+			t, found, gerr := hcGet(b.Owner)
+			if !auSendTo(b.Owner, fmt.Sprintf("hc-fill: %s 반송(refs/merge-failed/%s) 맡김을 거둔다 — 같은 이름 새 실행이 이어 고친다. 다시 내지 마라", lane, n), t, found, gerr) {
+				say("다시 맞춤 %s: 맡긴 실행(%s)에 거둠을 알리지 못함", lane, b.Owner)
+			}
+		}
+	}
+}
+
+// bnEndRow <레인> <큐 이름>: 그 반송이 닫혔다(착지·그만둠·이어받기 줄이 맡음) — 그 레인 줄이 이 반송(또는 이미 닫힌 앞 반송)의 반송 절로 반송됨
+// 대기면 같은 줄 ID로 끝난 줄(떠 있음·주소 -·14칸 -)로. 다시 쌓기 절(반송 참조 없음)의 반송됨 대기와 다른 열린 반송의 절은 그대로
+func bnEndRow(lane, n string) {
+	q := qrow(lane)
+	if q == nil || q.F(qState) != "wait" || rowMode(q) != mBounced {
+		return
+	}
+	if b, ok := bnRowOf(bnNow(), lane); !ok || b.N != n && b.open() {
+		return
+	}
+	if qset(true, q.F(qRID), lane, "up", bnEndMach(q), "-", q.F(qStuck), "-", "") != 0 {
+		say("반송 끝 %s: 대기열 줄을 못 바꿈 — 다음 바퀴에", lane)
+		return
+	}
+	say("반송됨 대기 %s 를 끝난 줄로(refs/merge-failed/%s 닫힘)", lane, n)
 }
 
 // bnEndMach <반송됨 대기 줄>: 끝난 줄에 적을 기계 — 그 줄(같은 줄 ID)의 마지막 실행을 띄운 기계(시도 기록 try.tsv), 없으면 이 기계.
@@ -412,11 +474,6 @@ func bnEndMach(q Row) string {
 		}
 	}
 	return LOCAL
-}
-
-// bnLive: 반송을 볼 줄 — 떠 있음이거나 반송됨 대기
-func bnLive(q Row) bool {
-	return q.F(qState) == "up" || q.F(qState) == "wait" && rowMode(q) == mBounced
 }
 
 // bnTellEnd: 아직 살아 있는 그 줄 실행(쓰기 소유 기록·줄 주소)에 「끝 — 다시 내지 마라」 한 번. 반송 뒤 스스로 다시 낸 실행(그 결과가 이 끝)은 뺀다.
@@ -457,12 +514,21 @@ func bnTellEnd(b bnRec, q Row, why string) {
 	}
 }
 
-// bounceHold <대기 줄>: 반송됨 대기 줄을 이 바퀴에 띄우지 않을까 — 그 반송이 끝남(bounceEndTick이 줄을 바꾸기 전에 읽은 줄), 그 레인의 다시
-// 낸 제출이 병합기에 있음(착지 중·큐 — 결과가 끝이거나 새 반송이다), 병합기 큐를 못 읽음
+// bounceHold <대기 줄>: 반송됨 대기 줄을 이 바퀴에 띄우지 않을까 — 그 절의 반송 상태만 본다(ht-bounce-state): 띄움 대기면 띄운다, 닫힘이면 띄우지
+// 않는다(줄은 바퀴가 끝난 줄로), 그 밖(맡김·고치는 중·다시 냄 — 고치는 실행이 따로 있거나 병합기 결과를 기다림)이면 기다린다. 장부에 없는 반송됨 대기
+// (다시 쌓기 절·적기 전 끊긴 바퀴)는 그 레인의 다시 낸 제출이 병합기에 있으면(착지 중·큐) 결과를 본 뒤에, 병합기 큐를 못 읽으면 다음 바퀴에
 func bounceHold(r Row) bool {
 	name, p := r.F(qName), r.F(qProj)
-	if s, ok := sinceOf(r); ok && bnBouncedOver(name, int64(num(s))) {
-		say("건너뜀 %s: 반송이 끝났다(장부 끝) — 띄우지 않음", name)
+	if b, ok := bnRowOf(bnNow(), name); ok {
+		switch b.St {
+		case bsAwait:
+			return false
+		case bsClosed:
+			say("건너뜀 %s: 반송(refs/merge-failed/%s)이 %s — 띄우지 않음", name, b.N, bnStText(b))
+			return true
+		}
+		say("반송 다시 띄움 기다림 %s: 반송(refs/merge-failed/%s)이 %s — 띄우지 않음", name, b.N, bnStText(b))
+		hold(name, true)
 		return true
 	}
 	switch lr, qr := mqlanding(p, name), mqueued(p, name); {

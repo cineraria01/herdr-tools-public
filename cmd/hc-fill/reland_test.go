@@ -185,14 +185,14 @@ func TestRelandFindStrict(t *testing.T) {
 	if l, _ := readFile(DATA + "/lsr.log"); !strings.Contains(l, "ls-remote --exit-code origin refs/merge-failed/") {
 		t.Errorf("--exit-code로 묻지 않음: %q", l)
 	}
-	// 빈 출력+0 뒤 다음 바퀴에 정상 응답 — 첫 바퀴는 아무것도 안 적고, 둘째 바퀴에 같은 이름 다시 띄움
+	// 빈 출력+0 뒤 다음 바퀴에 정상 응답 — 첫 바퀴는 받아 적기(옴)만 하고 판정하지 않고, 둘째 바퀴에 같은 이름 다시 띄움
 	bnRow(t, "l-a")
 	EV = []string{rlEv("2026-11-22T00:01:00Z", "l-a", "100-l-a", "착지 실패(종료 3, 충돌 a.go)", "t9")}
 	os.WriteFile(DATA+"/lsmode", []byte("empty0"), 0o644)
 	MQP, MQS, MQBAD = "", nil, ""
 	relandTick()
-	if rl, _ := readFile(DATA + "/reland.tsv"); strings.Contains(rl, "100-l-a") || qrow("l-a").F(qState) != "up" {
-		t.Fatalf("모름인데 적음: %q %v", rl, qRows())
+	if b, _ := bnOf(bnNow(), "100-l-a"); b.St != bsCame || b.What != "옴" || qrow("l-a").F(qState) != "up" {
+		t.Fatalf("모름이면 옴 그대로(판정 없음): %+v %v", b, qRows())
 	}
 	os.WriteFile(DATA+"/lsmode", []byte("real"), 0o644)
 	MQP, MQS, MQBAD = "", nil, ""

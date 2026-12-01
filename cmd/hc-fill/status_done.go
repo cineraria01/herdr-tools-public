@@ -69,27 +69,32 @@ func stFailed(out string) map[string]int64 {
 
 // stBounce: 떠 있는(up) 줄의 반송 뒤 글·끝난 초·끝남, 아니면 빈 값. 병합기 줄에 없음이 확인됐고(pos 0 — 줄에 있음·줄을 못 읽음 = 모름이면
 // 빈 값) 이 줄 접수 뒤의 반송이 ① 장부(reland.tsv)의 그 레인 마지막 반송(bnLast — 끝은 bounceEnd 한 곳이 적는다, bounce.go)이 끝 「착지 <이름>」
-// (→ 「반송됨 → <이름> 착지」)이나 이미 main(→ 「반송됨 — 이미 main」)이면 끝난 줄(opsstate.Ended가 이 글을 끝으로 읽는다), 옛 판이 넣은 다시 맞춤
-// 줄(넣음)은 그 줄이 착지하기 전까지 「반송됨 — <줄> 가 다시 맞춤 중」(끝 아님 — 겹침 소유와 같은 뜻), 보냄·다시 냄 등(원래 레인이 고침)은 빈 값
-// ② 장부에 그 레인 줄이 없는 반송(방금 반송돼 처리 전·다시 맞춤 꺼짐·옛 줄 — failed가 nil이면 안 봄): 원격 반송 참조가 있고 마지막 사건이
-// 정리됨이고 터미널이 없으면 글만 사실대로 「반송됨(이어 받은 줄 기록 없음)」 — 끝난 줄로 세지도 숨기지도 않는다(모름을 끝남으로 읽지 않는다)
+// (→ 「반송됨 → <이름> 착지」)이나 이미 main(→ 「반송됨 — 이미 main」)이면 끝난 줄(opsstate.Ended가 이 글을 끝으로 읽는다), 닫힘 그만둠(장부
+// 상한 포함 — 지휘에 막힘이 갔다)은 「반송됨 — 그만둠(<까닭>)」 끝(살아서 일하는 실행이 있으면 아님), 이어받기 줄이 주인이면 그 줄이 착지하기
+// 전까지 「반송됨 — <줄> 가 다시 맞춤 중」(끝 아님 — 겹침 소유와 같은 뜻), 그 밖의 열린 반송(원래 레인·다시 띄운 실행이 고침)은 빈 값 — 반송의
+// 상태(bounce_state.go)만 읽는다 ② 장부에 그 레인 줄이 없는 반송(방금 반송돼 처리 전·다시 맞춤 꺼짐·옛 줄 — failed가 nil이면 안 봄): 원격 반송
+// 참조가 있고 마지막 사건이 정리됨이고 터미널이 없으면 bounceEnd로 끝을 보고, 아니면 다음 바퀴가 다시 띄울지(stBounceNext) — 끝난 줄로 세지도
+// 숨기지도 않는다(모름을 끝남으로 읽지 않는다)
 func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live string, see stSee) (string, int64, bool) {
 	s, ok := sinceOf(r)
 	if pos != 0 || !ok {
 		return "", 0, false
 	}
 	name, since := r.F(qName), int64(num(s))
-	if b, ok := bnLast(bnLedger(led), name, since); ok && b.What != "" {
+	if b, ok := bnLast(bnLedger(led), name, since); ok && b.What != "" { // 반송의 상태(bounce_state.go)만 읽는다
 		var end int64
 		if t, err := time.Parse("2006-01-02T15:04:05Z", b.LastAt); err == nil {
 			end = t.Unix()
 		}
 		switch {
-		case b.What == "끝" && strings.HasPrefix(b.Arg, "착지 "):
-			return "반송됨 → " + strings.TrimPrefix(b.Arg, "착지 ") + " 착지", end, true
+		case b.over() && strings.HasPrefix(b.Why, "착지 "):
+			return "반송됨 → " + strings.TrimPrefix(b.Why, "착지 ") + " 착지", end, true
 		case b.over():
 			return "반송됨 — 이미 main", end, true
-		case b.What == "넣음": // 옛 판 다시 맞춤 줄 — 그 줄이 착지해야 끝(bounceEnd)
+		case b.St == bsClosed && b.Close == bcQuit && stLiveIdle(live): // 지휘에 막힘이 갔다 — 살아서 일하는(모름 포함) 실행이 있는 줄은 끝으로 적지 않는다
+			return "반송됨 — 그만둠(" + b.Why + ")", end, true
+		case b.St == bsFixing && b.OwnerRow: // 이어받기 줄(옛 판 다시 맞춤 줄 포함) — 그 줄이 착지해야 끝(bounceEnd)
+			b.Arg = b.Owner
 			q := qrow(b.Arg)
 			if q != nil && q.F(qState) == "up" && (see.Alive == nil || see.Alive(q.F(qAddr), b.Arg) != "") || q != nil && q.F(qState) == "wait" {
 				return "반송됨 — " + b.Arg + " 가 다시 맞춤 중", 0, false
@@ -102,8 +107,6 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 				return "반송됨 — " + b.Arg + " 빠짐(대기열에서 지움 — 고칠 실행 없음)", 0, false
 			}
 			return "반송됨 — " + b.Arg + " 실행 없음(고칠 실행 없음)", 0, false
-		case b.What == "상한":
-			return stBounceCap, 0, false
 		}
 		return "", 0, false
 	}
@@ -123,12 +126,19 @@ func stBounce(r Row, pos int, led []Row, failed map[string]int64, last Row, live
 	return "", 0, false
 }
 
+// stLiveIdle <터미널 지금(stLive·tickLive 뜻)>: 살아서 일하는 실행이 없다고 확인됐나 — 없음·쉼·끝남만. 일함·막힘과 모름(「?…」 — 연결 안 됨·
+// 목록 못 읽음)은 아니다(감사 atpcen3 중간 1 — 「일함이 아니면」이 모름을 끝으로 읽는 꼴)
+func stLiveIdle(live string) bool {
+	return live != "working" && live != "blocked" && !strings.HasPrefix(live, "?")
+}
+
 // stBounceCap: 다시 맞춤 횟수 상한이라 대기열이 다시 띄우지 않는 반송(relandOne 「상한」 — 주인 지휘에 막힘)
 const stBounceCap = "반송됨 — 자동 다시 맞춤 상한 넘음(지휘 판단 기다림)"
 
 // stBounceNext <장부> <반송>: 장부에 아직 없는 반송(바퀴가 처리 전)을 다음 바퀴 relandTick·relandOne이 같은 이름으로 다시 띄울지 — 이 줄은 떠
 // 있고 실행이 없다(맡길 원래 실행 없음). 판정은 relandTick과 같은 장부 읽기(rlRead)로: 자동 다시 맞춤이 꺼졌거나(relandOn) 반송이 장부
-// #since 앞이면(relandTick이 보지 않는다) 지금 글 그대로, 그 바탕의 센 반송(cnt.others)이 reland_max면 상한, 아니면 「곧 다시 띄움」.
+// #since 앞이면(relandTick이 보지 않는다) 지금 글 그대로, 그 바탕의 센 반송(접은 반송 상태의 Counted — relandTick·relandOne과 같은 셈,
+// rlBook.cnt)이 reland_max면 상한, 아니면 「곧 다시 띄움」.
 // 반송 커밋이 이미 main인지는 위 stBounceEnd가 봤다(모름이면 다음 바퀴 bounceGate가 미룬다)
 // ponytail: #since는 반송 사건 시각과 견주는데 status는 사건을 안 읽어 큐 이름의 제출 초로 견준다 — 제출이 #since 앞이고 반송이 뒤인 반송은
 // 지금 글로 남는다(다시 맞춤을 켠 바퀴의 드문 경계)
@@ -136,7 +146,7 @@ func stBounceNext(bk rlBook, b bnRec) string {
 	if !relandOn() || b.At < bk.since {
 		return "반송됨(이어 받은 줄 기록 없음)"
 	}
-	if bk.cnt.others(bk.base(b.Lane), b.N) >= relandMax() {
+	if bk.cnt().others(bk.base(b.Lane), b.N) >= relandMax() {
 		return stBounceCap
 	}
 	return stSoon("병합기가 돌려보냄 — 다음 바퀴가 같은 이름으로")

@@ -141,7 +141,7 @@ func rnRowBy(l string, f rnFile, fn rnFn) (string, bool) {
 		if x.col > len(c) {
 			continue
 		}
-		if x.how == rnRelandAddr && (rlWhat > len(c) || (c[rlWhat-1] != "보냄" && c[rlWhat-1] != "다시 냄")) {
+		if x.how == rnRelandAddr && (rlWhat > len(c) || !inlist(c[rlWhat-1], "보냄,다시 냄,주인,옴")) { // 주인: 반송 주인 실행 주소, 옴: 보낸 병합기 주소(bounce_state.go)
 			continue
 		}
 		if v := fn(c[x.col-1], x.how); v != c[x.col-1] {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -26,11 +27,19 @@ func bnEv(tm, lane, n string) string {
 	return strings.Replace(rlEv(tm, lane, n, "착지 실패(종료 1), 직접 검증(맡길 한가한 기계 없음)", "t9"), "/s/merger-logs/"+lane+".log", DATA+"/logs/"+lane+".log", 1)
 }
 
-// bnRow: 떠 있는(up) 자동 감사 대기열 줄
+// early <줄>: 줄 ID를 접수 초 1(아주 앞)로 — 시험의 반송 이름(100-l-a 등)이 줄 접수 뒤가 되게(접수 앞 반송은 지움 — bounceGate)
+func early(r Row) Row {
+	bnRowN++
+	return r.Set(qRID, fmt.Sprintf("r1-0-%d", bnRowN))
+}
+
+var bnRowN int
+
+// bnRow: 떠 있는(up) 자동 감사 대기열 줄(접수는 반송 앞)
 func bnRow(t *testing.T, lane string) Row {
 	t.Helper()
 	os.WriteFile(DATA+"/"+lane+".md", []byte("# "+lane+"\n본 작업\n"), 0o644)
-	r := pad16(lane, "app", DATA+"/"+lane+".md", "-", "-", "up", "here", "here/t5", "-", "2026-11-22T00:00", "-", "t9", "normal", "-", "auto")
+	r := early(pad16(lane, "app", DATA+"/"+lane+".md", "-", "-", "up", "here", "here/t5", "-", "2026-11-22T00:00", "-", "t9", "normal", "-", "auto"))
 	if err := appendLine(Q, r.Line()); err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ var rnFixture = map[string]string{
 	"data/nudge.tsv":                        "lane-up\t{M}/t1\t100\n",
 	"data/onland.tsv":                       "lane-up\tapp-dev\tapp\t{M}/t5\t100\n",
 	"data/onland/app-dev.pending":           "lane-up\t{M}/t5\tsha\n",
-	"data/reland.tsv":                       "#since\t1\nf1\tlane-r\tmain\t보냄\t{M}/t8\tt\t{M}/t5\tmsg\nf1\tlane-r\tmain\t알림\tbox-old/t8\tt\n",
+	"data/reland.tsv":                       "#since\t1\nf1\tlane-r\tmain\t보냄\t{M}/t8\tt\t{M}/t5\tmsg\nf1\tlane-r\tmain\t알림\tbox-old/t8\tt\nf2\tlane-r\tmain\t옴\t{M}/t2\tt\t{M}/t5\tbox-old 글\t-\t글\n",
 	"data/machine.log":                      "t\tt5\tbox-old\tpause\t-\t-\n",
 	"home/.local/state/herdr-ops/knobs.tsv": "# 머리\nseats@{M}\t3\tt5\t왜\t1\t-\t0\npause@box-old-2\t1\tt5\t왜\t1\t-\t0\n",
 }

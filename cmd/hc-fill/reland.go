@@ -99,53 +99,47 @@ func (c rlCount) add(base, n string) {
 	c[base][n] = true
 }
 
-// rlBook: 장부(reland.tsv)를 읽은 것 — relandTick과 status·ls(stBounceNext)가 같은 since·센 반송·바탕으로 다시 띄움·상한을 정한다
-// (ht-status-one-stage 감사 중간 1 — 따로 짠 판정이 #since 앞 반송을 「곧 다시 띄움」이라 했다)
+// rlBook: 장부(reland.tsv)를 읽은 것 — relandTick과 status·ls(stBounceNext)가 같은 since·바탕·반송 상태로 다시 띄움·상한을 정한다
+// (ht-status-one-stage 감사 중간 1 — 따로 짠 판정이 #since 앞 반송을 「곧 다시 띄움」이라 했다). 반송마다의 뜻(열림·닫힘·센 반송)은 접은
+// 상태(bnLedger) 하나로 — 장부 낱말을 여기서 따로 읽지 않는다(ht-bounce-state)
 type rlBook struct {
-	since  string            // #since(UTC) — 그 앞 반송은 보지 않는다, 머리 줄이 없으면 「~」
-	seen   map[string]bool   // 결과가 적힌 반송
-	cnt    rlCount           // 바탕마다 센 반송
-	pend   map[string]Row    // 원래 실행에 맡기고 다시 냄을 기다리는 반송(보냄)
-	waited map[string]bool   // 주인 지휘에 기다림을 알린 반송
-	bases  map[string]string // 넣음·다시 띄움 줄 이름 → 바탕
-	told   map[string]bool   // 「반송\t결과」 알림이 간 것
-	tell   []Row             // 알림글이 있는 결과 줄
+	since string            // #since(UTC) — 그 앞 반송은 보지 않는다, 머리 줄이 없으면 「~」
+	bases map[string]string // 넣음·다시 띄움 줄 이름 → 바탕
+	told  map[string]bool   // 「반송\t결과」 알림이 간 것
+	tell  []Row             // 알림글이 있는 결과 줄
+	bs    []bnRec           // 반송마다 접은 상태
 }
 
 // rlRead <장부 줄>: 장부 읽기
 func rlRead(rows []Row) rlBook {
-	b := rlBook{since: "~", seen: map[string]bool{}, cnt: rlCount{}, pend: map[string]Row{}, waited: map[string]bool{}, bases: map[string]string{}, told: map[string]bool{}}
+	b := rlBook{since: "~", bases: map[string]string{}, told: map[string]bool{}, bs: bnLedger(rows)}
 	for _, r := range rows {
 		switch n := r.F(rlFailed); {
 		case n == "#since":
 			b.since = r.F(rlSinceAt)
 		case r.F(rlWhat) == "알림":
 			b.told[n+"\t"+r.F(rlArg)] = true
-		case r.F(rlWhat) == "보냄" || r.F(rlWhat) == "기다림": // 원래 실행에 맡기고 다시 냄을 기다리는 반송 — 뒤 줄(다시 냄·다시 띄움 등)이 있으면 끝난 것
-			if !b.seen[n] {
-				if r.F(rlWhat) == "보냄" {
-					b.pend[n] = r
-					b.cnt.add(r.F(rlBase), n)
-				} else {
-					b.waited[n] = true
-				}
-			}
-			if r.F(rlMsg) != "" {
+		case n != "":
+			if inlist(r.F(rlWhat), "보냄,기다림,넣음,다시 띄움") && r.F(rlMsg) != "" {
 				b.tell = append(b.tell, r)
 			}
-		case n != "":
-			b.seen[n] = true
-			delete(b.pend, n)
 			if r.F(rlWhat) == "넣음" || r.F(rlWhat) == "다시 띄움" { // 넣음: 옛 판 -reland 줄
-				b.cnt.add(r.F(rlBase), n)
 				b.bases[r.F(rlArg)] = r.F(rlBase)
-				if r.F(rlMsg) != "" {
-					b.tell = append(b.tell, r)
-				}
 			}
 		}
 	}
 	return b
+}
+
+// cnt: 바탕마다 센 반송 — 접은 상태가 센 것(Counted: 맡김·다시 띄움·옛 넣음, 반송 하나에 한 번)
+func (b rlBook) cnt() rlCount {
+	c := rlCount{}
+	for _, x := range b.bs {
+		if x.Counted {
+			c.add(x.Base, x.N)
+		}
+	}
+	return c
 }
 
 // base <레인>: 그 레인 반송의 바탕 — 옛 판 다시 맞춤 줄은 넣은 줄의 바탕을 잇는다(잘린 이름에서 새 바탕을 만들면 횟수가 다시 시작됐다, R-18)
@@ -165,19 +159,24 @@ func (c rlCount) others(base, n string) int {
 	return k
 }
 
-// relandTick: run 바퀴가 사건(EV)을 읽은 뒤 부른다. dry-run·사건 못 읽음은 건너뜀.
-// 장부 reland.tsv 줄: 「큐 이름 레인 바탕 결과 다시맞춤 시각 [주인 알림글 열쇠]」 — 보냄·다시 띄움·기다림(옛 판은 넣음)은 주인·알림글을
-// 함께 적고, 알림이 되면 「큐 이름 레인 바탕 알림 <결과> 시각」을 따로 적는다(알림 줄이 없으면 다음 바퀴가 다시 보낸다). 바탕은 원래
-// 레인 이름 — 옛 판 다시 맞춤 줄의 반송은 그 이름을 넣은 줄의 바탕을 잇는다(잘린 이름에서 새 바탕을 만들면 횟수가 다시 시작됐다, R-18).
-// 보냄·기다림은 반송을 닫지 않는다(그 뒤 다시 냄·다시 띄움·끝 등이 닫는다)
+// relandTick: 반송의 바퀴(ht-bounce-state — 반송마다 전이 한 번, bounce_state.go). run 바퀴가 사건(EV)을 읽은 뒤 부른다. dry-run·사건 못 읽음은
+// 건너뜀(모름은 전이하지 않는다). ① 켜져 있으면 받는 쪽 한 곳(bnReceive)이 이 바퀴 사건의 새 반송(장부에 없음)마다 판정 없이 「옴」을 적는다.
+// ② 장부의 열린 반송(옴 포함)마다 사실을 모아(bnSee — 읽기만) 사건 하나 → 표 한 칸(bnStep) → 조치(bnApply — 옴의 「고름」은 주인 고르기 relandOne).
+// 판정은 장부 줄에서만(사건 창은 새 반송을 알아보는 데만). 다시 맞춤을 꺼도(reland_max 0) 이미 받은 반송은 끝까지 간다.
+// 장부 reland.tsv 줄: 「큐 이름 레인 바탕 결과 다시맞춤 시각 [주인 지휘 알림글 열쇠 [참조]]」 — 결과 낱말의 뜻(상태)은 bnFold 한 곳. 맡김·다시 띄움·기다림·
+// 이어받기(넣음)는 주인 지휘·알림글을 함께 적고, 알림이 되면 「큐 이름 레인 바탕 알림 <결과> 시각」을 따로 적는다(알림 줄이 없으면 다음 바퀴가 다시
+// 보낸다). 바탕은 원래 레인 이름 — 옛 판 다시 맞춤 줄의 반송은 그 이름을 넣은 줄의 바탕을 잇는다(R-18)
 func relandTick() {
-	if !relandOn() || dry || EVBAD {
+	if dry || EVBAD {
 		return
 	}
-	mx := relandMax()
+	on := relandOn()
 	rf := DATA + "/reland.tsv"
 	if !isFile(rf) {
 		// 켠 첫 정상 바퀴(사건 0개여도)에 기준 시각 — 그 앞 반송만 뺀다(R-17). 병합기 사건을 다 못 읽었으면 다음 바퀴에
+		if !on {
+			return
+		}
 		if !relandEvOK() {
 			say("다시 맞춤 기준 보류: 병합기 사건을 다 읽지 못함 — 다음 바퀴에")
 			return
@@ -197,9 +196,8 @@ func relandTick() {
 		rows = append(rows, splitRow(l))
 	}
 	bk := rlRead(rows)
-	since, seen, cnt, pend, waited, told, tell := bk.since, bk.seen, bk.cnt, bk.pend, bk.waited, bk.told, bk.tell
-	for _, r := range tell { // 등록·보냄은 됐는데 주인 알림이 안 간 것 — 같은 키로 다시
-		if !told[r.F(rlFailed)+"\t"+r.F(rlWhat)] {
+	for _, r := range bk.tell { // 등록·보냄은 됐는데 주인 알림이 안 간 것 — 같은 키로 다시
+		if !bk.told[r.F(rlFailed)+"\t"+r.F(rlWhat)] {
 			ow := r.F(rlOwner)
 			if ow == "-" {
 				ow = ""
@@ -207,30 +205,22 @@ func relandTick() {
 			relandTell(rf, r.F(rlFailed), r.F(rlLane), r.F(rlBase), r.F(rlWhat), ow, r.F(rlMsg), r.F(rlKey))
 		}
 	}
-	mg := mgSet() // 이름 바꾼 기계의 옛 이름도(rename.go)
-	for _, e := range EV {
-		r := splitRow(e)
-		if r.F(evState) != "막힘" || !bounceFrom(mg, r.F(evMach), r.F(evMsg)) || r.F(evTime) < since {
-			continue
-		}
-		mm, qm := relandRe.FindStringSubmatch(r.F(evMsg)), relandQRe.FindStringSubmatch(r.F(evMsg))
-		if mm == nil && (relandFailRe.MatchString(r.F(evMsg)) || wdEvRe.MatchString(r.F(evMsg))) { // 지휘가 거둠(withdraw.go)도
-			mm = []string{"", ""} // 충돌 아닌 반송 — 충돌 파일 칸이 빈 값(bounce.go)
-		}
-		if mm == nil || qm == nil || seen[qm[1]] {
-			continue
-		}
-		seen[qm[1]] = true
-		base := bk.base(r.F(evLane))
-		if pr, ok := pend[qm[1]]; ok {
-			relandPend(rf, qm[1], mm[1], base, r, mx, cnt, pr, waited[qm[1]], mg)
-			continue
-		}
-		relandOne(rf, qm[1], mm[1], base, r, mx, cnt, false)
+	bnRefMemo = map[string]bnRefHit{}
+	if on { // 받는 쪽 한 곳 — 새 반송은 판정 없이 장부에 「옴」부터(다시 맞춤을 꺼도 이미 받은 반송은 끝까지 간다)
+		bnReceive(rf, bk)
+		bk = rlRead(readRows(rf))
 	}
+	cx := &bnCtx{arr: bnEvByRef(bk.since), cnt: bk.cnt(), mx: relandMax()}
+	for _, b := range bk.bs {
+		if b.open() {
+			ev, why := bnSee(b, bk.bs, cx.arr)
+			bnApply(rf, b, ev, why, cx)
+		}
+	}
+	BNS = bnNow()
 }
 
-// relandPend·relandRun·relandLastSince(맡긴 반송의 시간 넘김)은 reland_wait.go
+// bnSee·bnOwnerEv·relandRun·relandLastSince(사실 모으기)는 reland_wait.go, bnApply(조치)는 bounce.go
 
 // relandSubmitter <프로젝트> <큐 이름>: 반송된 제출 기록(원격 refs/merge-failed-meta/<n>)의 host=·term=으로 낸 터미널 주소 —
 // 고침 레인이 HC_LANE=<원래>로 내면 사건의 레인 이름은 <원래>라, 낸 터미널은 이것으로만 안다. 못 읽으면 ""
@@ -314,26 +304,29 @@ func relandLive(lane, p, n string) (string, string) {
 	return "", "닫힘"
 }
 
-// relandOne: 반송 하나(큐 이름 n) — 프로젝트를 찾고(원격에 refs/merge-failed/<n>이 아직 있어야), 그 레인의 새 제출이 병합기에 없고 그 줄이
-// 떠 있고(bounceGate) 상한 안이면 원래 실행에 맡기거나(살아 있음) 같은 이름으로 다시 띄운다. 원격·큐를 못 읽으면 적지 않고 다음 바퀴에.
-// sent: 맡긴 뒤 시간이 넘은 반송(relandPend) — 원래 실행을 다시 보지 않고 다시 띄움, 반송 막힘 풀림 열쇠(:up)는 맡김이 이미 썼다
-func relandOne(rf, n, files, base string, r Row, mx int, cnt rlCount, sent bool) {
-	lane, owner := r.F(evLane), r.F(evTo)
+// relandOne <장부> <받아 적은 반송> <상한> <센 반송>: 옴의 「고름」 — 주인 고르기(표 「옴 × 고름」 칸의 차례, 장부의 사건 글로): 원격에
+// refs/merge-failed/<n>이 없으면 닫힘 지움, 그 레인의 이 반송 아닌 제출이 병합기에 있으면 다시 냄, 그 줄이 떠 있지 않거나 반송 커밋이 이미 main이면
+// 닫힘(bounceGate), 이어받기 줄이 가리키면 고치는 중(그 줄), 상한이면 닫힘 그만둠, 원래 실행이 살아 있으면 맡김, 아니면 띄움 대기. 원격·큐·원래
+// 실행을 모르면 적지 않고 옴 그대로(장부에 남아 다음 바퀴). 알림을 받는 이는 그 줄의 주인 지휘 하나(줄이 없으면 반송 사건의 받는 지휘)
+func relandOne(rf string, b bnRec, mx int, cnt rlCount) {
+	n, base, r := b.N, b.Base, bnEvRow(b)
+	files, _ := bnAccepts(b.Msg)
+	lane, owner := b.Lane, dash(r.F(evTo))
+	if q := qrow(lane); q != nil && dash(q.F(qOwner)) != "-" {
+		owner = q.F(qOwner)
+	}
 	if owner == "-" {
 		owner = ""
 	}
 	rec := func(res, name string) {
-		if err := appendLine(rf, strings.Join([]string{n, lane, base, res, name, utcnow()}, "\t")); err != nil {
+		if err := appendLine(rf, strings.Join([]string{n, lane, base, res, name, utcnow(), dash(owner)}, "\t")); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 		}
 	}
-	// recTell: 결과 줄에 주인·알림글을 함께 적고(등록), 알림은 따로(relandTell — 안 되면 다음 바퀴가 다시).
-	// 이 반송의 첫 결정(맡김·다시 띄움)이면 반송 열쇠 + :up을 장부에도(알림을 다음 바퀴가 다시 보낼 때 같은 열쇠)
+	// recTell: 결과 줄에 주인 지휘·알림글을 함께 적고(등록), 알림은 따로(relandTell — 안 되면 다음 바퀴가 다시). 첫 결정이라 반송 열쇠 + :up을
+	// 장부에도(알림을 다음 바퀴가 다시 보낼 때 같은 열쇠)
+	up := relandUp(r)
 	recTell := func(res, name, msg string) {
-		up := ""
-		if !sent {
-			up = relandUp(r)
-		}
 		if err := appendLine(rf, strings.Join([]string{n, lane, base, res, name, utcnow(), dash(owner), msg, dash(up)}, "\t")); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 		}
@@ -349,17 +342,12 @@ func relandOne(rf, n, files, base string, r Row, mx int, cnt rlCount, sent bool)
 		rec("없음", "-")
 		return
 	}
-	// 그 레인의 새 제출이 병합기에 있으면(지금 착지 중·큐에 섬 — 반송은 큐 참조를 같은 원자 push로 지운다) 아무것도 하지 않는다
-	switch lr, qr := mqlanding(p, lane), mqueued(p, lane); {
-	case lr == 2 || qr == 2:
+	switch bnOtherSub(p, lane, n) {
+	case 2:
 		say("다시 맞춤 보류 %s: 병합기 큐를 못 읽음 — 다음 바퀴에", lane)
 		return
-	case lr == 0:
-		say("다시 맞춤 안 함 %s: 병합기가 그 레인의 새 제출을 지금 착지 중(refs/merge-failed/%s)", lane, n)
-		rec("착지 중", "-")
-		return
-	case qr == 0:
-		say("다시 맞춤 안 함 %s: 그 레인의 새 제출이 병합기 큐에 있다(refs/merge-failed/%s)", lane, n)
+	case 0:
+		say("다시 맞춤 안 함 %s: 그 레인의 다른 제출이 병합기에 있다(refs/merge-failed/%s)", lane, n)
 		rec("다시 냄", "-")
 		return
 	}
@@ -370,32 +358,36 @@ func relandOne(rf, n, files, base string, r Row, mx int, cnt rlCount, sent bool)
 	if files == "" {
 		why = bounceWhy(r.F(evMsg))
 	}
+	if tk := bnTaker(lane, n); tk != "" {
+		cnt.add(base, n)
+		recTell("넣음", tk, fmt.Sprintf("반송 이어받기 %s — 병합기가 제출을 돌려보냄(refs/merge-failed/%s), 대기열 줄 %s 가 그 반송을 가리켜 그 줄이 고친다(같은 이름 다시 띄움 없음)", lane, n, tk))
+		return
+	}
 	if k := cnt.others(base, n); k >= mx {
 		msg := fmt.Sprintf("%s 병합기 "+why+"로 또 반송 — 자동 다시 맞춤 %d번 넘음, 지휘 판단 (refs/merge-failed/%s, 충돌 %s)", lane, mx, n, files)
 		if aesc(lane, dash(owner), msg, "hf:reland:"+n) == 0 {
 			rec("상한", "-")
+			bnEndRow(lane, n) // 앞 반송으로 반송됨 대기인 줄을 낡은 절로 띄우지 않는다(재감사 L14)
 		}
+		return
+	}
+	a, live := relandLive(lane, p, n)
+	if live == "모름" { // 원래 실행이 살아 있는지 모름(그 기계 연결 안 됨) — 맡기지도 다시 띄우지도 않고 없음 그대로 다음 바퀴에(모름은 전이하지 않는다 —
+		// 감사 atpcen3 중간 1: 모름을 닫힘으로 읽어 다시 띄우면 살아 있는 원래 실행 옆에 같은 일이 하나 더 뜬다)
+		say("다시 맞춤 보류 %s: 원래 레인이 살아 있는지 모름(그 기계 연결 안 됨) — 다음 바퀴에", lane)
 		return
 	}
 	rule := relandDocsRule(p)
 	cnt.add(base, n) // 같은 바퀴의 같은 바탕 다음 반송이 이것을 센다(맡김이든 다시 띄움이든 반송 하나에 한 번)
-	if !sent && relandSend(rf, n, files, base, lane, p, r, rule, recTell) {
+	if live == "살아 있음" && relandSend(rf, n, files, base, lane, a, r, rule, recTell) {
 		return
 	}
 	bounceRelaunch(n, lane, base, why, files, rule, r, recTell)
 }
 
-// relandSend: 원래 실행이 살아 있으면 그 터미널에 맡김 한 줄 — 참이면 끝(보냈거나 결과 모름이라 기다림, 적지 못해 다음 바퀴에), 거짓이면
-// 다시 띄움으로(닫힘·모름·받는 쪽이 셸만 남음)
-func relandSend(rf, n, files, base, lane, p string, r Row, rule string, recTell func(string, string, string)) bool {
-	a, st := relandLive(lane, p, n)
-	switch st {
-	case "모름":
-		say("다시 맞춤 %s: 원래 레인이 살아 있는지 모름 — 같은 이름 다시 띄움으로(띄우기가 같은 이름 옛 실행을 본다)", lane)
-		return false
-	case "닫힘":
-		return false
-	}
+// relandSend <… 원래 실행 주소 …>: 살아 있는 원래 실행의 터미널에 맡김 한 줄 — 참이면 끝(보냈거나 결과 모름이라 기다림, 적지 못해 다음
+// 바퀴에), 거짓이면 다시 띄움으로(받는 쪽이 셸만 남음)
+func relandSend(rf, n, files, base, lane, a string, r Row, rule string, recTell func(string, string, string)) bool {
 	msg := relandSendMsg(files, n)
 	if m := wdEvRe.FindStringSubmatch(r.F(evMsg)); m != nil { // 지휘가 거둠 — 병합기 로그가 아니라 그 까닭을
 		msg = fmt.Sprintf("%s(refs/merge-failed/%s) — origin/main으로 rebase하고 그 까닭을 고쳐 커밋한 뒤 hc-lane land main 다시", m[1], n)

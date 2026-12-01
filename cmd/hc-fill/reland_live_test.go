@@ -65,7 +65,9 @@ func TestRelandLanding(t *testing.T) {
 		t.Fatalf("착지 중인 레인에 보냄: %q", s)
 	}
 	rl, _ := readFile(DATA + "/reland.tsv")
-	for _, s := range []string{"100-l-land\tl-land\tl-land\t착지 중\t-", "200-l-q\tl-q\tl-q\t다시 냄\t-", "300-l-stale\tl-stale\tl-stale\t다시 띄움"} {
+	// 그 레인의 다른 제출이 착지 중이든 큐에 섰든 「다시 냄」(열린 반송 — 그 제출의 착지·뒤 반송이 닫는다, ht-bounce-state. 옛 「착지 중」은 닫힘이라
+	// 그 제출이 다시 반송되면 아무도 안 맡았다)
+	for _, s := range []string{"100-l-land\tl-land\tl-land\t다시 냄\t-", "200-l-q\tl-q\tl-q\t다시 냄\t-", "300-l-stale\tl-stale\tl-stale\t다시 띄움"} {
 		if !strings.Contains(rl, s) {
 			t.Errorf("기록에 %q 없음:\n%s", s, rl)
 		}
@@ -73,7 +75,8 @@ func TestRelandLanding(t *testing.T) {
 }
 
 // 장면 1·2·5(주인 하나 — 살아 있음은 실행으로): 원래 실행이 살아 있으면 작업 트리가 있든(l-live) 자동 제출 뒤 clean이 지웠든(l-nowt) 그 터미널에
-// 맡김 한 줄(새 줄·다시 띄움 없음), 닫힘(l-gone)·기계 연결 안 됨(l-far, 모름)은 같은 이름 다시 띄움. 같은 반송은 두 번 보내지 않는다.
+// 맡김 한 줄(새 줄·다시 띄움 없음), 닫힘(l-gone)은 같은 이름 다시 띄움, 기계 연결 안 됨(l-far, 모름)은 받아 적기만 하고(옴) 맡기지도 띄우지도
+// 않는다(모름은 전이하지 않는다 — 감사 atpcen3 중간 1 같은 꼴, 옛 판은 다시 띄웠다). 같은 반송은 두 번 보내지 않는다.
 // reland_wait분 뒤: 다시 낸 실행(l-back)은 다시 냄으로 끝, 쉬는 실행(l-live)은 같은 이름 다시 띄움(옛 실행은 띄우기의 takeover가 받는다),
 // 일하는 실행(l-nowt)은 새 실행 없이 기다림 + 주인 지휘에 한 줄(한 번). 모든 장면에서 고치는 실행 0~1
 func TestRelandLiveLane(t *testing.T) {
@@ -121,8 +124,11 @@ func TestRelandLiveLane(t *testing.T) {
 	}
 
 	tick()
-	if state("l-gone") != "wait" || state("l-far") != "wait" {
-		t.Errorf("닫힘·모름은 같은 이름 다시 띄움: %v", qRows())
+	if state("l-gone") != "wait" {
+		t.Errorf("닫힘은 같은 이름 다시 띄움: %v", qRows())
+	}
+	if b, _ := bnOf(bnNow(), "300-l-far"); b.St != bsCame || state("l-far") != "up" {
+		t.Errorf("모름은 옴 그대로(받아 적기만, 줄 그대로): %+v %v", b, qRows())
 	}
 	if state("l-live") != "up" || state("l-nowt") != "up" || state("l-back") != "up" {
 		t.Fatalf("살아 있는 원래 실행은 다시 띄우지 않는다: %v", qRows())

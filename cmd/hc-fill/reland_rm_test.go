@@ -26,7 +26,7 @@ func rmFix(t *testing.T) (string, func(dir string, a ...string)) {
 func rmRow(t *testing.T, lane string) {
 	t.Helper()
 	os.WriteFile(DATA+"/"+lane+".md", []byte("# "+lane+"\n"), 0o644)
-	if err := appendLine(Q, pad16(lane, "app", DATA+"/"+lane+".md", "-", "-", "up", "here", "here/t5", "-", "2026-11-22T00:00", "-", "t9", "normal", "-", "auto").Line()); err != nil {
+	if err := appendLine(Q, early(pad16(lane, "app", DATA+"/"+lane+".md", "-", "-", "up", "here", "here/t5", "-", "2026-11-22T00:00", "-", "t9", "normal", "-", "auto")).Line()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -110,8 +110,8 @@ func TestRelandRemovedInsideLock(t *testing.T) {
 	if !done || len(qRows()) != 0 || !strings.Contains(out, "반송 다시 띄움 보류 l-race: 대기열 줄을 못 바꿈") {
 		t.Fatalf("잠금 안에서 줄 ID로: %v %q", qRows(), out)
 	}
-	if rl, _ := readFile(DATA + "/reland.tsv"); strings.Contains(rl, "140-l-race") {
-		t.Fatalf("못 바꿨는데 장부: %s", rl)
+	if b, _ := bnOf(bnNow(), "140-l-race"); b.St != bsCame {
+		t.Fatalf("못 바꿨으면 옴 그대로(받아 적기만): %+v", b)
 	}
 	MQP, MQS, MQBAD = "", nil, ""
 	out = dupCapture(t, relandTick)

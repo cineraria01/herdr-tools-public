@@ -386,7 +386,53 @@ func inbMerge(n, a string) (mline string, wait bool) {
 	if x.F(evState) == "착지" {
 		return "착지 " + runeCut(x.F(evSHA), 12) + " (병합기 " + x.F(evMach) + ", 제출 ID " + sid + ")", false
 	}
+	// 반송이면 그 반송의 상태(bounce_state.go)로 — 다시 맞춤이 아직 안 받았거나(장부에 없음) 열려 있으면 미루고, 닫힘 착지면 그 착지로
+	// (hc-fill이 받는 꼴만 — bnAccepts, 받지 않는 꼴은 지금처럼 실패로 회신: 감사 atpc9ga 중간 2)
+	// 사건 → 장부는 받는 쪽과 같은 잇기(bnOfEvent — 글에 참조가 없으면 받아 적은 사건 시각으로)
+	if _, take := bnAccepts(x.F(evMsg)); take && relandOn() {
+		b, ok := bnOfEvent(bnNow(), x)
+		switch {
+		case !ok && x.F(evTime) >= bnSince():
+			say("되돌려 주기 미룸 %s: 반송(병합기 사건 %s)을 다시 맞춤이 아직 안 받음 — 닫힌 뒤 그 결과로 회신", n, x.F(evTime))
+			return "", true
+		case ok && b.open():
+			say("되돌려 주기 미룸 %s: 반송(refs/merge-failed/%s)이 %s — 닫힌 뒤 그 결과로 회신", n, b.N, b.St)
+			return "", true
+		case ok && b.over():
+			return "착지 — 반송(refs/merge-failed/" + b.N + ") 뒤 " + b.Why, false
+		}
+	}
 	return "결과: 실패 병합기 막힘 — " + x.F(evMsg), false
+}
+
+// bnSince: 반송 장부의 기준 시각(#since) — 그 앞 반송은 다시 맞춤이 안 받는다. 장부가 없으면 "~"(어느 사건보다 뒤 — 미루지 않음)
+func bnSince() string {
+	for _, r := range readRows(DATA + "/reland.tsv") {
+		if r.F(rlFailed) == "#since" {
+			return r.F(rlSinceAt)
+		}
+	}
+	return "~"
+}
+
+// inbBounce <레인>: 그 레인 줄 접수 뒤 마지막 반송의 상태로 회신을 가른다(ht-bounce-state — 회신은 반송이 닫힌 뒤, 닫힌 까닭의 결과로 한 번).
+// 열려 있으면 미룸(지금 실행이 누구든 — 다시 띄운 실행이 아직 안 냈으면 반송된 옛 보고가 남아 있다), 그만둠이면 그 까닭, 아니면 보통 흐름.
+// 다시 맞춤을 끄면 지금처럼(병합기 결과로)
+func inbBounce(n string) (wait bool, quit string) {
+	if !relandOn() {
+		return false, ""
+	}
+	b, ok := bnFor(n)
+	switch {
+	case !ok:
+		return false, ""
+	case b.open():
+		say("되돌려 주기 미룸 %s: 반송(refs/merge-failed/%s)이 %s — 닫힌 뒤 그 결과로 회신", n, b.N, b.St)
+		return true, ""
+	case b.Close == bcQuit:
+		return false, b.Why
+	}
+	return false, ""
 }
 
 // inbFix: reply_tick 1) 한 줄 — 레인 기계 보고를 고정본 replies/<요청 ID>.md로
@@ -414,9 +460,15 @@ func inbFix(n, m, a, rp string) {
 		say("되돌려 주기 미룸 %s: 레인 사건을 못 읽어 제출 여부를 모름", n)
 		return
 	}
-	mline, wait := inbMerge(n, a)
+	wait, quit := inbBounce(n)
 	if wait {
 		return
+	}
+	mline := ""
+	if quit == "" {
+		if mline, wait = inbMerge(n, a); wait {
+			return
+		}
 	}
 	rpth := "~/.local/share/hc-fill/reports/" + n + "." + rid + ".md"
 	if strings.Contains(lr.F(ldNote), "legacy") {
@@ -448,7 +500,12 @@ func inbFix(n, m, a, rp string) {
 		say("되돌려 주기 미룸 %s: %s 에서 보고를 읽지 못했다", n, m)
 		return
 	}
-	if body == "" || !rdone(body) {
+	switch {
+	case quit != "": // 반송 그만둠 — 실행이 남긴 넘김·실패 까닭이 있으면 그것, 없으면 그만둔 까닭(반송된 옛 「결과: 고침 <반송된 sha>」는 내지 않는다)
+		if !rdone(body) || !strings.HasPrefix(inbLast(body), "결과: 넘김") && !strings.HasPrefix(inbLast(body), "결과: 실패") {
+			body = "결과: 실패 " + quit
+		}
+	case body == "" || !rdone(body):
 		if endrc != pDone {
 			if !lalive(a, n) {
 				say("되돌려 주기 미룸 %s: 터미널 종료를 확인하지 못했다", n)

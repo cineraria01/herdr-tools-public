@@ -97,7 +97,7 @@ func takeover(name, rid string, m relMode, t *Term) (int, string) {
 	switch m.Src {
 	case srcBounce:
 		want := m.end()
-		if bounceAssigned(name, t.Addr) { // hc-fill이 맡겼다 시간이 넘어 거둔 실행 — 마지막 보고를 가리지 않고(쉼·조용함은 본다)
+		if bnRevoked(name, t.Addr) { // 반송의 앞 주인(hc-fill이 맡겼다·띄웠다 거둔 실행) — 마지막 보고를 가리지 않고(쉼·조용함은 본다)
 			want = ""
 		}
 		if gone, why := endClose(name, t.Addr, t.M, want); !gone {
@@ -119,10 +119,19 @@ func takeover(name, rid string, m relMode, t *Term) (int, string) {
 func relaunchClear() { RSRC, RSEC, ESEC, STACK, STREF = srcNew, "", "", "", "" }
 
 // bindRun <레인> <줄 ID> <기계> <주소> <실행 키> <14칸> <감사 칸>: 줄을 새 실행에 묶는다 — 시도 기록(실행 키)을 먼저, 그다음 대기열 줄을
-// 떠 있음·그 주소로. 14칸·감사 칸 ""은 그대로 둠. 반환 -1 시도 기록을 못 씀(대기열 그대로), 그 밖은 qset의 종료(0 됨)
+// 떠 있음·그 주소로. 14칸·감사 칸 ""은 그대로 둠. 반환 -1 시도 기록을 못 씀(대기열 그대로), 그 밖은 qset의 종료(0 됨).
+// 묶이면 그 레인의 열린 반송에 「주인 묶임」(bounceBound — 같은 바퀴의 뒤 걸음이 새 주인을 본다)
 func bindRun(name, rid, m, addr, run, e, u string) int {
 	if tryput(name, rid, m, e, u, addr, run) != 0 {
 		return -1
 	}
-	return qset(true, rid, name, "up", m, addr, stuck, e, u)
+	old := ""
+	if q := qrow(name); q != nil {
+		old = q.F(qAddr)
+	}
+	rc := qset(true, rid, name, "up", m, addr, stuck, e, u)
+	if rc == 0 {
+		bounceBound(name, old, addr)
+	}
+	return rc
 }

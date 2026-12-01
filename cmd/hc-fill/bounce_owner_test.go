@@ -90,7 +90,8 @@ func TestOwnerScene12(t *testing.T) {
 // 장면 5(시간 넘김 — 감사 atpb9hq 중간 2): 맡긴 실행이 막힘을 보고하고 쉬면 새 실행 없이 넘김(지휘에 막힘 한 번), 완료(감사 기다림)를 보고하고 쉬면
 // 기다림. 그 밖으로 쉬면 다시 띄우고, 띄우기의 takeover는 hc-fill이 맡겼다 거둔 그 실행을 마지막 보고(중간)를 가리지 않고 닫는다 — 줄이 알림 없이 멈추지 않는다
 func TestOwnerTimeoutIdleReports(t *testing.T) {
-	for _, c := range []struct{ name, report, want string }{{"막힘", "막힘", "넘김"}, {"완료", "완료", "기다림"}} {
+	// 막힘: 맡김 —막힘→ 닫힘 그만둠(옛 판 「넘김」과 같은 뜻 — 장부 「그만둠 <까닭>」, ht-bounce-state)
+	for _, c := range []struct{ name, report, want string }{{"막힘", "막힘", "그만둠\t주인 실행(here/t5)이 다시 내지 않고 막힘을 보고하고 쉼"}, {"완료", "완료", "기다림\there/t5"}} {
 		t.Run(c.name, func(t *testing.T) {
 			_, _, n := beFix(t, "l-b")
 			TERMS[0].Status = "idle"
@@ -101,10 +102,10 @@ func TestOwnerTimeoutIdleReports(t *testing.T) {
 				relandTick()
 			}
 			rep, _ := readFile(DATA + "/reports")
-			if qrow("l-b").F(qState) != "up" || !strings.Contains(ledger(t), n+"\tl-b\tl-b\t"+c.want+"\there/t5\t") || strings.Count(rep, "\n") != 1 || len(sendsTo("here/t5")) != 0 {
+			if qrow("l-b").F(qState) != "up" || !strings.Contains(ledger(t), n+"\tl-b\tl-b\t"+c.want+"\t") || strings.Count(rep, "\n") != 1 || len(sendsTo("here/t5")) != 0 {
 				t.Fatalf("%s → %s(새 실행·거둠 없음, 알림 한 번): %v %q\n%s", c.report, c.want, qRows(), rep, ledger(t))
 			}
-			if c.want == "넘김" && !strings.Contains(rep, "report|막힘|-|l-b 반송(refs/merge-failed/"+n+")을 맡긴 실행(here/t5)이 막힘을 보고하고 쉰다") {
+			if c.report == "막힘" && !strings.Contains(rep, "report|막힘|-|l-b 반송(refs/merge-failed/"+n+") 그만둠 — 주인 실행(here/t5)이 다시 내지 않고 막힘을 보고하고 쉼. 고칠 실행 없음: 지휘 판단") {
 				t.Fatalf("넘김 막힘: %q", rep)
 			}
 			if k := fixers(t, n, "l-b"); k > 1 {
@@ -133,15 +134,27 @@ func TestOwnerTakeoverAssigned(t *testing.T) {
 	}
 }
 
-// 장면 5(시간 넘김 — 모름): 맡긴 실행의 기계가 끊김 → 같은 이름 다시 띄움(그 기계의 같은 이름 옛 실행은 띄우기가 끊긴 기계 터미널로 보고 미룬다).
+// 장면 5(시간 넘김 — 모름): 맡긴 실행의 기계가 끊김 → 전이하지 않고 기다린다(다시 닿으면 그때 판정).
 // 장면 9(옛 판과 섞임): 옛 판이 적은 열쇠 없는 「보냄」(6칸)이 기다리는 중이어도 끝까지 간다 — 쉼이면 같은 이름 다시 띄움, 열쇠는 맡김과 다른 hf:reland:<n>
 func TestOwnerTimeoutUnknownAndOldSent(t *testing.T) {
+	// 모름(맡긴 실행의 기계가 끊김): 전이하지 않고 기다린다(ht-bounce-state — 모름을 쉼·닫힘으로 읽지 않는다, 다시 닿으면 그때 판정)
+	t.Run("모름", func(t *testing.T) {
+		_, _, n := beFix(t, "l-u")
+		OREC, TERMS = []Row{{"l-u", "app", "far", "far/t3", utcnow(), "-", ",-,", "-"}}, nil
+		appendLine(DATA+"/reland.tsv", strings.Join([]string{n, "l-u", "l-u", "보냄", "far/t3", "2026-11-22T00:00:00Z"}, "\t"))
+		EV = []string{rlEv(utcnow(), "l-u", n, "착지 실패(종료 3, 충돌 a.go)", "t9")}
+		before := ledger(t)
+		MQP, MQS, MQBAD = "", nil, ""
+		out := dupCapture(t, relandTick)
+		if r := qrow("l-u"); r.F(qState) != "up" || ledger(t) != before || !strings.Contains(out, "반송 보류 l-u: 주인 far/t3 모름") || len(sendsTo("far/t3")) != 0 {
+			t.Fatalf("모름은 그대로: %v\n%s\n%s", r, out, ledger(t))
+		}
+	})
 	for _, c := range []struct {
 		name, addr, why string
 		terms           []Term
 	}{
-		{"모름", "far/t3", "그 실행 모름", nil},
-		{"옛-보냄-쉼", "here/t5", "그 실행 쉼", []Term{{"here", "here/t5", "claude", "l-u", "idle", "-"}}},
+		{"옛-보냄-쉼", "here/t5", "here/t5 쉼(마지막 보고 -)", []Term{{"here", "here/t5", "claude", "l-u", "idle", "-"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, _, n := beFix(t, "l-u")

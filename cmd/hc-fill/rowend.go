@@ -166,7 +166,7 @@ func rowEndJudge(r Row, f endFacts) (rowEndV, bool) {
 	} else if t != "" { // 반송이 아직 열림(다시 맞춤 중·이어 받은 줄 기록 없음)
 		return rowEndV{}, false
 	}
-	if b, ok := bnLast(f.BnL, name, since); ok && !b.over() { // 장부의 반송이 아직 열림(알림·보냄 — 원래 레인이 고침)
+	if b, ok := bnLast(f.BnL, name, since); ok && b.open() { // 장부의 반송이 아직 열림(맡김·띄움 대기·고치는 중·다시 냄 — bounce_state.go)
 		return rowEndV{}, false
 	}
 	if pos == 0 && mine && last.F(lsState) == "정리됨" {

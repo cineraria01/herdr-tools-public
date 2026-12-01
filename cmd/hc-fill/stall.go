@@ -97,8 +97,8 @@ func stallMerger(q Row, ev, sha string) (bool, bool) {
 		}
 	}
 	if len(names) > 0 {
-		for _, r := range readRows(DATA + "/reland.tsv") {
-			if has(names, r.F(rlFailed)) && (r.F(rlWhat) == "넣음" || r.F(rlWhat) == "보냄") {
+		for _, b := range bnNow() { // 그 반송이 열려 있다(누가 고치는 중 — bounce_state.go). 닫힌 반송의 옛 「보냄」은 이어받음이 아니다(병합 재감사 낮음 10)
+			if has(names, b.N) && b.open() {
 				return true, false
 			}
 		}
