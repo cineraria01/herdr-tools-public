@@ -94,12 +94,28 @@ func ctlAddrVal(v string, how int, from, to string) string {
 			}
 		}
 		return strings.Join(xs, ",")
+	case rnKey:
+		return rnKeyVal(v, func(x string, h int) string { return ctlAddrVal(x, h, from, to) })
 	}
 	return v
 }
 
-// ctlFixed: DATA 아래 상태 파일이면(rename.go rnFiles 표) 주소 칸을 고친 내용과 바뀐 줄 수. 표에 없는 파일은 ok 거짓(바이트 그대로 보낸다)
-func ctlFixed(p, from, to string) (b []byte, n int, ok bool, err error) {
+// ctlMap: 넘길 때 칸 고침 — 주소는 보낸 기계 from·받는 기계 to 기준(ctlAddrVal), 대기열 폴더 안 절대 경로(지시문 사본 등 rnPath 칸)는
+// 이 기계 DATA 접두를 받는 기계 DATA(toData — 그 기계 집 아래 기본 자리, ctlRecv가 두는 곳)로. toData가 비었으면(모름·같은 자리) 경로는 그대로
+type ctlMap struct{ from, to, toData string }
+
+func (c ctlMap) val(v string, how int) string {
+	if how != rnPath {
+		return ctlAddrVal(v, how, c.from, c.to)
+	}
+	if r, ok := strings.CutPrefix(v, DATA+"/"); ok && c.toData != "" {
+		return c.toData + "/" + r
+	}
+	return v
+}
+
+// ctlFixed: DATA 아래 상태 파일이면(renametable.go rnFiles 표) 주소·경로 칸을 고친 내용과 바뀐 곳 수. 표에 없는 파일은 ok 거짓(바이트 그대로 보낸다)
+func ctlFixed(p string, c ctlMap) (b []byte, n int, ok bool, err error) {
 	rel, err := filepath.Rel(DATA, p)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return nil, 0, false, nil
@@ -112,13 +128,8 @@ func ctlFixed(p, from, to string) (b []byte, n int, ok bool, err error) {
 		if err != nil {
 			return nil, 0, false, err
 		}
-		ls := strings.Split(string(raw), "\n")
-		for i, l := range ls {
-			if v, ch := rnRowBy(l, f, func(v string, how int) string { return ctlAddrVal(v, how, from, to) }); ch {
-				ls[i], n = v, n+1
-			}
-		}
-		return []byte(strings.Join(ls, "\n")), n, true, nil
+		s, n, _ := f.apply(string(raw), c.val)
+		return []byte(s), n, true, nil
 	}
 	return nil, 0, false, nil
 }
@@ -226,8 +237,8 @@ type ctlCount struct{ n int64 }
 func (c *ctlCount) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
 
 // ctlTar: 자리 이름으로 묶는다(보통 파일·폴더·심볼릭 링크만 — 소켓 등은 상태가 아니다, 바퀴 로그는 ctlSkip). 읽는 동안 파일이 바뀌면
-// 오류(넘기지 않는다). 상태 파일의 주소 칸은 받는 기계 to 기준으로 고쳐 싣는다(ctlFixed — 이 기계 원본은 그대로)
-func ctlTar(w io.Writer, items []ctlItem, from, to string) error {
+// 오류(넘기지 않는다). 상태 파일의 주소·경로 칸은 받는 기계 기준으로 고쳐 싣는다(ctlFixed — 이 기계 원본은 그대로)
+func ctlTar(w io.Writer, items []ctlItem, c ctlMap) error {
 	tw := tar.NewWriter(w)
 	for _, it := range items {
 		err := filepath.WalkDir(it.src, func(p string, d fs.DirEntry, err error) error {
@@ -252,7 +263,7 @@ func ctlTar(w io.Writer, items []ctlItem, from, to string) error {
 			}
 			var fixed []byte
 			if fi.Mode().IsRegular() {
-				b, _, ok, err := ctlFixed(p, from, to)
+				b, _, ok, err := ctlFixed(p, c)
 				if err != nil {
 					return err
 				}
@@ -322,6 +333,28 @@ func ctlHandoff(to string, dry bool) int {
 		fmt.Fprintf(os.Stderr, "hc-fill: 넘길 대기열 상태가 없다: %s\n", DATA)
 		return 1
 	}
+	// 받는 기계의 집 경로·hc-fill 판(재감사 2-가·2-바) — 넘겨받기를 모르는 판이면 넘기지 않고, 묶음 안 대기열 폴더 절대 경로(지시문
+	// 사본·쓰기 소유·운영 에이전트 실행 폴더)는 그 기계 DATA(ctlRecv가 늘 ~/.local/share/hc-fill에 둔다)로 고쳐 싣는다
+	home, proto, prc := ctlPeer(to)
+	cm := ctlMap{from: from, to: to}
+	if home != "" {
+		cm.toData = home + "/.local/share/hc-fill"
+	}
+	if why, rc := ctlPeerWhy(to, proto, prc); why != "" {
+		if !dry {
+			fmt.Fprintf(os.Stderr, "hc-fill: %s — 넘기지 않는다\n", why)
+			return rc
+		}
+		say("%s — 실제 넘기기는 거절된다", why)
+	}
+	// 넘기면 이 기계 도구가 잃는 손잡이(재감사 2-나 — 저장 파일만 옮겨 가고 이 기계 sweep.knobs_repo가 없으면 대표 지휘 지정이 기본으로)
+	if why := ctlKnobLoss(); why != "" {
+		if !dry {
+			fmt.Fprintf(os.Stderr, "hc-fill: %s — 넘기지 않는다\n", why)
+			return 1
+		}
+		say("%s — 실제 넘기기는 거절된다", why)
+	}
 	// 두 기계에서 떠 있는 줄(레인·감사)이 있으면 넘기지 않는다 — 그 레인의 보고·판정 파일 자리(~/.local/share/hc-fill)가 넘기며
 	// .moved-·.before-로 이름이 바뀐다(감사 atpasb9 중간 1). 다른 기계의 레인은 그 기계 자리를 안 건드리니 그대로 돈다. 떠 있음은
 	// status·ls와 같은 사실(liveOn — 터미널 목록에 그 주소·이름), 모르면 떠 있는 것으로 센다
@@ -373,18 +406,24 @@ func ctlHandoff(to string, dry bool) int {
 			n, f, _ := ctlSize(it.src)
 			say("보냄: %s → %s:~/.local/%s (%d바이트 %d개)", it.src, to, it.rel, n, f)
 		}
+		switch {
+		case cm.toData == "":
+			say("경로: 받는 기계 집 경로를 몰라 묶음 안 대기열 폴더 경로를 고치지 못한다 — 실제 넘기기는 다시 묻는다")
+		case cm.toData != DATA:
+			say("경로: 묶음 안 %s/… → %s/…(지시문 사본·쓰기 소유·운영 에이전트 실행 폴더 칸)", DATA, cm.toData)
+		}
 		for _, f := range rnFiles {
 			ps, _ := filepath.Glob(DATA + "/" + f.name)
 			for _, p := range ps {
-				if _, n, _, err := ctlFixed(p, from, to); err != nil {
-					say("주소 고침: %s 못 읽음(%v) — 실제 넘기기는 실패한다", p, err)
+				if _, n, _, err := ctlFixed(p, cm); err != nil {
+					say("칸 고침: %s 못 읽음(%v) — 실제 넘기기는 실패한다", p, err)
 				} else if n > 0 {
-					say("주소 고침: %s %d줄(접두 없는 주소 → %s/…, %s/… → 접두 뗌)", p, n, from, to)
+					say("칸 고침: %s %d곳(접두 없는 주소 → %s/…, %s/… → 접두 뗌, 대기열 폴더 경로 → 받는 기계)", p, n, from, to)
 				}
 			}
 		}
 		cw := &ctlCount{}
-		if err := ctlTar(cw, items, from, to); err != nil {
+		if err := ctlTar(cw, items, cm); err != nil {
 			say("묶음: 못 묶음(%v) — 실제 넘기기는 실패한다", err)
 		} else {
 			ctlBundleSay(cw.n)
@@ -404,7 +443,7 @@ func ctlHandoff(to string, dry bool) int {
 	defer os.Remove(tf.Name()) // 보낸 묶음의 이 기계 쪽 임시 사본(상태 원본은 그대로)
 	defer tf.Close()
 	h, cw := sha256.New(), &ctlCount{}
-	if err := ctlTar(io.MultiWriter(tf, h, cw), items, from, to); err != nil {
+	if err := ctlTar(io.MultiWriter(tf, h, cw), items, cm); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: 상태를 묶지 못했다 — 이 기계 상태는 그대로다: %v\n", err)
 		return 1
 	}

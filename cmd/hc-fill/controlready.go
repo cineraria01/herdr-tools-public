@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"herdr-tools/internal/knob"
 	"herdr-tools/internal/toolcfg"
 )
 
@@ -167,6 +169,66 @@ func ctlLoginDiff(there, m string) string {
 		}
 	}
 	return fmt.Sprintf("손잡이 pr_human의 me — %s의 gh 로그인은 %s, 이 기계는 %s라 사람 리뷰를 다른 계정으로 읽는다. 바꿀 값: pr_human %s", m, dash(there), here, strings.Join(v, ","))
+}
+
+// ctlProto: 넘겨받기 약속의 판 — 받는 기계 hc-fill --version handoff가 이 글을 찍어야 넘긴다(재감사 2-바: 옛 판 기계로 넘기면 「준비: 모두
+// 있음」으로 끝난 뒤 add·control·_jot가 종료 2). 묻는 길은 --version — 어느 판에서나 그 기계가 답한다(control 하위 명령은 클라이언트 모드 판이
+// 보낸 기계로 되넘겨 새 판 답이 왔다, 감사 atpc7w1 중간 1). 받는 쪽이 지킬 것(넘김 표식 HC_FILL_FWD·control은 친 기계에서·_in·_jot·
+// 조각 받기)이 바뀌면 올린다
+const ctlProto = "hc-fill-handoff 1"
+
+// ctlPeerSh: 받는 기계에서 — 집 경로(묶음 안 지시문 경로를 그 기계 DATA로 고친다)와 그 기계 hc-fill의 넘겨받기 판. 끝에 end
+const ctlPeerSh = `PATH="$HOME/.local/bin:$PATH"
+printf 'home %s\n' "$HOME"
+p=$(hc-fill --version handoff 2>/dev/null </dev/null | head -n 1)
+printf 'proto %s\n' "${p:--}"
+echo end`
+
+// ctlPeer: 받는 기계 m의 집 경로와 넘겨받기 판(hc exec 한 번). 못 물으면 빈 값과 종료 코드
+func ctlPeer(m string) (home, proto string, rc int) {
+	out, rc := (Cmd{Name: "hc", Args: []string{"exec", "--timeout", "120", "--on", m, "--", "sh", "-c", ctlPeerSh}}).Run()
+	ls := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if rc != 0 || len(ls) != 3 || ls[2] != "end" || !strings.HasPrefix(ls[0], "home /") || !strings.HasPrefix(ls[1], "proto ") {
+		if rc == 0 {
+			rc = 1
+		}
+		return "", "", rc
+	}
+	return strings.TrimPrefix(ls[0], "home "), strings.TrimPrefix(ls[1], "proto "), 0
+}
+
+// ctlPeerWhy: 받는 기계로 넘기면 안 되는 까닭(없으면 빈 글)과 종료 코드(모름 75·옛 판 1)
+func ctlPeerWhy(m, proto string, rc int) (string, int) {
+	switch {
+	case rc != 0:
+		return fmt.Sprintf("받는 기계 %s에 집 경로·hc-fill 판을 묻지 못했다(종료 %d)", m, rc), 75
+	case proto != ctlProto:
+		return fmt.Sprintf("받는 기계 %s의 hc-fill이 넘겨받기를 모르는 판이다(--version handoff → %q, 이 판은 %q) — 새 판을 그 기계에 먼저 깐다(docs/ops/control-host.md 차례 1)", m, proto, ctlProto), 1
+	}
+	return "", 0
+}
+
+// ctlKnobLoss: 넘기면 이 기계 도구(hc-lane watch의 대표 지휘·알림 갈래 등)가 잃는 손잡이 — 저장 파일은 받는 기계로 옮겨 가고, 이 기계는
+// 개인 설정 sweep.knobs_repo 클론의 원격 참조로 읽는다(knob.Local). 그 키가 없는데 저장 파일에만 있는 원격 손잡이가 있으면 까닭 글(없으면 빈 글).
+// 넘긴 뒤 이 기계에서 지휘 watch가 돌 때만 본다 — 이 기계에 hc-lane 지휘 기록(coord.*)이 없으면(받았던 제어 기계가 되돌려 보냄 등) 잃는 값이
+// 없다(감사 atpc7w1 중간 3: 되돌리기를 거짓으로 거절했다)
+func ctlKnobLoss() string {
+	if cs, _ := filepath.Glob(hcLaneDir() + "/coord.*"); len(cs) == 0 {
+		return ""
+	}
+	if v, ok, err := toolcfg.Get(toolcfg.Dir(), "sweep.knobs_repo"); err == nil && ok && v != "" {
+		return ""
+	}
+	es, err := knob.Load(knob.Path(HOME))
+	if err != nil {
+		return "" // 깨진 저장 파일은 지금도 안 먹는다(도구가 설정 파일·기본으로 돈다) — 넘겨도 잃는 값이 없다
+	}
+	ns := knob.StoredOnly(es, knob.LoadConf(knob.ConfPath(), nil), time.Now())
+	if len(ns) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("이 기계에 sweep.knobs_repo 없음 — 저장 파일에만 있는 원격 손잡이 %d개(%s)가 넘긴 뒤 이 기계 도구(hc-lane watch의 대표 지휘·알림, hc-sweep 등)에서 설정 파일·기본 값으로 돌아간다. "+
+		"넘기기 전에 hc-fill knob save <이름>으로 개인 설정에 두거나 개인 설정 config에 sweep.knobs_repo <저장소 클론>(docs/ops/control-host.md)", len(ns), strings.Join(ns, ", "))
 }
 
 // ctlAfterSay: 넘김(과 dry-run) 끝의 받는 기계 준비 줄과 이 기계 launchd 경고

@@ -138,7 +138,7 @@ func Local(home, name string, w io.Writer, now time.Time) (string, error) {
 	var es map[string]Entry
 	var err error
 	if _, serr := os.Stat(Path(home)); errors.Is(serr, os.ErrNotExist) {
-		if d.Remote { // 참조에는 Remote 손잡이만 실린다 — 다른 것(lane_nice·resident_reexec)은 망을 부르지 않는다
+		if d.Remote { // 참조에는 Remote 손잡이만 실린다 — 다른 것(resident_reexec 등)은 망을 부르지 않는다(hc-lane이 읽는 것은 모두 Remote — remote_test.go)
 			es = remoteEntries(w, now)
 		}
 	} else {

@@ -4,11 +4,9 @@ package main
 // 레인 터미널을 nice -n <값>으로 띄우면 그 안의 빌드·시험이 모두 물려받는다. 차례는 launchMain(작업 임시 폴더 감싸개 바깥)
 
 import (
-	"errors"
+	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"strings"
 	"time"
 
 	"herdr-tools/internal/knob"
@@ -55,23 +53,22 @@ func laneNice(home, m string) string {
 	return v
 }
 
-// fillLocal: 이 기계(--on 없이 띄우는 기계)의 이름 — 개인 설정 hc-fill.tsv의 첫 local 줄 값(hc-fill·herdr-sync와 같은 줄, hostname과
-// 다를 수 있다). 파일·줄·값이 없으면 빈 값(기계 줄 없이 공통 lane_nice만)
+// fillLocal: 이 기계(--on 없이 띄우는 기계)의 이름 — 공용 toolcfg.Here(herdr-sync와 같은 길): 개인 설정 hc-fill.tsv의 local(제어 기계)이
+// 이 기계 hc machine ls의 원격이 아니면 그 이름, 원격이면(제어 기계가 따로 — 재감사 3-가) HC_LANE_MACHINE·Tailscale 자기 이름. hostname과 다를 수
+// 있다. 줄이 없거나 모르면 빈 값(기계 줄 없이 공통 lane_nice만)
 func fillLocal() string {
-	b, err := os.ReadFile(toolcfg.Dir() + "/hc-fill.tsv")
+	l, err := toolcfg.LocalLine(toolcfg.Dir())
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			errf("hc-lane: 알림 — 이 기계 이름(hc-fill.tsv local 줄)을 못 읽어 기계 손잡이 없이: %v\n", err)
-		}
+		errf("hc-lane: 알림 — 이 기계 이름(hc-fill.tsv local 줄)을 못 읽어 기계 손잡이 없이: %v\n", err)
 		return ""
 	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(l); len(f) > 0 && f[0] == "local" {
-			if len(f) == 2 {
-				return f[1]
-			}
-			return ""
-		}
+	if l == "" {
+		return ""
 	}
-	return ""
+	js, rc := hcRun(30, errDrop, "machine", "ls", "--json")
+	rem, rerr := toolcfg.Remotes([]byte(js))
+	if rc != 0 {
+		rerr = fmt.Errorf("hc machine ls 종료 %d", rc)
+	}
+	return toolcfg.Here(l, rem, rerr, toolcfg.TailscaleSelf)
 }

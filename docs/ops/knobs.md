@@ -18,6 +18,7 @@
   미리 잡기: `herdr-tools-config knobs-lint [<파일>]` — 버릴 줄을 「파일:줄: 까닭」으로, 있으면 종료 1.
 - 읽는 곳: hc-fill(`conf` — 바퀴마다 새로), 병합기(바퀴마다 참조 위에), hc-sweep(쓸기마다), hc-lane watch(`coord_digest*` 보낼 때마다), hc-lane 띄우기(`lane_nice*` 띄울 때마다), selfexec(`resident_reexec`), herdr-sync(`sweep_resident_grace`), 검증(`verify_scope` — 참조에 값이 없을 때), 검증 부하 관문(`verify_load_*` — 관문을 부를 때마다).
 - 옮기기: `hc-fill knob save <이름> [--why <까닭>] [--dry-run]` — 실행 중 손잡이 값을 설정 파일에 정해 두고 손잡이는 지운다(먹는 값은 그대로, 고정 손잡이도). 같은 이름 줄이 있으면 그 자리를 바꾸고 없으면 끝에 더한다. 까닭을 안 주면 손잡이의 까닭. 기한은 옮기지 않는다(이제 계속). git 커밋은 하지 않는다 — 「다음:」 줄의 명령으로 개인 저장소에서 커밋한다. 일지에 한 줄. 운영 에이전트 실행 안에서는 사람에게 넘긴다(미리 보기만 된다).
+  - 그 기계의 설정 파일이 herdr-sync가 깐 사본이면(그 기계 `~/.local/state/herdr-sync/base.tsv`에 그 경로가 있음 — `toolcfg.SyncCopy`) 쓰지 않는다. 실행 중 손잡이를 그대로 두고 「개인 설정 저장소(설정 원본 기계)의 `knobs.tsv`에 이 줄을 넣고 커밋·배포한 뒤 `knob unset`」과 넣을 줄을 찍고 종료 1이다(2026-12-01 재감사 운영 3-다: 제어 기계를 넘긴 뒤 클라이언트가 넘긴 save가 제어 기계의 배포 사본에 써, 원본에 안 남고 다음 배포에서 충돌·덮임이 났다). [기계 이름 바꾸기](../hc-fill/machine-rename.md)의 설정 파일 고침도 같은 판정으로 사본은 건너뛰고 바꿀 줄을 찍는다.
 
 ## 쓰는 법
 
@@ -69,12 +70,18 @@
 - 목록 손잡이 `pr`(PR 거울을 켤 프로젝트, `-` = 끔)과 `pr_max`(바퀴당 gh 호출)·`pr_fail`(바퀴)·`pr_timeout`(초)·`pr_inbox`(완료 없는 레인의 PR, 0·1), 사람 리뷰의 `pr_human`(읽을 작성자 목록, `me` = gh 로그인, `-` = 끔)·`pr_human_block`(착지를 막는 글 종류)·`pr_human_approve`(재승인 기다림, 0·1) — [PR 거울](../hc-fill/pr.md).
 - 지휘 알림 묶기 `coord_digest`(분, 0~120, 기본 0 = 하나씩 — 읽는 도구 hc-lane watch, 보낼 때마다 아래 「지휘 쪽 손잡이」의 차례로 읽는다) — [watch](../hc-lane/watch.md) 「지휘 알림 묶기」. 주기 전이라도 보내는 개수 `coord_digest_max`(개, 기본 20).
 - 레인 우선순위 `lane_nice`(0~19, 기본 0 = 끔)와 기계 줄 `lane_nice@<기계>`(공통을 덮음) — 읽는 도구 hc-lane(띄울 때마다), 0보다 크면 그 기계 레인·감사를 `nice -n <값>`으로(2026-11-30 ht-lane-nice — 지휘 맥 과부하 세 번째, 「cpu 가 왜 이렇게 많이 들어가지?」), [레인 띄우기](../hc-lane/launch.md) 「낮은 우선순위로 띄우기」.
+  `--on` 없이 띄우면 「이 기계」 이름은 공용 `toolcfg.Here`다 — 설정 `local`이 이 기계 `hc machine ls`의 원격이 아니면 그 이름, 원격이면(제어 기계가 따로) `HC_LANE_MACHINE`·Tailscale 자기 이름(herdr-sync의 이 기계 이름과 같은 함수, 2026-12-01 재감사 운영 3-가 — 넘긴 뒤 지휘 맥 레인이 제어 기계의 `lane_nice@`를 먹었다).
+- 기계 등급 `tier@<기계>`(0~9, 없으면 5 — 작을수록 먼저, 앞 등급이 자리 참·과부하일 때만 다음 등급)와 그 과부하 문턱 `tier_busy`(%, 기본 100 — 앞 등급 기계의 코어당 부하가 넘으면 그 바퀴는 건너뜀, 0 끔) — [부하 보고 고르기](../hc-fill/load-steer.md).
+- 겹침 판정의 `.gitattributes` 읽기 `overlap_attr`(0·1, 기본 1 — 그 저장소 기본 가지의 `merge=union`·`merge=ours`·`linguist-generated` 경로를 `overlap_ignore`처럼 뺌) — [겹침](../hc-fill/overlap.md).
 - 알림 받는 쪽: 대표 지휘 `alert_coord`(지휘 주소 목록, 프로젝트별 `alert_coord@<프로젝트>`)·놓침 막기 `alert_escalate_min`(분, 기본 30, 0 끔 — 판단 필요만) — 읽는 도구 hc-lane watch(바퀴마다, [한 문](../hc-lane/watch.md)). `alert_route`(`all`|`one`, 기본 `all`)는 hc-fill이 운영 에이전트 「사람이 정한다」 사건에 주인을 `--to`로 싣나만 정한다(「끝」은 손잡이와 무관하게 맡은 항목의 주인마다) — watch는 늘 사건마다 한 명([알림 받는 쪽](../hc-fill/alert-route.md)).
   watch의 「기다렸다 판단」(병합기 맨 앞 못 맡김·충돌 반송) 문턱은 `advise_wait`(분, 기본 15)를 함께 쓴다.
-- 지휘 쪽 손잡이 (hc-lane watch): `coord_digest`·`coord_digest_max`·`alert_route`·`alert_coord`(`@<프로젝트>` 포함)·`alert_escalate_min`은 `Remote`다(2026-11-30 ht-knob-remote-alert).
+- 지휘 쪽 손잡이 (hc-lane): `coord_digest`·`coord_digest_max`·`alert_route`·`alert_coord`(`@<프로젝트>` 포함)·`alert_escalate_min`은 `Remote`다(2026-11-30 ht-knob-remote-alert). watch가 함께 읽는 `advise_wait`·`host_only`와 띄울 때 읽는 `lane_nice`·`lane_nice@<기계>`도 `Remote`다(2026-12-01 재감사 운영 3-나 — 넘긴 뒤 제어 기계에서 `knob set`한 값이 지휘 기계 hc-lane에 안 먹고 `knob ls`에만 보였다).
+  - 규칙: hc-lane이 `knob.Local`로 읽는 손잡이는 모두 `Remote`다. 시험 `TestHcLaneKnobsAreRemote`(`internal/knob/remote_test.go`)가 hc-lane 소스의 손잡이 읽는 자리(`knob.Local`·`knob`·`knobv`·`minutes`·`kn`)의 이름을 모아 본다 — 읽는 길을 새로 만들면 그 꼴도 시험에 더한다.
   - 왜: 대기열을 제어 기계로 옮기면 저장 파일도 그 기계로 가고 지휘 기계의 옛 사본은 이름을 바꿔 둔다([제어 기계](control-host.md) 「옮기는 차례」 4). 지휘 기계의 watch가 저장 파일만 읽어, 손잡이로 정한 대표 지휘가 조용히 사라졌다(`knob ls`에는 그대로 보임).
-  - 읽는 차례(`knob.Local`): 이 기계에 저장 파일이 있으면 그 파일(기계 하나인 설치·제어 기계 — 전과 같다), 없으면 개인 설정 `sweep.knobs_repo` 클론 origin의 `refs/herdr/knobs`(지난번 읽기가 끝난 지 1분이 지나면 다시 읽음 — origin이 멈춰도 한 바퀴에 한 번만 기다린다, 못 읽으면 마지막으로 읽은 값, 기한은 부를 때마다), 그다음 손잡이 설정 파일, 기본. `Remote`가 아닌 손잡이(`lane_nice`·`resident_reexec`)는 참조를 읽지 않는다.
+  - 읽는 차례(`knob.Local`): 이 기계에 저장 파일이 있으면 그 파일(기계 하나인 설치·제어 기계 — 전과 같다), 없으면 개인 설정 `sweep.knobs_repo` 클론 origin의 `refs/herdr/knobs`(지난번 읽기가 끝난 지 1분이 지나면 다시 읽음 — origin이 멈춰도 한 바퀴에 한 번만 기다린다, 못 읽으면 마지막으로 읽은 값, 기한은 부를 때마다), 그다음 손잡이 설정 파일, 기본. `Remote`가 아닌 손잡이(`resident_reexec` 등)는 참조를 읽지 않는다.
   - 대기열을 옮긴 지휘 기계에는 `sweep.knobs_repo`(그 기계의 아무 저장소 클론 — 제어 기계 `repo` 줄의 프로젝트)를 둔다. 없으면 설정 파일·기본으로 돈다.
+    없는데 저장 파일에만 있는 `Remote` 손잡이(값이 설정 파일·기본과 다른 것 — `knob.StoredOnly`)가 있으면 지휘 기록이 있는 기계(넘긴 뒤 watch가 도는 기계)의 `control handoff`가 넘기지 않는다(그 이름들과 종료 1, `--dry-run`은 「실제 넘기기는 거절된다」 — 2026-12-01 재감사 운영 2-나). 고치는 길: 그 손잡이를 `knob save`로 개인 설정에 두거나 `sweep.knobs_repo`를 둔다([제어 기계](control-host.md) 「넘기지 않는 점검」).
+  - 저장 파일이 하나라도 있는 기계는 원격 참조를 통째로 안 읽는다. 지휘 기계에 저장 파일을 새로 만들면(그 기계에서 `knob set`·아래 `resident_reexec` 「그 기계 저장 파일」) 그 기계 watch의 `alert_*`도 그 파일·설정 파일·기본으로 돈다 — 넘긴 뒤 지휘 기계에서는 손잡이를 제어 기계(`knob`은 클라이언트에서 제어 기계로 간다)나 설정 파일에 둔다.
   - `alert_coord@<프로젝트>`는 어느 저장소 참조에도 이름 그대로 실린다 — watch는 저장소 하나에 묶이지 않고 모든 프로젝트의 사건을 보낸다. 병합기 손잡이처럼 그 저장소 몫으로 접지 않는다(접으면 그 저장소 참조의 공통 `alert_coord`가 프로젝트 값으로 바뀐다).
 - 상수에서 올린 정책(ht-config-knobs, 2026-11-26 — 기본은 그때 값 그대로): `light_guess`(0·1, 기본 1 — 무게 안 정한 레인을 지시문 「파일:」 줄로 가벼움 추정, [부하](../hc-fill/load-steer.md)), `hang_shell_grace`(초, 기본 180 — [멈춘 레인](../hc-fill/hang.md)의 셸 기다림), `unsure_warn`(바퀴, 기본 5 — 띄움 미확정 막힘 사건), `orphan_alarm`(바퀴, 기본 10 — 남은 무리로 건너뛴 바퀴 막힘 사건), `pr_open_max`(분, 기본 15 — 착지 뒤 OPEN인 PR 닫기), 병합기 `merger_defer_alarm`(바퀴, 기본 10 — 같은 까닭으로 쉰 바퀴 막힘 사건).
 - 자리 자동 계산(ht-seats-auto, 2026-11-30 — 설정 `machine <이름> auto` 줄만): `seat_cores`(코어, 기본 3)·`seat_mem_gb`(GB, 기본 4)·`seat_mem_reserve_gb`(GB, 기본 4)·`seat_max`(자리 2~99, 기본 5) — 레인 수 = min(코어 ÷ seat_cores, (메모리 − 예비) ÷ seat_mem_gb, seat_max − 1), [설정 「자리 자동 계산」](../hc-fill/config.md).
@@ -82,7 +89,7 @@
 - 묶음 손잡이: 표 줄의 이름이 `접두@`이고 `Per`가 있으면 저장 이름은 `접두@<값>`이다 — `seats@<기계>`·`pause@<기계>`·`light_only@<기계>`·`pinned_only@<기계>`(지목한 레인만 받음 — [기계 능력](../hc-fill/machine-caps.md), 값 부분은 설정 `machine` 줄 이름만 받는다, `hc-fill machine`이 쓰는 길).
   - `pause@<기계>`는 받기 상태 `0`·`1`·`2`(2026-12-01 ht-machine-out — 사용자 「급하게 그 컴퓨터를 워커 순위에서 빼거나, 워커로 이번 일까지만 하고 다음 일부터는 안하게 한다거나 이런 기능이야」): `1` 이번 일까지만(새 레인 안 받음, `hc-fill machine <기계> --pause`) · `2` 뺌(병합 검증·착지 실행도 안 받음, `--out`) · `0`·없음 받는 중(`--resume`). 하던 일은 끝까지 둔다 — [부하 보고 고르기](../hc-fill/load-steer.md) 「받기 상태」.
   - `tier@<기계>`(순위 0~9)는 `hc-fill machine <기계> --tier <n>|-`로도 바꾼다(같은 값·같은 검사). `pause@ 2`·`tier@`는 운영 에이전트가 바꾸지 않는다(「기계 빼기·순위는 사람이 정한다」).
-  표 기본은 없고(설정 줄 값이 기본), `knob ls`에는 둔 값만 한 줄씩 나온다.
+  표 기본은 없고, 둔 값이 없으면 아래 값이 먹는다 — 같은 이름의 공통 손잡이가 있으면(`lane_nice@` → `lane_nice`, `sweep_leak_procs@` → `sweep_leak_procs`) 그 값, 없으면 읽는 도구의 값(`seats@`는 설정 `machine` 줄 상한, `tier@`는 등급 5, `pause@`·`light_only@`·`pinned_only@`는 끔). set·unset 안내·일지의 「전」·「다음 바퀴부터」 값도 이 아래 값이다(2026-12-01 재감사 운영 3-라 — 늘 「설정 값(설정)」으로 적었다). `knob ls`에는 둔 값만 한 줄씩 나온다.
 
 ## 무엇이 손잡이가 아닌가
 
@@ -142,7 +149,7 @@
 - `sweep_leak_gb`(GB, 0 초과 1024 이하 소수, 기본 8): 위 프로세스 하나의 메모리 문턱. 범위 밖이면 기본. GB는 10^9바이트 — 같은 도구의 디스크 GB와 한 뜻이고, top·`/proc`의 1024 배수 값은 바이트로 바꿔 견준다(2026-12-01 ht-recheck-smalls-b, 전에는 2^30으로 셌다 — 8은 top의 약 7.45G).
 - 모든 기계의 hc-sweep에 닿아야 하는 값은 손잡이로 둔다(손잡이 설정 파일 `knobs.tsv`는 모든 기계에 깔린다) — 설정 파일 `config`는 지휘·제어 기계에만 있다.
 - `nas_*`(NAS 공용 자료 정리 — 원격·공유 폴더·저장소·보관 기계 이름은 기본 `-` = 끔, 나이·상한·할당량은 사용자 결정 값): 표와 뜻은 [NAS 공용 자료 정리](../hc-sweep/nas-lifecycle.md). 같은 곳에서 읽는다 — 워커는 손잡이 설정 파일로.
-- `resident_reexec`(0|1, 기본 1): 상주 고리가 새로 깔린 판으로 스스로 넘어간다 — 0이면 넘어가지 않고 손으로 다시 띄울 때까지 옛 판([selfexec](../go/selfexec.md)). 상주가 새 판을 본 바퀴에 **그 기계의** 저장 파일, 없으면 손잡이 설정 파일을 읽는다(원격 참조 없음 — 모든 기계에서 끄려면 설정 파일, 한 기계만 잠깐이면 그 기계 `~/.local/state/herdr-ops/knobs.tsv`).
+- `resident_reexec`(0|1, 기본 1): 상주 고리가 새로 깔린 판으로 스스로 넘어간다 — 0이면 넘어가지 않고 손으로 다시 띄울 때까지 옛 판([selfexec](../go/selfexec.md)). 상주가 새 판을 본 바퀴에 **그 기계의** 저장 파일, 없으면 손잡이 설정 파일을 읽는다(원격 참조 없음 — 모든 기계에서 끄려면 설정 파일, 한 기계만 잠깐이면 그 기계 `~/.local/state/herdr-ops/knobs.tsv`. 지휘 기계에 이 저장 파일을 만들면 그 기계는 원격 참조를 통째로 안 읽어 watch의 `alert_*`가 설정 파일·기본으로 돈다 — 위 「지휘 쪽 손잡이」, 재감사 운영 3-라).
 
 ## 검증 범위 (`verify_scope`, 검증하는 모든 기계)
 

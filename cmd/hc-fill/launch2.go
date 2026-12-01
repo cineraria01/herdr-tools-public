@@ -158,19 +158,12 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		say("실패 %s @%s: 설정 launch 틀을 인자로 나누지 못함", lane, mm)
 		return 1
 	}
-	// 지휘 주소: 주인 지휘가 있으면 그 지휘, 없으면 hc-lane coord가 확인한 지휘. 안 맞으면 넘기지 않고 한 줄
+	// 지휘 주소: 주인 지휘가 있으면 그 지휘, 없으면 hc-lane coord가 확인한 지휘(launchCoord). 모르면 넘기지 않고 다음 바퀴에
 	wco := own
 	if own == "" {
-		o, rc := Cmd{Name: "hc-lane", Args: []string{"coord"}, Err: errMerge}.Run()
-		wco = sub(o)
-		// 지휘가 있는지 모름(시간 넘김·종료 1 밖·「확인 못 했다」) — 감시 없이 띄우지 않고 다음 바퀴에(재감사 R-09). 없음은 종료 1의 「지휘 없음」만
-		if rc == proc.TimeoutCode || (rc != 0 && (rc != 1 || strings.Contains(wco, "확인 못"))) {
-			say("미룸 %s: 지휘 확인(hc-lane coord)을 못 함(종료 %d) — 다음 바퀴에 (%s)", lane, rc, lastLine(wco))
+		var ok bool
+		if wco, ok = launchCoord(lane); !ok {
 			return 2
-		}
-		if rc != 0 {
-			say("알림: 지휘 없음 — 감시(hc-lane watch)를 띄우지 않음, %s 사건은 events에 남아 지휘가 wait/watch를 걸면 받는다 (%s)", lane, lastLine(wco))
-			wco = ""
 		}
 	}
 	// 시도 기록: 이름·줄 ID·기계·먼저·감사를 띄우기 전에. 채택이 같은 줄 ID·기계면 이것을 쓴다
@@ -574,4 +567,27 @@ func resumeSec(lane, after, base string) string {
 		"이 레인은 먼저 띄워 준비한 뒤 주차했다(hc-lane park). 선행(" + strings.ReplaceAll(after, ",", ", ") + ")이 " + base + "에 들어가 hc-fill이 주차한 가지 origin/lane/" + lane + " 에서 이 작업 트리를 만들었다(준비 커밋이 들어 있다).\n" +
 		"1. 먼저 `git fetch origin && git rebase " + base + "` — 충돌은 양쪽 내용을 살려 푼다. 준비 커밋은 그대로 둔다.\n" +
 		"2. 그다음 위 지시문의 본 작업을 끝까지 한다. 다시 주차하지 않는다."
+}
+
+// launchCoord <레인>: 주인 없는 줄의 감시 대상 지휘 — hc-lane coord가 확인한 지휘(없으면 ""와 「지휘 없음」 한 줄). 있는지 모르면(시간 넘김·종료
+// 1 밖·「확인 못 했다」) 둘째 값 거짓 — 감시 없이 띄우지 않고 다음 바퀴에(재감사 R-09). 없음은 종료 1의 「지휘 없음」만
+func launchCoord(lane string) (string, bool) {
+	o, rc := Cmd{Name: "hc-lane", Args: []string{"coord"}, Err: errMerge}.Run()
+	wco := sub(o)
+	if rc == proc.TimeoutCode || (rc != 0 && (rc != 1 || strings.Contains(wco, "확인 못"))) {
+		say("미룸 %s: 지휘 확인(hc-lane coord)을 못 함(종료 %d) — 다음 바퀴에 (%s)", lane, rc, lastLine(wco))
+		return "", false
+	}
+	// 이 기계에 지휘 기록이 없다 — 제어 기계가 따로면 지휘는 다른 기계에 있다: 설정 coord(<기계>/<ID> — 넘기기가 고쳐 찍는 줄)가 살아 있는
+	// 지휘면 그것(hc-lane coord --check가 그 기계 기록으로 본다, 재감사 운영 2-아)
+	if rc != 0 && strings.Contains(COORD, "/") {
+		if _, crc := (Cmd{Name: "hc-lane", Args: []string{"coord", "--check", COORD}, Err: errMerge}).Run(); crc == 0 {
+			return COORD, true
+		}
+	}
+	if rc != 0 {
+		say("알림: 지휘 없음 — 감시(hc-lane watch)를 띄우지 않음, %s 사건은 events에 남아 지휘가 wait/watch를 걸면 받는다 (%s)", lane, lastLine(wco))
+		return "", true
+	}
+	return wco, true
 }

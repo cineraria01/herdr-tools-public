@@ -289,7 +289,8 @@ func argOf(args []string, flag string) string {
 // ctlBrief <인자> <레인|""(add)> <사본 레인> <프로젝트>: 이 기계에서 지시문을 읽어 경로를 바꿔 쓰고(carryPrep — 경고는 이 기계에서 본 그대로)
 // 실을 자료와 함께 tar 한 묶음(brief.md·.qa/…)으로. --brief 값은 묶음 안 brief.md로 바꾼 인자. --brief가 없으면 nil(그냥 넘김).
 // --then이면 사본 폴더는 선행 레인 것
-// shortcut: --then은 제어 기계의 선행 사본 이름을 모른다 — 같은 이름의 저장소 밖 사본이면 먼저 둔 것이 실린다; 잦으면 이름 목록을 물어 taken으로
+// shortcut: --then은 제어 기계의 선행 사본 이름을 모른다 — 같은 이름의 저장소 밖 사본이면 나중에 넘긴 것이 앞 것을 덮는다(carryInKeep의
+// rename); 잦으면 이름 목록을 물어 taken으로
 func ctlBrief(args []string, edit, lane, prj string) ([]byte, []string) {
 	brief := argOf(args, "--brief")
 	if brief == "" {

@@ -78,6 +78,11 @@ func TestOpsGateOwnKnob(t *testing.T) {
 	if _, se, rc := k.run(t, "knob", "unset", "ops_agent_max_hour"); rc != 1 || !strings.Contains(se, "자기 손잡이") {
 		t.Fatalf("터미널: %d %q", rc, se)
 	}
+	// 클라이언트가 넘긴 사람 터미널(<기계>/t9)은 이 기계 터미널이 아니다 — 끝 마디 ID가 같아도 에이전트로 보지 않는다(재감사 L23)
+	k.env = append(k.env, "HC_TERMINAL_ID=pro-a/t9")
+	if _, se, rc := k.run(t, "knob", "set", "ops_agent", "조치", "--why", "사람"); rc != 0 {
+		t.Fatalf("넘겨받은 사람 터미널: %d %q", rc, se)
+	}
 	k.env = append(k.env, "HC_TERMINAL_ID=")
 	if _, se, rc := k.run(t, "knob", "set", "ops_agent", "조치", "--why", "사람"); rc != 0 {
 		t.Fatalf("사람: %d %q", rc, se)

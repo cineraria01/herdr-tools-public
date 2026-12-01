@@ -140,7 +140,7 @@ func TestControlHandoffBackBeforeConf(t *testing.T) {
 func TestControlAddrKeepsUnsure(t *testing.T) {
 	ctlAt(t, t.TempDir(), "aa")
 	ctlWrite(t, DATA+"/try.tsv", "lane1\trid1\tcc\t-\t-\t?\t-\tcc/t9\t2\nlane2\trid2\taa\t-\t-\tt5\tt5@1\n")
-	b, n, ok, err := ctlFixed(DATA+"/try.tsv", "aa", "bb")
+	b, n, ok, err := ctlFixed(DATA+"/try.tsv", ctlMap{from: "aa", to: "bb"})
 	if err != nil || !ok {
 		t.Fatalf("try.tsv는 표에 있어야: %v %v", ok, err)
 	}

@@ -184,12 +184,19 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 // workOf: 살아 있는 터미널 하나가 지금 움직이는 「하는 일」인가 — 끝나지 않은 대기열 레인(lanes — 단계는 레인 표와 같은 글)·병합 검증(병합기
 // 기록이 기다리는 주소 merges — 단계는 그 역할)·그 밖은 상태가 working·blocked인 에이전트만(감사 audit-…·루프·지휘·손 레인 — 끝남·쉼은 뺀다).
 // 이름 없는 에이전트는 「<작업 폴더 이름> (<주소>)」(지휘 세션 등, ht-board-fix). 상태 없는 셸·env 터미널(HUD·프록시·지킴이가 띄운 도구)은 일이 아니다
+// 이름은 일로 남은 것에만 짓는다 — 다른 기계 지휘의 이름은 그 기계에 묻는 길이라(coordRemote) 일 아닌 셸·HUD마다 묻지 않게(감사 atpc7w1 중간 2)
 func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, bool) {
-	w := opsstate.Work{Name: t.Name}
-	named := t.Name != ""
-	if !named {
+	w, ok := workKind(t, lanes, merges)
+	if ok && t.Name == "" {
 		w.Name = cmp.Or(coordRepoNames(t.Address), filepath.Base(t.Cwd)) + " (" + t.Address + ")"
 	}
+	return w, ok
+}
+
+// workKind: workOf의 판정(이름 짓기 전)
+func workKind(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, bool) {
+	w := opsstate.Work{Name: t.Name}
+	named := t.Name != ""
 	st, isLane := lanes[t.Name]
 	mg, isMerge := merges[t.Address]
 	switch {
@@ -209,27 +216,73 @@ func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, 
 
 // coordRepoNames <주소>: 이 기계 hc-lane 지휘 기록이 그 지휘가 다룬다고 적은 저장소 이름들(「,」 — coordrepo.<주소>에서 coord.<주소>의
 // 지금 pid 줄만, cmd/hc-lane/coord.go coordRepos와 같은 규칙). 기록이 없으면 빈 값 — hc ls의 cwd는 띄운 글자 그대로라 지운 레인 작업
-// 트리 이름으로 지휘를 불렀다(ht-smalls-1130). 다른 기계 터미널(주소에 /)은 그 기계 기록이라 안 봄
+// 트리 이름으로 지휘를 불렀다(ht-smalls-1130). 다른 기계 터미널(<기계>/<ID>)은 그 기계의 기록(coordRemote — 제어 기계를 넘기면 지휘가
+// 다른 기계에 있다, 재감사 운영 2-아)
 func coordRepoNames(addr string) string {
-	if strings.Contains(addr, "/") {
-		return ""
+	var cl, rl []string
+	if m, id, ok := strings.Cut(addr, "/"); ok {
+		cl, rl = coordRemote(m, id)
+	} else {
+		cl, rl = readLines(hcLaneDir()+"/coord."+ckeyOf(addr)), readLines(hcLaneDir()+"/coordrepo."+ckeyOf(addr))
 	}
-	dir := hcLaneDir()
 	var c []string
-	if ls := readLines(dir + "/coord." + ckeyOf(addr)); len(ls) > 0 {
-		c = strings.Fields(ls[0])
+	if len(cl) > 0 {
+		c = strings.Fields(cl[0])
 	}
 	if len(c) < 2 {
 		return ""
 	}
 	var o []string
-	for _, l := range readLines(dir + "/coordrepo." + ckeyOf(addr)) {
+	for _, l := range rl {
 		if p, r, ok := strings.Cut(l, "\t"); ok && p == c[1] && r != "" && !has(o, path.Base(r)) {
 			o = append(o, path.Base(r))
 		}
 	}
 	sort.Strings(o)
 	return strings.Join(o, ",")
+}
+
+// coordRemoteSh: 그 기계 hc-lane 지휘 기록 전부(coord.*·coordrepo.*) — 파일마다 「== <이름>」 머리 줄 뒤 내용, 끝에 「== end」
+const coordRemoteSh = `d=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane
+for f in "$d"/coord.* "$d"/coordrepo.*; do [ -f "$f" ] && printf '== %s\n' "${f##*/}" && awk 1 "$f"; done; echo '== end'`
+
+var coordRemoteMemo struct {
+	sync.Mutex
+	m map[string]coordRemoteEnt // 기계 → 그 기계 지휘 기록(파일 이름 → 줄들, 못 읽었으면 nil)
+}
+
+type coordRemoteEnt struct {
+	at    time.Time
+	files map[string][]string
+}
+
+// coordRemote <기계> <ID>: 다른 기계 지휘의 지휘 기록 줄들 — 그 기계 기록 전부를 hc exec 한 번(10초)에 읽어 1분 기억한다(기계마다 한 번, 못
+// 읽음도 기억 — 감사 atpc7w1 중간 2). 못 읽으면 빈 값(이름은 띄운 폴더로)
+func coordRemote(m, id string) (cl, rl []string) {
+	mm := &coordRemoteMemo
+	mm.Lock()
+	defer mm.Unlock()
+	e, ok := mm.m[m]
+	if !ok || time.Since(e.at) >= time.Minute {
+		e = coordRemoteEnt{at: time.Now()}
+		out, rc := (Cmd{Name: "hc", Args: []string{"exec", "--timeout", "10", "--on", m, "--", "sh", "-c", coordRemoteSh}, Max: 15 * time.Second}).Run()
+		if ls := lines(out); rc == 0 && len(ls) > 0 && ls[len(ls)-1] == "== end" {
+			e.files = map[string][]string{}
+			cur := ""
+			for _, l := range ls[:len(ls)-1] {
+				if n, ok := strings.CutPrefix(l, "== "); ok {
+					cur = n
+				} else if cur != "" {
+					e.files[cur] = append(e.files[cur], l)
+				}
+			}
+		}
+		if mm.m == nil {
+			mm.m = map[string]coordRemoteEnt{}
+		}
+		mm.m[m] = e
+	}
+	return e.files["coord."+ckeyOf(id)], e.files["coordrepo."+ckeyOf(id)]
 }
 
 // statusSince: hc get status_ms(마지막 상태 바뀜, 밀리초) — 없음·null·0·꼴 틀림은 모름(nil)

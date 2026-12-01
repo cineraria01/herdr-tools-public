@@ -6,9 +6,7 @@ package main
 // 옛 배포 기록의 「맥」은 이 기계로 읽는다(기록은 고쳐 쓰지 않는다)
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -30,40 +28,14 @@ func localName(conf string, machines []string, ts func() string) (string, error)
 	if err != nil || v == "" {
 		return oldLocal, err
 	}
-	if !slices.Contains(machines, v) {
-		return v, nil
-	}
-	if n := toolcfg.Self(v, machines, nil, ts); n != "" {
+	if n := toolcfg.Here(v, machines, nil, ts); n != "" { // 이 기계 이름의 한 곳(hc-lane lane_nice@도 같은 길)
 		return n, nil
 	}
 	return "", fmt.Errorf("local 줄 %s는 hc machine ls의 다른 기계(제어 기계)인데 이 기계 이름을 모른다 (%s/hc-fill.tsv — HC_LANE_MACHINE·Tailscale 이름이 없거나 다른 기계 이름과 같다)", v, conf)
 }
 
 // confLocal: conf/hc-fill.tsv의 첫 local 줄 값. 파일·줄·값이 없으면 "". 못 읽음·값이 한 낱말이 아님·기록 칸을 깨는 글자(= :)는 오류
-func confLocal(conf string) (string, error) {
-	p := conf + "/hc-fill.tsv"
-	b, err := os.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("이 기계 이름을 읽지 못했다 (%s): %w", p, err)
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		f := strings.Fields(l)
-		if len(f) == 0 || f[0] != "local" {
-			continue
-		}
-		if len(f) == 1 {
-			return "", nil
-		}
-		if len(f) > 2 || strings.ContainsAny(f[1], "=:") {
-			return "", fmt.Errorf("이 기계 이름이 틀렸다 (%s의 local 줄 — 한 낱말, = : 없이): %s", p, strings.Join(f[1:], " "))
-		}
-		return f[1], nil
-	}
-	return "", nil
-}
+func confLocal(conf string) (string, error) { return toolcfg.LocalLine(conf) }
 
 // ctlOf: 제어 기계(대기열이 도는 기계, docs/ops/control-host.md)가 이 기계가 아니면 그 이름 — 설정 local이 hc machine ls의 원격 기계일 때.
 // 아니면 ""(이 기계가 제어 기계 — 기본 설치). 운영 일지를 그 기계로 보낸다(opsjournal.go)

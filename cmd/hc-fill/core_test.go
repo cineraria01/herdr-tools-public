@@ -117,18 +117,26 @@ func TestAtomicAndSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 넘겨받은 묶음 폴더(_in이 강제 종료로 남긴 inbound/in.*) — 1시간 넘은 것만(재감사 L33)
+	inOld, inNew := DATA+"/inbound/in.old", DATA+"/inbound/in.new"
+	for _, p := range []string{inOld + "/brief.md", inNew + "/brief.md"} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil || os.WriteFile(p, nil, 0o644) != nil {
+			t.Fatal(err)
+		}
+	}
 	past := time.Now().Add(-time.Hour)
 	for _, p := range old {
 		os.Chtimes(p, past, past)
 	}
+	os.Chtimes(inOld, past.Add(-time.Minute), past.Add(-time.Minute))
 	sweepTmp()
-	for _, p := range old {
+	for _, p := range append(old, inOld) {
 		if exists(p) {
 			t.Errorf("남음: %s", filepath.Base(p))
 		}
 	}
-	if !exists(fresh) || !exists(Q) {
-		t.Error("새 임시 파일·대기열을 지웠다")
+	if !exists(fresh) || !exists(Q) || !exists(inNew+"/brief.md") {
+		t.Error("새 임시 파일·대기열·도는 묶음 폴더를 지웠다")
 	}
 }
 

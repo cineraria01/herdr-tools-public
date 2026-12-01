@@ -17,124 +17,16 @@ import (
 	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/lockx"
+	"herdr-tools/internal/toolcfg"
 	"herdr-tools/internal/verified"
 )
 
-// 칸 바꾸는 꼴: 같음 · 쉼표 목록 항목 · 주소(<기계>/… · pending:<기계>) · 남긴것(<기계>=<주소>,…) · 되돌릴곳(<기계>:<경로>#…) ·
-// 주소이되 다시 맞춤 장부의 보냄·다시 냄 줄만(그 밖 줄의 그 칸은 레인 이름·결과 글)
-const (
-	rnEq = iota
-	rnList
-	rnAddr
-	rnStuck
-	rnReply
-	rnRelandAddr
-)
-
-type rnFix struct{ col, how int }
-
-// rnFile: DATA 아래 상태 파일(* 꼴이면 그 폴더의 맞는 파일 전부). min칸 미만 줄은 옛 꼴이라 칸 뜻이 달라 안 본다
-type rnFile struct {
-	name string
-	min  int
-	fix  []rnFix
-}
-
-var rnFiles = []rnFile{
-	{"queue.tsv", 0, []rnFix{{qOnly, rnList}, {qMach, rnEq}, {qAddr, rnAddr}, {qStuck, rnStuck}, {qReply, rnReply}, {qOwner, rnAddr}}},
-	{"inbox.tsv", 0, []rnFix{{ldReply, rnReply}}},
-	{"audit.tsv", atNF, []rnFix{{atMach, rnEq}, {atAddr, rnAddr}}},
-	{"try.tsv", 0, []rnFix{{trMach, rnEq}, {trAddr, rnAddr}, {trGot, rnAddr}}},
-	{"reject.tsv", 0, []rnFix{{rjMach, rnEq}}},
-	{"own.tsv", 0, []rnFix{{owMach, rnEq}, {owAddr, rnAddr}}},
-	{"overlap.tsv", 0, []rnFix{{wtOnly, rnList}}},
-	{"merger.tsv", 0, []rnFix{{mgMach, rnEq}}},
-	{"merger-alive.tsv", 0, []rnFix{{maMach, rnEq}, {maAddr, rnAddr}}},
-	{"load.tsv", 0, []rnFix{{loMach, rnEq}}},
-	{"reach.tsv", 0, []rnFix{{rcMach, rnEq}}},
-	{"idle.tsv", 0, []rnFix{{idMach, rnEq}}},
-	{"held.tsv", 0, []rnFix{{hdAddr, rnAddr}}},
-	{"seen.tsv", 0, []rnFix{{snMach, rnEq}, {snAddr, rnAddr}}},
-	{"nudge.tsv", 0, []rnFix{{nuAddr, rnAddr}}},
-	{"onland.tsv", 0, []rnFix{{olOwner, rnAddr}}},
-	{"onland/*.pending", 0, []rnFix{{opOwner, rnAddr}}},
-	{"reland.tsv", 0, []rnFix{{rlOwner, rnAddr}, {rlArg, rnRelandAddr}}},
-}
+// 상태 파일의 기계·주소 칸 표(rnFiles)와 칸 값 바꾸기(rnVal·rnRowBy)는 renametable.go — 넘기기(control.go)와 함께 쓴다
 
 // rnConfCols: 설정 줄 종류 → 기계 이름 칸(0부터, 첫 칸이 종류). coord는 주소, merger_verifiers는 쉼표 목록
 var rnConfCols = map[string]rnFix{
 	"local": {1, rnEq}, "machine": {1, rnEq}, "machine-has": {1, rnEq}, "inbox": {1, rnEq},
 	"repo": {2, rnEq}, "merger": {2, rnEq}, "merger_verifiers": {2, rnList}, "coord": {1, rnAddr},
-}
-
-// rnVal: 칸 값 하나를 옛 → 새(정확히 같은 기계 이름일 때만 — 앞부분만 같은 이름은 그대로)
-func rnVal(v string, how int, o, n string) string {
-	switch how {
-	case rnEq:
-		if v == o {
-			return n
-		}
-	case rnList:
-		xs := strings.Split(v, ",")
-		for i, x := range xs {
-			if x == o {
-				xs[i] = n
-			}
-		}
-		return strings.Join(xs, ",")
-	case rnAddr, rnRelandAddr:
-		if r, ok := strings.CutPrefix(v, "pending:"); ok {
-			if r == o {
-				return "pending:" + n
-			}
-			return "pending:" + rnVal(r, rnAddr, o, n)
-		}
-		if r, ok := strings.CutPrefix(v, o+"/"); ok {
-			return n + "/" + r
-		}
-	case rnStuck:
-		xs := strings.Split(v, ",")
-		for i, x := range xs {
-			if m, a, ok := strings.Cut(x, "="); ok {
-				xs[i] = rnVal(m, rnEq, o, n) + "=" + rnVal(a, rnAddr, o, n)
-			}
-		}
-		return strings.Join(xs, ",")
-	case rnReply:
-		if r, ok := strings.CutPrefix(v, o+":"); ok {
-			return n + ":" + r
-		}
-	}
-	return v
-}
-
-// rnRow: 탭 줄 하나(바뀌었으면 참). 고칠 칸 말고는 바이트 그대로
-func rnRow(l string, f rnFile, o, n string) (string, bool) {
-	return rnRowBy(l, f, func(v string, how int) string { return rnVal(v, how, o, n) })
-}
-
-// rnRowBy: rnRow의 칸 고르기를 값 바꾸기 fn으로(제어 기계 넘기기 ctlAddrVal도 같은 칸을 고친다)
-func rnRowBy(l string, f rnFile, fn func(v string, how int) string) (string, bool) {
-	if l == "" || strings.HasPrefix(l, "#") {
-		return l, false
-	}
-	c := strings.Split(l, "\t")
-	if len(c) < f.min {
-		return l, false
-	}
-	ch := false
-	for _, x := range f.fix {
-		if x.col > len(c) {
-			continue
-		}
-		if x.how == rnRelandAddr && (rlWhat > len(c) || (c[rlWhat-1] != "보냄" && c[rlWhat-1] != "다시 냄")) {
-			continue
-		}
-		if v := fn(c[x.col-1], x.how); v != c[x.col-1] {
-			c[x.col-1], ch = v, true
-		}
-	}
-	return strings.Join(c, "\t"), ch
 }
 
 // rnConfLine: 설정 줄 하나 — 칸은 공백·탭으로 나누므로 그 칸의 바이트 자리만 바꾼다(주석·다른 칸·사이 공백 그대로)
@@ -169,7 +61,7 @@ func rnConfLine(l, o, n string) (string, bool) {
 	return l[:s.a] + v + l[s.b:], true
 }
 
-// rnKnobLine: 손잡이 저장 파일 줄 — 기계 묶음 손잡이(seats@<기계>·pause@<기계>)의 이름 칸만
+// rnKnobLine: 손잡이 저장 파일·설정 파일 줄 — 기계 묶음 손잡이(seats@<기계>·pause@<기계>)의 이름 칸, 값이 기계 이름인 손잡이(Unit 기계)의 값 칸
 func rnKnobLine(l, o, n string) (string, bool) {
 	if l == "" || strings.HasPrefix(l, "#") {
 		return l, false
@@ -180,10 +72,22 @@ func rnKnobLine(l, o, n string) (string, bool) {
 	}
 	k, rest := l[:i], l[i:]
 	d, ok := knob.Find(k)
-	if !ok || d.Per != "기계" || d.Of() != o {
+	if !ok {
 		return l, false
 	}
-	return strings.TrimSuffix(k, o) + n + rest, true
+	nk := k
+	if d.Per == "기계" && d.Of() == o {
+		nk = strings.TrimSuffix(k, o) + n
+	}
+	if d.Unit == "기계" { // 값이 기계 이름(목록)인 손잡이 — host_only·nas_retention_host·merger_land_on·web_deny(재감사 L33)
+		v := strings.TrimLeft(rest, " \t")
+		j := strings.IndexAny(v, " \t")
+		if j < 0 {
+			j = len(v)
+		}
+		rest = rest[:len(rest)-len(v)] + rnVal(v[:j], rnList, o, n) + v[j:]
+	}
+	return nk + rest, nk+rest != l
 }
 
 // rnEdit: 파일 하나의 바꿈(원본 사본을 들고 있어 되돌린다)
@@ -191,13 +95,22 @@ type rnEdit struct {
 	Path   string `json:"path"`
 	Lines  int    `json:"lines"`
 	Sample string `json:"sample"`
-	before string
-	after  string
-	mode   os.FileMode
-	fresh  bool // 없던 파일 — 되돌리기는 지운다
+	// Copy: herdr-sync가 깐 설정 사본(toolcfg.SyncCopy — 제어 기계를 넘긴 뒤 클라이언트가 넘긴 이름 바꾸기, 재감사 3-다)이라 쓰지 않는다.
+	// Changes는 설정 원본에서 같게 바꿀 줄들(「옛 줄 → 새 줄」)
+	Copy    bool     `json:"copy,omitempty"`
+	Changes []string `json:"changes,omitempty"`
+	before  string
+	after   string
+	mode    os.FileMode
+	fresh   bool // 없던 파일 — 되돌리기는 지운다
 }
 
 func rnEditOf(path string, fn func(string) (string, bool)) (*rnEdit, error) {
+	return rnEditText(path, func(s string) (string, int, string) { return rnLines(s, fn) })
+}
+
+// rnEditText: 파일 내용 통째로 fx(바뀐 내용·바뀐 곳 수·보기) — 줄 파일은 rnEditOf, 상태 파일은 표(rnFile.apply)
+func rnEditText(path string, fx func(string) (string, int, string)) (*rnEdit, error) {
 	st, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -209,22 +122,18 @@ func rnEditOf(path string, fn func(string) (string, bool)) (*rnEdit, error) {
 	if err != nil {
 		return nil, fmt.Errorf("읽기 %s: %w", path, err)
 	}
-	ls := strings.Split(string(b), "\n")
 	e := &rnEdit{Path: path, before: string(b), mode: st.Mode().Perm()}
-	for i, l := range ls {
-		if v, ch := fn(l); ch {
-			if e.Lines == 0 {
-				e.Sample = flat1(l) + " → " + flat1(v)
-			}
-			ls[i] = v
-			e.Lines++
-		}
-	}
-	if e.Lines == 0 {
+	if e.after, e.Lines, e.Sample = fx(e.before); e.Lines == 0 {
 		return nil, nil
 	}
-	e.after = strings.Join(ls, "\n")
 	return e, nil
+}
+
+// rnStateEdit: 상태 파일 하나를 옛 → 새 이름으로(표 rnFiles의 그 파일 꼴)
+func rnStateEdit(p string, f rnFile, o, n string) (*rnEdit, error) {
+	return rnEditText(p, func(s string) (string, int, string) {
+		return f.apply(s, func(v string, how int) string { return rnVal(v, how, o, n) })
+	})
 }
 
 // rnPlan: 바꿀 파일들(설정 · 상태 파일 · 손잡이). 못 읽은 파일이 있으면 오류 — 모르는 채 반만 바꾸지 않는다
@@ -249,8 +158,12 @@ func rnPlan(o, n string) ([]*rnEdit, error) {
 			}
 		}
 		for _, p := range ps {
-			if err := add(p, func(l string) (string, bool) { return rnRow(l, f, o, n) }); err != nil {
+			e, err := rnStateEdit(p, f, o, n)
+			if err != nil {
 				return nil, err
+			}
+			if e != nil {
+				es = append(es, e)
 			}
 		}
 	}
@@ -319,7 +232,7 @@ func rnStale(n string) int {
 	for _, f := range rnFiles {
 		ps, _ := filepath.Glob(DATA + "/" + f.name)
 		for _, p := range ps {
-			if e, err := rnEditOf(p, func(l string) (string, bool) { return rnRow(l, f, n, "\x00") }); err == nil && e != nil {
+			if e, err := rnStateEdit(p, f, n, "\x00"); err == nil && e != nil {
 				k += e.Lines
 			}
 		}
@@ -330,9 +243,28 @@ func rnStale(n string) int {
 // rnWriteHook: 시험 자리(평소 nil) — 그 경로 쓰기를 실패시킨다
 var rnWriteHook func(path string) error
 
-// rnApply: 차례로 쓴다. 하나라도 실패하면 앞서 쓴 것을 원본으로 되돌리고 오류
+// rnCopies: 설정 사본인 바꿈에 표시와 바꿀 줄들(설정 파일은 줄 수가 그대로다 — 같은 자리 줄끼리 견준다)
+func rnCopies(es []*rnEdit) {
+	for _, e := range es {
+		if !toolcfg.SyncCopy(e.Path) {
+			continue
+		}
+		e.Copy = true
+		b, a := strings.Split(e.before, "\n"), strings.Split(e.after, "\n")
+		for i := range min(len(b), len(a)) {
+			if b[i] != a[i] {
+				e.Changes = append(e.Changes, flat1(b[i])+" → "+flat1(a[i]))
+			}
+		}
+	}
+}
+
+// rnApply: 차례로 쓴다(설정 사본은 건너뜀 — rnCopies). 하나라도 실패하면 앞서 쓴 것을 원본으로 되돌리고 오류
 func rnApply(es []*rnEdit) error {
 	for i, e := range es {
+		if e.Copy {
+			continue
+		}
 		err := error(nil)
 		if rnWriteHook != nil {
 			err = rnWriteHook(e.Path)
@@ -351,6 +283,9 @@ func rnApply(es []*rnEdit) error {
 func rnUndo(es []*rnEdit) error {
 	var errs []error
 	for _, e := range es {
+		if e.Copy {
+			continue
+		}
 		if e.fresh {
 			if err := os.Remove(e.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, fmt.Errorf("되돌리지 못함(지울 새 파일) %s: %w", e.Path, err))
@@ -432,7 +367,10 @@ func rnNext(x *rnOut) {
 		x.Next = append(x.Next, "hc-fill merger restart "+r.Proj+" — 옛 이름 병합기(HC_LANE_MACHINE="+x.Old+")는 표식이 옮겨져 스스로 멈춘다")
 	}
 	for _, e := range x.Files {
-		if e.Path == CONF {
+		switch {
+		case e.Copy:
+			x.Next = append(x.Next, fmt.Sprintf("%s는 herdr-sync가 깐 사본이라 쓰지 않았다 — 개인 설정 저장소(설정 원본 기계)의 같은 파일에서 위 %d줄을 같게 바꿔 커밋·배포한다(그때까지 설정은 옛 이름 %s, 상태 파일은 새 이름)", e.Path, len(e.Changes), x.Old))
+		case e.Path == CONF:
 			x.Next = append(x.Next, fmt.Sprintf("설정 파일을 고쳤다: %s %d줄 — 커밋은 직접", CONF, e.Lines))
 		}
 	}
@@ -459,7 +397,14 @@ func rnPrint(x *rnOut, js bool) {
 	}
 	say("기계 이름 %s → %s %s", x.Old, x.New, head)
 	for _, e := range x.Files {
-		say("  %s  %d줄  예: %s", e.Path, e.Lines, e.Sample)
+		if !e.Copy {
+			say("  %s  %d줄  예: %s", e.Path, e.Lines, e.Sample)
+			continue
+		}
+		say("  %s  사본이라 쓰지 않음 — 설정 원본에서 바꿀 줄:", e.Path)
+		for _, c := range e.Changes {
+			say("    %s", c)
+		}
 	}
 	for _, r := range x.Refs {
 		say("  병합기 %s  %s%s → %s%s (%s)", r.Proj, rnMergerRef, x.Old, rnMergerRef, x.New, r.SHA[:min(8, len(r.SHA))])
@@ -519,6 +464,7 @@ func machineRename(args []string) {
 		if err != nil {
 			die("%v — 아무것도 안 바꿈", err)
 		}
+		rnCopies(es)
 		x.Live, x.Unk = liveOn(func(a string) string { return rnVal(a, rnAddr, o, n) }, o)
 		x.Files, x.Refs, x.Stale = es, refs, rnStale(n)
 		rnNext(x)

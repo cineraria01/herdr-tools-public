@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/knob"
+	"herdr-tools/internal/toolcfg"
 )
 
 func init() { register("knob", knobCmd) }
@@ -316,8 +317,8 @@ func knobSetAs(args []string, now time.Time, by string) error {
 		u = stamp(e.Until) + "까지(지나면 설정 값으로)"
 	}
 	jold := dash(old) // 일지의 전 값 — 둔 값이 없으면 -(화면의 되돌리기가 읽는다)
-	if old == "" {    // 묶음 손잡이(seats@<기계> 등)는 표 기본이 없다 — 설정 줄 값
-		old, src = "설정 값", knob.FromConf
+	if old == "" {    // 묶음 손잡이(seats@<기계> 등)는 표 기본이 없다 — 아래 값(knobBelow)
+		old, src = knobBelow(d, knobEntries(), now)
 	}
 	say("손잡이 %s = %s (전: %s, %s) — 다음 바퀴부터, %s", name, val, old, src, u)
 	undo := "hc-fill knob unset " + name
@@ -375,8 +376,8 @@ func knobUnsetAs(args []string, now time.Time, by string) error {
 		}
 	}
 	v, src, _ := knob.Resolve(d, rest, knobFile(), confRaw(d.Name), now)
-	if v == "" { // 묶음 손잡이(seats@<기계> 등) — 설정 줄 값으로
-		v, src = "설정 값", knob.FromConf
+	if v == "" { // 묶음 손잡이(seats@<기계> 등) — 아래 값으로
+		v, src = knobBelow(d, rest, now)
 	}
 	if !had {
 		say("손잡이 %s: 둔 값이 없다 — 지금 %s(%s)", d.Name, v, src)
@@ -412,6 +413,11 @@ func knobSave(args []string, now time.Time) error {
 		why = e.Why
 	}
 	cp := knob.ConfPath()
+	if toolcfg.SyncCopy(cp) { // 클라이언트가 넘긴 save가 제어 기계의 배포 사본에 쓰던 것(재감사 3-다) — 쓰지 않고 원본에 넣을 줄을 찍는다
+		say("설정 파일 %s는 herdr-sync가 깐 사본이라 쓰지 않았다(다음 배포에 덮인다) — 실행 중 손잡이는 그대로다", cp)
+		next("개인 설정 저장소(설정 원본 기계)의 %s에 이 줄을 넣고 커밋·배포한 뒤 hc-fill knob unset %s: %s\t%s\t# %s", knob.ConfName, name, name, e.Value, why)
+		return fmt.Errorf("설정 파일 사본에는 쓰지 않는다: %s", cp)
+	}
 	if dryK {
 		preview("손잡이 %s = %s 를 설정 파일 %s 에 정해 두고 손잡이는 지움", name, e.Value, cp)
 		return nil
@@ -430,6 +436,17 @@ func knobSave(args []string, now time.Time) error {
 	next("개인 설정 저장소에서 커밋한다: git -C %s add %s && git -C %s commit -m \"손잡이 %s 정해 둠\"", toolDir(cp), knob.ConfName, toolDir(cp), name)
 	jot("knob save", name, why, "됨", knobSetLine(e)+" (설정 파일 줄은 직접 지움)", fmt.Sprintf("손잡이 %s → 설정 파일 %s", e.Value, cp))
 	return nil
+}
+
+// knobBelow: 묶음 손잡이(이름@대상)에 둔 값이 없을 때 먹는 값의 글과 출처 — 같은 이름의 공통 손잡이가 있으면(lane_nice@ → lane_nice,
+// sweep_leak_procs@ → sweep_leak_procs) 그 값, 없으면 읽는 도구의 아래 값(seats@는 설정 machine 줄 상한, tier@는 등급 5 — 재감사 3-라:
+// 늘 「설정 값(설정)」으로 적었다)
+func knobBelow(d knob.Def, es map[string]knob.Entry, now time.Time) (string, knob.Source) {
+	if b, ok := knob.Find(d.Base()); ok && b.Per == "" {
+		v, src, _ := knob.Resolve(b, es, knobFile(), confRaw(b.Name), now)
+		return "공통 " + b.Name + " " + v, src
+	}
+	return "읽는 도구의 아래 값(seats@ 설정 machine 줄·tier@ 등급 " + strconv.Itoa(tierDef) + ")", knob.FromDefault
 }
 
 func toolDir(p string) string { return p[:strings.LastIndex(p, "/")] }

@@ -91,6 +91,44 @@ func TestTailscaleSelf(t *testing.T) {
 			t.Errorf("TailscaleName(%q) = %q, 바람 %q", in, g, want)
 		}
 	}
+	tailscaleCLI(t)
+}
+
+// 이 기계 이름 Here: local이 원격이 아니면 local(Tailscale을 안 묻는다), 원격이면·목록 모르면 Self(HC_LANE_MACHINE → Tailscale)
+func TestHere(t *testing.T) {
+	t.Setenv("HC_LANE_MACHINE", "")
+	ts := func() string { return "me" }
+	no := func() string { t.Error("local이 이 기계인데 Tailscale을 물었다"); return "" }
+	rem := []string{"ctl1", "w1"}
+	for _, c := range []struct {
+		local string
+		rerr  error
+		ts    func() string
+		want  string
+	}{
+		{"here", nil, no, "here"},                      // 기본 설치·이 기계가 제어 기계
+		{"ctl1", nil, ts, "me"},                        // 제어 기계가 따로 — 재감사 3-가
+		{"here", errors.New("x"), ts, "me"},            // 목록 모름 — local을 믿지 않는다
+		{"ctl1", nil, func() string { return "" }, ""}, // 모름
+	} {
+		if g := Here(c.local, rem, c.rerr, c.ts); g != c.want {
+			t.Errorf("Here(%q, err=%v) = %q, 바람 %q", c.local, c.rerr, g, c.want)
+		}
+	}
+	d := t.TempDir()
+	for body, want := range map[string]string{"": "", "# x\nlocal\tctl1\n": "ctl1", "local\n": "", "local a b\n": "!", "local a:b\n": "!"} {
+		if err := os.WriteFile(d+"/hc-fill.tsv", []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g, err := LocalLine(d)
+		if want == "!" && err == nil || want != "!" && (err != nil || g != want) {
+			t.Errorf("LocalLine(%q) = %q %v", body, g, err)
+		}
+	}
+}
+
+// tailscaleCLI: TestTailscaleSelf의 가짜 CLI 끝까지 부분
+func tailscaleCLI(t *testing.T) {
 	d := t.TempDir()
 	cli := filepath.Join(d, "tailscale")
 	write := func(body string) {

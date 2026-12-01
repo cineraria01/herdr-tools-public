@@ -24,6 +24,13 @@ func main() {
 	proc.CloseInherited()
 	proc.Who = "hc-fill"
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		// --version handoff: 넘겨받기 약속 글(controlready.go ctlProto — 보내는 기계의 받는 기계 판 점검). --version은 어느 판에서나 여기서
+		// 답해 제어 기계로 넘기지 않는다(재감사 감사 atpc7w1 중간 1: control 하위 명령은 클라이언트 모드 판이 넘겨 새 판 답을 돌려줬다).
+		// 옛 판은 둘째 인자를 버리고 판 줄을 찍어 약속 글과 다르다
+		if len(os.Args) == 3 && os.Args[2] == "handoff" {
+			fmt.Println(ctlProto)
+			return
+		}
 		fmt.Println(version.String("hc-fill")) // 릴리스 바이너리는 커밋 12자(gofix-fill F19)
 		return
 	}

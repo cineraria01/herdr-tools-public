@@ -20,30 +20,8 @@ import (
 	"herdr-tools/internal/lockx"
 )
 
-// 입력(-i)은 진짜 hc(0.1.22 실측)처럼 8MB까지만 받고 넘으면 그 오류 글·종료 6. FAKE_XLOG가 있으면 exec마다 「in=<0|1> <받은 바이트>」 한 줄
-const ctlFakeHC = `#!/bin/sh
-case "$1" in
-machine) [ -n "${FAKE_MLS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_MLS"; exit 0;;
-ls) [ -n "${FAKE_LS_FAIL-}" ] && exit 1; printf '%s\n' "$FAKE_LS"; exit 0;;
-exec) [ -n "${FAKE_EXEC_FAIL-}" ] && exit 1;;
-*) exit 2;;
-esac
-in=0; n=0
-while [ "$1" != -- ]; do [ "$1" = -i ] && in=1; shift; done; shift
-if [ $in = 1 ]; then
-  f=$(mktemp) || exit 1; cat >"$f"; n=$(wc -c <"$f" | tr -d ' ')
-  if [ "$n" -gt 8388608 ]; then rm -f "$f"; echo '{"error":{"kind":"invalid_params","message":"at most 8 MB piped in"}}' >&2; exit 6; fi
-  exec <"$f"; rm -f "$f"
-fi
-[ -z "${FAKE_XLOG-}" ] || echo "in=$in $n" >>"$FAKE_XLOG"
-case "${FAKE_MODE-}" in
-corrupt) tr a b | HOME="$FAKE_HOME" "$@";;
-cut) head -c 64 | HOME="$FAKE_HOME" "$@" >/dev/null 2>&1; exit 255;;
-*) HOME="$FAKE_HOME" exec "$@";;
-esac
-`
-
-// ctlSetup: 이 기계(here) 집과 받는 기계(ctl1) 집. 이 기계에 대기열 상태·기록·손잡이·일지(회전본 하나)를 둔다
+// ctlSetup: 이 기계(here) 집과 받는 기계(ctl1) 집. 이 기계에 대기열 상태·기록·손잡이·일지(회전본 하나)를 두고, 두 기계 PATH에 넘겨받기를
+// 아는 hc-fill(가짜 — --version handoff만, ctlPeerBin)
 func ctlSetup(t *testing.T) (src, dst string) {
 	t.Helper()
 	src, dst = t.TempDir(), t.TempDir()
@@ -59,6 +37,7 @@ func ctlSetup(t *testing.T) (src, dst string) {
 	t.Setenv("FAKE_HOME", dst)
 	t.Setenv("FAKE_MLS", `{"machines":[{"name":"ctl1","state":"connected"},{"name":"w2","state":"connected"}]}`)
 	t.Setenv("FAKE_LS", `{"terminals":[]}`)
+	ctlPeerBin(t, bin, ctlProto)
 	ctlAt(t, src, "here")
 	for p, body := range map[string]string{
 		".local/share/hc-fill/queue.tsv":            "a\tb\tqueued\n",
@@ -504,7 +483,7 @@ func TestControlHandoffOwnerPrefix(t *testing.T) {
 	ctlWrite(t, DATA+"/queue.tsv", q)
 	ctlWrite(t, DATA+"/reland.tsv", rl)
 	ctlWrite(t, DATA+"/onland/x.pending", "") // 빈 파일도 그대로
-	if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "queue.tsv 2줄") || !strings.Contains(out, "reland.tsv 1줄") {
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); !strings.Contains(out, "queue.tsv 2곳") || !strings.Contains(out, "reland.tsv 1곳") {
 		t.Errorf("dry-run 줄 수:\n%s", out)
 	}
 	if got := ctlRead(t, DATA+"/queue.tsv"); got != q {

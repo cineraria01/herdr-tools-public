@@ -6,6 +6,9 @@ package toolcfg
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -63,6 +66,43 @@ func Self(local string, remotes []string, rerr error, ts func() string) string {
 		return ""
 	}
 	return ok(local)
+}
+
+// Here: 이 기계 이름의 한 곳(herdr-sync localName·hc-lane lane_nice@<이 기계>) — local(설정 hc-fill.tsv의 제어 기계)이 원격 목록에 없으면
+// (기본 설치·이 기계가 제어 기계) local, 목록에 있거나(제어 기계가 따로 — 재감사 3-가: 넘긴 뒤 지휘 맥이 제어 기계 이름으로 손잡이를 읽었다)
+// 목록을 못 읽었으면 Self. 모르면 ""
+func Here(local string, remotes []string, rerr error, ts func() string) string {
+	if local != "" && rerr == nil && !slices.Contains(remotes, local) {
+		return local
+	}
+	return Self(local, remotes, rerr, ts)
+}
+
+// LocalLine: 설정 폴더 dir의 hc-fill.tsv 첫 local 줄 값(제어 기계). 파일·줄·값이 없으면 "". 못 읽음·값이 한 낱말이 아님·기록 칸을 깨는
+// 글자(= :)는 오류
+func LocalLine(dir string) (string, error) {
+	p := dir + "/hc-fill.tsv"
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("이 기계 이름을 읽지 못했다 (%s): %w", p, err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || f[0] != "local" {
+			continue
+		}
+		if len(f) == 1 {
+			return "", nil
+		}
+		if len(f) > 2 || strings.ContainsAny(f[1], "=:") {
+			return "", fmt.Errorf("이 기계 이름이 틀렸다 (%s의 local 줄 — 한 낱말, = : 없이): %s", p, strings.Join(f[1:], " "))
+		}
+		return f[1], nil
+	}
+	return "", nil
 }
 
 // TailscaleCands: PATH에 없을 때 볼 Tailscale CLI 자리(앱 묶음·Homebrew·tailscaled 깔린 곳)

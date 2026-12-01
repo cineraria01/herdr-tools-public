@@ -21,9 +21,10 @@ func agentGate(cmd string, args []string) {
 	st, err := oaLoad()
 	if id == "" {
 		// 표식이 없으면 도는 실행의 터미널인지로 — 이 기계 주소(「tN」)일 때만. 다른 기계 주소(「기계/tN」)는 터미널 ID가 기계마다 따로라
-		// 이 기계의 같은 ID 사람 터미널을 에이전트로 잘못 본다(감사 atozu10 낮음) — 그때는 표식만 믿는다
+		// 이 기계의 같은 ID 사람 터미널을 에이전트로 잘못 본다(감사 atozu10 낮음) — 그때는 표식만 믿는다. 부른 터미널도 같다: 클라이언트가
+		// 넘긴 「<기계>/tN」은 다른 기계 터미널이라 끝 마디가 같아도 에이전트가 아니다(재감사 L23)
 		tid := os.Getenv("HC_TERMINAL_ID")
-		if err != nil || st.Run == nil || tid == "" || strings.Contains(st.Run.Addr, "/") || oaTerm(tid) != st.Run.Addr {
+		if err != nil || st.Run == nil || tid == "" || strings.Contains(st.Run.Addr, "/") || strings.Contains(tid, "/") || tid != st.Run.Addr {
 			return
 		}
 		id = st.Run.ID
@@ -57,9 +58,6 @@ func agentGate(cmd string, args []string) {
 	}
 	die("운영 에이전트가 꺼졌다(손잡이 ops_agent 끔) — 조치 명령을 받지 않는다")
 }
-
-// oaTerm: 터미널 주소의 마지막 조각(「기계/t5」와 「t5」를 같게)
-func oaTerm(a string) string { return a[strings.LastIndexByte(a, '/')+1:] }
 
 // oaDry: --dry-run을 실제로 받는 명령(takeDry가 인자 어디서든 떼어 미리 보기로 끝냄 · run은 바퀴 미리 보기). 다른 명령은 그 글자를
 // 값으로 읽어 본 동작을 하니(감사 atozu10 중간 — nudge <레인> --dry-run이 글을 보냄) 읽기로 보지 않는다

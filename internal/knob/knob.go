@@ -86,7 +86,7 @@ var Defs = []Def{
 	{Name: "web_deny", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web을 못 보게 막을 Tailscale 기계 이름(쉼표, - = 없음 — tailscale whois로 보고 403, whois를 못 하면 127.0.0.1 밖은 모두 403)"},
 	// 웹 화면에서 기계 조정(2026-12-01 ht-web-machine-ctl — 사용자 「http://127.0.0.1:8780/ 에서 바로 내가 자리 수나, 이런것 지정하면 바로바로 실시간으로」)
 	{Name: "web_write", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "hc-fill web 화면에서 기계 조정(받기·이번 일까지만·빼기·자리·순위·지목만)을 할 수 있는 Tailscale 기계 이름(쉼표, - = 없음 — 127.0.0.1(이 기계)에서만. whois를 못 하면 막음, web_deny가 이김)"},
-	{Name: "host_only", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Desc: "바탕 운영체제만 있는 기계 — 상황판에 안 보이고 수치도 재지 않는다(쉼표, - = 없음). 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」"},
+	{Name: "host_only", Tool: "hc-fill", Default: "-", List: true, Unit: "기계", Remote: true, Desc: "바탕 운영체제만 있는 기계 — 상황판에 안 보이고 수치도 재지 않는다(쉼표, - = 없음). 2026-11-30 사용자 「… 실제 운영체제만 있는곳이라 그냥 안보여도 되고 실제 사용하는곳은 wsl」"},
 	// SSD·메모리 문턱은 화면·hc-sweep SSD 정리·대기열 메모리 낮음이 함께 쓰는 정본 하나(2026-11-30 ht-auto-handle, docs/ops/auto-handle.md) —
 	// SSD 셋은 기계마다 hc-sweep이 읽어 원격 참조에도 싣는다(Remote). 모두 0이면 SSD 낮음 판정·자동 정리가 꺼진다
 	{Name: "web_ssd_crit_pct", Tool: "hc-fill", Default: "10", Min: 0, Max: 100, Unit: "%", Remote: true, Desc: "SSD 남은 공간이 이 % 아래면 위험(빨강) — 화면·attention·hc-sweep 정리 뒤 hc-disk-low(0이면 이 문턱 끔)"},
@@ -96,7 +96,7 @@ var Defs = []Def{
 	{Name: "web_cpu_warn_pct", Tool: "hc-fill", Default: "85", Min: 0, Max: 100, Unit: "%", Desc: "웹 상황판: CPU 사용률이 이 %를 넘으면 노랑(주의)"},
 	{Name: "state_done", Tool: "hc-fill", Default: "60", Min: 0, Max: 10080, Unit: "분", Desc: "상태 한 장 기본 출력이 끝난 레인(착지·끝남)을 남기는 시간 — 넘으면 개수 한 줄(--all은 전체)"},
 	// 지금 손댈 것(2026-11-24 ops-advise, docs/ops/advise.md). 풀 수 있는 대기·사슬의 문턱은 놀고 있음 알림과 같은 idle
-	{Name: "advise_wait", Tool: "hc-fill", Default: "15", Min: 0, Max: 1440, Unit: "분", Desc: "감사 자리 없음·병합 줄 안 움직임(가장 오래된 제출 뒤 병합기 일지 줄 없음)이 이만큼 넘으면 손댈 것(0이면 끔). hc-lane watch는 병합기 「맨 앞 못 맡김」·충돌 반송을 이만큼 보류한다(그 사이 풀리면 안 보냄)"},
+	{Name: "advise_wait", Tool: "hc-fill", Default: "15", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "감사 자리 없음·병합 줄 안 움직임(가장 오래된 제출 뒤 병합기 일지 줄 없음)이 이만큼 넘으면 손댈 것(0이면 끔). hc-lane watch는 병합기 「맨 앞 못 맡김」·충돌 반송을 이만큼 보류한다(그 사이 풀리면 안 보냄)"},
 	{Name: "advise_merge_slow", Tool: "hc-fill", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "병합기의 지금 착지가 이만큼 넘으면 병합 줄이 느림(0이면 끔)"},
 	{Name: "advise_pinned", Tool: "hc-fill", Default: "10", Min: 0, Max: 1440, Unit: "분", Desc: "--only로 묶인 기계가 모두 상한·멈춤이라 이만큼 못 뜬 대기 줄이 있고 다른 기계에 빈 자리가 있으면 주인 지휘에 손댈 것(0이면 끔)"},
 	// 오래 선 것(2026-11-30 ht-wait-age-escalate, docs/ops/advise.md 「오래 선 것」 — 사용자 「지금 처럼 이렇게 오래 된것이 있거나 하면
@@ -212,8 +212,8 @@ var Defs = []Def{
 	{Name: "coord_digest_max", Tool: "hc-lane", Default: "20", Min: 1, Max: 1000, Unit: "개", Remote: true, Desc: "모인 묶음 사건이 이만큼을 넘으면 주기 전이라도 보냄"},
 	// 레인 우선순위(2026-11-30 ht-lane-nice, docs/hc-lane/launch.md) — 사용자 「그런데 지금도 그렇고 cpu 가 왜 이렇게 많이 들어가지?」: 지휘 맥 부하의
 	// 절반이 레인 하나의 검증이라 자리 수로는 안 막힌다. 업계 표준 프로세스 우선순위(nice) — 한가하면 코어를 다 쓰고 보통 일이 오면 양보
-	{Name: "lane_nice", Tool: "hc-lane", Default: "0", Min: 0, Max: 19, Desc: "hc-lane이 띄우는 레인·감사 터미널을 nice -n <값>으로(안의 빌드·시험이 물려받음, 0이면 끔 — 기계 줄 lane_nice@<기계>가 앞선다)"},
-	{Name: "lane_nice@", Per: "기계", Tool: "hc-lane", Min: 0, Max: 19, Desc: "그 기계에서 띄우는 레인·감사의 nice 값(공통 lane_nice를 덮음, 0이면 그 기계만 끔)"},
+	{Name: "lane_nice", Tool: "hc-lane", Default: "0", Min: 0, Max: 19, Remote: true, Desc: "hc-lane이 띄우는 레인·감사 터미널을 nice -n <값>으로(안의 빌드·시험이 물려받음, 0이면 끔 — 기계 줄 lane_nice@<기계>가 앞선다)"},
+	{Name: "lane_nice@", Per: "기계", Tool: "hc-lane", Min: 0, Max: 19, Remote: true, Desc: "그 기계에서 띄우는 레인·감사의 nice 값(공통 lane_nice를 덮음, 0이면 그 기계만 끔)"},
 	// 알림 받는 쪽(2026-11-27 ht-alert-route → 2026-11-28 ht-alert-gate 한 문, docs/hc-lane/watch.md) — 지휘 watch가 바퀴마다, hc-fill이 사건 보낼 때 읽는다
 	{Name: "alert_route", Tool: "hc-lane", Default: "all", Enum: []string{"all", "one"}, Remote: true, Desc: "hc-fill이 운영 에이전트 사건에 글에 든 대기열 레인 주인을 --to로 싣나 — one 싣기 · all 안 싣기. hc-lane watch는 이 값과 상관없이 사건마다 받는 쪽 한 명(한 문)"},
 	{Name: "alert_coord", Tool: "hc-lane", Default: "-", List: true, Proj: true, Unit: "지휘 주소", Remote: true, Desc: "대표 지휘 — 주인이 없거나 받을 수 없는 사건의 받는 쪽(쉼표면 앞에서부터 받을 수 있는 것, - = 저장소를 맡는다고 적힌 지휘 가운데 가장 먼저 뜬 것). alert_coord@<프로젝트>(저장소 ID 마지막 마디)가 그 프로젝트 몫"},
@@ -401,6 +401,24 @@ func (e Entry) Live(now time.Time) bool {
 
 // Path: 지휘 기계의 저장 파일(git 밖)
 func Path(home string) string { return home + "/.local/state/herdr-ops/knobs.tsv" }
+
+// StoredOnly: 저장 파일의 살아 있는 손잡이 가운데 다른 기계 도구가 원격 참조로 읽는 것(Remote)으로 값이 설정 파일·기본과 다른 이름들(정렬).
+// 이 기계에서 저장 파일이 없어지면(제어 기계를 넘김) 이 기계 도구는 sweep.knobs_repo 클론의 참조로만 이 값을 읽는다 — 없으면 기본으로 돌아간다
+// (재감사 2-나: 대표 지휘 alert_coord가 지휘 맥 watch에서 사라짐)
+func StoredOnly(es map[string]Entry, cf Conf, now time.Time) []string {
+	var ns []string
+	for n, e := range es {
+		d, ok := Find(n)
+		if !ok || !remoteLive(n, e, now) {
+			continue
+		}
+		if v, _, _ := Resolve(d, nil, cf, "", now); v != e.Value {
+			ns = append(ns, n)
+		}
+	}
+	sort.Strings(ns)
+	return ns
+}
 
 const head = "# herdr-tools 손잡이(hc-fill knob) — 이름\t값\t누가\t왜\t언제(초)\t언제까지(초|-)\t고정(1|0)\n"
 

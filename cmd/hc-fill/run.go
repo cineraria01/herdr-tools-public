@@ -204,6 +204,13 @@ func sweepTmp() {
 			}
 		}
 	}
+	// 넘겨받은 묶음 폴더(_in이 끝나면 지운다 — 강제 종료로 남은 것, 재감사 L33). _in은 넘긴 명령 상한(ctlFwdSec) 안에 끝나니 1시간 넘은 것만
+	es, _ := os.ReadDir(DATA + "/inbound")
+	for _, e := range es {
+		if st, err := e.Info(); err == nil && e.IsDir() && strings.HasPrefix(e.Name(), "in.") && time.Since(st.ModTime()) > time.Hour {
+			os.RemoveAll(filepath.Join(DATA, "inbound", e.Name()))
+		}
+	}
 }
 
 // readTables: 이번 바퀴 터미널 표·hc-lane 레인 주소·연결된 기계. hc가 실패하면 멈춘다(빈 표로 읽어 다 빈 것처럼 띄우지 않게)

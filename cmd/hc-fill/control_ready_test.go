@@ -121,6 +121,8 @@ func TestControlReadyDryRun(t *testing.T) {
 func TestControlReadyLiveKnobsAfterHandoff(t *testing.T) {
 	src, dst := ctlReadySetup(t)
 	ctlWrite(t, src+"/.config/herdr-tools/knobs.tsv", "")
+	// 저장 파일에만 있는 원격 손잡이(nas_retention_host)는 이 기계가 참조로 읽어야 넘긴다(TestControlReadyKnobLoss)
+	ctlWrite(t, src+"/.config/herdr-tools/config", "sweep.nas_ref_repo tools ~/work/tools-ref\nsweep.knobs_repo "+src+"/work/tools\n")
 	ctlWrite(t, src+"/.local/state/herdr-ops/knobs.tsv",
 		"pr_human\tme,carol\t지휘\t시험\t1\t-\t0\nnas_retention_host\there\t지휘\t시험\t1\t-\t0\n")
 	ctlWrite(t, dst+"/.gh-login", "bob\n")
@@ -173,6 +175,49 @@ func TestControlReadyStatus(t *testing.T) {
 	ctlExe(t, src+"/.local/bin/tooldeploy", "#!/bin/sh\n")
 	if out := captured(t, func() { ctlStatus() }); ctlLinesWith(out, "tooldeploy") != 0 {
 		t.Errorf("이 기계에 깐 뒤에도 tooldeploy 줄:\n%s", out)
+	}
+}
+
+// 이 기계에 sweep.knobs_repo가 없고 저장 파일에만 있는 원격 손잡이(대표 지휘 alert_coord@…·alert_route)가 있으면 넘기지 않는다 — dry-run은
+// 그 이름을 찍는다. 설정 파일과 같은 값·원격이 아닌 손잡이(idle)는 안 센다. knobs_repo를 두면 넘긴다(재감사 2-나)
+func TestControlReadyKnobLoss(t *testing.T) {
+	src, dst := ctlSetup(t)
+	t.Setenv("HERDR_TOOLS_CONFIG", src+"/.config/herdr-tools")
+	knobOnce, knobES = sync.Once{}, nil
+	t.Cleanup(func() { knobOnce, knobES = sync.Once{}, nil })
+	ctlWrite(t, src+"/.config/herdr-tools/knobs.tsv", "alert_route one\n")
+	knobs := "alert_coord@app\tt7\t지휘\t시험\t1\t-\t0\nalert_route\tone\t지휘\t시험\t1\t-\t0\nalert_coord\tt5\t지휘\t시험\t1\t-\t0\nidle\t30\t지휘\t시험\t1\t-\t0\n"
+	ctlWrite(t, src+"/.local/state/herdr-ops/knobs.tsv", knobs)
+	t.Setenv("XDG_STATE_HOME", "")
+	// 지휘 기록이 없는 기계(넘긴 뒤 지휘 watch가 안 도는 기계)는 잃을 것이 없다 — 막지 않는다(감사 atpc7w1 중간 3)
+	if out := captured(t, func() { ctlHandoff("ctl1", true) }); strings.Contains(out, "sweep.knobs_repo") {
+		t.Errorf("지휘 기록 없는 기계에서 손잡이 거절:\n%s", out)
+	}
+	ctlWrite(t, src+"/.local/state/hc-lane/coord.t5", "t5\t77\tcoord\t1\n") // 이 기계는 지휘 기계
+	out := captured(t, func() { ctlHandoff("ctl1", true) })
+	if ctlLinesWith(out, "sweep.knobs_repo 없음", "원격 손잡이 2개(alert_coord, alert_coord@app)", "실제 넘기기는 거절된다") != 1 {
+		t.Errorf("dry-run이 잃을 손잡이를 말하지 않는다:\n%s", out)
+	}
+	var rc int
+	if se := ctlStderr(t, func() { rc = ctlHandoff("ctl1", false) }); rc != 1 || !strings.Contains(se, "alert_coord@app") {
+		t.Fatalf("종료 %d(1이어야), 글: %s", rc, se)
+	}
+	if _, err := os.Stat(dst + "/.local/share"); err == nil {
+		t.Fatal("거절했는데 받는 쪽에 상태가 생겼다")
+	}
+	ctlWrite(t, src+"/.config/herdr-tools/config", "sweep.knobs_repo "+src+"/work/tools\n")
+	if rc := ctlHandoff("ctl1", false); rc != 0 {
+		t.Fatalf("sweep.knobs_repo가 있는데 종료 %d", rc)
+	}
+	// 되돌리기: 받은 기계(지휘 기록 없음·sweep.knobs_repo 없음)에 그사이 원격 손잡이가 쌓여도 돌려보낸다(감사 atpc7w1 중간 3)
+	t.Setenv("FAKE_HOME", src)
+	t.Setenv("FAKE_MLS", `{"machines":[{"name":"here","state":"connected"}]}`)
+	t.Setenv("HERDR_TOOLS_CONFIG", dst+"/.config/herdr-tools")
+	ctlAt(t, dst, "ctl1")
+	knobOnce, knobES = sync.Once{}, nil
+	ctlWrite(t, dst+"/.local/state/herdr-ops/knobs.tsv", knobs+"alert_coord@tools\tt9\t지휘\t시험\t1\t-\t0\n")
+	if se := ctlStderr(t, func() { rc = ctlHandoff("here", false) }); rc != 0 {
+		t.Fatalf("되돌리기 종료 %d: %s", rc, se)
 	}
 }
 

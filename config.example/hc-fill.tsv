@@ -144,6 +144,9 @@ skew_every  60
 #   레인상한 hc-fill이 그 기계에 띄워 살아 있는 레인 수의 상한(쉬는 레인도 셈). - 면 상한만 본다(다른 일이 먼저인 기계를 조금만 쓸 때 —
 #            쉬던 레인이 깨어나 잠깐 상한을 넘어도 이 값까지라, 굳은 동시 수를 지키려면 이 값을 그 아래로)
 #   다섯째 칸(옛 셈 칸 all)은 읽고 버린다(2026-11-27부터 자리 셈에 아무 일도 안 함)
+#   상한 칸이 auto면(machine 이름 auto — 레인상한 칸은 안 읽음) 그 기계 코어·메모리로 자리 수를 센다(손잡이 seat_cores·seat_mem_gb·
+#            seat_mem_reserve_gb·seat_max, docs/hc-fill/config.md 「자리 자동 계산」). 손잡이 seats@<기계>는 auto 위에서도 상한을 덮는다
+#machine  box-3    auto
 machine  box-1    2   -
 machine  box-2    2   -
 machine  shared   3   2

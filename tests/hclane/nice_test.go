@@ -58,6 +58,14 @@ func laneNice(k *K) {
 	k.mk("n5")
 	k.run("--name", "nv-5", "--on", "w2", "--repo", k.R, "--", "claude", "-p", "일")
 	k.check("기계 줄이 없는 기계는 공통 lane_nice(nice -n 7)", k.rc == 0 && niced("7"))
+	// 제어 기계가 따로(local이 hc machine ls의 원격 — 재감사 3-가): 이 기계는 local이 아니라 toolcfg.Here(HC_LANE_MACHINE·Tailscale 이름)
+	write(k.t, filepath.Join(k.T, ".config/herdr-tools/hc-fill.tsv"), "local\tw1\n")
+	knobs("lane_nice@here 5", "lane_nice@w1 9")
+	ms := `HC_FAKE_MACHINES={"machines":[{"name":"w1","state":"connected"},{"name":"w2","state":"connected"}]}`
+	k.mk("n5b")
+	k.runE([]string{ms, "HC_LANE_MACHINE=here"}, "--name", "nv-5b", "--repo", k.R, "--", "claude", "-p", "일")
+	k.check("제어 기계가 따로: 이 기계 레인은 lane_nice@<이 기계>(nice -n 5) — 제어 기계 줄(9)이 아니다", k.rc == 0 && niced("5"))
+	write(k.t, filepath.Join(k.T, ".config/herdr-tools/hc-fill.tsv"), "# 주석\nlocal\there\n")
 
 	// 이어 띄우기(--revive)도 같은 조립 길
 	k.mk("n6")
