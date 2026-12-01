@@ -128,42 +128,58 @@ func nudgeAges(now time.Time) map[string]int {
 
 // adviseMoving <터미널 상태> <막힘 뒤 사실>: 막힘 단계 레인이 막힘 뒤 움직이는 까닭 — opsstate.Facts.Moving(ht-advise-stale: 지휘가
 // note로 답해 고치는 중인 막힘·레인이나 자동 다시 맞춤이 받은 병합기 반송에 lane-escalated가 또 갔다). takenfix.go 「고치는 중」의
-// (가) 터미널 working (나) 작업 트리 HEAD가 바뀜(여기선 막힘 뒤 커밋 — 막힘 때 HEAD 기록이 없다)에 막힘 뒤 답(blockedAfter)을 더한다.
+// (가) 터미널 working (나) 작업 트리 HEAD가 바뀜(여기선 막힘 뒤 커밋 — 막힘 때 HEAD 기록이 없다)에 막힘 뒤 답(movedAfter)을 더한다.
 // 빈 값 = 아님·모름(지금처럼 낸다). 단계 글(stStep)은 같은 사실 가운데 답만 본다 — 답 없는 working은 빨간 막힘 그대로
-func adviseMoving(live string, b blkAns) string {
+func adviseMoving(live string, b laneMove) string {
 	switch {
 	case live == "working":
 		return "터미널 working"
-	case b.Why != "":
-		return b.Why
+	case b.Who == lmCoord:
+		return "막힘 뒤 지휘 지시 " + b.At.UTC().Format("2006-01-02T15:04:05Z")
+	case b.Who != "":
+		return b.Who
 	case b.Commit:
 		return "막힘 뒤 커밋"
 	}
 	return ""
 }
 
-// blkAns: 막힘 뒤 사실 한 번 읽기(blockedAfter) — 손댈 것(adviseMoving)과 단계 글(stStep 「막힘에 … 답함」)이 같은 값을 쓴다
-type blkAns struct {
-	Who    string    // 막힘에 답한 쪽 — 「지휘 답함」·「자동 다시 맞춤 <넣음|보냄|다시 냄>」, 빈 값 = 답 없음·모름
-	At     time.Time // 그 답의 시각
-	Why    string    // 손댈 것 글(「막힘 뒤 지휘 지시 <시각>」·「자동 다시 맞춤 <무엇>」)
-	Commit bool      // 막힘 뒤 커밋(답은 아님 — 손댈 것만 본다)
+// laneMove: 레인이 마지막 보고(막힘이든 완료든) 뒤 움직였나 — 한 번 읽기(movedAfter). 손댈 것(adviseMoving)·단계 글(stStep)·완료 뒤
+// 멈춤(stallTick)이 같은 값을 쓴다(ht-lane-moved, 같은 꼴 두 번째: 막힘에 답했는데 빨간 막힘 → 완료 뒤 지휘가 답해 레인이 다시
+// 고치는데 「완료 뒤 멈춤」)
+type laneMove struct {
+	Who    string    // 보고 뒤 답한 쪽 — lmCoord·「자동 다시 맞춤 <장부 낱말>」·lmAsub, 빈 값 = 답 없음·모름
+	At     time.Time // 그 답의 시각(여럿이면 늦은 것)
+	Commit bool      // 기준 뒤 작업 트리 커밋(답은 아님)
+	Head   int64     // 작업 트리 마지막 커밋 초(0 = 모름·없음) — 답 뒤 커밋은 Head ≥ At
+	Of     string    // 기준 보고(「막힘」·「완료」 — 단계 글 text가 고른다, stAns가 채움)
 }
 
-// blockedAfter <대기열 줄> <last.tsv 줄> <터미널 cwd> <다시 맞춤 장부> <지금>: 막힘 뒤 다시 맞춤 장부 줄(넣음·보냄·다시 냄)·지휘 지시
-// (coord-notes.md 시각 머리 줄 — 레인 기계에서 읽음)·작업 트리 커밋. 못 읽으면 빈 값(모름은 막힘 쪽).
-// shortcut: 막힘 시각은 last.tsv의 분이라 그 다음 분부터를 「뒤」로 본다(같은 분의 답은 놓쳐 지금처럼 낸다) — 사건 초를 싣게 되면 그것으로
-func blockedAfter(r, x Row, cwd string, led []Row, now time.Time) blkAns {
-	a, ok := stateClockAge(x.F(lsWhen), now)
-	if !ok {
-		return blkAns{}
-	}
-	at := now.Unix() - int64(a) // 막힘이 적힌 분의 시작
-	for _, l := range led {
-		t, err := time.Parse("2006-01-02T15:04:05Z", l.F(rlAt))
-		if l.F(rlLane) == r.F(qName) && err == nil && t.Unix() >= at && inlist(l.F(rlWhat), "넣음,보냄,다시 냄") {
-			return blkAns{Who: "자동 다시 맞춤 " + l.F(rlWhat), At: t, Why: "자동 다시 맞춤 " + l.F(rlWhat)}
+const (
+	lmCoord = "지휘 답함"     // coord-notes.md 지휘 머리 줄
+	lmAsub  = "대기열 제출 넘김" // 대기열이 대신 낸 제출이 끝나지 못해 레인에 넘기고 깨움(autosubmit.go — 감사 차수 asub 깃발, 끝낸 asubok 아님, 마지막 깨움)
+)
+
+// moving <터미널 상태>: 답이 있고 그 뒤 레인이 움직임 — 터미널 working이거나 답 뒤 커밋
+func (b laneMove) moving(live string) bool {
+	return b.Who != "" && (live == "working" || b.Head >= b.At.Unix())
+}
+
+// movedAfter <대기열 줄> <기준 초> <터미널 cwd> <다시 맞춤 장부>: 그 레인 마지막 보고 뒤(기준 초부터) 답 — 지휘 지시(coord-notes.md 시각
+// 머리 줄 — 레인 기계에서 읽음)·자동 다시 맞춤이 맡음(장부를 반송 상태에 접어 — bnTook)·대기열 제출 넘김 깨움(감사 차수), 그리고 작업 트리
+// 커밋. 원격을 못 읽으면 지휘 지시·커밋은 모름(빈 값 — 모름은 알리는 쪽). 막힘은 last.tsv의 분이라 부르는 쪽이 그 다음 분을 기준으로 준다
+func movedAfter(r Row, from int64, cwd string, led []Row) laneMove {
+	var m laneMove
+	ans := func(who string, t time.Time) {
+		if t.Unix() >= from && (m.Who == "" || t.After(m.At)) {
+			m.Who, m.At = who, t
 		}
+	}
+	if w, t, ok := bnTook(led, r.F(qName), from); ok {
+		ans("자동 다시 맞춤 "+w, t)
+	}
+	if x := alast(r.F(qName)); x.NF() >= atNF && inlist("asub", dash(x.F(atFlags))) && !inlist("asubok", dash(x.F(atFlags))) && isDigits(x.F(atWoke)) {
+		ans(lmAsub, time.Unix(int64(atoi10(x.F(atWoke))), 0))
 	}
 	if cwd == "" {
 		if rp := repoOf(r.F(qProj), r.F(qMach)); rp != "" {
@@ -174,12 +190,45 @@ func blockedAfter(r, x Row, cwd string, led []Row, now time.Time) blkAns {
 h=; [ -z "$1" ] || h=$(git -C "$1" log -1 --format=%ct 2>/dev/null); echo "${n:--} ${h:--}"`, coordNotes(r.F(qName)), cwd)
 	f := strings.Fields(sub(o))
 	if rc != 0 || len(f) != 2 {
-		return blkAns{}
+		return m
 	}
-	if t, err := time.Parse("2006-01-02T15:04:05Z", f[0]); err == nil && t.Unix() >= at+60 {
-		return blkAns{Who: "지휘 답함", At: t, Why: "막힘 뒤 지휘 지시 " + f[0]}
+	if t, err := time.Parse("2006-01-02T15:04:05Z", f[0]); err == nil {
+		ans(lmCoord, t)
 	}
-	return blkAns{Commit: isDigits(f[1]) && int64(atoi10(f[1])) >= at+60}
+	if isDigits(f[1]) {
+		m.Head = int64(atoi10(f[1]))
+		m.Commit = m.Head >= from
+	}
+	return m
+}
+
+// bnTook <다시 맞춤 장부> <레인> <기준 초>: 기준 뒤 자동 다시 맞춤이 그 레인 반송을 맡은 늦은 장부 줄의 낱말·시각 — 줄마다 반송 상태에
+// 접어(bnFold, bounce_state.go) 주인 쪽 상태(맡김·띄움 대기·고치는 중·다시 냄)로 옮기거나 주인을 바꾼 줄. 「옴」(받아 적기만)·기다림·
+// 알림·닫힘은 아니다(장부 줄을 낱말로 따로 거르지 않는다 — 낱말의 뜻은 bnFold 한 곳)
+func bnTook(led []Row, lane string, from int64) (string, time.Time, bool) {
+	recs := map[string]*bnRec{}
+	var w string
+	var at time.Time
+	for _, l := range led {
+		n := l.F(rlFailed)
+		sec, _, _ := strings.Cut(n, "-")
+		if n == "" || !isDigits(sec) {
+			continue
+		}
+		b := recs[n]
+		if b == nil {
+			b = &bnRec{N: n, Lane: l.F(rlLane), St: bsNone}
+			recs[n] = b
+		}
+		st, own := b.St, b.Owner
+		bnFold(b, l)
+		t, err := time.Parse("2006-01-02T15:04:05Z", l.F(rlAt))
+		took := b.St == bsAssigned || b.St == bsAwait || b.St == bsFixing || b.St == bsResub
+		if b.Lane == lane && err == nil && t.Unix() >= from && took && (b.St != st || b.Owner != own) && !t.Before(at) {
+			w, at = l.F(rlWhat), t
+		}
+	}
+	return w, at, w != ""
 }
 
 // adviseKnown: 이미 사건으로 알렸고 지금도 떠 있는 열쇠(<DATA>/advise.tsv의 사라진 때 없는 줄) — opsstate.Facts.Known.

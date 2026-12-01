@@ -19,25 +19,25 @@ import (
 
 // stIn: 한 줄의 단계를 정하는 재료
 type stIn struct {
-	State string  // 대기열 6칸(wait|up|sent)
-	Mode  relMode // 14칸(rowMode)
-	Lane  string  // 레인 이름(쌓아 띄움 덧말 — stack.go)
-	Live  string  // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
-	Last  Row     // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
-	Aud   string  // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
-	Pos   int     // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
-	BySub bool    // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
-	Batch string  // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
-	Pin   string  // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
-	Ovl   string  // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
-	Bg    bool    // 살아 있는 배경 셸을 기다림(hangBgWait)
-	End   rowEndV // 줄의 끝 칸(rowEnd — rowend.go, 화면이 끝을 아는 유일한 곳), 없으면 빈 값
-	Bnc   string  // 아직 열린 반송의 글(stBounce가 끝 아님으로 낸 글 — 「반송됨 — <줄> 가 다시 맞춤 중」 등, status_done.go), 아니면 빈 값
-	Rev   string  // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
-	VWait string  // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
-	BWhy  string  // 반송됨 대기 줄의 까닭(stBounceWhy — 「곧 다시 띄움(<까닭>)」), 모르면 빈 값
-	Fix   string  // 지금 실행이 이 줄의 반송을 고치는 중이면 그 덧말(stFix — 「반송 고치는 중(…)」), 아니면 빈 값
-	Ans   blkAns  // 막힘 단계 줄의 막힘 뒤 사실(stAns — 손댈 것 adviseMoving과 같은 읽기), 안 읽었으면 빈 값
+	State string   // 대기열 6칸(wait|up|sent)
+	Mode  relMode  // 14칸(rowMode)
+	Lane  string   // 레인 이름(쌓아 띄움 덧말 — stack.go)
+	Live  string   // 살아 있는 터미널 상태(없으면 빈 값), 기계가 연결 안 됨이면 "?"
+	Last  Row      // last.tsv 줄(레인 상태 sha8 시각 한줄 …) — 없으면 nil
+	Aud   string   // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
+	Pos   int      // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
+	BySub bool     // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
+	Batch string   // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
+	Pin   string   // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
+	Ovl   string   // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
+	Bg    bool     // 살아 있는 배경 셸을 기다림(hangBgWait)
+	End   rowEndV  // 줄의 끝 칸(rowEnd — rowend.go, 화면이 끝을 아는 유일한 곳), 없으면 빈 값
+	Bnc   string   // 아직 열린 반송의 글(stBounce가 끝 아님으로 낸 글 — 「반송됨 — <줄> 가 다시 맞춤 중」 등, status_done.go), 아니면 빈 값
+	Rev   string   // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
+	VWait string   // 검증 부하 관문 기다림 덧말(stVWait — 「검증 대기(부하 x/코어 — n분째)」), 아니면 빈 값
+	BWhy  string   // 반송됨 대기 줄의 까닭(stBounceWhy — 「곧 다시 띄움(<까닭>)」), 모르면 빈 값
+	Fix   string   // 지금 실행이 이 줄의 반송을 고치는 중이면 그 덧말(stFix — 「반송 고치는 중(…)」), 아니면 빈 값
+	Ans   laneMove // 막힘·완료 단계 줄의 마지막 보고 뒤 사실(stAns — 손댈 것 adviseMoving·완료 뒤 멈춤과 같은 읽기 movedAfter), 안 읽었으면 빈 값
 }
 
 // stStage0: 단계 한 마디(stStage가 「대기열이 제출함」을 덧붙인다 — autosubmit.go)
@@ -102,6 +102,8 @@ func stStep(in stIn) (string, string) {
 		return "작업 중 · " + in.Ans.text(), kWork
 	case ls == "막힘" && in.Ans.Who != "" && (in.Live == "idle" || in.Live == "done"): // 레인이 아직 안 받음 — 사람이 볼 것이 남아 막힘 쪽
 		return "쉼 · " + in.Ans.text() + " — 레인이 아직 안 움직임", kBlocked
+	case ls == "완료" && in.Ans.moving(in.Live): // 완료 뒤 지휘 지시·깨움을 받고 다시 고침(ht-lane-moved — 상황판 흐름 칸 「작업 0」)
+		return "작업 중 · " + in.Ans.text(), kWork
 	case ls == "막힘":
 		return "막힘: " + dash(msg), kBlocked
 	case ls == "제출" && in.Pos < 0:
@@ -125,17 +127,50 @@ func stStep(in stIn) (string, string) {
 	return stNoTerm, kUnknown
 }
 
-// text: 「막힘에 <답한 쪽>(HH:MM)」 — 답 시각은 이 기계 시계(last.tsv 시각과 같은 꼴)
-func (b blkAns) text() string { return "막힘에 " + b.Who + "(" + b.At.Local().Format("15:04") + ")" }
+// text: 답한 단계 글 — 막힘 「막힘에 <답한 쪽>(HH:MM)」, 완료 「지휘 답 뒤 다시 고침(HH:MM)」·「제출 충돌 풀이(HH:MM)」 등. 답 시각은 이
+// 기계 시계(last.tsv 시각과 같은 꼴). 상태 한 장은 단계 글에 이것이 있으면 단계 나이를 답부터 센다
+func (b laneMove) text() string {
+	w := "막힘에 " + b.Who
+	if b.Of == "완료" {
+		switch b.Who {
+		case lmCoord:
+			w = "지휘 답 뒤 다시 고침"
+		case lmAsub:
+			w = "제출 충돌 풀이"
+		default:
+			w = b.Who + " 뒤 다시 고침"
+		}
+	}
+	return w + "(" + b.At.Local().Format("15:04") + ")"
+}
 
-// stAns <재료> <줄> <cwd> <다시 맞춤 장부> <지금>: 막힘 단계 줄이면 막힘 뒤 사실(blockedAfter)을 한 번 읽어 in.Ans에 — status·ls(stViews)와
-// 상태 한 장(stateUpLane)이 같은 길. 읽었으면 참(막힘 줄만 — 원격 읽기 한 번)
+// stAns <재료> <줄> <cwd> <다시 맞춤 장부> <지금>: 막힘 단계 줄이나 완료 뒤 감사·착지를 기다리는 줄(터미널 있음)이면 마지막 보고 뒤 사실
+// (movedAfter — 기준은 stRepAt)을 한 번 읽어 in.Ans에 — status·ls(stViews)와 상태 한 장(stateUpLane)이 같은 길.
+// 막힘 줄을 읽었으면 참(손댈 것 Facts.Moving은 막힘 줄만)
 func stAns(in *stIn, r Row, cwd string, led []Row, now time.Time) bool {
-	if t, _ := stStep(*in); !strings.HasPrefix(t, "막힘: ") {
+	t, k := stStep(*in)
+	ls := in.Last.F(lsState)
+	blk := strings.HasPrefix(t, "막힘: ")
+	if !blk && (ls != "완료" || k != kAudit || in.Live == "" || strings.HasPrefix(in.Live, "?")) {
 		return false
 	}
-	in.Ans = blockedAfter(r, in.Last, cwd, led, now)
-	return true
+	from, ok := stRepAt(in.Last, now)
+	if !ok {
+		return false
+	}
+	in.Ans = movedAfter(r, from, cwd, led)
+	in.Ans.Of = ls
+	return blk
+}
+
+// stRepAt <last.tsv 줄> <지금>: 마지막 보고 뒤를 세는 기준 초 — 9칸 사건 초(완료 뒤 멈춤의 완료 사건 초와 같은 기준 — 반송 막힘과 같은
+// 분에 적힌 다시 맞춤 장부 줄도 답이다, 감사 atpclnw 중간 1). 그 칸 없는 옛 줄은 4칸 분의 다음 분부터(같은 분의 답은 놓쳐 지금처럼 낸다)
+func stRepAt(x Row, now time.Time) (int64, bool) {
+	if at := x.F(lsAt); isDigits(at) {
+		return int64(atoi10(at)), true
+	}
+	a, ok := stateClockAge(x.F(lsWhen), now)
+	return now.Unix() - int64(a) + 60, ok
 }
 
 // stNoTerm: 떠 있음 줄의 터미널이 없고 끝 칸도 없을 때의 글(status·state·ls가 같은 글)
@@ -505,7 +540,7 @@ func stViews(rows []Row, src stSrc, now time.Time) []stV {
 				in.Fix = stFix(r, rld)
 			}
 			in.Rev = rvNote(rvl, r, in.Live)
-			stAns(&in, r, "", rld, now) // cwd를 모르면 저장소 옆 작업 트리(blockedAfter) — 단계 글은 답만 본다
+			stAns(&in, r, "", rld, now) // cwd를 모르면 저장소 옆 작업 트리(movedAfter) — 단계 글은 답만 본다
 			stage := stStage(in)
 			if strings.HasPrefix(in.Rev, "이어 띄움") {
 				stage += " · " + in.Rev

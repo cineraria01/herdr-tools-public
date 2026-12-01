@@ -233,7 +233,7 @@ func stallTick() {
 		if err != nil {
 			continue
 		}
-		s, open := evF(l, evSHA), false
+		s, open, rep := evF(l, evSHA), false, t0.Unix()
 		if s == "" || s == "-" { // 커밋 없는 완료(감사·조사 레인의 「완료 -」) — 감사할 것도 착지할 것도 없다(2026-11-23 stall-no-sha)
 			continue
 		}
@@ -275,6 +275,25 @@ func stallTick() {
 		own := dash(q.F(qOwner))
 		if _, _, inbox := replyOf(q.F(qReply)); inbox {
 			own = "-"
+		}
+		// 완료 뒤 답(지휘 지시·자동 다시 맞춤·대기열 제출 넘김)을 받았으면 멈춤이 아니라 그 답 뒤 움직임을 본다 — 상태 한 장 단계 글과 같은
+		// 판정(movedAfter, ht-lane-moved: 지휘 note 뒤 새 커밋 둘·배경 검증 중인 레인에 「완료 뒤 멈춤 — 60분째」). 답 뒤 working이거나
+		// 커밋이 있으면 다음 완료를 기다리고, 답 뒤 같은 단계 오래(state_stage)분 아무것도 없으면 멈춤과 다른 키로 한 번
+		if mv := movedAfter(q, rep, laneCwd(a, q.F(qProj), m, n), readRows(DATA+"/reland.tsv")); mv.Who != "" {
+			am, th := int(now.Sub(mv.At)/time.Minute), knobInt("state_stage")
+			if th == 0 { // 같은 단계 오래를 껐으면 완료 뒤 멈춤 문턱으로(0이 「바로」가 되지 않게 — 감사 atpclnw 낮음 4)
+				th = lim
+			}
+			if mv.moving(alive(a)) || am < th {
+				continue
+			}
+			by := "답 뒤 안 움직임 — " + mv.Who
+			if mv.Who == lmCoord {
+				by = "지휘 답 뒤 안 움직임 — 지휘 지시"
+			}
+			aesc(n, own, fmt.Sprintf("%s %s %s 뒤 %d분째 새 커밋 없고 쉼 (%s, 완료 %s)%s", n, by, mv.At.Local().Format("15:04"), am, a, head(s, 8), tail),
+				fmt.Sprintf("hf:%s:stall-ans:%s:%d", n, s, mv.At.Unix()))
+			continue
 		}
 		what := "감사·착지" // 자동 감사 줄(감사 칸 auto)만 감사를 기다린다 — 그 밖(no-audit·감사 꺼짐·받은편지)은 착지만
 		if q.F(qAudit) != "auto" {
