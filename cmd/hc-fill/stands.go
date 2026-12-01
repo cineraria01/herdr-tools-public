@@ -86,11 +86,11 @@ func predAlive(p, list string) string {
 // shortcut: 제출 기록(merge-queue-meta) 읽기 실패는 아직 「서 있지 않다」로 친다(다음 바퀴에 읽히면 냄), 잦으면 stackPick이 tri를 돌려주게
 func stackRead() bool { _, ok := stackQueue(FR); return ok }
 
-// stackKeep: stackPick 판정만(이번 띄움 전역 STACK·STREF는 그대로)
+// stackKeep: stackPick 판정만(이번 띄움 전역 STACK·STREF는 그대로). 승인된 제출만 — 앞 레인 완료 커밋 표식(쌓는 때 「완료」)은 승인이 아니다
 func stackKeep(q Row) bool {
 	s, r := STACK, STREF
 	defer func() { STACK, STREF = s, r }()
-	return stackPick(q)
+	return stackPickAt(q, false)
 }
 
 // phHeld <레인>: 그 레인 PR에 처리 안 된 사람 리뷰 막음이 있으면 그 이름(「사람 리뷰 반영 중」 등), 없거나 거울이 꺼졌으면 빈 값 — humanHold와 같은 판정

@@ -22,9 +22,25 @@ const (
 	skPred  = 3 // 선행
 	skP     = 4 // 선행 제출 커밋 P(40자)
 	skQueue = 5 // 선행 큐 이름
-	skState = 6 // up·parked·restacked·relaunch·rebased-main
+	skState = 6 // up·parked·restacked·relaunch·rebased-main · 쌓는 때 「완료」: done(바탕이 감사 전 완료 커밋)·restack·restack-main(stackdone.go)
 	skAt    = 7 // 바뀐 때(UTC)
+	skFrom  = 8 // restack·restack-main: 옮기기 전 바탕(앞 레인 완료 커밋 C). 옛 꼴 7칸 줄은 없음
 )
+
+// stackDoneRefs: 앞 레인 완료 커밋 표식 <접두><레인> — hc-lane report가 올리고(cmd/hc-lane/stackdone.go, 같은 값) 정리가 지운다. 승인이 아니다
+const stackDoneRefs = "refs/herdr/stack-done/"
+
+// stackAtDone <프로젝트>: 쌓는 때가 「완료」인가(손잡이 stack_at@<프로젝트>, 없으면 stack_at, 기본 submit — stack이 켜진 곳만)
+func stackAtDone(p string) bool {
+	if !stackOn(p) {
+		return false
+	}
+	v := conf("stack_at@" + p)
+	if v == "" {
+		v = conf("stack_at")
+	}
+	return v == "done"
+}
 
 func stackFile() string { return DATA + "/stack.tsv" }
 
@@ -76,7 +92,11 @@ func stackSave(lane, rid string) {
 		return
 	}
 	pred, p, _ := strings.Cut(STACK, "@")
-	stackPut(lane, Row{lane, rid, pred, p, STREF, "up", utcnow()})
+	st, qn := "up", STREF
+	if dash(qn) == "-" { // 앞 레인 완료 커밋 위(병합 줄 이름 없음 — stackJudge 완료 길)
+		st, qn = "done", "-"
+	}
+	stackPut(lane, Row{lane, rid, pred, p, qn, st, utcnow()})
 	if q := qrow(lane); q != nil && q.F(qRID) == rid { // 겹침으로 쌓은 앞 레인을 선행 자리에(stackAfter)
 		if a := stackAfter(q.F(qAfter)); a != q.F(qAfter) {
 			stackAfterPut(lane, rid, a)
@@ -84,12 +104,17 @@ func stackSave(lane, rid string) {
 	}
 }
 
-// stackEnvs: hc-lane 띄우기에 줄 환경(쌓을 때만)
+// stackEnvs: hc-lane 띄우기에 줄 환경 — 쌓을 때 HC_LANE_STACK, 이번 줄 프로젝트(proj)의 쌓는 때가 「완료」면 완료 커밋 표식을 올리라는
+// HC_LANE_STACK_DONE=1(그 레인이 뒤 레인의 바탕이 될 수 있게 — 손잡이를 끈 프로젝트는 아무것도 안 올린다)
 func stackEnvs() []string {
-	if STACK == "" {
-		return nil
+	var e []string
+	if STACK != "" {
+		e = append(e, "HC_LANE_STACK="+STACK)
 	}
-	return []string{"HC_LANE_STACK=" + STACK}
+	if stackAtDone(proj) {
+		e = append(e, "HC_LANE_STACK_DONE=1")
+	}
+	return e
 }
 
 // stackRef <레인> <기준 참조>: 감사 범위의 시작 — 쌓아 띄운 레인이면 P, 아니면 그대로
@@ -102,9 +127,9 @@ func stackRef(lane, ref string) string {
 	return ref
 }
 
-// stackQueue <저장소>: 원격 큐 표식·기록 「참조 → sha」. ok=false면 모름
-func stackQueue(repo string) (map[string]string, bool) {
-	o, rc := Cmd{Name: "git", Args: []string{"-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-queue-meta/*", "refs/heads/lane/*", "refs/merge-parked/*", "refs/merge-parked-meta/*"}, Err: errDrop}.Run()
+// stackQueue <저장소> [<더 볼 참조>…]: 원격 큐 표식·기록 「참조 → sha」. ok=false면 모름
+func stackQueue(repo string, more ...string) (map[string]string, bool) {
+	o, rc := Cmd{Name: "git", Args: append([]string{"-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-queue-meta/*", "refs/heads/lane/*", "refs/merge-parked/*", "refs/merge-parked-meta/*"}, more...), Err: errDrop}.Run()
 	if rc != 0 {
 		return nil, false
 	}
@@ -155,8 +180,12 @@ func stackRowOK(r Row) bool {
 	return stackOn(r.F(qProj)) && rowMode(r) != mNoEarly && !strings.HasPrefix(dash(r.F(qAudit)), "audit=")
 }
 
-// stackPick <대기 줄>: 선행 길 — 아직 안 든 선행을 앞 레인으로 stackJudge에. 판정은 바로 앞 afterOK가 fetch한 저장소(FR)로
-func stackPick(r Row) bool {
+// stackPick <대기 줄>: 띄울 때의 선행 길(쌓는 때 「완료」면 앞 레인 완료 커밋 위도) — stackPickAt(r, true)
+func stackPick(r Row) bool { return stackPickAt(r, true) }
+
+// stackPickAt <대기 줄> <완료 길>: 선행 길 — 아직 안 든 선행을 앞 레인으로 stackJudge에. 판정은 바로 앞 afterOK가 fetch한 저장소(FR)로.
+// 완료 길이 거짓이면(감사 통과 넘기기 — stands.go stackKeep) 승인된 제출만 본다(완료 커밋 표식은 승인이 아니다)
+func stackPickAt(r Row, done bool) bool {
 	STACK, STREF = "", ""
 	name, prj := r.F(qName), r.F(qProj)
 	if !stackRowOK(r) {
@@ -174,28 +203,47 @@ func stackPick(r Row) bool {
 		}
 		fronts = append(fronts, tmap(n))
 	}
-	why, _ := stackJudge(r, "선행", fronts)
+	why, _ := stackJudge(r, "선행", fronts, done)
 	return why == ""
 }
 
-// stackLink: 앞 레인 하나에서 병합 줄 기록(stack=)을 따라 올라간 사슬 — 아직 안 든 줄 이름(그 앞 레인부터)·앞 레인의 제출 커밋 P·큐 이름·감사 통과
+// stackLink: 앞 레인 하나에서 병합 줄 기록(stack=)을 따라 올라간 사슬 — 아직 안 든 줄 이름(그 앞 레인부터)·앞 레인의 제출 커밋 P·큐 이름·감사 통과.
+// done = 앞 레인이 병합 줄에 없고 완료 커밋 표식 위(p = 완료 커밋 C, qn 빈 값 — 감사 전)
 type stackLink struct {
-	lanes   []string
-	p, qn   string
-	audited bool
+	lanes         []string
+	p, qn         string
+	audited, done bool
 }
 
-// stackChain <원격 참조들> <후보> <선행|앞 레인> <앞 레인>: 사슬과 못 쌓는 까닭(빈 값 = 읽음). 까닭은 ls 비고 한 토막, 화면 줄은 여기서 찍는다
-func stackChain(m map[string]string, name, kind, f string) (stackLink, string) {
+// stackChain <원격 참조들> <후보> <선행|앞 레인> <앞 레인> <완료 길>: 사슬과 못 쌓는 까닭(빈 값 = 읽음). 까닭은 ls 비고 한 토막, 화면 줄은 여기서 찍는다.
+// 완료 길이면 병합 줄에 없는 줄도 떠 있고(up) 완료 커밋 표식이 있으면 사슬에 든다 — 그 위는 그 줄의 쌓음 기록(stack.tsv) 선행으로 올라간다
+func stackChain(m map[string]string, name, kind, f string, done bool) (stackLink, string) {
 	var c stackLink
 	for at := f; ; {
 		n := stackQName(m, "refs/merge-queue/", at)
 		if n == "" {
-			if at == f {
-				say("쌓아 띄움 안 함 %s: %s %s 가 병합 줄에 없다(아직 제출 전·반송·지휘가 거둠)", name, kind, f)
-				return c, kind + " " + f + " 감사 전(병합 줄에 없음)"
+			d, q := m[stackDoneRefs+at], qrow(at)
+			if !done || d == "" || q == nil || q.F(qState) != "up" {
+				if at == f {
+					say("쌓아 띄움 안 함 %s: %s %s 가 병합 줄에 없다(아직 제출 전·반송·지휘가 거둠)", name, kind, f)
+					return c, kind + " " + f + " 감사 전(병합 줄에 없음)"
+				}
+				return c, "" // 그 위 조상은 줄에 없다(들었다) — 사슬 끝
 			}
-			return c, "" // 그 위 조상은 줄에 없다(들었다) — 사슬 끝
+			if len(c.lanes) >= stackDepth() {
+				say("쌓아 띄움 안 함 %s: 사슬 깊이 %d 넘음(손잡이 stack_depth)", name, stackDepth())
+				return c, fmt.Sprintf("깊이 넘음(stack_depth %d)", stackDepth())
+			}
+			if at == f {
+				c.p, c.done = d, true
+			}
+			c.lanes = append(c.lanes, at)
+			rec := stackRec(at)
+			if rec == nil || rec.F(skRID) != q.F(qRID) || rowMode(q) != mStacked || rec.F(skState) == "rebased-main" || rec.F(skState) == "restack-main" {
+				return c, "" // 그 아래는 기본 가지
+			}
+			at = rec.F(skPred)
+			continue
 		}
 		if len(c.lanes) >= stackDepth() {
 			say("쌓아 띄움 안 함 %s: 사슬 깊이 %d 넘음(손잡이 stack_depth)", name, stackDepth())
@@ -222,9 +270,13 @@ func stackChain(m map[string]string, name, kind, f string) (stackLink, string) {
 // 함께 쓴다(docs/hc-fill/stack.md 「언제 쌓나」). 앞 레인이 모두 같은 프로젝트 대기열 줄이고, 그 가운데 하나(맨 뒤)의 병합 줄 사슬이 나머지를
 // 다 품고, 그 맨 뒤가 감사 통과 제출(원격 lane/<그 레인> = 승인 커밋 P)이고 사슬 깊이가 stack_depth 안이면 STACK·STREF를 채우고 빈 까닭과
 // 그 사슬(맨 뒤부터)을 돌려준다. 못 쌓으면 STACK은 빈 값, 까닭 한 토막(ls 비고). 원격은 바로 앞 fetch의 저장소(FR)
-func stackJudge(r Row, kind string, fronts []string) (string, []string) {
+func stackJudge(r Row, kind string, fronts []string, done bool) (string, []string) {
 	STACK, STREF = "", ""
 	name, prj := r.F(qName), r.F(qProj)
+	var more []string
+	if done = done && stackAtDone(prj); done { // 쌓는 때 「완료」 — 감사 전 앞 레인의 완료 커밋 표식도 본다
+		more = []string{stackDoneRefs + "*"}
+	}
 	var fs []string
 	for _, f := range fronts {
 		if !has(fs, f) {
@@ -241,7 +293,7 @@ func stackJudge(r Row, kind string, fronts []string) (string, []string) {
 			return kind + " " + f + " 대기열 밖", nil
 		}
 	}
-	m, ok := stackQueue(FR)
+	m, ok := stackQueue(FR, more...)
 	if !ok {
 		say("쌓아 띄움 보류 %s: 원격 큐를 읽지 못함", name)
 		return "원격 병합 줄 못 읽음", nil
@@ -249,7 +301,7 @@ func stackJudge(r Row, kind string, fronts []string) (string, []string) {
 	var top stackLink
 	topName := ""
 	for _, f := range fs {
-		c, why := stackChain(m, name, kind, f)
+		c, why := stackChain(m, name, kind, f, done)
 		if why != "" {
 			return why, nil
 		}
@@ -265,6 +317,11 @@ func stackJudge(r Row, kind string, fronts []string) (string, []string) {
 	if topName == "" {
 		say("쌓아 띄움 안 함 %s: %s %s 이 서로 한 줄로 쌓여 있지 않다", name, kind, strings.Join(fs, "·"))
 		return kind + " 둘(" + strings.Join(fs, "·") + " — 서로 안 쌓임)", nil
+	}
+	if top.done {
+		STACK = topName + "@" + top.p
+		say("쌓아 띄움 %s: %s %s 완료 커밋 %s(감사 전) 위에서 — 쌓는 때 「완료」, 이 줄 감사는 %s 승인 뒤", name, kind, topName, head(top.p, 8), topName)
+		return "", top.lanes
 	}
 	if !top.audited {
 		say("쌓아 띄움 안 함 %s: %s %s 제출에 감사 통과 판정이 없다(감사 전·손 제출)", name, kind, topName)
@@ -309,7 +366,7 @@ func stackOverlap(c, p string, ov []Row) ([]Row, string) {
 		say("쌓아 띄움 보류 %s: 기본 가지를 읽지 못함(%s)", c, FR)
 		return ov, "원격 병합 줄 못 읽음"
 	}
-	why, chain := stackJudge(r, "앞 레인", fronts)
+	why, chain := stackJudge(r, "앞 레인", fronts, true)
 	if why != "" {
 		STACK, STREF = s, sr
 		return ov, why
@@ -385,13 +442,34 @@ func stackSec(lane string, em relMode, base string) string {
 	if q := qrow(lane); q != nil && stackAfter(q.F(qAfter)) != q.F(qAfter) { // 겹침 길(stackOverlap) — 지휘가 선행으로 적지 않은 앞 레인
 		first = "선행 " + pred + "는 지휘가 선행으로 적지 않았지만 이 레인과 같은 파일을 고치는 앞 레인이다 — hc-fill이 대기열 선행 자리에 적었다. 같은 파일의 자기 몫은 고치되 " + pred + "가 바꾼 부분은 그대로 둔다.\n" + first
 	}
+	why := "선행 " + pred + "가 감사를 통과해 병합 줄에 제출됐다(커밋 " + p + "). hc-fill이 그 착지를 기다리지 않고"
+	if dash(STREF) == "-" { // 쌓는 때 「완료」(stackJudge 완료 길) — 앞 레인 승인 전
+		why = "선행 " + pred + "가 완료 보고를 냈다(커밋 " + p + "). 앞 레인은 아직 감사 전이다 — 앞 레인 커밋이 바뀌면 다시 쌓는다(hc-fill이 이 레인을 새 바탕으로 이어 띄운다), 앞 레인이 고친 줄은 고치지 않는다. " +
+			"완료 보고를 내도 앞 레인이 승인될 때까지 이 레인 감사는 열리지 않는다(「앞 레인 감사 기다림」 — 완료 보고 뒤 그대로 기다린다). hc-fill이 앞 레인 감사·착지를 기다리지 않고"
+	} else if r := stackRec(lane); r != nil && r.F(skState) == "restack" && r.NF() >= skFrom && r.F(skP) == p { // 다시 쌓기 이어 띄움(stackdone.go)
+		first = stackMoveStep(pred, r.F(skFrom), p, head(p, 12)) + first
+	}
 	return fmt.Sprintf("\n## 쌓아 띄움 — 기준은 선행 %[1]s %[2]s(아직 %[3]s에 없음) (hc-fill, %[4]s)\n"+
-		"선행 %[1]s가 감사를 통과해 병합 줄에 제출됐다(커밋 %[5]s). hc-fill이 그 착지를 기다리지 않고 그 커밋 위에서 이 레인을 띄웠다(레인 환경 HC_LANE_STACK=%[1]s@%[5]s).\n"+
+		"%[7]s 그 커밋 위에서 이 레인을 띄웠다(레인 환경 HC_LANE_STACK=%[1]s@%[5]s).\n"+
 		"%[6]s"+
 		"1. 위 지시문의 본 작업을 끝까지 하고 감사·착지 절차대로 완료 보고 → 판정 → land(제출)까지 한다. 이 레인의 범위는 %[2]s..HEAD다 — 감사·승인도 그 범위만 본다.\n"+
 		"2. 선행 %[1]s의 파일·커밋은 고치지 않는다. 선행 쪽을 고쳐야 하면 hc-lane report 막힘 - \"선행 %[1]s 쪽 수정 필요: <까닭>\" 을 부르고 멈춘다.\n"+
 		"3. `git rebase origin/%[3]s` 하지 않는다(선행 커밋이 범위에 섞인다). 병합기가 선행 다음 차례로 넣고, 선행이 반송되면 이 제출은 주차돼 hc-fill이 다시 쌓는다.\n",
-		pred, head(p, 8), b, time.Now().Format("2006-01-02 15:04"), p, first)
+		pred, head(p, 8), b, time.Now().Format("2006-01-02 15:04"), p, first, why)
+}
+
+// stackMoveStep <앞 레인> <옛 바탕 C> <새 바탕(커밋·참조)> <새 바탕 글>: 다시 쌓기 이어 띄움의 첫 단계 — 자기 커밋만(C..HEAD) 새 바탕 위로
+func stackMoveStep(pred, from, onto, label string) string {
+	return "0. 다시 쌓기: 앞 레인 " + pred + "가 바뀌어(바탕이던 완료 커밋 " + head(from, 8) + " → " + label + ") hc-fill이 이 레인을 같은 작업 트리로 이어 띄웠다. 먼저 `git fetch origin && git rebase --onto " + onto + " " + from + "` — 자기 커밋만 옮긴다. " +
+		"충돌은 양쪽 내용을 살려 풀고(앞 레인 쪽 줄은 앞 레인 것을 따른다) 고친 파일을 경로로 git add 한 뒤 git rebase --continue. stash·rebase --skip·--abort 금지. 그 뒤 저장소 검증을 다시 하고 완료 보고(본 작업을 처음부터 다시 하지 않는다).\n"
+}
+
+// stackMainSec <레인>: 다시 쌓기가 기본 가지 위로일 때(restack-main — 앞 레인이 빠졌거나 다른 커밋으로 착지) 이어 띄울 run 지시문 끝 절. 쌓인 레인이 아니다(HC_LANE_STACK 없음)
+func stackMainSec(r Row, base string) string {
+	b := strings.TrimPrefix(strings.TrimPrefix(base, "origin/"), "refs/heads/")
+	return "\n## 쌓아 띄움 풀림 — 기본 가지 위로 다시 쌓기 (hc-fill, " + time.Now().Format("2006-01-02 15:04") + ")\n" +
+		stackMoveStep(r.F(skPred), r.F(skFrom), "origin/"+b, "origin/"+b) +
+		"1. 이제 쌓인 레인이 아니다 — 범위는 기본 가지와의 갈래점부터다. 위 지시문의 감사·착지 절차대로 완료 보고 → 판정 → land.\n"
 }
 
 // stackNote <레인>: ls·status 한 마디
@@ -407,6 +485,12 @@ func stackNote(lane string) string {
 		return "다시 쌓음(선행 " + r.F(skPred) + " " + head(r.F(skP), 8) + ")"
 	case "rebased-main":
 		return "다시 쌓음(선행 빠짐 — 기본 가지 위로)"
+	case "done":
+		return "쌓아 띄움(앞 레인 " + r.F(skPred) + " @" + head(r.F(skP), 8) + " · 감사 전)"
+	case "restack":
+		return "다시 쌓는 중(앞 레인 " + r.F(skPred) + " 고침 " + head(r.F(skFrom), 8) + " → " + head(r.F(skP), 8) + " — 완료 보고 뒤 이어 띄움)"
+	case "restack-main":
+		return "다시 쌓는 중(앞 레인 " + r.F(skPred) + " 빠짐 — 완료 보고 뒤 기본 가지 위로 이어 띄움)"
 	}
 	return "쌓아 띄움(선행 " + r.F(skPred) + " " + head(r.F(skP), 8) + " 제출됨)"
 }

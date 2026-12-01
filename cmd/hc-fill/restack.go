@@ -15,6 +15,7 @@ import (
 )
 
 func stackTick() {
+	stackDoneTick() // 쌓는 때 「완료」로 띄운 줄 — 앞 레인 승인 보기·다시 쌓기(stackdone.go)
 	for _, r := range qRows() {
 		if r.F(qState) != "up" || rowMode(r) != mStacked {
 			continue

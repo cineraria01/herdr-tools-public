@@ -428,6 +428,10 @@ func aOpen(n, p, m, la string) {
 	if lc == "" {
 		return
 	}
+	if w := stackHold(n); w != "" { // 쌓는 때 「완료」 — 앞 레인 승인 전·다시 쌓는 중(stackdone.go)
+		fmt.Println("자동 감사 미룸 " + n + ": " + w)
+		return
+	}
 	s := evF(lc, evSHA)
 	var mine []Row
 	for _, r := range readRows(AT) {

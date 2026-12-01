@@ -21,8 +21,15 @@ func TestStallMergerHandled(t *testing.T) {
 		cfgBad, mfBad                   bool
 		fixIdle                         bool   // 그 sha 차수가 수거 뒤 멈춤 알림을 이미 냄(16칸 fixidle — takenfix.go)
 		aud, done                       string // 대기열 감사 칸(빈 값 = auto) · 완료 sha(빈 값 = sha)
+		stack                           string // 쌓음 기록 상태(14칸 stacked — 쌓는 때 「완료」, stackdone.go), up이면 그 시각 30분 전
 		want                            string // "" = 알리지 않음
 	}{
+		// 감사 atpc9bh-r2a52n 중간: 앞 레인 승인을 기다려 감사를 일부러 안 연 줄(stackHold)은 정상 기다림 — 풀린 뒤엔 풀린 때부터 센다
+		{name: "쌓는 때 완료 — 앞 레인 감사 기다림", lane: "w13", stack: "done"},
+		{name: "쌓는 때 완료 — 다시 쌓는 중", lane: "w14", stack: "restack"},
+		{name: "쌓는 때 완료 — 30분 전 승인으로 풀림", lane: "w15", stack: "up"},
+		{name: "쌓는 때 완료 — 다시 쌓는 중이어도 감사 칸이 auto가 아니면 그대로", lane: "w16", stack: "restack", aud: "no-audit",
+			want: "w16 완료 뒤 멈춤 — 120분째 착지 없음 (m/w16, 완료 e4e507b4) --name w16"},
 		// 2026-11-23 stall-no-sha: 감사·조사 레인의 「완료 -」는 감사할 것도 착지할 것도 없다 · 자동 감사 끈 레인은 착지만 기다린다
 		{name: "자동 감사 끈 레인 — 착지 없음", lane: "w11", aud: "no-audit",
 			want: "w11 완료 뒤 멈춤 — 120분째 착지 없음 (m/w11, 완료 e4e507b4) --name w11"},
@@ -111,7 +118,13 @@ func TestStallMergerHandled(t *testing.T) {
 			if ds == "" {
 				ds = sha
 			}
-			wr("queue.tsv", strings.Join([]string{n, "app", "b", "-", "m", "up", "m", "m/" + n, "-", "t", "-", "-", "normal", "-", aud, "-", "r1"}, "\t")+"\n")
+			early := "-"
+			if c.stack != "" {
+				early = "stacked"
+				wr("stack.tsv", strings.Join([]string{n, "r1", "pre", strings.Repeat("c", 40), "-", c.stack,
+					time.Now().Add(-30 * time.Minute).UTC().Format("2006-01-02T15:04:05Z"), strings.Repeat("c", 40)}, "\t")+"\n")
+			}
+			wr("queue.tsv", strings.Join([]string{n, "app", "b", "-", "m", "up", "m", "m/" + n, "-", "t", "-", "-", "normal", early, aud, "-", "r1"}, "\t")+"\n")
 			if c.fixIdle {
 				wr("audit.tsv", strings.Join([]string{"a1", n, "1", n + "@1700000000000", sha, "m", "m/" + n, "taken", "1", "fix", "2", "60", "-", "-", "0", "hml=0.1.0,tk=1,fixidle", "-"}, "\t")+"\n")
 			}

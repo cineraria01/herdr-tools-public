@@ -147,6 +147,11 @@ func laneWait(q, ar Row, run string, ma maRow, maOK bool, bat string) *opsstate.
 	if pos, _, _ := maPos(ma, maOK, q.F(qName)); ma.St == "alive" && (pos > 0 || bat != "") {
 		return &opsstate.WaitOn{Kind: opsstate.WaitMerge}
 	}
+	// 쌓는 때 「완료」 — 그 실행이 완료 보고를 낸 뒤 앞 레인 승인·다시 쌓기를 기다려 감사 차수를 일부러 열지 않음(stackdone.go aOpen 관문).
+	// 완료 전 일하는 동안은 기다림이 아니다(「같은 단계 오래」가 봐야 한다 — 감사 atpcbp0 중간)
+	if n := q.F(qName); q.F(qAudit) == "auto" && run != "" && stackHold(n) != "" && evF(runlast(n, q.F(qAddr), run, ""), evState) == "완료" {
+		return &opsstate.WaitOn{Kind: opsstate.WaitPred, On: stackRec(n).F(skPred)}
+	}
 	if q.F(qAudit) != "auto" || ar.NF() < atNF {
 		return nil
 	}
@@ -251,6 +256,9 @@ func stallTick() {
 			if e := laneWaitEnd(r); e > t0.Unix() {
 				t0 = time.Unix(e, 0)
 			}
+		}
+		if e := stackWaitEnd(n); e > t0.Unix() { // 앞 레인 승인으로 감사 관문이 풀린 때부터(stackdone.go)
+			t0 = time.Unix(e, 0)
 		}
 		mins := int(now.Sub(t0) / time.Minute)
 		if open || mins < lim {

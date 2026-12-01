@@ -92,7 +92,7 @@ func cleanPre() {
 	var refs []string
 	for _, l := range lanes {
 		if lnameOK(l) {
-			refs = append(refs, verified.PreRefs+l)
+			refs = append(refs, verified.PreRefs+l, stackDoneRefs+l) // 완료 커밋 표식도 같은 때(stackdone.go)
 		}
 	}
 	if len(refs) == 0 {

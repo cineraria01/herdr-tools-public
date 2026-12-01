@@ -171,14 +171,16 @@ func stackFrom(wfrom string) string {
 		fmt.Printf("[dry-run] 쌓아 띄움: 선행 %s 제출 %s 위에서(원격 lane/%s 가 그 커밋일 때만)\n", pred, cut(p, 12), pred)
 	} else {
 		sref := "refs/hc-stack/" + name
-		fr := xfetch(repo, "-q", "origin", "+refs/heads/lane/"+pred+":"+sref)
+		src := stackSrc(pred, p) // lane/<선행>, 쌓는 때 「완료」면 완료 커밋 표식(stackdone.go)
+		fr := xfetch(repo, "-q", "origin", "+"+src+":"+sref)
 		v, r := xout("git", "-C", repo, "rev-parse", "-q", "--verify", sref+"^{commit}")
 		xrun(nil, nil, "git", "-C", repo, "update-ref", "-d", sref) // 확인에만 썼다 — 받지 못해 없으면 지울 것도 없다
+		src = strings.TrimPrefix(src, "refs/heads/")
 		if fr != 0 {
-			die("쌓아 띄움: 선행 제출 가지 lane/%s 를 받지 못했다: %s", pred, repo)
+			die("쌓아 띄움: 선행 %s 를 받지 못했다: %s", src, repo)
 		}
 		if r != 0 || v != p {
-			refuse("쌓아 띄움: 선행 제출 가지 lane/%s 가 %s 가 아니다(%s) — 선행이 다시 냈거나 들어갔다, 다음 바퀴에: %s", pred, cut(p, 12), cut(v, 12), repo)
+			refuse("쌓아 띄움: 선행 %s 가 %s 가 아니다(%s) — 선행이 다시 냈거나 들어갔다, 다음 바퀴에: %s", src, cut(p, 12), cut(v, 12), repo)
 		}
 	}
 	if resume {

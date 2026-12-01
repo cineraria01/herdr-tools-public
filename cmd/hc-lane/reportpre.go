@@ -15,6 +15,7 @@ import (
 
 // prePost: 작업 트리 안에서 자기 레인 완료를 적은 뒤에만 부른다(sha는 reportSHA가 푼 전체 해시)
 func prePost(lane, sha string) {
+	donePost(lane, sha) // 쌓는 때 「완료」면 완료 커밋 표식(stackdone.go)
 	if !lnameOK(lane) || mreserved(lane) || len(sha) != 40 {
 		return
 	}

@@ -316,14 +316,17 @@ func reviveSecs(q Row) (relSecs, int, string) {
 	if r == nil || r.F(skRID) != q.F(qRID) {
 		return relSecs{}, rvNo, "이어 띄우지 않음 " + n + ": 쌓아 띄운 줄인데 그 줄의 쌓음 기록(stack.tsv)이 없다 — 절·HC_LANE_STACK을 다시 짓지 못한다(손으로 hc-lane --revive --brief)"
 	}
-	if r.F(skState) == "rebased-main" { // 기본 가지로 다시 쌓인 뒤면 보통 줄과 같다(stackRef)
+	switch r.F(skState) {
+	case "rebased-main": // 기본 가지로 다시 쌓인 뒤면 보통 줄과 같다(stackRef)
 		return relSecs{}, rvDone, ""
+	case "restack-main": // 쌓는 때 「완료」 — 앞 레인이 빠져 기본 가지 위로 다시 쌓는 이어 띄움(stackdone.go)
+		return relSecs{esec: stackMainSec(r, FB)}, rvDone, ""
 	}
 	s := relSecs{stack: r.F(skPred) + "@" + r.F(skP), stref: r.F(skQueue)}
-	old := STACK // stackSec은 STACK에서 선행·P를 읽는다
-	STACK = s.stack
+	old, oref := STACK, STREF // stackSec은 STACK에서 선행·P를, STREF에서 완료 길(-)인지를 읽는다
+	STACK, STREF = s.stack, s.stref
 	s.esec = stackSec(n, em, FB)
-	STACK = old
+	STACK, STREF = old, oref
 	return s, rvDone, ""
 }
 
