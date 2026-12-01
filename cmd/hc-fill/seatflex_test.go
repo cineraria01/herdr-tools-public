@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -145,6 +146,12 @@ func TestSeatFlexAdmitCoolCeil(t *testing.T) {
 	countSeats()
 	if adj := machAdj("here"); !strings.Contains(adj, "자리 6(바닥 5 + 부하 여유 1 · CPU 5%)") {
 		t.Fatalf("조정 칸: %q", adj)
+	}
+	// 웹 자리 점(seatDots)은 이 낱말을 화면 정규식으로 읽어 바닥(seats) 뒤에 늘어난 점을 얹는다 — 꼴과 계산을 함께 잡는다(감사 atpcnyq 중간 1)
+	js := regexp.MustCompile(`/(부하 여유 \(\\d\+\))/\.exec`).FindStringSubmatch(webPage) // 화면 flexOf의 정규식 글 그대로
+	if js == nil || fmt.Sprint(regexp.MustCompile(js[1]).FindStringSubmatch(machAdj("here"))) != "[부하 여유 1 1]" ||
+		!strings.Contains(webPage, "cap = x.seats + fx") || !strings.Contains(webPage, `i >= x.seats && i < cap ? "x"`) {
+		t.Fatalf("화면 자리 점이 「부하 여유 n」을 바닥 위 늘어난 자리로 읽지 않음: %v", js)
 	}
 	step(4, true, 0) // 식힘 5분 안
 	step(7, false, 0)

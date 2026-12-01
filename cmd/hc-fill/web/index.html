@@ -5,25 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Herdr 상황판</title>
 <style>
-/* 상황판 2판(2026-11-30 사용자 승인 「이 2판대로 바꾸기 (추천)」, docs/ops/web.md): 한 줄 판정 → 봐야 할 것 → [기계 표(한 줄에 한 대, 봐야 할·일하는 순) |
-   레인 흐름(단계별) + 병합기·도구 판·NAS]. 폰에서는 기계 한 대가 세 줄로 접힌다. 글꼴은 기기 글꼴만(바깥 자원을 쓰지 않는다) */
+/* 상황판 3판(2026-12-01 사용자 「레인 중심 두 단 (추천)」, docs/ops/web.md): 예외 먼저(management by exception) + 점진적 공개(progressive disclosure).
+   결론 한 줄 → 봐야 할 것(있을 때만) → [레인 흐름 | 기계(일하는 것만 카드, 쉬는 기계는 한 줄) · 병합기] → 접힌 칸(도구 판·NAS·최근 자동 조치·도움말).
+   글은 자르지 않는다(줄바꿈) — 긴 설명은 누르면 펼친 칸으로. 색은 변수 한 벌을 두 테마로, 상태 색은 정상·주의·위험 + 흐림. 글꼴은 기기 글꼴만(바깥 자원 없음) */
 :root {
-  --bg: #ECEFED; --bg2: #F3F6F4; --panel: #FCFDFC; --ink: #131B18; --muted: #55625E; --faint: #87938E; --line: #D2DAD6; --track: #D6DEDA;
+  --bg: #ECEFED; --bg2: #F3F6F4; --panel: #FCFDFC; --ink: #131B18; --muted: #55625E; --faint: #67736E; --line: #D2DAD6; --track: #D6DEDA;
   --accent: #0B6B75; --accent-soft: #D1E7E8;
-  --ok: #2A7A4A; --ok-bg: #DCEEE2; --warn: #955909; --warn-bg: #F8EBD4; --crit: #B32929; --crit-bg: #F9DFDD; --unk: #77837E; --unk-bg: #E4E9E6;
+  --ok: #2A7A4A; --ok-bg: #DCEEE2; --warn: #955909; --warn-bg: #F8EBD4; --crit: #B32929; --crit-bg: #F9DFDD; --unk: #6E7A75; --unk-bg: #E4E9E6;
   --sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0D1210; --bg2: #121815; --panel: #161D1A; --ink: #E2E9E5; --muted: #93A19B; --faint: #6B7872; --line: #27312D; --track: #2A3531;
+    --bg: #0D1210; --bg2: #121815; --panel: #161D1A; --ink: #E2E9E5; --muted: #93A19B; --faint: #7E8B85; --line: #27312D; --track: #2A3531;
     --accent: #4FB8C0; --accent-soft: #173638;
     --ok: #5DBF84; --ok-bg: #18301F; --warn: #E0A54A; --warn-bg: #382B14; --crit: #F07676; --crit-bg: #3C1C1C; --unk: #8D9994; --unk-bg: #202825;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0D1210; --bg2: #121815; --panel: #161D1A; --ink: #E2E9E5; --muted: #93A19B; --faint: #6B7872; --line: #27312D; --track: #2A3531;
+  --bg: #0D1210; --bg2: #121815; --panel: #161D1A; --ink: #E2E9E5; --muted: #93A19B; --faint: #7E8B85; --line: #27312D; --track: #2A3531;
   --accent: #4FB8C0; --accent-soft: #173638;
   --ok: #5DBF84; --ok-bg: #18301F; --warn: #E0A54A; --warn-bg: #382B14; --crit: #F07676; --crit-bg: #3C1C1C; --unk: #8D9994; --unk-bg: #202825;
   color-scheme: dark;
@@ -32,101 +33,53 @@ html, body { overflow-x: hidden; }
 [hidden] { display: none !important; } /* .detail·.attn의 display가 hidden 속성을 이기지 않게 */
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.45; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
-.gut { max-width: 1440px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); box-sizing: border-box; }
-.mono, .nm, .wn, .el, .g b, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.gut { max-width: 1680px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); box-sizing: border-box; }
+.mono, .nm, .wn, .el, .num, .cpu { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 button { font: inherit; color: inherit; }
-button:focus-visible, .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.btn { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; }
+.btn:hover { background: var(--bg2); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* 머리: 늘 보이는 이름과 갱신 표시 */
+/* 머리: 결론 한 줄(늘 보임) */
 .top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-.top .gut { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
-.top h1 { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
-.live { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.top .gut { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-block: 9px; }
+.top h1 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
+.word { font-size: 15px; font-weight: 700; padding: 1px 10px; border-radius: 5px; }
+.word.ok { color: var(--ok); background: var(--ok-bg); } .word.warn { color: var(--warn); background: var(--warn-bg); }
+.word.crit { color: var(--crit); background: var(--crit-bg); } .word.unk { color: var(--unk); background: var(--unk-bg); }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 13px; }
+.facts b { color: var(--ink); font-family: var(--mono); font-size: 14px; }
+.live { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.live.stale i { background: var(--crit); }
-.live.stale { color: var(--crit); }
+.live.stale { color: var(--crit); } .live.stale i { background: var(--crit); }
+main.gut { padding-block: 14px 40px; display: grid; gap: 14px; }
 
-main.gut { padding-block: 14px 40px; display: grid; gap: 16px; }
-
-/* 한 줄 판정 */
-.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.verdict .word { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; padding: 2px 12px; border-radius: 5px; }
-.verdict .word.ok { color: var(--ok); background: var(--ok-bg); }
-.verdict .word.warn { color: var(--warn); background: var(--warn-bg); }
-.verdict .word.crit { color: var(--crit); background: var(--crit-bg); }
-.verdict .word.unk { color: var(--unk); background: var(--unk-bg); }
-.verdict .facts { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); font-size: 14px; }
-.verdict .facts b { color: var(--ink); font-family: var(--mono); font-size: 16px; }
-
-/* 봐야 할 것: 한 줄에 하나, 누르면 그 자리로 */
-.attn { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px; }
-.attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 7px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+/* 봐야 할 것: 한 줄에 하나(있을 때만), 누르면 그 자리로. 글은 줄바꿈 */
+.attn { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 6px; }
+.attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 7px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; }
 .attn .crit { background: var(--crit-bg); } .attn .warn { background: var(--warn-bg); } .attn .unk { background: var(--unk-bg); }
 .attn .sv { font-size: 11px; font-weight: 700; }
 .attn .crit .sv { color: var(--crit); } .attn .warn .sv { color: var(--warn); } .attn .unk .sv { color: var(--unk); }
 .attn .sb { font-family: var(--mono); font-weight: 600; margin-right: 6px; }
-.attn .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attn .tx, .attn .hd { min-width: 0; overflow-wrap: anywhere; }
 .attn .go { color: var(--muted); font-size: 12px; }
+.attn .hd { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); }
+.attn .hd.human { color: var(--crit); font-weight: 600; }
 
-.cols { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.side { display: grid; gap: 16px; min-width: 0; }
+/* 두 단: 왼쪽 레인 흐름, 오른쪽 기계·병합기(좁으면 한 단) */
+.cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.side { display: grid; gap: 14px; min-width: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
-.ph { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ph { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
 .ph h2 { margin: 0; font-size: 13px; letter-spacing: 0.02em; }
-.ph .sub { font-size: 12px; color: var(--muted); }
-.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.seg button { border: 1px solid var(--line); background: transparent; border-radius: 4px; padding: 2px 9px; font-size: 12px; cursor: pointer; color: var(--muted); }
-.seg button b { font-family: var(--mono); font-weight: 600; margin-left: 4px; }
-.seg button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
-.sortl { font-size: 12px; color: var(--faint); margin-right: 2px; }
+.ph .sub { font-size: 12px; color: var(--muted); flex: 1; }
+.ph select { font: inherit; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.empty { margin: 0; padding: 14px 12px; color: var(--muted); font-size: 13px; }
+.morebtn { all: unset; box-sizing: border-box; width: 100%; padding: 8px 12px; font-size: 12px; color: var(--accent); cursor: pointer; border-top: 1px solid var(--line); }
+.chev { display: inline-block; color: var(--faint); font-size: 11px; transition: transform 0.15s; }
+[aria-expanded="true"] > .chev, [aria-expanded="true"] .a > .chev { transform: rotate(90deg); }
 
-/* 기계 표 */
-.panel { --cols: 10px minmax(128px, 1.15fr) minmax(0, 2fr) 70px 98px 114px 114px 60px 12px; }
-.thead { display: grid; grid-template-columns: var(--cols); gap: 0 12px; align-items: center; padding: 6px 12px; font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line); letter-spacing: 0.03em; }
-.thead .r { text-align: right; }
-.mach { border-bottom: 1px solid var(--line); }
-.mach:last-child { border-bottom: 0; }
-.row { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: var(--cols); gap: 0 12px; align-items: center; padding: 9px 12px; min-height: 44px; cursor: pointer; }
-.row:hover { background: var(--bg2); }
-.mach.idle .who .nm, .mach.idle .doing { color: var(--muted); }
-.led { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; }
-.led.run { background: var(--accent); border-color: var(--accent); }
-.led.warn { background: var(--warn); border-color: var(--warn); }
-.led.crit { background: var(--crit); border-color: var(--crit); }
-.led.unk { border-style: dashed; border-color: var(--unk); }
-@media (prefers-reduced-motion: no-preference) { .led.run { animation: beat 2.4s ease-in-out infinite; } @keyframes beat { 50% { opacity: 0.35; } } }
-.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; min-width: 0; }
-.nm { font-weight: 700; font-size: 13.5px; }
-.role { font-size: 11px; color: var(--faint); }
-.lv { font-size: 10.5px; font-weight: 700; border-radius: 3px; padding: 0 5px; }
-.lv.crit { color: var(--crit); background: var(--crit-bg); } .lv.warn { color: var(--warn); background: var(--warn-bg); } .lv.unk { color: var(--unk); background: var(--unk-bg); }
-.tag { font-size: 10.5px; color: var(--accent); background: var(--accent-soft); border-radius: 3px; padding: 0 5px; white-space: nowrap; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
-.doing { min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
-.wn { font-size: 13px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.ws { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; min-width: 2em; }
-.more { font-size: 11px; color: var(--faint); font-family: var(--mono); }
-.el { font-size: 12.5px; text-align: right; white-space: nowrap; }
-.gs { display: contents; }
-.g { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 7px; align-items: center; font-size: 12px; }
-.g i { height: 9px; background: linear-gradient(90deg, var(--gc, var(--accent)) calc(var(--v) * 100%), var(--track) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 4.4px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 4.4px); }
-.g b { font-weight: 500; white-space: nowrap; }
-.g.hot, .g.warn { --gc: var(--warn); } .g.crit { --gc: var(--crit); }
-.g.warn b { color: var(--warn); font-weight: 700; } .g.crit b { color: var(--crit); font-weight: 700; }
-.g.unk b { color: var(--faint); }
-.up { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
-/* 기계 줄 고정 폭 칸의 글은 넘치면 잘린다 — 옆 칸(막대)을 덮지 않음, 잘린 글은 title로(ht-board-age-overlap) */
-.row > .el, .row > .up, .row .g b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.chev { color: var(--faint); font-size: 11px; transition: transform 0.15s; }
-.row[aria-expanded="true"] .chev { transform: rotate(90deg); }
-.detail { padding: 10px 12px 14px 34px; background: var(--bg2); border-top: 1px dashed var(--line); display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 28px; font-size: 13px; }
-.detail h3 { margin: 0 0 4px; font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: 0.03em; }
-.detail ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-.detail li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.detail li span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.detail .k { color: var(--muted); }
-.detail .why { color: var(--muted); font-size: 12px; margin: 0; overflow-wrap: anywhere; }
-
-/* 흐름: 단계별 레인 */
+/* 레인 흐름: 단계 수 + 진행 줄(누르면 단계 전문·마지막 사건), 대기는 접힘 */
 .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
 .st { all: unset; box-sizing: border-box; position: relative; padding: 8px 4px 7px; text-align: center; cursor: pointer; border-bottom: 2px solid transparent; }
 .st + .st::before { content: "›"; position: absolute; left: -3px; top: 12px; color: var(--faint); }
@@ -134,47 +87,93 @@ main.gut { padding-block: 14px 40px; display: grid; gap: 16px; }
 .st span { font-size: 11.5px; color: var(--muted); }
 .st[aria-pressed="true"] { background: var(--accent-soft); border-bottom-color: var(--accent); }
 .st.done b { color: var(--ok); }
-.ln { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.ln:last-child { border-bottom: 0; }
-.ln .a { min-width: 0; display: flex; align-items: baseline; gap: 7px; }
-.ln .a .wn { font-weight: 600; }
-.ln .pj { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
-.ln .b { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ln .el { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.ln { border-bottom: 1px solid var(--line); }
+.lr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 8px 12px; }
+.lr .a { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; }
+.lr .wn { font-weight: 600; overflow-wrap: anywhere; }
+.pj { font-size: 10.5px; color: var(--faint); }
+.lr .b { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.lr .el { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12.5px; white-space: nowrap; }
 .ln.blocked .b { color: var(--crit); font-weight: 600; }
-.ln.ended .a .wn { color: var(--muted); font-weight: 500; }
+.ln.ended .wn { color: var(--muted); font-weight: 500; }
 .kd { font-size: 10.5px; border-radius: 3px; padding: 0 5px; margin-right: 6px; background: var(--unk-bg); color: var(--muted); }
-.empty { margin: 0; padding: 14px 12px; color: var(--muted); font-size: 13px; }
-.morebtn { all: unset; box-sizing: border-box; width: 100%; padding: 8px 12px; font-size: 12px; color: var(--accent); cursor: pointer; border-top: 1px solid var(--line); }
+.wq { background: var(--bg2); }
+.wq .ln:last-child { border-bottom: 0; }
+.ld, .mgd { padding: 2px 12px 10px 24px; display: grid; gap: 2px; font-size: 12.5px; color: var(--muted); background: var(--bg2); }
+.ld p, .mgd p { margin: 0; overflow-wrap: anywhere; }
+.ld .k { color: var(--faint); margin-right: 4px; }
 
-/* 병합기·도구 판·NAS */
-.infra > div { padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 4px; font-size: 13px; }
-.infra > div:last-child { border-bottom: 0; }
-.infra h3 { margin: 0; font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: 0.03em; }
-.infra p { margin: 0; overflow-wrap: anywhere; }
-.infra .sub { color: var(--muted); font-size: 12px; }
+/* 기계: 일하는(또는 봐야 할·멈춘) 기계만 카드 — 등·이름·칩 / 자리 점 / CPU, 둘째 줄 하는 일 한 줄. 쉬는 기계는 한 줄로 접힘 */
+.mc { border-bottom: 1px solid var(--line); } .mc:last-child { border-bottom: 0; }
+.mr { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto 10px; gap: 2px 10px; align-items: center; padding: 8px 12px; min-height: 44px; }
+.mr .doing { grid-row: 2; grid-column: 2 / 4; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.mr .el { grid-row: 2; grid-column: 4 / 6; text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mc.idle .nm, .doing .ws, .more { color: var(--muted); }
+.more { font-size: 11px; font-family: var(--mono); }
+.led { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; }
+.led.run { background: var(--ok); border-color: var(--ok); }
+.led.warn { background: var(--warn); border-color: var(--warn); }
+.led.crit { background: var(--crit); border-color: var(--crit); }
+.led.unk { border-style: dashed; border-color: var(--unk); }
+@media (prefers-reduced-motion: no-preference) { .led.run { animation: beat 2.4s ease-in-out infinite; } @keyframes beat { 50% { opacity: 0.4; } } }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.nm { font-weight: 700; font-size: 13.5px; }
+.lv { font-size: 10.5px; font-weight: 700; border-radius: 3px; padding: 0 5px; }
+.lv.crit { color: var(--crit); background: var(--crit-bg); } .lv.warn { color: var(--warn); background: var(--warn-bg); } .lv.unk { color: var(--unk); background: var(--unk-bg); }
+.tag { font-size: 10.5px; color: var(--muted); background: var(--unk-bg); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+.seat { display: inline-flex; gap: 3px; font-size: 11px; color: var(--faint); }
+.seat i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; }
+.seat i.on { background: var(--ink); border-color: var(--ink); }
+.seat i.x { border-color: var(--accent); border-style: dashed; } .seat i.x.on { background: var(--accent); border-style: solid; }
+.cpu { font-size: 12.5px; min-width: 3.4em; text-align: right; }
+.cpu.hot { color: var(--warn); font-weight: 700; } .cpu.unk { color: var(--faint); }
+.idl { display: grid; grid-template-columns: 10px auto minmax(0, 1fr) 10px; gap: 2px 10px; align-items: baseline; padding: 9px 12px; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.idl:last-child { border-bottom: 0; }
+.idl .mono { overflow-wrap: anywhere; min-width: 0; }
+.detail { padding: 10px 12px 14px 32px; background: var(--bg2); border-top: 1px dashed var(--line); display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; font-size: 13px; }
+.detail h3 { margin: 0 0 4px; font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: 0.03em; }
+.detail ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.detail li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+.detail li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.detail .k { color: var(--muted); }
+.detail .why { color: var(--muted); font-size: 12px; margin: 0 0 3px; overflow-wrap: anywhere; }
+.detail .wide { grid-column: 1 / -1; }
+.bar { grid-column: 1 / -1; height: 7px; background: linear-gradient(90deg, var(--gc, var(--ok)) calc(var(--v) * 100%), var(--track) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 4.4px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 4.4px); }
+.bar.hot, .bar.warn { --gc: var(--warn); } .bar.crit { --gc: var(--crit); }
+
+/* 병합기: 저장소당 한 줄, 빈 저장소는 한 줄로 묶음 — 안내 글은 누르면 */
+.mg { border-bottom: 1px solid var(--line); } .mg:last-child { border-bottom: 0; }
+.mgr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 12px; font-size: 13px; }
+.mgr > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.mgr .b { font-weight: 600; } .mgr .warn { color: var(--warn); font-weight: 600; } .mgr .quiet { color: var(--muted); }
+.mgr .el { font-size: 12px; color: var(--muted); }
+
+/* 접힌 칸: 도구 판·NAS·최근 자동 조치·도움말 */
+.folds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; align-items: start; }
+.fold { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.fold > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.fold > summary .sub { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
+.fold > summary .sub.warn { color: var(--warn); }
+.fb { padding: 0 12px 12px; display: grid; gap: 4px; font-size: 13px; }
+.fb p { margin: 0; overflow-wrap: anywhere; }
+.fb .sub, #foot { color: var(--muted); font-size: 12px; }
 .nasbar { display: flex; height: 9px; background: var(--track); overflow: hidden; border-radius: 1px; }
 .nasbar i { display: block; height: 100%; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; color: var(--muted); }
 .legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 4px; background: var(--c); }
-footer { font-size: 12px; color: var(--faint); }
-
-/* 처리 상태 꼬리(봐야 할 것 둘째 줄)·최근 자동 조치(ht-auto-handle) */
-.attn .hd { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attn .hd.human { color: var(--crit); font-weight: 600; }
-.acts ul { list-style: none; margin: 0; padding: 0; }
+.acts ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .acts li { border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .acts li:last-child { border-bottom: 0; }
-.acts summary { padding: 7px 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acts summary .el { color: var(--muted); margin-right: 6px; }
-.acts p { margin: 0; padding: 0 12px 6px 24px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.acts li summary { padding: 7px 12px; cursor: pointer; overflow-wrap: anywhere; }
+.acts li summary .el { color: var(--muted); margin-right: 6px; }
+.acts li p { margin: 0; padding: 0 12px 6px 24px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .acts code { font-family: var(--mono); color: var(--ink); }
 
-/* 기계 조정(ht-web-machine-ctl) — 펼친 줄 맨 위. 단추는 명령줄 hc-fill machine과 같은 길(POST /api/machine). 손가락 크기 44px, 좁으면 줄바꿈 */
+/* 기계 조정(ht-web-machine-ctl) — 펼친 카드 맨 위. 단추는 명령줄 hc-fill machine과 같은 길(POST /api/machine). 손가락 크기 44px, 좁으면 줄바꿈 */
 .ctl { grid-column: 1 / -1; display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed var(--line); min-width: 0; }
 .ctl .cr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .ctl .cr > * { min-width: 0; }
-.ctl .grp { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ctl .grp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; } /* 자리 숫자가 −/+ 사이 가운데에(위로 붙지 않게) */
 .ctl .ck { font-size: 11px; color: var(--faint); font-weight: 600; min-width: 2.6em; }
 .ctl button, .ctl select, .ctl input { min-height: 44px; min-width: 44px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; padding: 0 12px; }
 .ctl button { cursor: pointer; }
@@ -193,82 +192,59 @@ footer { font-size: 12px; color: var(--faint); }
 .ctl .hist li > span { min-width: 0; overflow-wrap: anywhere; }
 .ctl .hist button { min-height: 44px; font-size: 12px; padding: 0 10px; }
 
-@media (max-width: 1020px) { .cols { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) {
-  .thead { display: none; }
-  .row { grid-template-columns: 10px minmax(0, 1fr) auto 12px; grid-template-areas: "led who el chev" "led doing doing doing" "led gs gs gs"; gap: 3px 10px; align-items: baseline; }
-  .led { grid-area: led; align-self: start; margin-top: 6px; } .who { grid-area: who; } .el { grid-area: el; } .chev { grid-area: chev; } .doing { grid-area: doing; }
-  .gs { grid-area: gs; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 3px; }
-  .g { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "l b" "i i"; gap: 2px 4px; font-size: 11.5px; }
-  .g::before { content: attr(data-l); grid-area: l; color: var(--faint); font-family: var(--sans); font-size: 10.5px; }
-  .g b { grid-area: b; text-align: right; overflow: hidden; text-overflow: ellipsis; }
-  .g i { grid-area: i; height: 6px; }
-  .up { display: none; }
-  .detail { padding-left: 32px; }
-}
+@media (max-width: 1100px) { .cols { grid-template-columns: minmax(0, 1fr); } } /* 넓으면 레인 한 줄(이름 | 단계 | 시간) — 레인 15줄도 한 화면 */
+@media (min-width: 1101px) { .lr { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; align-items: baseline; padding-block: 7px; } .lr .b { grid-column: 2; grid-row: 1; } .lr .el { grid-column: 3; grid-row: 1; } }
+@media (max-width: 760px) { .detail { padding-left: 14px; } .top h1 { font-size: 15px; } }
 </style>
 </head>
 <body>
 <header class="top"><div class="gut">
-  <h1>Herdr 상황판</h1>
-  <div class="live" id="live" role="status"><i></i><span id="liveTxt">불러오는 중</span></div>
+  <h1>Herdr</h1>
+  <span class="word" id="word"></span>
+  <span class="facts" id="facts" aria-label="전체 판정"></span>
+  <div class="live" id="live" role="status" title="5초마다 다시 받음"><i></i><span id="liveTxt">불러오는 중</span></div>
 </div></header>
 
 <main class="gut">
-  <section class="verdict" aria-label="전체 판정">
-    <span class="word" id="word"></span>
-    <div class="facts" id="facts"></div>
-  </section>
-
   <ul class="attn" id="attn" aria-label="봐야 할 것" hidden></ul>
 
   <div class="cols">
-    <section class="panel" aria-labelledby="h-m">
-      <div class="ph">
-        <h2 id="h-m">기계</h2>
-        <span class="seg" id="filt" role="group" aria-label="기계 거르기"></span>
-        <span class="seg" role="group" aria-label="기계 정렬"><span class="sortl">정렬</span>
-          <button data-s="attn" aria-pressed="true">봐야 할 순</button><button data-s="name" aria-pressed="false">이름</button><button data-s="ssd" aria-pressed="false">SSD 적은 순</button><button data-s="mem" aria-pressed="false">메모리 적은 순</button>
-        </span>
-      </div>
-      <div class="thead" aria-hidden="true"><span></span><span>기계</span><span>지금 하는 일</span><span class="r">걸린 시간</span><span>CPU</span><span>메모리 남음</span><span>SSD 남음</span><span class="r">가동</span><span></span></div>
-      <div id="rows"></div>
+    <section class="panel" aria-labelledby="h-f" id="flow">
+      <div class="ph"><h2 id="h-f">레인 흐름</h2><span class="sub" id="flowNote"></span></div>
+      <div class="stages" id="stages" role="group" aria-label="단계로 거르기"></div>
+      <div id="lanes"></div>
     </section>
 
     <div class="side">
-      <section class="panel" aria-labelledby="h-f" id="flow">
-        <div class="ph"><h2 id="h-f">레인 흐름</h2><span class="sub mono" id="flowNote"></span></div>
-        <div class="stages" id="stages" role="group" aria-label="단계로 거르기"></div>
-        <div id="lanes"></div>
+      <section class="panel" aria-labelledby="h-m" id="machp">
+        <div class="ph"><h2 id="h-m">기계</h2><span class="sub" id="machNote"></span>
+          <select id="sort" aria-label="기계 정렬"><option value="attn">봐야 할 순</option><option value="name">이름</option><option value="ssd">SSD 적은 순</option><option value="mem">메모리 적은 순</option></select></div>
+        <div id="mach"></div>
       </section>
-
-      <section class="panel infra" aria-label="병합기·도구 판·NAS">
-        <div><h3>병합기</h3><div id="merge"></div></div>
-        <div><h3>도구 판</h3><div id="deploy"></div></div>
-        <div><h3>NAS</h3>
-          <div class="nasbar" id="nasbar" role="img" aria-label="NAS 사용량"></div>
-          <div id="nas"></div>
-          <div class="legend" id="naslg"></div></div>
-      </section>
-
-      <section class="panel acts" aria-labelledby="h-a">
-        <div class="ph"><h2 id="h-a">최근 자동 조치</h2><span class="sub" style="font-size:12px;color:var(--muted)">일지 마지막 8줄 · 누르면 왜·되돌리기</span></div>
-        <ul id="acts"></ul>
+      <section class="panel" aria-labelledby="h-g" id="mergep">
+        <div class="ph"><h2 id="h-g">병합기</h2></div>
+        <div id="merge"></div>
       </section>
     </div>
   </div>
 
-  <footer id="foot"></footer>
+  <div class="folds">
+    <details class="fold"><summary>도구 판<span class="sub" id="depSum"></span></summary><div class="fb" id="deploy"></div></details>
+    <details class="fold"><summary>NAS<span class="sub" id="nasSum"></span></summary><div class="fb">
+      <div class="nasbar" id="nasbar" role="img" aria-label="NAS 사용량"></div><div id="nas"></div><div class="legend" id="naslg"></div></div></details>
+    <details class="fold acts"><summary>최근 자동 조치<span class="sub" id="actSum"></span></summary><ul id="acts"></ul></details>
+    <details class="fold"><summary>도움말</summary><div class="fb"><p id="foot"></p></div></details>
+  </div>
 </main>
 
 <script>
 // 5초마다 /api/state(= hc-fill state --json)를 받아 그린다. 모름(null)은 「모름」으로 — 0으로 적지 않는다. 문턱은 서버가 손잡이 값을 박아 넣는다.
-// 단계는 상태 한 장의 lanes[].kind로 가른다(글의 낱말로 가르지 않는다). 펼친 줄·거르기·정렬·단계·끝난 줄 펼침은 갱신 때 그대로
+// 단계는 상태 한 장의 lanes[].kind로 가른다(글의 낱말로 가르지 않는다). 펼친 카드·레인·대기·쉬는 기계·정렬·단계·접힌 칸은 갱신 때 그대로
 const C = /*WEBCONF*/null || { ssd_crit_pct: 10, ssd_crit_gb: 25, ssd_warn_pct: 15, mem_warn_pct: 8, cpu_warn_pct: 85, tier_def: 5, can_write: false, write_why: "설정을 못 받음 — 보기만" };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const has = (v) => v !== null && v !== undefined;
-const QW_MAX = 8; // 대기 줄 나이 목록 상한 — 넘으면 「… 외 k줄」(진행 중 레인이 밀리지 않게)
+const QW_MAX = 8; // 대기 줄 나이 목록 상한 — 넘으면 「… 외 k줄」
 const dur = (s) => { if (!has(s)) return "모름"; s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60);
   if (s < 60) return s + "초"; if (m < 60) return m + "분"; if (m < 1440) return Math.floor(m/60) + "시간 " + (m%60) + "분";
   return Math.floor(m/1440) + "일 " + Math.floor((m%1440)/60) + "시간"; };
@@ -280,24 +256,27 @@ const hm = (d) => d.toLocaleTimeString("ko-KR", { hour12: false, hour: "2-digit"
 const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 // 하는 일 한 줄의 시간(사람 표 opsstate.WorkAge와 같은 규칙): agent·audit는 지금 상태가 이어진 시간(since = hc status_ms)과 연 지(opened)를 따로
-// — 며칠 열어 둔 지휘 세션이 「작업 중 8일」로 보였다. lane·merge는 전처럼 띄운 뒤(since). unk: since를 모를 때 글
-// 기계 줄 시간 칸(좁은 고정 폭)에는 wNow만 — 「· 연 지」가 붙어 옆 CPU 막대를 덮었다(ht-board-age-overlap). 연 지는 그 칸 title과 펼친 목록(wAge)
+// — 며칠 열어 둔 지휘 세션이 「작업 중 8일」로 보였다. lane·merge는 띄운 뒤(since). unk: since를 모를 때 글. 카드에는 wNow만, 연 지는 title과 펼친 칸(wAge)
 const ageKind = (w) => w.kind === "agent" || w.kind === "audit";
 const wNow = (w, unk) => ageKind(w) ? (has(w.since) ? dur(ago(w.since)) + "째" : "모름") : has(w.since) ? dur(ago(w.since)) : unk;
 const wOpened = (w) => ageKind(w) && has(w.opened) ? " · 연 지 " + (ago(w.opened) >= 86400 ? Math.floor(ago(w.opened) / 86400) + "일" : dur(ago(w.opened))) : "";
 const wAge = (w, unk) => wNow(w, unk) + wOpened(w);
+// 단계 짧은 글: 괄호 속 설명(「작업 중(working) · 쌓아 띄움(선행 …)」)은 빼고 보인다 — 자르지 않는다, 전문은 title과 펼친 칸
+const short = (s) => { let t = String(s || ""), u; while ((u = t.replace(/\s*\([^()]*\)/g, "")) !== t) t = u; return t.trim() || String(s || ""); };
+// 레인 줄은 앞에 단계 배지(「작업」)가 있으니 첫 마디가 「작업 중」이면 되풀이하지 않는다
+const brief = (s, k) => short(s).split(" · ").filter((p, i) => !(i === 0 && p === KIND[k] + " 중")).join(" · ");
 const LV = { crit:"위험", warn:"주의", unk:"모름" };
 const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
 
 let S = null, okAt = 0, failAt = 0;
-const V = { filt: get("hb.filt", "all"), sort: get("hb.sort", "attn"), open: new Set(), stage: null, ended: false, acts: new Set(),
+const V = { sort: get("hb.sort", "attn"), open: new Set(), lopen: new Set(), gopen: new Set(), stage: null, ended: false, idle: false, wq: false, acts: new Set(),
   draft: {}, busy: new Set(), note: {} }; // 기계 조정: 기계마다 기간·까닭 적던 것, 보내는 중, 마지막 결과 글
 let LOG = { machines: {}, why: "" }; // 「최근 바꾼 것」(/api/machine-log — 일지의 기계 조정 줄)
 // 펼친 최근 조치 줄은 갱신 때 그대로(details 토글은 거품이 없어 잡기 단계로)
 document.addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) e.target.open ? V.acts.add(k) : V.acts.delete(k); }, true);
 
 // 기계 한 대의 등급 — 화면에서 따로 재지 않고 상태 한 장 attention[](SSD·메모리·끊김·격리·수치 모름 — 서버의 한 판정)에서 그 기계 몫만 모은다.
-// CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(막대 색만, ht-auto-handle)
+// CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(숫자 색만, ht-auto-handle)
 const CL = { crit:"crit", warn:"warn", unknown:"unk" };
 function judge(x, i, A) {
   x.i = i; x.busy = !!(x.work && x.work.length); x.sL = x.mL = x.cL = "";
@@ -307,6 +286,8 @@ function judge(x, i, A) {
   x.lvl = mine.some((a) => a.level === "crit") ? "crit" : mine.some((a) => a.level === "warn") ? "warn" : mine.length || x.reach !== "ok" ? "unk" : "ok";
   return x;
 }
+// 카드로 보일 기계 = 일하는 것·봐야 할 것·격리·받기 멈춤(이번 일까지만·뺌)·병합 검증. 나머지는 「쉬는 n」 한 줄
+const shown = (x) => x.busy || x.lvl !== "ok" || !!x.cordon || (!!x.accept && x.accept !== "받는 중") || x.merge_verifies > 0;
 // 처리 상태 꼬리(handling — 서버가 기록에서만 채움, none이면 빈 글)
 function hdText(h) {
   if (!h || h.state === "none") return "";
@@ -319,14 +300,24 @@ const MK = { ssd:1, mem:1, down:1, sys:1 }; // 기계 항목 — 글 앞에 기�
 const actKey = (a) => a.at + " " + a.action + " " + a.target;
 const rank = (x) => ({ crit:0, warn:1, unk:2 }[x.lvl] ?? (x.busy ? 3 : 4));
 
-// 칩: 상태 한 장이 아는 사실의 짧은 낱말만(격리·조정 낱말 steer_tags·병합 검증) — 원문은 title(마우스 올림)과 줄을 펼친 칸
+// 칩: 짧은 꼬리표만 — 격리·조정 낱말(steer_tags)·병합 검증. 자리 낱말(「자리 n(바닥 … · 자동: …)」)은 자리 점과 펼친 칸이 맡고,
+// 「등급 n」은 「n순위」로. 손잡이 원문(steer)은 title(마우스 올림)과 카드를 편 「설정」
 function chips(x) {
   const c = [];
   if (x.cordon) c.push(["격리", x.cordon.why]);
   const tags = x.steer_tags || [];
-  tags.forEach((t) => c.push([t, x.steer]));
+  tags.filter((t) => !/^자리 /.test(t)).forEach((t) => c.push([t.replace(/^등급 (\d)$/, "$1순위"), x.steer]));
   if (!tags.includes("병합 검증 전용") && (x.merge_verifies > 0 || (x.work || []).some((w) => w.kind === "merge"))) c.push(["병합 검증", "병합기 검증이 이 기계에서 도는 중"]);
   return c;
+}
+// 자리 점: 쓰는 자리 / 상한. seats는 바닥 자리(설정 mc.Cap)이고 부하 여유로 더 받은 자리(서버 자리 낱말 「자리 n(바닥 b + 부하 여유 k …)」의 k —
+// seatflex_test가 꼴을 잡는다)는 그 위에 얹힌다: 상한 = seats + k, 늘어난 점은 바닥 뒤 k칸(다른 색). 대기열 밖 기계는 「레인 없음」
+const flexOf = (x) => +((/부하 여유 (\d+)/.exec((x.steer_tags || []).find((t) => /^자리 /.test(t)) || "") || [])[1] || 0);
+function seatDots(x) {
+  if (x.no_queue || !has(x.seats)) return `<span class="seat">${x.no_queue ? "레인 없음" : ""}</span>`;
+  const fx = flexOf(x), cap = x.seats + fx, used = has(x.live) ? x.live : 0, n = Math.min(Math.max(cap, used), 12), lab = `자리 ${has(x.live) ? x.live : "?"}/${cap}${fx ? ` (바닥 ${x.seats} + 부하 여유 ${fx})` : ""}`;
+  return `<span class="seat" role="img" aria-label="${esc(lab)}" title="${esc(lab)}">${[...Array(n).keys()].map((i) =>
+    `<i class="${i < used ? "on" : ""} ${i >= x.seats && i < cap ? "x" : ""}"></i>`).join("")}</span>`;
 }
 // 기계 조정 줄(펼친 줄 맨 위). 지금 값은 상태 한 장 그대로(받기 accept·자리 seats·조정 낱말 steer_tags의 「등급 n」·「지목만») — 화면이 따로 판정하지 않는다.
 // 못 바꾸는 곳은 단추를 끄고 까닭: 이 기기 쓰기 안 됨(서버가 박은 can_write) · 대기열 기계 아님 · 받기 상태를 설정 파일이 정함
@@ -390,12 +381,14 @@ function ctlClick(t) {
 }
 document.addEventListener("input", (e) => { const t = e.target, b = t.closest && t.closest(".ctl"); if (b && t.dataset.w !== undefined) (V.draft[b.dataset.m] = V.draft[b.dataset.m] || { for: "0", why: "" }).why = t.value; });
 document.addEventListener("change", (e) => {
-  const t = e.target, b = t.closest && t.closest(".ctl"); if (!b) return;
+  const t = e.target;
+  if (t.id === "sort") { V.sort = t.value; put("hb.sort", V.sort); render(); return; } // 기계 정렬(그 브라우저에 기억)
+  const b = t.closest && t.closest(".ctl"); if (!b) return;
   const n = b.dataset.m, d = V.draft[n] = V.draft[n] || { for: "0", why: "" };
   if (t.dataset.d !== undefined) d.for = t.value;
   else if (t.dataset.t !== undefined) send(n, { act: "tier", value: t.value, for: timed("tier", t.value) ? +d.for : 0, why: d.why });
 });
-// 적는 칸·고르는 칸에 포커스가 있는 동안은 기계 표를 다시 그리지 않는다(5초 갱신이 적던 글·열린 목록을 지우지 않게) — 나가면 그린다
+// 적는 칸·고르는 칸에 포커스가 있는 동안은 기계 칸을 다시 그리지 않는다(5초 갱신이 적던 글·열린 목록을 지우지 않게) — 나가면 그린다
 document.addEventListener("focusout", (e) => { if (e.target.closest && e.target.closest(".ctl") && /^(INPUT|SELECT)$/.test(e.target.tagName)) setTimeout(render, 0); });
 async function pullLog() {
   try { const r = await fetch("/api/machine-log", { cache: "no-store" }); if (!r.ok) throw new Error(r.status); LOG = await r.json(); }
@@ -403,41 +396,35 @@ async function pullLog() {
   render();
 }
 
-function gauge(label, v, cls, text) { return `<span class="g ${cls}" data-l="${label}"><i style="--v:${Math.min(1, Math.max(0, v || 0)).toFixed(3)}"></i><b title="${text}">${text}</b></span>`; }
+const bar = (v, cls) => has(v) ? `<i class="bar ${cls}" style="--v:${Math.min(1, Math.max(0, v)).toFixed(3)}"></i>` : "";
 function machine(x) {
   const open = V.open.has(x.name), off = x.reach !== "ok", ws = x.work || [], w = ws[0];
   const led = x.lvl !== "ok" ? x.lvl : x.busy ? "run" : "idle";
   const lv = x.lvl !== "ok" ? `<span class="lv ${x.lvl}">${LV[x.lvl]}</span>` : "";
-  const cs = chips(x);
-  const tags = cs.map(([t, full]) => `<span class="tag" title="${esc(full)}">${esc(t)}</span>`).join("");
-  const role = x.no_queue ? "레인 없음" : has(x.seats) ? `자리 ${has(x.live) ? x.live : "?"}/${x.seats}` : "";
-  const doing = off ? `<span class="ws">${esc(x.why || "닿지 않음")}</span>`
-    : !x.work ? `<span class="ws">하는 일 모름(hc ls 못 읽음)</span>`
-    : w ? `<span class="wn">${esc(w.name)}</span><span class="ws">${esc(w.stage)}</span>${ws.length > 1 ? `<span class="more">+${ws.length - 1}</span>` : ""}` : `<span class="ws">쉬는 중</span>`;
+  const tags = chips(x).map(([t, full]) => `<span class="tag" title="${esc(full)}">${esc(t)}</span>`).join("");
+  const cpu = !off && has(x.cpu_pct) ? `<span class="cpu ${x.cL}" title="CPU">${Math.round(x.cpu_pct)}%</span>` : `<span class="cpu unk" title="CPU">모름</span>`;
+  const doing = off ? esc(x.why || "닿지 않음") : !x.work ? "하는 일 모름(hc ls 못 읽음)"
+    : w ? `<span class="wn">${esc(w.name)}</span> <span class="ws" title="${esc(w.stage)}">${esc(short(w.stage))}</span>${ws.length > 1 ? ` <span class="more" title="${esc(ws.slice(1).map((k) => k.name).join(", "))}">+${ws.length - 1}</span>` : ""}`
+    : `<span class="ws">쉬는 중</span>`;
   const el = !off && w ? `<span class="el" title="${esc(wAge(w, ""))}">${esc(wNow(w, ""))}</span>` : `<span class="el"></span>`;
   const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
   const ssdUsed = has(x.disk_total) && has(x.disk_free) ? x.disk_total - x.disk_free : null;
-  const gs = off ? gauge("CPU", 0, "unk", "모름") + gauge("메모리", 0, "unk", "모름") + gauge("SSD", 0, "unk", "모름")
-    : gauge("CPU", has(x.cpu_pct) ? x.cpu_pct / 100 : 0, has(x.cpu_pct) ? x.cL : "unk", has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름")
-    + gauge("메모리", has(memUsed) ? memUsed / x.mem_total : 0, has(memUsed) ? x.mL : "unk", gib(x.mem_free))
-    + gauge("SSD", has(ssdUsed) ? ssdUsed / x.disk_total : 0, has(ssdUsed) ? x.sL : "unk", gb(x.disk_free));
   const spec = [has(x.cores) ? x.cores + "코어" : "", has(x.mem_total) ? gib(x.mem_total) : ""].filter(Boolean).join(" · ") || "모름";
-  const why = cs.filter(([t, full]) => full && full !== t).map(([t, full]) => `${t}: ${full}`).filter((v, i, a) => a.indexOf(v) === i)
-    .map((v) => `<p class="why">${esc(v)}</p>`).join("") + (x.skip_why ? `<p class="why">안 띄운 까닭: ${esc(x.skip_why)}</p>` : "");
-  const detail = ctl(x) + (off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${why}` : `
+  const why = [x.cordon ? "격리: " + x.cordon.why : "", x.steer, x.skip_why ? "안 띄운 까닭: " + x.skip_why : ""].filter(Boolean).map((v) => `<p class="why">${esc(v)}</p>`).join("");
+  const conf = why ? `<div class="wide"><h3>설정</h3>${why}</div>` : "";
+  const detail = ctl(x) + (off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${conf}` : `
     <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
     <div><h3>자원</h3><ul>
-      <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름"}${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}</span></li>
-      <li><span class="k">메모리</span><span class="num">${gib(memUsed)} / ${gib(x.mem_total)} · 남음 ${gib(x.mem_free)}</span></li>
-      <li><span class="k">SSD</span><span class="num">${gb(ssdUsed)} / ${gb(x.disk_total)} · 남음 ${gb(x.disk_free)}</span></li></ul></div>
+      <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름"}${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}</span>${bar(has(x.cpu_pct) ? x.cpu_pct / 100 : null, x.cL)}</li>
+      <li><span class="k">메모리</span><span class="num">${gib(memUsed)} / ${gib(x.mem_total)} · 남음 ${gib(x.mem_free)}</span>${bar(has(memUsed) ? memUsed / x.mem_total : null, x.mL)}</li>
+      <li><span class="k">SSD</span><span class="num">${gb(ssdUsed)} / ${gb(x.disk_total)} · 남음 ${gb(x.disk_free)}</span>${bar(has(ssdUsed) ? ssdUsed / x.disk_total : null, x.sL)}</li></ul></div>
     <div><h3>기계</h3><ul>
       <li><span class="k">사양</span><span>${esc(spec)}</span></li>
       <li><span class="k">가동</span><span class="num">${dur(x.uptime_s)}</span></li>
-      <li><span class="k">레인 자리</span><span class="num">${x.no_queue ? "자리 · 레인 없음(대기열 기계 아님)" : has(x.seats) ? (has(x.live) ? x.live : "?") + " / " + x.seats : "모름"}</span></li>
-      <li><span class="k">잰 때</span><span>${has(x.measured_at) ? dur(ago(x.measured_at)) + " 전에 잼" : esc(x.sys_why || "수치 모름")}</span></li></ul>
-      ${why}</div>`);
-  return `<div class="mach ${x.busy || x.lvl !== "ok" ? "" : "idle"}" id="m-${esc(x.name)}">
-    <button class="row" data-n="${esc(x.name)}" aria-expanded="${open}"><span class="led ${led}" aria-hidden="true"></span><span class="who"><span class="nm">${esc(x.name)}</span><span class="role">${esc(role)}</span>${lv}${tags}</span><span class="doing">${doing}</span>${el}<span class="gs">${gs}</span><span class="up" title="${off ? "" : esc(dur(x.uptime_s))}">${off ? "" : dur(x.uptime_s)}</span><span class="chev" aria-hidden="true">▸</span></button>
+      <li><span class="k">레인 자리</span><span class="num">${x.no_queue ? "자리 · 레인 없음(대기열 기계 아님)" : has(x.seats) ? (has(x.live) ? x.live : "?") + " / " + (x.seats + flexOf(x)) + (flexOf(x) ? ` (바닥 ${x.seats} + 부하 여유 ${flexOf(x)})` : "") : "모름"}</span></li>
+      <li><span class="k">잰 때</span><span>${has(x.measured_at) ? dur(ago(x.measured_at)) + " 전에 잼" : esc(x.sys_why || "수치 모름")}</span></li></ul></div>${conf}`);
+  return `<div class="mc ${x.busy || x.lvl !== "ok" ? "" : "idle"}" id="m-${esc(x.name)}">
+    <button class="btn mr" data-n="${esc(x.name)}" aria-expanded="${open}"><span class="led ${led}" aria-hidden="true"></span><span class="who"><span class="nm">${esc(x.name)}</span>${lv}${tags}</span>${seatDots(x)}${cpu}<span class="chev" aria-hidden="true">▸</span><span class="doing">${doing}</span>${el}</button>
     <div class="detail" ${open ? "" : "hidden"}>${detail}</div></div>`;
 }
 
@@ -446,11 +433,30 @@ const stageOf = (l) => ({ wait:"wait", audit:"audit", merge:"merge", done:"done"
 const inFlow = (l) => l.kind === "blocked" || (l.kind !== "done" && (l.open || !!l.wait));
 const ORD = { blocked:0, work:1, unknown:1, audit:2, merge:3, wait:4 };
 let SINCE = {}; // 레인 이름 → 그 터미널을 띄운 때(기계 work[].since) — 사건이 아직 없어 단계 나이를 모르는 레인의 걸린 시간
+// 줄 하나: 이름·프로젝트 / 단계 배지 + 짧은 단계 글(막힘은 전문) · 기계 / 걸린 시간. 누르면 단계 전문·마지막 사건·기다림·PR
 function laneRow(l, ended) {
-  const k = l.kind || "work";
+  const k = l.kind || "work", open = V.lopen.has(l.name);
   const age = has(l.stage_age_s) ? dur(l.stage_age_s) : SINCE[l.name] ? dur(ago(SINCE[l.name])) : "";
-  return `<div class="ln ${k === "blocked" ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><span class="a"><span class="wn">${esc(l.name)}</span><span class="pj">${esc(l.project || "")}</span></span>`
-    + `<span class="b"><span class="kd">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc(l.stage)}${l.machine ? " · " + esc(l.machine) : ""}</span><span class="el">${age}</span></div>`;
+  const det = [["단계", l.stage], ["마지막 사건", l.last_event], ["기계", l.machine], ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr]]
+    .filter((d) => d[1]).map(([t, v]) => `<p><span class="k">${t}</span>${esc(v)}</p>`).join("");
+  return `<div class="ln ${k === "blocked" ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span><span class="pj">${esc(l.project || "")}</span></span>`
+    + `<span class="b" title="${esc(l.stage)}"><span class="kd">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc([k === "blocked" ? l.stage : brief(l.stage, k), l.machine].filter(Boolean).join(" · "))}</span><span class="el">${age}</span></button>`
+    + (open ? `<div class="ld">${det}</div>` : "") + `</div>`;
+}
+// 병합기: 줄이 있거나 움직이거나 병합기가 안 도는 저장소만 한 줄씩, 빈 저장소는 한 줄로 묶음. 누르면 병합기 상태·마지막 진행·안내 글(같은 글은 한 번)
+function mergeHTML(mg) {
+  const mst = { alive:"돎", gone:"안 돎", unknown:"모름" }, st = (g) => mst[g.merger] || esc(g.merger);
+  const live = (g) => !has(g.length) || g.length > 0 || !!g.landing || (g.phase && g.phase !== "idle") || g.merger !== "alive";
+  const sub = (g) => `<p><span class="mono">${esc(g.project)}</span> · 병합기 ${st(g)}${has(g.last_round_age_s) ? " · 마지막 진행 " + dur(g.last_round_age_s) + " 전" : ""}${g.land_on ? " · " + esc(g.land_on) : ""}</p>`;
+  const row = (key, head, tail, gs) => `<div class="mg"><button class="btn mgr" data-g="${esc(key)}" aria-expanded="${V.gopen.has(key)}">${head}<span class="el">${tail}</span></button>`
+    + (V.gopen.has(key) ? `<div class="mgd">${gs.map(sub).join("")}${[...new Set(gs.map((g) => g.why).filter(Boolean))].map((w) => `<p>${esc(w)}</p>`).join("")}</div>` : "") + `</div>`;
+  const quiet = mg.filter((g) => !live(g));
+  return mg.filter(live).map((g) => {
+    const run = g.phase && g.phase !== "idle", age = g.landing ? g.landing_age_s : run ? g.phase_age_s : g.oldest_age_s;
+    const now = g.landing ? esc(g.landing) + " 착지 중" : run ? esc(g.phase_why || g.phase) : "";
+    const head = `<span><span class="mono b">${esc(g.project)}</span> ${has(g.length) ? "줄 " + g.length : "줄 모름"}${g.oldest_lane ? " · " + esc(g.oldest_lane) : ""}${now ? " · " + now : ""}${g.merger !== "alive" ? ` · <span class="warn">병합기 ${st(g)}</span>` : ""}</span>`;
+    return row(g.project, head, has(age) ? dur(age) : "", [g]);
+  }).join("") + (quiet.length ? row("*", `<span class="quiet"><span class="mono">${quiet.map((g) => esc(g.project)).join(" · ")}</span> 비었음</span>`, "", quiet) : "") || `<p class="empty">병합 줄 없음</p>`;
 }
 
 function render() {
@@ -459,79 +465,82 @@ function render() {
   const M = (S.machines || []).map((x, i) => judge(x, i, A));
   SINCE = {}; M.forEach((x) => (x.work || []).forEach((w) => { if (w.kind === "lane" && has(w.since)) SINCE[w.name] = w.since; }));
   const L = S.lanes || [], flow = L.filter(inFlow).sort((a, b) => (ORD[a.kind] ?? 1) - (ORD[b.kind] ?? 1)), ended = L.filter((l) => !inFlow(l));
+  const run = flow.filter((l) => stageOf(l) !== "wait");
   const D = S.landed_today || [];
   const landedWhy = ((S.sources || []).find((x) => x.name === "landed") || {}).why || ""; // 착지 장부를 못 읽음·사건을 다 못 읽음 — 작은 수로 보이지 않게
   const qWait = (S.queue && S.queue.counts && S.queue.counts.wait) || 0;
-  const reach = M.filter((x) => x.reach === "ok").length, busy = M.filter((x) => x.busy).length;
+  const busy = M.filter((x) => x.busy).length;
   // 봐야 할 것 = 상태 한 장 attention[] 그대로(차례도 서버 — 위험·주의·모름). 누르면 그 기계·레인 자리로
   const attn = A.map((a) => ({ lv:CL[a.level] || "unk", sb:MK[a.kind] ? a.target : "", tx:a.text, hd:a.handling || {},
     go:a.target_kind === "machine" ? "m:" + a.target : a.target_kind === "lane" ? "l:" + a.target : "" }));
   const worst = attn.some((a) => a.lv === "crit") ? "crit" : attn.some((a) => a.lv === "warn") ? "warn" : attn.length ? "unk" : "ok";
   $("#word").className = "word " + worst;
-  $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${attn.length}건`;
-  $("#facts").innerHTML = `<span><b>${reach}</b> / ${M.length}대 닿음</span><span><b>${busy}</b>대 일하는 중</span><span>레인 <b>${flow.length}</b>개 진행</span><span>오늘 착지 ${landedWhy ? `<b>모름</b> (${D.length}개 이상 — ${esc(landedWhy)})` : `<b>${D.length}</b>`}</span>`;
+  $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${attn.length}`;
+  $("#facts").innerHTML = `<span>레인 <b>${run.length}</b> 진행</span><span>오늘 착지 ${landedWhy ? `<b title="${esc(landedWhy)}">모름</b> (${D.length}개 이상)` : `<b>${D.length}</b>`}</span>`;
   $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span>${hdText(a.hd) ? `<span class="hd ${esc(a.hd.state)}">${esc(hdText(a.hd))}</span>` : ""}</button></li>`).join("");
   $("#attn").hidden = !attn.length;
   const R = S.recent_acts || [];
+  $("#actSum").textContent = R.length ? `${R.length}줄 · 마지막 ${hm(new Date(R[0].at))}` : "없음";
   $("#acts").innerHTML = R.length ? R.map((a) => `<li><details data-k="${esc(actKey(a))}" ${V.acts.has(actKey(a)) ? "open" : ""}><summary><span class="el">${esc(hm(new Date(a.at)))}</span><span class="mono">${esc(a.by)}</span> · ${esc(a.action)} <span class="mono">${esc(a.target)}</span></summary>`
     + `<p>왜: ${esc(a.why || "-")} · 결과: ${esc(a.result || "-")}</p><p>되돌리기: <code>${esc(a.undo || "없음")}</code></p></details></li>`).join("")
     : `<li><p class="empty">일지에 최근 24시간 조치가 없습니다.</p></li>`;
 
-  const cnt = { all:M.length, busy, idle:M.filter((x) => !x.busy && x.lvl === "ok").length, attn:M.filter((x) => x.lvl !== "ok").length };
-  $("#filt").innerHTML = [["all","전체"],["busy","일하는"],["idle","쉬는"],["attn","봐야 할"]].map(([k, t]) => `<button data-f="${k}" aria-pressed="${V.filt === k}">${t}<b>${cnt[k]}</b></button>`).join("");
-  document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === V.sort)));
-  const keep = { all:() => true, busy:(x) => x.busy, idle:(x) => !x.busy && x.lvl === "ok", attn:(x) => x.lvl !== "ok" }[V.filt] || (() => true);
+  // 기계: 카드(일하는·봐야 할·멈춘) + 「쉬는 n」 한 줄(누르면 펼침). 정렬은 둘 다에
   const big = 1e18;
   const by = { attn:(a, b) => rank(a) - rank(b) || a.i - b.i, name:(a, b) => a.name.localeCompare(b.name),
     ssd:(a, b) => (has(a.disk_free) ? a.disk_free : big) - (has(b.disk_free) ? b.disk_free : big) || a.i - b.i,
     mem:(a, b) => (has(a.mem_free) ? a.mem_free : big) - (has(b.mem_free) ? b.mem_free : big) || a.i - b.i }[V.sort] || ((a, b) => a.i - b.i);
-  const rows = M.filter(keep).sort(by);
-  const fa = document.activeElement, fid = fa && fa.closest && fa.closest("#rows") && fa.dataset.fid;
-  if (!(fid && /^(INPUT|SELECT)$/.test(fa.tagName))) { // 적는 중이면 표는 그대로(focusout에 다시 그림)
-    $("#rows").innerHTML = rows.length ? rows.map(machine).join("") : `<p class="empty">여기에 해당하는 기계가 없습니다.</p>`;
-    const back = fid && [...document.querySelectorAll("#rows [data-fid]")].find((el) => el.dataset.fid === fid); // 누른 단추에 포커스를 돌려줌(키보드)
+  const cards = M.filter(shown).sort(by), rest = M.filter((x) => !shown(x)).sort(by);
+  $("#machNote").textContent = `${M.length}대 · 일함 ${busy}`;
+  $("#sort").value = V.sort;
+  const fa = document.activeElement, fid = fa && fa.closest && fa.closest("#mach") && fa.dataset.fid;
+  if (!(fid && /^(INPUT|SELECT)$/.test(fa.tagName))) { // 적는 중이면 그대로(focusout에 다시 그림)
+    const idle = rest.length ? `<button class="btn idl" data-x="idle" aria-expanded="${V.idle}"><span class="led" aria-hidden="true"></span><span>쉬는 ${rest.length}</span><span class="mono">${rest.map((x) => esc(x.name)).join(" ")}</span><span class="chev" aria-hidden="true">▸</span></button>` : "";
+    $("#mach").innerHTML = cards.map(machine).join("") + idle + (V.idle ? rest.map(machine).join("") : "") || `<p class="empty">기계가 없습니다.</p>`;
+    const back = fid && [...document.querySelectorAll("#mach [data-fid]")].find((el) => el.dataset.fid === fid); // 누른 단추에 포커스를 돌려줌(키보드)
     if (back && !back.disabled) back.focus({ preventScroll: true });
   }
 
+  // 레인 흐름: 단계 수(누르면 그 단계만) + 진행 줄. 대기는 「대기 n줄(가장 오래 …)」로 접고 펼치면 줄마다 까닭·나이
   const n = (k) => k === "done" ? D.length : flow.filter((l) => stageOf(l) === k).length + (k === "wait" ? qWait : 0);
   $("#stages").innerHTML = ["wait","work","audit","merge","done"].map((k) => `<button class="st ${k}" data-k="${k}" aria-pressed="${V.stage === k}"><b>${n(k)}</b><span>${KIND[k]}</span></button>`).join("");
-  $("#flowNote").textContent = V.stage ? KIND[V.stage] + "만 보는 중" : "진행 중 " + flow.length;
-  const o = S.queue && S.queue.oldest;
-  // 대기 줄마다 「이 까닭으로 n분째」(state queue.waits — 선행 대기는 손댈 것에 안 내고 여기 나이만, docs/ops/advise.md). 까닭 글은 넘치면 잘림
+  $("#flowNote").textContent = V.stage ? KIND[V.stage] + "만 보는 중" : "";
+  const o = S.queue && S.queue.oldest, nW = n("wait"), wOpen = V.wq || V.stage === "wait";
+  // 대기 줄마다 「이 까닭으로 n분째」(state queue.waits — 선행 대기는 손댈 것에 안 내고 여기 나이만, docs/ops/advise.md). 까닭 글은 줄바꿈
   const qw = (S.queue && S.queue.waits) || [];
-  const qLine = qWait && (!V.stage || V.stage === "wait") ? `<div class="ln"><span class="a"><span class="wn">대기열에 ${qWait}줄 기다림</span></span><span class="b"><span class="kd">대기</span>${o ? "가장 오래 " + esc(o.lane) + " · " + esc(o.why) : "아직 안 띄움"}</span><span class="el">${o ? dur(o.age_s) : ""}</span></div>`
+  const wRows = flow.filter((l) => stageOf(l) === "wait").map((l) => laneRow(l, false)).join("")
     + qw.slice(0, QW_MAX).map((w) => { const s = has(w.why_s) ? w.why_s : w.age_s;
-      return `<div class="ln qw"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b" title="${esc(w.why)}"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${dur(s)}째">${dur(s)}째</span></div>`; }).join("")
-    + (qw.length > QW_MAX ? `<div class="ln qw"><span class="b">… 외 ${qw.length - QW_MAX}줄 (hc-fill state)</span></div>` : "") : "";
+      return `<div class="ln qw"><div class="lr"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${dur(s)}째">${dur(s)}째</span></div></div>`; }).join("")
+    + (qw.length > QW_MAX ? `<div class="ln qw"><div class="lr"><span class="b">… 외 ${qw.length - QW_MAX}줄 (hc-fill state)</span></div></div>` : "");
+  const wBlock = nW ? `<div class="ln"><button class="btn lr" data-x="wq" aria-expanded="${wOpen}"><span class="a"><span class="chev" aria-hidden="true">▸</span><span>대기 <b class="mono">${nW}</b>줄</span></span><span class="el">${o ? `<span class="pj">가장 오래</span> ` + dur(o.age_s) : ""}</span></button>`
+    + (wOpen ? `<div class="wq">${wRows || `<p class="empty">아직 안 띄움 — 까닭 기록 없음</p>`}</div>` : "") + `</div>` : "";
+  const all = `<button class="morebtn" data-k="">진행 중인 레인 모두 보기</button>`;
   if (V.stage === "done") {
-    $("#lanes").innerHTML = (D.length ? D.map((d) => `<div class="ln"><span class="a"><span class="wn">${esc(d.lane)}</span><span class="pj">${esc(d.project || "")}</span></span><span class="b">main에 착지</span><span class="el">${hm(new Date(d.at))}</span></div>`).join("") : `<p class="empty">오늘 착지한 레인이 없습니다.</p>`)
-      + `<button class="morebtn" data-k="">진행 중인 레인 모두 보기</button>`;
+    $("#lanes").innerHTML = (landedWhy ? `<p class="empty">착지 수 모름 — ${esc(landedWhy)}</p>` : "")
+      + (D.length ? D.map((d) => `<div class="ln"><div class="lr"><span class="a"><span class="wn">${esc(d.lane)}</span><span class="pj">${esc(d.project || "")}</span></span><span class="b">main에 착지</span><span class="el">${hm(new Date(d.at))}</span></div></div>`).join("") : `<p class="empty">오늘 착지한 레인이 없습니다.</p>`) + all;
+  } else if (V.stage === "wait") {
+    $("#lanes").innerHTML = (wBlock || `<p class="empty">이 단계에 있는 레인이 없습니다.</p>`) + all;
   } else {
-    const ls = flow.filter((l) => !V.stage || stageOf(l) === V.stage);
-    $("#lanes").innerHTML = (ls.length || qLine ? ls.map((l) => laneRow(l, false)).join("") + qLine : `<p class="empty">${V.stage ? "이 단계에 있는 레인이 없습니다." : "진행 중인 레인이 없습니다."}</p>`)
-      + (V.stage ? `<button class="morebtn" data-k="">진행 중인 레인 모두 보기</button>`
-        : (V.ended ? ended.map((l) => laneRow(l, true)).join("") : "")
+    const ls = run.filter((l) => !V.stage || stageOf(l) === V.stage);
+    $("#lanes").innerHTML = (ls.length ? ls.map((l) => laneRow(l, false)).join("") : `<p class="empty">${V.stage ? "이 단계에 있는 레인이 없습니다." : "진행 중인 레인이 없습니다."}</p>`)
+      + (V.stage ? all : wBlock + (V.ended ? ended.map((l) => laneRow(l, true)).join("") : "")
           + (ended.length ? `<button class="morebtn" data-x="ended" aria-expanded="${V.ended}">${V.ended ? "끝난 레인 접기" : `끝난 레인 ${ended.length}줄 보기`}</button>` : "")
           + `<button class="morebtn" data-k="done">오늘 착지한 레인 ${D.length}줄 보기</button>`);
   }
 
-  const mg = S.merge || [];
-  const mst = { alive:"돎", gone:"안 돎", unknown:"모름" };
-  $("#merge").innerHTML = mg.length ? mg.map((g) => {
-    const len = !has(g.length) ? "줄 모름" : g.length ? `줄 ${g.length}건` : "줄 비어 있음";
-    const now = g.landing ? ` · ${esc(g.landing)} 착지 중 <span class="el">${dur(g.landing_age_s)}</span>째` : g.phase && g.phase !== "idle" ? ` · ${esc(g.phase_why || g.phase)} <span class="el">${dur(g.phase_age_s)}</span>째` : "";
-    return `<p><span class="mono">${esc(g.project)}</span> ${len}${now}${g.land_on ? ` <span class="sub">(${esc(g.land_on)})</span>` : ""}</p>`
-      + `<p class="sub">병합기 ${mst[g.merger] || esc(g.merger)}${has(g.last_round_age_s) ? " · 마지막 진행 " + dur(g.last_round_age_s) + " 전" : ""}${g.why ? " · " + esc(g.why) : ""}</p>`;
-  }).join("") : `<p class="sub">병합 줄 없음</p>`;
+  $("#merge").innerHTML = mergeHTML(S.merge || []);
   const dp = S.deploy || [];
   const same = dp.filter((d) => d.version && d.behind === 0), behind = dp.filter((d) => d.version && d.behind > 0), unk = dp.filter((d) => !d.version || !has(d.behind));
   const vers = [...new Set(dp.filter((d) => d.version).map((d) => d.version))];
+  $("#depSum").className = "sub" + (behind.length ? " warn" : "");
+  $("#depSum").textContent = !dp.length ? "대상 없음" : behind.length ? `밀림 ${behind.length}대` : `${same.length}대 같음${unk.length ? ` · 모름 ${unk.length}` : ""}`;
   $("#deploy").innerHTML = dp.length ? `<p><span class="mono">${esc(vers.join(", ") || "판 모름")}</span> · ${same.length}대 같음${unk.length ? ` · 모름 ${unk.length}대 <span class="sub">(${unk.map((d) => esc(d.machine)).join(", ")})</span>` : ""}</p>`
     + (behind.length ? `<p class="sub">밀림 ${behind.map((d) => esc(d.machine) + " " + d.behind + "커밋").join(", ")}</p>` : "") : `<p class="sub">배포 대상 없음</p>`;
 
   const nas = S.nas || {}, q = has(nas.quota) && nas.quota > 0 ? nas.quota : null;
   const parts = [["qa", nas.qa, "--accent"], ["archive", nas.archive, "--muted"], ["media", nas.media, "--faint"], ["tools", nas.tools, "--line"], ["그 밖", nas.other, "--unk"]];
   const pct = q && has(nas.total) ? Math.round(nas.total / q * 100) : null;
+  $("#nasSum").textContent = has(pct) ? pct + "% 사용" : "모름";
   $("#nasbar").innerHTML = q ? parts.filter((p) => has(p[1])).map(([nm, v, c]) => `<i style="width:${(v / q * 100).toFixed(2)}%;background:var(${c})" title="${esc(nm)} ${gib(v)}"></i>`).join("") : "";
   $("#nasbar").setAttribute("aria-label", "NAS 사용량 " + (has(pct) ? pct + "%" : "모름"));
   $("#naslg").innerHTML = has(nas.at) ? parts.filter((p) => has(p[1])).map(([nm, v, c]) => `<span style="--c:var(${c})">${esc(nm)} ${gib(v)}</span>`).join("") : "";
@@ -540,19 +549,24 @@ function render() {
     : `<p class="sub">모름 — ${esc(nas.why || "까닭 모름")}</p>`;
 }
 
-$("#foot").textContent = `봐야 할 것 = hc-fill advise의 손댈 것 + 기계 항목(SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않음 · 수치 모름). 줄 끝 꼬리는 처리 상태(기록에 있는 것만): SSD는 그 기계 hc-sweep이 정리, 메모리 낮은 기계에는 대기열이 새 레인을 안 보냄, 나머지는 운영 에이전트나 사람. CPU는 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 막대 색으로만 보입니다(${C.cpu_warn_pct}% 넘음). 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 기계 조정(받기·자리·순위·지목만)은 줄을 펴서 — 명령줄 hc-fill machine과 같은 길이고 일지에 남습니다${C.can_write ? "" : "(이 기기에서는 보기만)"}. 그 밖의 손잡이는 hc-fill knob.`;
+$("#foot").textContent = `봐야 할 것 = hc-fill advise의 손댈 것 + 기계 항목(SSD 남은 공간 ${C.ssd_crit_pct}% 아래 또는 ${C.ssd_crit_gb}GB 아래(위험), ${C.ssd_warn_pct}% 아래(주의) · 메모리 남은 것 ${C.mem_warn_pct}% 아래 · 닿지 않음 · 수치 모름) — 없으면 그 칸이 안 보입니다. 줄 끝 꼬리는 처리 상태(기록에 있는 것만): SSD는 그 기계 hc-sweep이 정리, 메모리 낮은 기계에는 대기열이 새 레인을 안 보냄, 나머지는 운영 에이전트나 사람. 기계 칸에는 일하는·봐야 할·멈춘 기계만 카드로, 쉬는 기계는 「쉬는 n」 한 줄(누르면 펼침). 카드의 점은 쓰는 자리/자리 상한(점선 = 부하 여유로 늘어난 자리), 숫자는 CPU — 일하는 기계라면 높은 것이 정상이라 목록에 올리지 않고 ${C.cpu_warn_pct}% 넘으면 색만. 카드·레인·병합기 줄을 누르면 자세한 것. 닿지 않거나 못 잰 값은 「모름」(0으로 적지 않음). 메모리·NAS는 2진(GiB), SSD는 10진. 기계 조정(받기·자리·순위·지목만)은 카드를 펴서 — 명령줄 hc-fill machine과 같은 길이고 일지에 남습니다${C.can_write ? "" : "(이 기기에서는 보기만)"}. 그 밖의 손잡이는 hc-fill knob.`;
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.closest(".ctl")) { ctlClick(t); return; }
-  if (t.dataset.f) { V.filt = t.dataset.f; put("hb.filt", V.filt); }
-  else if (t.dataset.s) { V.sort = t.dataset.s; put("hb.sort", V.sort); }
-  else if (t.dataset.n) { V.open.has(t.dataset.n) ? V.open.delete(t.dataset.n) : V.open.add(t.dataset.n); }
-  else if (t.dataset.x === "ended") { V.ended = !V.ended; }
+  const flip = (set, k) => set.has(k) ? set.delete(k) : set.add(k);
+  if (t.dataset.n) flip(V.open, t.dataset.n);
+  else if (t.dataset.l) flip(V.lopen, t.dataset.l);
+  else if (t.dataset.g) flip(V.gopen, t.dataset.g);
+  else if (t.dataset.x === "ended") V.ended = !V.ended;
+  else if (t.dataset.x === "idle") V.idle = !V.idle;
+  else if (t.dataset.x === "wq") V.wq = !V.wq;
   else if (t.dataset.k !== undefined) { V.stage = V.stage === t.dataset.k ? null : (t.dataset.k || null); }
-  else if (t.dataset.go !== undefined) {
-    const [kind, v] = t.dataset.go.split(":");
-    if (kind === "m") { V.filt = "all"; V.open.add(v); render(); const el = document.getElementById("m-" + v); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
-    if (kind === "l") { V.stage = null; render(); const el = document.getElementById("l-" + v) || $("#flow"); el.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  else if (t.dataset.go !== undefined) { // 봐야 할 것 → 그 카드·레인을 펴고 그리로(접힌 「쉬는」·대기·끝난 줄 안이면 그것도 편다)
+    const [kind, v] = t.dataset.go.split(":"), id = (kind === "m" ? "m-" : "l-") + v;
+    if (kind === "m") V.open.add(v); else if (kind === "l") { V.stage = null; V.lopen.add(v); } else return;
+    render();
+    if (!document.getElementById(id)) { if (kind === "m") V.idle = true; else V.wq = V.ended = true; render(); }
+    (document.getElementById(id) || $(kind === "m" ? "#machp" : "#flow")).scrollIntoView({ block: "center", behavior: "smooth" });
     return;
   } else return;
   render();
@@ -566,7 +580,7 @@ function live() {
     return;
   }
   el.classList.remove("stale");
-  $("#liveTxt").textContent = okAt ? `갱신 ${Math.floor((Date.now() - okAt) / 1000)}초 전 · 5초마다` : "불러오는 중";
+  $("#liveTxt").textContent = okAt ? `갱신 ${Math.floor((Date.now() - okAt) / 1000)}초 전` : "불러오는 중";
 }
 async function pull() {
   try {

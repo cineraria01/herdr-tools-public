@@ -578,12 +578,13 @@ func TestMachAdjTagsShort(t *testing.T) {
 			t.Errorf("칩 글이 김(%d자): %q", n, g)
 		}
 	}
-	for _, want := range []string{"x.steer_tags", `title="${esc(full)}"`, "text-overflow: ellipsis", "자리 · 레인 없음"} {
+	// 3판(ht-board-redesign): 긴 자리 낱말(「자리 n(바닥 … · 자동: …)」)은 칩에서 빼 자리 점·펼친 칸으로 — 기본 화면에 잘린 글(줄임표) 0
+	for _, want := range []string{"x.steer_tags", `title="${esc(full)}"`, `!/^자리 /.test(t)`, "자리 · 레인 없음"} {
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
 		}
 	}
-	if strings.Contains(webPage, "${esc(x.steer)}</span>") {
-		t.Error("칩에 손잡이 원문을 통째로 씀")
+	if strings.Contains(webPage, "${esc(x.steer)}</span>") || strings.Contains(webPage, "text-overflow: ellipsis") {
+		t.Error("칩에 손잡이 원문을 통째로 쓰거나 글을 줄임표로 자름")
 	}
 }

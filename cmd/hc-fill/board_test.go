@@ -103,15 +103,16 @@ func TestStKind(t *testing.T) {
 	}
 }
 
-// 화면 꼴(2판, ht-board-fix): 끝난 줄은 접고 단추로만 편다 · 「레인 n개 진행」은 흐름(움직이는 것)과 같은 수 · 단계는 kind로(글 낱말 정규식 없음) ·
-// CPU는 봐야 할 것에 안 올림 · 메모리·NAS 2진, SSD 10진 · 오늘 착지는 landed_today
+// 화면 꼴(2판 ht-board-fix → 3판 ht-board-redesign): 끝난 줄은 접고 단추로만 편다 · 결론 줄 「레인 n 진행」은 흐름에서 대기를 뺀 줄(대기는 흐름의
+// 접힌 「대기 n줄」) · 단계는 kind로(글 낱말 정규식 없음) · CPU는 봐야 할 것에 안 올림 · 메모리·NAS 2진, SSD 10진 · 오늘 착지는 landed_today ·
+// 거르기 단추는 없다(쉬는 기계는 「쉬는 n」 한 줄로 접힘), 정렬은 그 브라우저에 기억
 func TestWebPageV2(t *testing.T) {
 	for _, want := range []string{
 		`const inFlow = (l) => l.kind === "blocked" || (l.kind !== "done" && (l.open || !!l.wait));`,
 		"ended = L.filter((l) => !inFlow(l))", "`끝난 레인 ${ended.length}줄 보기`", `V.ended ? ended.map`,
-		"레인 <b>${flow.length}</b>개 진행",
+		`const run = flow.filter((l) => stageOf(l) !== "wait");`, "레인 <b>${run.length}</b> 진행", "쉬는 ${rest.length}",
 		`const gb = (b) => size(b, 1000), gib = (b) => size(b, 1024);`, "gib(x.mem_free)", "gb(x.disk_free)", "gib(nas.total)",
-		"S.landed_today", `put("hb.filt"`, `put("hb.sort"`, "[hidden] { display: none !important; }", "@media (max-width: 760px)",
+		"S.landed_today", `put("hb.sort"`, "[hidden] { display: none !important; }", "@media (max-width: 760px)",
 	} {
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
@@ -125,15 +126,15 @@ func TestWebPageV2(t *testing.T) {
 }
 
 // 기계 줄 시간 칸(70px)에는 지금 상태 시간만 — 「· 연 지 8일」이 붙어 옆 CPU 막대를 덮었다(ht-board-age-overlap).
-// 연 지는 그 칸 title과 펼친 하는 일 목록(wAge)에. 고정 폭 칸 글(.el·.up·.g b)은 넘치면 잘린다(옆 칸을 덮지 않음)
+// 연 지는 그 칸 title과 펼친 하는 일 목록(wAge)에. 3판 카드: 하는 일은 둘째 줄 제 칸에서 줄바꿈(옆 칸을 덮지 않음), 가동·막대는 펼친 칸
 func TestWebRowAgeNoOverlap(t *testing.T) {
 	for _, want := range []string{
 		"const wNow = (w, unk) =>", "const wAge = (w, unk) => wNow(w, unk) + wOpened(w);",
 		// 줄: 지금 상태만, 연 지는 title · 펼친 목록: 연 지까지
 		"`<span class=\"el\" title=\"${esc(wAge(w, \"\"))}\">${esc(wNow(w, \"\"))}</span>`",
 		"<span class=\"el\">${esc(wAge(k, \"모름\"))}</span>",
-		".row > .el, .row > .up, .row .g b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
-		"<span class=\"up\" title=\"${off ? \"\" : esc(dur(x.uptime_s))}\">", "<b title=\"${text}\">${text}</b>",
+		".mr .doing { grid-row: 2; grid-column: 2 / 4; min-width: 0;", ".mr .el { grid-row: 2; grid-column: 4 / 6;",
+		"<li><span class=\"k\">가동</span><span class=\"num\">${dur(x.uptime_s)}</span></li>",
 	} {
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)

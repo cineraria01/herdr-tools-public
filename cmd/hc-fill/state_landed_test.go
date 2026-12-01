@@ -150,9 +150,9 @@ func TestLandedUnknownNotHeld(t *testing.T) {
 	}
 }
 
-// 화면: 재료 landed에 까닭이 있으면 「오늘 착지」를 모름과 까닭으로(작은 수만 보이지 않게)
+// 화면: 재료 landed에 까닭이 있으면 「오늘 착지」를 모름으로(작은 수만 보이지 않게) — 까닭은 결론 줄 title과 오늘 착지 목록 머리(3판)
 func TestWebLandedUnknown(t *testing.T) {
-	for _, want := range []string{`x.name === "landed"`, "<b>모름</b> (${D.length}개 이상 — ${esc(landedWhy)})"} {
+	for _, want := range []string{`x.name === "landed"`, "<b title=\"${esc(landedWhy)}\">모름</b> (${D.length}개 이상)", "착지 수 모름 — ${esc(landedWhy)}"} {
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
 		}
