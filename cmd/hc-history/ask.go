@@ -13,7 +13,9 @@ import (
 	"unicode"
 )
 
-// namedQ: 이름 붙인 질문 — 이름 → (설명, SQL). 결과가 원본(사건·일지)과 같은지 ingest_test TestNamedQueries가 고정한다
+// namedQ: 이름 붙인 질문 — 이름 → (설명, SQL). 결과가 원본(사건·일지)과 같은지 ingest_test TestNamedQueries가 고정한다.
+// 날짜 가르기: 기록은 UTC …Z 그대로, 날짜로 가를 때는 이 기계 시간대(sqlite3 'localtime' — TZ·/etc/localtime, Go time.Local과 같은 출처)로
+// 하고 머리에 「(이 기계 시간)」을 적는다(사용자 「한국 시간으로 해야 하는거 아니야?」 — hc-lane --since의 ht-since-local과 같은 뜻, smalls_test)
 var namedQ = map[string][2]string{
 	"bounce-why": {"반송 까닭 순위(병합기 일지 「돌려보냄」 까닭별 수)",
 		`SELECT why AS 까닭, count(*) AS 수 FROM merges WHERE result='돌려보냄' GROUP BY why ORDER BY 수 DESC, why`},
@@ -22,17 +24,17 @@ var namedQ = map[string][2]string{
   SELECT src, count(*) AS n FROM ops WHERE msg LIKE '%쥔 프로세스%' GROUP BY src
   UNION ALL SELECT src, count(*) FROM closes WHERE kind IN ('실패','쥔 프로세스') GROUP BY src)
 GROUP BY src ORDER BY 수 DESC, src`},
-	"land-time": {"프로젝트별 착지 시간(병합기 「착지」 — 날짜(UTC)마다 수·제출→착지 분 중앙 근사(평균)·가장 긴 것)",
+	"land-time": {"프로젝트별 착지 시간(병합기 「착지」 — 날짜(이 기계 시간)마다 수·제출→착지 분 중앙 근사(평균)·가장 긴 것)",
 		`SELECT coalesce((SELECT q.project FROM queue q WHERE q.name=m.lane ORDER BY q.seen DESC LIMIT 1), '모름') AS 프로젝트,
-  substr(m.land_end,1,10) AS 날짜, count(*) AS 착지,
+  date(m.land_end,'localtime') AS "날짜(이 기계 시간)", count(*) AS 착지,
   round(avg((julianday(m.land_end)-julianday(m.submitted))*1440),1) AS 평균분,
   round(max((julianday(m.land_end)-julianday(m.submitted))*1440),1) AS 최장분
 FROM merges m WHERE m.result='착지' AND m.submitted<>'' AND m.land_end NOT IN ('','-')
-GROUP BY 프로젝트, 날짜 ORDER BY 날짜, 프로젝트`},
+GROUP BY 1, 2 ORDER BY 2, 1`},
 	"ops-kind": {"오류 종류별 수(운영 기록 종류 칸 — die·warn·timeout·refuse·exit·panic·usage, 병합기·착지 로그 FAIL·panic)",
 		`SELECT kind AS 종류, count(*) AS 수 FROM ops GROUP BY kind ORDER BY 수 DESC, kind`},
-	"lands-day": {"날짜별 착지·반송(병합기 일지 — 날짜는 UTC 적은 시각)",
-		`SELECT substr(at,1,10) AS 날짜, sum(result='착지') AS 착지, sum(result='돌려보냄') AS 반송 FROM merges GROUP BY 날짜 ORDER BY 날짜`},
+	"lands-day": {"날짜별 착지·반송(병합기 일지 — 날짜는 이 기계 시간)",
+		`SELECT date(at,'localtime') AS "날짜(이 기계 시간)", sum(result='착지') AS 착지, sum(result='돌려보냄') AS 반송 FROM merges GROUP BY 1 ORDER BY 1`},
 }
 
 func namedList() string {

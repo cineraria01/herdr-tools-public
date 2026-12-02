@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +32,11 @@ var usageText = helptext.Join(helpFS, "help", "usage")
 // dbKey: DB 자리 설정 키(개인 설정 config) — 없으면 ${XDG_DATA_HOME:-~/.local/share}/hc-history/history.db
 const dbKey = "history.db"
 
+// cmds: 하위 명령 — 명령마다 help/<명령>.txt 도움말 조각이 짝이다(TestSubHelp)
+var cmds = map[string]func([]string, io.Reader, io.Writer, io.Writer) int{
+	"ingest": ingestCmd, "backfill": backfillCmd, "who": whoCmd, "ask": askCmd, "backup": backupCmd, "notes": notesCmd,
+}
+
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 // run: 종료 0 됨 · 1 실패(넣은 것 없음) · 2 인자·sqlite3 없음·ask 쓰기 거절
@@ -46,13 +52,18 @@ func run(a []string, in io.Reader, out, errw io.Writer) int {
 		fmt.Fprintln(out, version.String(me))
 		return 0
 	}
-	cmds := map[string]func([]string, io.Reader, io.Writer, io.Writer) int{
-		"ingest": ingestCmd, "backfill": backfillCmd, "who": whoCmd, "ask": askCmd, "backup": backupCmd, "notes": notesCmd,
-	}
 	f, ok := cmds[a[0]]
 	if !ok {
 		fmt.Fprintf(errw, "%s: 모르는 명령 %q\n%s", me, a[0], usageText)
 		return 2
+	}
+	if len(a) > 1 && (a[1] == "-h" || a[1] == "--help") { // 하위 명령 바로 뒤만(hc-fill과 같은 꼴 — ask의 글 인자는 그 뒤)
+		t, err := fs.ReadFile(helpFS, "help/"+a[0]+".txt")
+		if err != nil { // 명령마다 도움말 조각이 있다(TestSubHelp) — 없으면 프로그래머 오류
+			panic(err)
+		}
+		fmt.Fprint(out, string(t))
+		return 0
 	}
 	if _, err := sqliteBin(); err != nil {
 		fmt.Fprintf(errw, "%s: %v\n", me, err)

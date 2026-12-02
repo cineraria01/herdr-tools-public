@@ -570,8 +570,9 @@ func TestSeatFlexDeployOldHot(t *testing.T) {
 // 어긋나면 바이트가 달라진다
 func TestSeatFlexWriteReadRoundTrip(t *testing.T) {
 	sfSetup(t, "5", "4", []string{"seat_flex@here=1", "seat_flex@b=1"}, "machine b 5 4", "repo p b /r/b")
-	want := "here\t101\t202\t303\t404\nb\t5\t6\t7\t8\n"
-	if err := os.WriteFile(DATA+"/seatflex.tsv", []byte(want), 0o644); err != nil {
+	old := "here\t101\t202\t303\t404\nb\t5\t6\t7\t8\n" // 옛 판 다섯 칸 — 새 판이 읽고, 새 판 여섯째 칸(부하 여유 수, ht-busy-one-sheet)은 옛 판이 안 읽는다
+	want := "here\t101\t202\t303\t404\t0\nb\t5\t6\t7\t8\t0\n"
+	if err := os.WriteFile(DATA+"/seatflex.tsv", []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	dry = false

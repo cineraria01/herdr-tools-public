@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"herdr-tools/internal/busy"
 )
 
 // ---- 상태 파일 <DATA>/load.tsv: 기계 · 1분 부하 · 코어 · 읽은 때 · 쓴 자리 · 상한 · 안 띄운 까닭 · 바쁨 시작 · 치우침 보낸 때 · 도는 검증 수 ·
@@ -46,6 +48,76 @@ func (x loadRec) freeN() int {
 		return -1
 	}
 	return x.free
+}
+
+// sheetOf: 그 기계의 「지금 하는 일 한 장」(busy.Sheet — ht-busy-one-sheet). 재료는 이번 바퀴에 잰 것(부하 조각 l, sysTick 수치·바탕 PC),
+// 없으면 마지막 기록(load.tsv·host.tsv — 잰 때와 함께, 묵음은 busy.Busy가 모름으로). 자리 셈(레인·대기열 밖)은 이번 바퀴 것
+func sheetOf(m string, l mLoad, recs map[string]loadRec, hosts map[string]hostM, now int64) busy.Sheet {
+	loadMu.Lock()
+	s, sok := SYSONLY[m]
+	loadMu.Unlock()
+	if sok && s.Got {
+		s.At = now
+	} else {
+		s = recs[m].l.Sys
+	}
+	if l.OK {
+		l.At = now
+	} else {
+		l = recs[m].l
+	}
+	o := busy.Sheet{Lanes: lanesOn(m), Out: cnt(SOUT, m), L1: l.L1, Cores: l.Cores, LoadOK: l.OK, LoadAt: l.At, CPU: -1, MemF: -1, HostCPU: -1, HostDiskF: -1}
+	if l.OK && l.VerOK {
+		if g := l.gatesPtr(); g != nil {
+			o.VerMerge = *g
+		}
+		o.VerLane, o.VerOK = l.Ver-o.VerMerge, true
+	}
+	if s.Got {
+		o.CPU, o.MemF, o.SysAt = s.CPU, s.MemF, s.At
+	}
+	if h, ok := hosts[m]; ok && h.Got {
+		o.Host, o.HostDiskF = true, h.DiskF
+		if now-h.At <= flexStale { // 묵은 바탕 CPU는 모름 — 이 기계 수치보다 늦게 못 잰 채 남은 값으로 막지 않게
+			o.HostCPU = h.CPU
+		}
+	}
+	return o
+}
+
+// busyLv: 그 기계의 바쁨 단계와 까닭(busy.Busy 하나) — 배치의 등급 건너뜀·같은 등급 안 차례·모두 바쁨 관문·부하 여유·빈 자리 글이 이것만 본다.
+// 부하 여유를 켠 기계는 CPU·바탕 PC CPU(seat_flex_load를 켜면 코어당 부하도) 넘침이 seat_flex_hold분 이어져야 바쁨(순간 표본이라), 안 켠 기계는
+// 코어당 1분 부하 > thr(load_busy·tier_busy — 0이면 그 재료 끔). 검증이 돌면 「검증 중」, 못 재면 「모름」(한가함이 아니다)
+func busyLv(m string, l mLoad, thr float64) (busy.Level, string) {
+	now := flexNow()
+	s := sheetOf(m, l, loadRecs(), hostRecs(), now)
+	t := busy.Th{Load: thr, Stale: flexStale, Now: now}
+	if flexOn(m) {
+		t = flexTh(now)
+		s.HotSince = flexStep(flexLoad()[m], flexSmpOf(s, now)).hot
+	}
+	return busy.Busy(s, t)
+}
+
+// roomShown: 바퀴 기록·상태 한 장·advise·기계 줄의 빈 자리 — machRoom 가운데 새 보통 레인을 안 띄울 기계(지목만·메모리 낮음·바쁨 — 모두 바쁨 관문의
+// load_busy)는 0으로 세고 까닭 글 「바쁨(코어당 4.27) — 빈 1 셈에서 뺌」(S-3 — 03:12 코어당 4.27인데 「빈 1」이었다). 띄우기 판정은 그대로 machRoom
+func roomShown(mc Machine, recs map[string]loadRec, now int64) (int, string) {
+	n, _ := machRoom(mc, false)
+	if n <= 0 {
+		return n, ""
+	}
+	why := ""
+	if machPinned(mc.Name) {
+		why = "지목만"
+	} else if w := memLowWhy(mc.Name, recs, now); w != "" {
+		why = w
+	} else if lv, w := busyLv(mc.Name, LOADS[mc.Name], float64(knobInt("load_busy"))/100); lv == busy.Hot {
+		why = "바쁨(" + w + ")"
+	}
+	if why == "" {
+		return n, ""
+	}
+	return 0, fmt.Sprintf("%s — 빈 %d 셈에서 뺌", why, n)
 }
 
 func loadRecs() map[string]loadRec {

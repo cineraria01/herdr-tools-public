@@ -6,6 +6,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 
 - 목적: 흩어진 도구 기록을 SQLite 한 파일에 쌓아 「이 착지는 누가 작업·감사·병합했나」를 한 번에 묻는다(2026-12-03 사용자 「누가 병합 시켰는지 누가 감사를 했는지, 누가 작업을 했는지 등등 기록을 좀 모두 남겨놓아야 … sqlite3 같은걸로」 → 「사건 DB + 커밋 꼬리말 (추천)」).
 - 쓰는 쪽 도구는 그대로다 — 이 도구는 기록을 읽어 쌓기만 한다.
+- 하위 명령 바로 뒤의 `--help`·`-h`는 그 명령의 도움말(`help/<명령>.txt`)을 내고 종료 0이다(sqlite3가 없어도 — `TestSubHelp`).
 - 표 꼴은 [표 꼴](schema.md) 한 곳이고, 실행 기록(모델·추론)·커밋 노트는 뒤 레인(ht-history-runs·ht-history-notes)이 그 꼴에 맞춘다.
 
 ## DB
@@ -50,6 +51,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - 실패 줄은 로그 50개씩 묶어 읽고, 4MB를 넘으면 묶음을 반으로 줄인다(로그 하나가 넘으면 그 기계는 실패).
 - 끝 줄바꿈 뒤 반쪽 줄은 받지 않는다(쓰는 중일 수 있다 — logs와 같다).
 - 기계 하나가 한 묶음이고, 못 읽은 기계·연결 안 된 기계가 있으면 그 기계는 넣지 않고 종료 1이다.
+- sh 없는 기계(Windows 등 — 판정은 `internal/hcjson` `NoSh`, herdr-sync와 같다)는 원래 기록이 없는 곳이라 `<기계>: 건너뜀 (sh 없음 — Windows 등)`으로 적고 못 넣은 대수·종료 코드에 넣지 않는다([hc-lane logs](../hc-lane/logs.md)의 「sh 없음 — 대수 밖」과 같다).
 - 다시 불러도 줄이 늘지 않는다.
 - 기록 위치 파일 `logs-cursor.tsv`는 읽지도 쓰지도 않는다(자가 점검 모으기가 쓴다).
 
@@ -72,7 +74,9 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - `-safe`가 파일 쓰기·확장 읽기 함수를 막는다(`writefile` 시험).
 - 이름 붙인 질문 `ask --q <이름>`: `bounce-why`(반송 까닭 순위), `held`(기계별 정리 막힘), `land-time`(프로젝트·날짜별 착지 수·제출→착지 분), `ops-kind`(오류 종류별 수), `lands-day`(날짜별 착지·반송).
 - 이름 붙인 질문의 결과는 `TestNamedQueries`가 가짜 원본을 따로 센 값과 맞춘다.
-- 날짜는 기록 그대로 UTC다 — KST 하루는 `WHERE at >= '2026-12-01T15:00:00Z' AND at < '2026-12-02T15:00:00Z'`처럼 묻는다.
+- 기록의 시각은 UTC(`…Z`) 그대로다.
+- 이름 붙인 질문이 날짜로 가를 때(`lands-day`·`land-time`)는 이 기계 시간대(`TZ`, 없으면 시스템 시간대)로 가르고 머리를 `날짜(이 기계 시간)`로 적는다 — 사용자 「한국 시간으로 해야 하는거 아니야?」, `hc-lane events·stats --since`가 시간대 없는 날짜를 이 기계 시간대로 읽는 것과 같은 뜻.
+- 직접 묻는 SQL도 같게 하려면 `date(at,'localtime')`을 쓴다.
 
 ## 사본 (backup)
 

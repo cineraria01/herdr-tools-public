@@ -65,6 +65,7 @@ var rnFiles = []rnFile{
 	{"upstream.tsv", 0, []rnFix{{usMach, rnEq}}, nil},
 	{"cordon*.tsv", 0, []rnFix{{cdMach, rnEq}}, nil},
 	{"seatflex.tsv", 0, []rnFix{{sfMach, rnEq}}, nil},
+	{"host.tsv", 0, []rnFix{{hoMach, rnEq}}, nil},
 	{"spec-verifiers.tsv", 0, []rnFix{{kvVal, rnList}}, nil}, // 「프로젝트 뺀 기계,…」
 	{"advise.tsv", 0, []rnFix{{kvKey, rnKey}}, nil},          // 첫 줄은 본 초, 그다음 「열쇠[ 사라진 초]」
 	{"pr-human.tsv", 0, []rnFix{{phHow, rnKey}}, nil},        // hand 줄의 send:<주소>(다른 줄의 그 칸은 시각·큐 — 종류 표에 없어 그대로)

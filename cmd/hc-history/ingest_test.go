@@ -288,8 +288,15 @@ func TestNamedQueries(t *testing.T) {
 	}
 	bw := map[string]int{}
 	day := map[string][2]int{}
+	localDay := func(s string) string { // 날짜 가르기는 이 기계 시간대(sqlite3 localtime과 같은 출처 time.Local)
+		x, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.Local().Format("2006-01-02")
+	}
 	for _, l := range fxMerges {
-		d := cell(l, 1)[:10]
+		d := localDay(cell(l, 1))
 		v := day[d]
 		switch cell(l, 10) {
 		case "돌려보냄":
@@ -329,21 +336,21 @@ func TestNamedQueries(t *testing.T) {
 	if got := tsv("held"); got != rank(held, "기계\t수") {
 		t.Errorf("held:\n%s", got)
 	}
-	ld := "날짜\t착지\t반송\n"
+	ld := "날짜(이 기계 시간)\t착지\t반송\n"
 	for d, v := range day {
 		ld += fmt.Sprintf("%s\t%d\t%d\n", d, v[0], v[1])
 	}
 	if got := tsv("lands-day"); got != ld {
 		t.Errorf("lands-day:\n%s\n바람:\n%s", got, ld)
 	}
-	lt := "프로젝트\t날짜\t착지\t평균분\t최장분\n"
+	lt := "프로젝트\t날짜(이 기계 시간)\t착지\t평균분\t최장분\n"
 	for _, l := range fxMerges {
 		if cell(l, 10) == "착지" {
 			s, _ := time.Parse(time.RFC3339, cell(l, 6))
 			e, _ := time.Parse(time.RFC3339, cell(l, 9))
 			p := map[string]string{"lane-a": "projA", "lane-b": "projB"}[cell(l, 3)]
 			m := e.Sub(s).Minutes()
-			lt += fmt.Sprintf("%s\t%s\t1\t%.1f\t%.1f\n", p, cell(l, 9)[:10], m, m)
+			lt += fmt.Sprintf("%s\t%s\t1\t%.1f\t%.1f\n", p, localDay(cell(l, 9)), m, m)
 		}
 	}
 	if got := tsv("land-time"); got != lt {

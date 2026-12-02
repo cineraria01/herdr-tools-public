@@ -120,6 +120,23 @@ func TestOpsGateHandoffAndStale(t *testing.T) {
 	}
 }
 
+// ht-opsagent-run-quiet: 바퀴·속 명령·agent run은 사람이 칠 일도 아니다(바퀴가 곧 돈다) — 거절·일지 「거절」, 막힘 사건 없음.
+// 고치기 전에는 「사람이 정한다」 막힘이 지휘에게 갔다(2026-12-03 두 번)
+func TestOpsGateNeedless(t *testing.T) {
+	k, reps := gateKit(t, "조치")
+	for i, c := range [][]string{{"run"}, {"watch"}, {"_gc"}, {"agent", "run", "--why", "다시"}} {
+		if _, se, rc := k.run(t, c...); rc != 1 || !strings.Contains(se, "필요 없음") {
+			t.Fatalf("%v: %d %q", c, rc, se)
+		}
+		if r := reps(); len(r) != 0 {
+			t.Fatalf("%v 막힘 사건: %q", c, r)
+		}
+		if js := ehJournal(t, k, "거절"); len(js) != i+1 || js[i]["target"] != c[0] || !strings.Contains(js[i]["result"], "필요 없음") {
+			t.Fatalf("%v 일지: %+v", c, js)
+		}
+	}
+}
+
 func fileHas(p, s string) bool {
 	b, err := os.ReadFile(p)
 	return err == nil && strings.Contains(string(b), s)

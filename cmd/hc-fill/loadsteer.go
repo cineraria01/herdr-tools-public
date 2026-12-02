@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"herdr-tools/internal/busy"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/opsstate"
 )
@@ -24,7 +25,7 @@ func init() {
 }
 
 // mLoad: 한 기계의 1분 부하와 코어 수. OK가 거짓이면 모름(한가함이 아니다). At은 읽은 때(status 표시용, 0이면 표시 안 함).
-// Ver는 같은 때 읽은 도는 저장소 검증 수(VerOK 거짓이면 모름) — 보이는 글만, 배정·치우침 판정에는 안 쓴다(ht-skew-verify-cause)
+// Ver는 같은 때 읽은 도는 저장소 검증 수(VerOK 거짓이면 모름) — 한 장(sheetOf)에 실려 배정의 「검증 중」 단계가 된다(ht-busy-one-sheet)
 type mLoad struct {
 	L1    float64
 	Cores int
@@ -32,7 +33,7 @@ type mLoad struct {
 	At    int64
 	Ver   int
 	VerOK bool
-	// Gates: Ver 가운데 병합기 검증(추측 일꾼·착지 실행 — --spec-idle의 gates=, ht-merger-gate-slot). 보이는 글만 — 자리·레인상한에는
+	// Gates: Ver 가운데 병합기 검증(추측 일꾼·착지 실행 — --spec-idle의 gates=, ht-merger-gate-slot). 한 장의 병합 갈래 — 자리·레인상한에는
 	// 안 든다(병합기 터미널은 hc-lane 라벨 없는 env 터미널이라 countSeats가 안 센다, ht-fill-gate-seat). GatesOK 거짓이면 모름(옛 판 워커)
 	Gates   int
 	GatesOK bool
@@ -90,21 +91,16 @@ func loadSnip(m string) string {
 	return loadLine1 + `echo "clock ` + fmt.Sprint(nowUnix()) + ` $(date +%s)"; ` + try + `hc-lane merger --spec-idle; } 2>/dev/null || :`
 }
 
-// loadParse: 출력에서 「load」로 시작하는 첫 줄(부하). 꼴이 틀리거나 없으면 모름. --spec-idle 줄이 있으면 그 verifies= 를 검증 수로
+// loadParse: 출력에서 「load」로 시작하는 첫 줄(부하). 꼴이 틀리거나 없으면 모름. --spec-idle 줄이 있으면 그 verifies=·gates= 를 검증 수로 —
+// 읽기는 병합기 검증 기계 고르기와 같은 busy.ParseProbe 하나(ht-busy-one-sheet — 같은 줄 → 같은 값)
 func loadParse(out string) mLoad {
 	var o mLoad
 	seen := false
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Fields(l)
-		if (len(f) == 3 || len(f) == 4) && strings.HasPrefix(f[0], "load=") && strings.HasPrefix(f[2], "verifies=") {
-			if v, err := strconv.Atoi(strings.TrimPrefix(f[2], "verifies=")); err == nil && v >= 0 {
-				o.Ver, o.VerOK = v, true
-				// 새 꼴(ht-merger-gate-slot)은 넷째 칸 gates= — 고치기 전엔 4칸 줄을 통째로 버려 새 판 워커의 검증 수가 모름이었다
-				if len(f) == 4 && strings.HasPrefix(f[3], "gates=") {
-					if g, err := strconv.Atoi(strings.TrimPrefix(f[3], "gates=")); err == nil && g >= 0 && g <= v {
-						o.Gates, o.GatesOK = g, true
-					}
-				}
+		if len(f) > 0 && strings.HasPrefix(f[0], "load=") {
+			if p, ok := busy.ParseProbe(l); ok {
+				o.Ver, o.VerOK, o.Gates, o.GatesOK = p.Ver, true, p.Gates, p.GatesKnown
 			}
 			continue
 		}
@@ -536,7 +532,11 @@ func loadEnd(now time.Time) {
 				gates = strconv.Itoa(*g)
 			}
 		}
-		x.free, _ = machRoom(mc, false) // 이 바퀴 띄우기 판정 그대로의 빈 자리 — 상태 한 장 free, advise는 이것만 읽는다
+		// 빈 자리 — 상태 한 장 free, advise는 이것만 읽는다. 안 띄울 기계(지목만·메모리 낮음·바쁨)는 0과 까닭(roomShown — S-3)
+		var nw string
+		if x.free, nw = roomShown(mc, old, now.Unix()); nw != "" && !strings.Contains(x.why, nw) {
+			x.why = strings.TrimPrefix(x.why+" · "+nw, " · ")
+		}
 		x.freeOK = true
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%s\t%d\t%d%s\n", m, l1, c, at, x.used, x.cp, dash(flat1(x.why)), x.hotSince, x.sent, ver, x.free, gates,
 			cnt(SREST, m), cnt(SOUT, m), sysCols(x.l.Sys))

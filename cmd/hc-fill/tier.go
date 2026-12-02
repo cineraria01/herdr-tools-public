@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"herdr-tools/internal/busy"
 )
 
 // tierDef: tier@<기계>가 없을 때의 등급 — 손잡이 범위 0~9의 가운데라 앞(0~4)·뒤(6~9) 어느 쪽으로도 둘 수 있다
@@ -25,9 +27,25 @@ func machTier(m string) int {
 	return tierDef
 }
 
-// tierOrder: 후보(설정 차례)를 등급 차례로 — 등급마다 loadOrder 하고 작은 등급부터 잇는다. 후보가 두 등급 이상이면 코어당 tbusy를
-// 넘는 기계(부하 앎 — 모름은 과부하가 아니다)는 과부하 아닌 기계 모두의 뒤로(과부하끼리도 등급 차례). skip은 그렇게 더 뒤 등급에
-// 자리를 내준 기계. 한 등급뿐이면 loadOrder 그대로(건너뛸 다음 등급이 없다 — 모두 바쁨 관문이 맡는다). tbusy 0이면 안전판 끔
+// levelOrder: 한 등급의 후보(부하 차례)를 바쁨 단계 차례로 — 한가함, 검증 중, 모름(busyLv — 한 장과 busy.Busy 하나). 바쁨(코어당 tbusy 넘음·
+// 켠 기계의 넘침)은 hot으로 따로. 같은 단계 안은 부하 차례 그대로(ht-busy-one-sheet J-1 — 02:13 검증 둘이 도는 mini-m4가 같은 등급의
+// 검증 없는 기계보다 먼저 골렸다)
+func levelOrder(ms []Machine, ld map[string]mLoad, tbusy float64) (calm, hot []Machine) {
+	var by [busy.Hot + 1][]Machine
+	for _, m := range ms {
+		lv, _ := busyLv(m.Name, ld[m.Name], tbusy)
+		by[lv] = append(by[lv], m)
+	}
+	for _, g := range by[:busy.Hot] {
+		calm = append(calm, g...)
+	}
+	return calm, by[busy.Hot]
+}
+
+// tierOrder: 후보(설정 차례)를 등급 차례로 — 등급마다 loadOrder·levelOrder 하고 작은 등급부터 잇는다. 「검증 중」·「모름」은 같은 등급 안에서만
+// 뒤로 가고 다음 등급으로 넘기지 않는다(검증 하나로 맨 뒤 등급까지 밀리던 12-01 — tier_busy 300의 까닭). 「바쁨」(코어당 tbusy 넘음)은
+// 후보가 두 등급 이상이면 바쁘지 않은 기계 모두의 뒤로(바쁨끼리도 등급 차례). skip은 그렇게 더 뒤 등급에 자리를 내준 기계.
+// 한 등급뿐이면 그 등급 차례 그대로 — 바쁨은 맨 뒤(건너뛸 다음 등급이 없다 — 모두 바쁨 관문이 맡는다). tbusy 0이면 부하 안전판 끔
 func tierOrder(ms []Machine, ld map[string]mLoad, band, tbusy float64, tierOf func(string) int) (out []Machine, skip []string) {
 	by := map[int][]Machine{}
 	var ts []int
@@ -39,18 +57,17 @@ func tierOrder(ms []Machine, ld map[string]mLoad, band, tbusy float64, tierOf fu
 		by[t] = append(by[t], m)
 	}
 	if len(ts) <= 1 {
-		return loadOrder(ms, ld, band), nil
+		calm, hot := levelOrder(loadOrder(ms, ld, band), ld, tbusy)
+		return append(calm, hot...), nil
 	}
 	sort.Ints(ts)
 	var hot []Machine
-	top := -1 // 과부하 아닌 기계의 가장 뒤 등급
+	top := -1 // 바쁘지 않은 기계의 가장 뒤 등급
 	for _, t := range ts {
-		for _, m := range loadOrder(by[t], ld, band) {
-			if busyFor(m.Name, ld[m.Name], tbusy) { // 과부하 판정 하나 — 부하 여유를 켠 기계는 넘침(seatflex.go)
-				hot = append(hot, m)
-				continue
-			}
-			out, top = append(out, m), t
+		calm, h := levelOrder(loadOrder(by[t], ld, band), ld, tbusy)
+		hot = append(hot, h...)
+		if len(calm) > 0 {
+			out, top = append(out, calm...), t
 		}
 	}
 	for _, m := range hot {
@@ -106,11 +123,15 @@ func tierSteer(lane string, cs []Machine, band float64) []Machine {
 		}
 		return strings.Join(o, ",")
 	}
-	per := func(m string) string {
+	per := func(m string) string { // 코어당 부하, 한가함이 아니면 단계(「2.07·검증 중」)
+		s := "모름"
 		if l := LOADS[m]; l.OK {
-			return fmt.Sprintf("%.2f", l.Per())
+			s = fmt.Sprintf("%.2f", l.Per())
 		}
-		return "모름"
+		if lv, _ := busyLv(m, LOADS[m], tb); lv != busy.Idle && lv != busy.Unknown {
+			s += "·" + lv.String()
+		}
+		return s
 	}
 	var d []string
 	switch {

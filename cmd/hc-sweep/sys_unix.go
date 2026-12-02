@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 )
 
@@ -27,8 +28,32 @@ func mine(st os.FileInfo) bool {
 	return ok && s.Uid == uint32(os.Getuid())
 }
 
-// diskUsage: shutil.disk_usage처럼 여유(Bavail)와 사용(Blocks-Bfree) 바이트
+// diskUsage: shutil.disk_usage처럼 여유(Bavail)와 사용(Blocks-Bfree) 바이트. WSL 안이면 바탕 Windows의 C:(wslC)도 재서 여유 비율이 낮은 쪽 —
+// 가상 디스크만 재서 C:가 차도 정리·알림이 안 돌았다(K-3, 2026-12-03 ht-busy-one-sheet). C:를 못 재면 가상 디스크 값 그대로
 func diskUsage(path string) (free, used float64, err error) {
+	if free, used, err = statfsUsage(path); err != nil || !wslHost() || strings.HasPrefix(path, "/mnt/") {
+		return free, used, err
+	}
+	if f2, u2, e2 := statfsUsage(wslC); e2 == nil && tighter(f2, u2, free, used) {
+		return f2, u2, nil
+	}
+	return free, used, nil
+}
+
+// wslRelease·wslC: WSL 판정 파일(커널 이름에 microsoft)과 바탕 C: 마운트 — 시험이 바꾼다
+var wslRelease, wslC = "/proc/sys/kernel/osrelease", "/mnt/c"
+
+func wslHost() bool {
+	b, err := os.ReadFile(wslRelease)
+	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
+}
+
+// tighter: (f1,u1)의 여유 비율이 (f2,u2)보다 낮은가(전체 0은 아님)
+func tighter(f1, u1, f2, u2 float64) bool {
+	return f1+u1 > 0 && (f2+u2 <= 0 || f1/(f1+u1) < f2/(f2+u2))
+}
+
+func statfsUsage(path string) (free, used float64, err error) {
 	var s syscall.Statfs_t
 	if err := syscall.Statfs(path, &s); err != nil {
 		return 0, 0, fmt.Errorf("디스크 여유 읽기: %w", err)

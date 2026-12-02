@@ -11,20 +11,29 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/busy"
 )
 
 // flexStale: 잰 값이 이보다 묵으면(초) 모름 — 더 받지도, 부하 높음으로 막지도 않는다(모름은 여유도 넘침도 아니다)
 const flexStale = 600
 
-// flexSt: 한 기계의 이어짐 상태 — 한가함·넘침이 시작된 잰 때(0 = 아님), 마지막으로 본 잰 때, 마지막으로 부하 여유로 띄운 때
-type flexSt struct{ idle, hot, at, last int64 }
+// flexSt: 한 기계의 이어짐 상태 — 한가함·넘침이 시작된 잰 때(0 = 아님), 마지막으로 본 잰 때, 마지막으로 부하 여유로 띄운 때, 바퀴 끝의 부하 여유 수
+type flexSt struct{ idle, hot, at, last, have int64 }
 
 // flexSmp: 판정에 쓰는 마지막 잰 값 — CPU %·코어당 부하(seat_flex_load를 켰을 때만 판정에 씀, 모름 -1)·메모리 남음(바이트, 모름 -1)·
 // 잰 때 at(판정에 쓰는 값 가운데 가장 새것 — 이것이 바뀌어야 이어짐을 다시 판정)·old(가장 묵은 것 — 묵음 판정). ok 거짓 = 판정에 쓰는 값 모름
 type flexSmp struct {
 	cpu, per      float64
+	host          float64 // 바탕 PC CPU %(WSL — 모름·없음 -1, sysm.go hostSnip)
 	memF, at, old int64
 	ok            bool
+}
+
+// flexTh: 켠 기계의 바쁨 문턱(busy.Over·busy.Busy) — 넘침 = CPU·바탕 PC CPU ≥ seat_flex_high%(seat_flex_load를 켜면 또는 코어당 ≥ 그 값/100),
+// seat_flex_hold분 이어지면 바쁨. 잰 값이 flexStale 넘게 묵으면 모름
+func flexTh(now int64) busy.Th {
+	return busy.Th{CPU: float64(knobInt("seat_flex_high")), PerHeld: flexLoadPct() / 100, Hold: int64(knobInt("seat_flex_hold")) * 60, Stale: flexStale, Now: now}
 }
 
 // flexLoadPct: 손잡이 seat_flex_load(%) — 0이면 부하 평균을 판정에 안 쓴다(기본). 리눅스 부하 평균은 디스크를 기다리는 작업(D 상태)도 세어
@@ -49,7 +58,7 @@ func flexLoad() map[string]flexSt {
 	o := map[string]flexSt{}
 	for _, r := range readRows(DATA + "/seatflex.tsv") {
 		var st flexSt
-		for c, p := range map[int]*int64{sfIdle: &st.idle, sfHot: &st.hot, sfAt: &st.at, sfLast: &st.last} {
+		for c, p := range map[int]*int64{sfIdle: &st.idle, sfHot: &st.hot, sfAt: &st.at, sfLast: &st.last, sfHave: &st.have} {
 			*p, _ = strconv.ParseInt(r.F(c), 10, 64)
 		}
 		o[r.F(sfMach)] = st
@@ -57,33 +66,26 @@ func flexLoad() map[string]flexSt {
 	return o
 }
 
-// flexSample: 그 기계의 마지막 잰 값 — 이번 바퀴 sysTick·부하 조각이 잰 것(잰 때 = 지금), 없으면 load.tsv의 마지막 값.
-// CPU는 sysTick이 sysEvery(2분)마다 잰 순간 값(리눅스 /proc/stat 0.2초, macOS iostat 1초 표본)이다. 부하는 seat_flex_load를 켰을 때만 넣는다 —
-// 그때 잰 때는 둘 가운데 새것이라 부하만 새로 읽혀도 다시 판정한다(글에 찍는 값 = 판정에 쓴 값)
+// flexSample: 그 기계의 마지막 잰 값 — 한 장(sheetOf: 이번 바퀴 sysTick·부하 조각이 잰 것, 없으면 load.tsv·host.tsv의 마지막 값)에서
 func flexSample(m string, recs map[string]loadRec, now int64) flexSmp {
 	loadMu.Lock()
-	s, sok := SYSONLY[m]
-	l, lok := LOADS[m]
+	l := LOADS[m]
 	loadMu.Unlock()
-	if sok && s.Got {
-		s.At = now
-	} else {
-		s = recs[m].l.Sys
+	return flexSmpOf(sheetOf(m, l, recs, hostRecs(), now), now)
+}
+
+// flexSmpOf: 한 장 → 판정에 쓰는 잰 값. CPU는 sysTick이 sysEvery(2분)마다 잰 순간 값(리눅스 /proc/stat 0.2초, macOS iostat 1초 표본)이다.
+// 부하는 seat_flex_load를 켰을 때만 넣는다 — 그때 잰 때는 둘 가운데 새것이라 부하만 새로 읽혀도 다시 판정한다(글에 찍는 값 = 판정에 쓴 값)
+func flexSmpOf(s busy.Sheet, now int64) flexSmp {
+	o := flexSmp{cpu: s.CPU, per: -1, host: -1, memF: s.MemF, at: s.SysAt, old: s.SysAt}
+	if s.Host {
+		o.host = s.HostCPU
 	}
-	if lok && l.OK {
-		l.At = now
-	} else {
-		l = recs[m].l
-	}
-	o := flexSmp{cpu: s.CPU, per: -1, memF: -1, at: s.At, old: s.At}
-	if s.Got && s.MemF >= 0 {
-		o.memF = s.MemF
-	}
-	o.ok = s.Got && s.CPU >= 0 && s.At > 0
+	o.ok = s.CPU >= 0 && s.SysAt > 0
 	if flexLoadPct() > 0 {
-		o.ok = o.ok && l.OK && now-l.At <= flexStale
-		if l.OK {
-			o.per, o.at, o.old = l.Per(), max(o.at, l.At), min(o.old, l.At)
+		o.ok = o.ok && s.LoadOK && now-s.LoadAt <= flexStale
+		if s.LoadOK {
+			o.per, o.at, o.old = s.Per(), max(o.at, s.LoadAt), min(o.old, s.LoadAt)
 		}
 	}
 	return o
@@ -92,17 +94,13 @@ func flexSample(m string, recs map[string]loadRec, now int64) flexSmp {
 // fresh: 잰 값을 판정에 써도 되나 — 알고, 가장 묵은 값이 flexStale 안
 func (s flexSmp) fresh(now int64) bool { return s.ok && now-s.old <= flexStale }
 
-// flexIs: 잰 값 하나가 한가함·넘침인가. 한가함 = CPU < seat_flex_low%, 넘침 = CPU ≥ seat_flex_high%. seat_flex_load를 켜면 한가함에
-// 「그리고 코어당 부하 < low/100」, 넘침에 「또는 코어당 부하 ≥ seat_flex_load/100」. why = 넘침 까닭 글 「CPU 93%」·「코어당 1.20」(넘침 아니면 빈 값)
+// flexIs: 잰 값 하나가 한가함·넘침인가. 한가함 = CPU < seat_flex_low%(바탕 PC CPU를 알면 그것도), 넘침 = busy.Over(CPU·바탕 PC CPU ≥ seat_flex_high%).
+// seat_flex_load를 켜면 한가함에 「그리고 코어당 부하 < low/100」, 넘침에 「또는 코어당 부하 ≥ seat_flex_load/100」.
+// why = 넘침 까닭 글 「CPU 93%」·「바탕 PC CPU 95%」·「코어당 1.20」(넘침 아니면 빈 값)
 func flexIs(s flexSmp) (idle, hot bool, why string) {
-	low, high, ld := float64(knobInt("seat_flex_low")), float64(knobInt("seat_flex_high")), flexLoadPct()
-	idle = s.cpu < low && (ld <= 0 || s.per < low/100)
-	switch {
-	case s.cpu >= high:
-		why = fmt.Sprintf("CPU %.0f%%", s.cpu)
-	case ld > 0 && s.per >= ld/100:
-		why = fmt.Sprintf("코어당 %.2f", s.per)
-	}
+	low, ld := float64(knobInt("seat_flex_low")), flexLoadPct()
+	idle = s.cpu < low && s.host < low && (ld <= 0 || s.per < low/100)
+	why = busy.Over(s.cpu, s.host, s.per, flexTh(0))
 	return idle, why != "", why
 }
 
@@ -150,23 +148,20 @@ func flexHot(m string) string {
 	if !flexOn(m) {
 		return ""
 	}
-	st, s, now := flexLook(m)
-	if !s.fresh(now) || st.hot == 0 || now-st.hot < int64(knobInt("seat_flex_hold"))*60 {
-		return ""
-	}
-	if _, hot, why := flexIs(s); hot {
+	loadMu.Lock()
+	l := LOADS[m]
+	loadMu.Unlock()
+	if lv, why := busyLv(m, l, 0); lv == busy.Hot {
 		return "부하 높음 " + why
 	}
 	return ""
 }
 
-// busyFor: 지금 이 기계에 새 레인을 더 받으면 안 되나 — 등급 건너뜀(tierOrder)과 모두 바쁨 관문(loadGate)이 같이 쓰는 판정 하나.
-// 켠 기계는 부하 여유의 넘침(flexHot), 안 켠 기계는 코어당 부하 > thr(thr 0이면 끔 — 모름은 바쁨이 아니다)
+// busyFor: 지금 이 기계가 「바쁨」인가(busyLv — 한 장과 busy.Busy 하나). 등급 건너뜀(tierOrder)·모두 바쁨 관문(loadGate)이 쓴다.
+// 모름·검증 중은 바쁨이 아니다 — 같은 등급 안에서 뒤로 갈 뿐(tier.go)
 func busyFor(m string, l mLoad, thr float64) bool {
-	if flexOn(m) {
-		return flexHot(m) != ""
-	}
-	return thr > 0 && l.OK && l.Per() > thr
+	lv, _ := busyLv(m, l, thr)
+	return lv == busy.Hot
 }
 
 // gateWhy: 모두 바쁨 관문(steer — 관문 전 후보 out, 지난 후보 g, 관문 글 why) 뒤 안 띄운 까닭 — 켠 기계의 넘침으로 빠진 기계는 「부하 높음 CPU 93%」,
@@ -236,7 +231,10 @@ func flexOffer(m string) {
 func flexTag(mc Machine, base string) string {
 	b, _ := strconv.Atoi(base)
 	have := flexHave(mc)
-	_, s, now := flexLook(mc.Name)
+	st, s, now := flexLook(mc.Name)
+	if TERMS == nil { // 바퀴 밖(status·상태 한 장 — 터미널 표를 안 읽음)은 바퀴 끝에 적은 수(S-3: 늘 0이었다)
+		have = int(st.have)
+	}
 	cpu := "CPU 모름"
 	if flexLoadPct() > 0 {
 		cpu = "CPU·부하 모름" // 판정에 둘 다 쓴다 — 어느 쪽이 없어도 모름
@@ -281,7 +279,7 @@ func flexEnd(now time.Time) {
 			say("부하 높음 %s: %s · %d분째 — 새 레인 안 받음", m, why, (now.Unix()-st.hot)/60)
 		}
 		b.WriteString(Row(nil).Set(sfMach, m).Set(sfIdle, strconv.FormatInt(st.idle, 10)).Set(sfHot, strconv.FormatInt(st.hot, 10)).
-			Set(sfAt, strconv.FormatInt(st.at, 10)).Set(sfLast, strconv.FormatInt(st.last, 10)).Line() + "\n")
+			Set(sfAt, strconv.FormatInt(st.at, 10)).Set(sfLast, strconv.FormatInt(st.last, 10)).Set(sfHave, strconv.Itoa(flexHave(mc))).Line() + "\n")
 	}
 	if dry {
 		return

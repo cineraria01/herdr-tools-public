@@ -24,16 +24,13 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"herdr-tools/internal/busy"
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/verified"
@@ -50,11 +47,7 @@ type idleInfo struct {
 }
 
 func (i idleInfo) String() string {
-	s := fmt.Sprintf("load=%.2f cpus=%d verifies=%d", i.load, i.cpus, i.verifies)
-	if i.gatesKnown {
-		s += fmt.Sprintf(" gates=%d", i.gates)
-	}
-	return s
+	return busy.Probe{Load: i.load, Cpus: i.cpus, Ver: i.verifies, Gates: i.gates, GatesKnown: i.gatesKnown}.String()
 }
 
 // free: 도는 검증 0 — 고르기의 기준 하나(부하는 차례에만 — pickState)
@@ -80,118 +73,28 @@ func pickState(i idleInfo, ok bool, pct int, gate bool) int {
 func (i idleInfo) gateFree() bool { return i.gatesKnown && i.gates == 0 }
 
 // parseIdle: --spec-idle의 출력 한 줄(「load= cpus= verifies=」, 새 판은 「 gates=」를 더). 꼴이 다르면 ok=false(모름).
-// 옛 판 병합기는 4칸 꼴을 모름으로 읽는다 — 섞여 돌 때 고르지 않을 뿐 틀리게 고르지 않는다
+// 옛 판 병합기는 4칸 꼴을 모름으로 읽는다 — 섞여 돌 때 고르지 않을 뿐 틀리게 고르지 않는다. 읽기는 대기열 부하 조각과 같은 busy.ParseProbe 하나
 func parseIdle(s string) (idleInfo, bool) {
-	var i idleInfo
-	f := strings.Fields(s)
-	if len(f) != 3 && len(f) != 4 {
-		return i, false
-	}
-	seen := map[string]bool{}
-	for _, kv := range f {
-		k, v, _ := strings.Cut(kv, "=")
-		var err error
-		switch k {
-		case "load":
-			i.load, err = strconv.ParseFloat(v, 64)
-		case "cpus":
-			i.cpus, err = strconv.Atoi(v)
-		case "verifies":
-			i.verifies, err = strconv.Atoi(v)
-		case "gates":
-			i.gates, err = strconv.Atoi(v)
-			i.gatesKnown = true
-		default:
-			return i, false
-		}
-		if err != nil || seen[k] {
-			return i, false
-		}
-		seen[k] = true
-	}
-	return i, seen["load"] && seen["cpus"] && seen["verifies"] && i.cpus > 0 && i.load >= 0 && i.verifies >= 0 &&
-		i.gates >= 0 && i.gates <= i.verifies
+	p, ok := busy.ParseProbe(s)
+	return idleOf(p), ok
+}
+
+// idleOf: 한가함 재기(busy.Probe) → 고르기 값
+func idleOf(p busy.Probe) idleInfo {
+	return idleInfo{load: p.Load, cpus: p.Cpus, verifies: p.Ver, gates: p.Gates, gatesKnown: p.GatesKnown}
 }
 
 // idleProbe: 이 기계를 잰다(시험이 바꾼다)
 var idleProbe = localIdle
 
-// localIdle: 1분 부하·코어 수·도는 저장소 검증 수(ps — verifyCount). 못 재면 ok=false
+// localIdle: 1분 부하·코어 수·도는 저장소 검증 수 — 대기열 바퀴의 기계 한 장이 받는 것과 같은 재기(busy.Measure). 못 재면 ok=false
 func localIdle() (idleInfo, bool) {
-	l, ok := workermac.Load1()
-	if !ok {
-		return idleInfo{}, false
-	}
-	o, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,args=").Output()
-	if err != nil {
-		return idleInfo{}, false
-	}
-	n, g := verifyCount(string(o), os.Getpid())
-	return idleInfo{load: l, cpus: runtime.NumCPU(), verifies: n, gates: g, gatesKnown: true}, true
+	p, ok := busy.Measure()
+	return idleOf(p), ok
 }
 
-// gateMark: 병합 검증 나무의 뿌리 — 병합기가 띄운 추측 일꾼(--spec-verify)·착지 실행(--land-run)
-func gateMark(args string) bool {
-	f := strings.Fields(args)
-	return slices.Contains(f, "--spec-verify") || slices.Contains(f, "--land-run")
-}
-
-// verifyMark: 검증 나무의 뿌리 표식 — 명령 줄에 검증 스크립트가 든 것, 또는 검증하는 동안 살아 있는 부모(추측 일꾼 --spec-verify,
-// 착지 일꾼 --land-run, hc-lane land). 스크립트가 exec로 다른 실행 파일(저장소의 Go 검증 바이너리 등)로 바뀌면 스크립트 경로가 명령 줄에서 사라져
-// 부모로만 잡힌다(감사 atp3g05 중간 1). ponytail: hc-lane land는 rebase·push 동안도 센다 — 짧아서 그대로, 검증 등록부가 생기면 그것으로
-func verifyMark(args string) bool {
-	f := strings.Fields(args)
-	if strings.Contains(args, verified.Script) || gateMark(args) {
-		return true
-	}
-	return len(f) > 1 && filepath.Base(f[0]) == "hc-lane" && f[1] == "land"
-}
-
-// verifyCount: 「pid ppid args」 표에서 도는 검증 나무 수 — 표식 프로세스 가운데 조상에 표식이 없는 것만(껍데기와 그 자식은 하나).
-// 재는 프로세스 self와 그 조상은 빼고 본다(바쁨 기다림 중인 추측 일꾼이 자신을 세지 않게). gates = 그 가운데 뿌리가 병합 검증(gateMark)인 것
-func verifyCount(ps string, self int) (n, gates int) {
-	type pr struct {
-		pp         int
-		mark, gate bool
-	}
-	t := map[int]pr{}
-	for _, line := range strings.Split(ps, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		pid, e1 := strconv.Atoi(f[0])
-		pp, e2 := strconv.Atoi(f[1])
-		if e1 != nil || e2 != nil {
-			continue
-		}
-		args := strings.Join(f[2:], " ")
-		t[pid] = pr{pp, verifyMark(args), gateMark(args)}
-	}
-	mine := map[int]bool{}
-	for p, n := self, 0; p > 1 && n < 256 && !mine[p]; p, n = t[p].pp, n+1 {
-		mine[p] = true
-	}
-	for pid, x := range t {
-		if !x.mark || mine[pid] {
-			continue
-		}
-		root := true
-		for p, k := x.pp, 0; p > 1 && k < 256; p, k = t[p].pp, k+1 {
-			if t[p].mark && !mine[p] {
-				root = false
-				break
-			}
-		}
-		if root {
-			n++
-			if x.gate {
-				gates++
-			}
-		}
-	}
-	return n, gates
-}
+// verifyCount: 도는 검증 나무 수와 그 가운데 병합 검증 수 — 표식·셈은 busy.VerifyCount 한 곳
+func verifyCount(ps string, self int) (n, gates int) { return busy.VerifyCount(ps, self) }
 
 // specIdleMain: hc-lane merger --spec-idle — 이 기계의 한가함 한 줄(병합기가 hc exec --on으로 부른다). 못 재면 종료 1.
 // --repo-read <폴더>…이면 이어서 저장소 읽기 점검 줄들(reporead.go — hc-fill이 부른다). 옛 판은 인자를 거절해(종료 2) 그 줄이 없다 = 모름

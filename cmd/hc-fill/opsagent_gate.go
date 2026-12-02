@@ -2,8 +2,8 @@ package main
 
 // 운영 에이전트의 관문과 명령(2026-11-24 ops-agent, docs/ops/agent.md).
 // agentGate: 모든 하위 명령 앞(main) — 운영 에이전트 실행(환경 HC_FILL_AGENT_RUN, 또는 도는 실행의 터미널)이 부른 것이면
-// 읽는 꼴(허용 목록 oaReads)은 그대로, 넘길 것 종류(레인 지우기·ops_agent* 손잡이·--force·machine --rename·agent run·바퀴·속 명령)는
-// 거절하고 「사람이 정한다」 사건, 끝난 실행·실행 상한 지남·꺼짐이면 거절, 「판단만」이면 일지에 「하려던 것」만 적고 안 한다. 사람이 부른 명령은 건드리지 않는다
+// 읽는 꼴(허용 목록 oaReads)은 그대로, 필요 없는 것(agent run·바퀴·속 명령 — oaNeedless)은 거절·일지만, 넘길 것 종류(레인 지우기·
+// ops_agent* 손잡이·--force·machine --rename)는 거절하고 「사람이 정한다」 사건, 끝난 실행·실행 상한 지남·꺼짐이면 거절, 「판단만」이면 일지에 「하려던 것」만 적고 안 한다. 사람이 부른 명령은 건드리지 않는다
 // agent 명령: status [--json] · run [--why <까닭>]
 
 import (
@@ -33,6 +33,11 @@ func agentGate(cmd string, args []string) {
 		return
 	}
 	line := strings.Join(append([]string{"hc-fill", cmd}, args...), " ")
+	if why := oaNeedless(cmd); why != "" {
+		// 사람이 칠 일도 아니다 — 지휘에게 막힘을 내지 않는다(2026-12-03 run이 「사람이 정한다」로 두 번 감)
+		jotBy("운영 에이전트 "+id, "거절", cmd, why, "필요 없음", "-", oaFlat(line))
+		dieNext("결과 파일에 적지 않고 다음 일로", "운영 에이전트는 이 명령을 치지 않는다 — 필요 없음: %s", why)
+	}
 	if why := oaHandoff(cmd, args); why != "" {
 		jotBy("운영 에이전트 "+id, "거절", cmd, why, "사람에게 넘김", "-", oaFlat(line))
 		hcLaneReport("막힘", oaFlat("사람이 정한다: 운영 에이전트("+id+")가 「"+line+"」를 치려 함 — "+why+". 권함: 필요하면 사람이 직접 친다"), "hc-fill-agent", alertOwner(line), "")
@@ -112,6 +117,17 @@ func oaReadOnly(cmd string, args []string) bool {
 	return true
 }
 
+// oaNeedless: 운영 에이전트도 사람도 칠 일이 없는 것(hc-fill이 스스로 돈다)의 까닭, 아니면 빈 값 — 거절만, 넘기지 않는다
+func oaNeedless(cmd string) string {
+	switch {
+	case cmd == "agent":
+		return "운영 에이전트가 이미 돌고 있다(그 안에서 또 띄우지 않는다)"
+	case cmd == "run" || cmd == "watch" || strings.HasPrefix(cmd, "_"):
+		return "바퀴는 1~2분마다 저절로 돌아 고친 줄을 띄운다(속 명령도 hc-fill이 부른다)"
+	}
+	return ""
+}
+
 // oaHandoff: 운영 에이전트가 스스로 하지 않을 것(되돌릴 수 없음·남의 것·자기 권한)의 까닭, 아니면 빈 값
 func oaHandoff(cmd string, args []string) string {
 	switch {
@@ -119,10 +135,6 @@ func oaHandoff(cmd string, args []string) string {
 		return "레인 지우기는 사람이 정한다"
 	case cmd == "withdraw":
 		return "병합 줄에서 거두기는 그 레인의 주인 지휘가 정한다(병합기·운영 에이전트는 스스로 거두지 않는다)"
-	case cmd == "agent":
-		return "운영 에이전트 안에서 운영 에이전트를 띄우지 않는다"
-	case cmd == "run" || cmd == "watch" || strings.HasPrefix(cmd, "_"):
-		return "바퀴·속 명령은 hc-fill이 돈다"
 	case cmd == "knob" && len(args) > 0 && args[0] == "save":
 		return "설정 파일에 정해 두기는 사람이 정한다(개인 설정 저장소 파일 — 잠깐 바꿀 값은 knob set --for)"
 	case (cmd == "machine" || cmd == "machines") && has(args, "--rename"):

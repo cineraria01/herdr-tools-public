@@ -3,7 +3,8 @@ package main
 // backfill: 지금 남은 지난 기록을 한 번 넣는다 — 이 기계 상태 표 전부(ingest --state와 같은 것), 그리고 이 기계와 연결된 기계마다
 // 사건·병합기 일지·운영 기록(넘긴 .1까지)·쓸기 기록 전부와 병합기·착지 로그의 실패 줄 전부. 파일 칸은 hc-lane logs와 같은 글자라
 // 나중에 logs로 같은 줄이 다시 와도 한 열쇠다. 다시 불러도 줄이 늘지 않는다. 기록 위치 파일(logs-cursor.tsv)은 읽지도 쓰지도 않는다.
-// 원격은 hc exec --json으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1). 기계 하나 = 한 묶음, 못 읽은 기계는 넣지 않고 종료 1
+// 원격은 hc exec --json으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1). 기계 하나 = 한 묶음, 못 읽은 기계는 넣지 않고 종료 1.
+// sh 없는 기계(Windows 등)는 원래 기록이 없는 곳 — 「건너뜀」으로 적고 못 넣은 대수에 넣지 않는다
 
 import (
 	"bufio"
@@ -86,6 +87,10 @@ func backfillCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 			continue
 		}
 		rows, err := readMachineErr(m, remoteReader{m})
+		if errors.Is(err, errNoSh) { // 대수 밖(herdr-sync 「건너뜀」·hc-lane logs 「sh 없음 — 대수 밖」과 같다)
+			fmt.Fprintf(out, "%s: 건너뜀 (sh 없음 — Windows 등)\n", m)
+			continue
+		}
 		put(m, rows, err)
 	}
 	if bad > 0 {
@@ -197,6 +202,9 @@ func (localReader) fails(dir string) (map[string]string, error) {
 // remoteReader: hc exec --json --on <기계> sh -c …(로그인 셸 아님 — 집 아래 파일만 읽는다)
 type remoteReader struct{ m string }
 
+// errNoSh: 그 기계에 sh가 없다(Windows 등 — 판정은 hcjson.NoSh, herdr-sync·hc-fill과 같다). 원래 기록이 없는 곳이라 실패가 아니다
+var errNoSh = errors.New("sh 없음")
+
 // hcSh: 원격 sh 글 하나를 돌려 표준 출력(그 글의 종료 0만). 잘림·시간 넘김·닿지 않음은 오류
 func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
 	a := append([]string{"exec", "--json", "--on", r.m, "--timeout", "120", "--", "sh", "-c", script, "sh"}, args...)
@@ -206,6 +214,8 @@ func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
 	err := proc.Run(c)
 	x, perr := hcjson.ParseExec(o.Bytes(), e.Bytes(), proc.Code(err))
 	switch {
+	case perr != nil && hcjson.NoSh(e.String()):
+		return nil, errNoSh
 	case perr != nil:
 		return nil, fmt.Errorf("hc exec: %w", perr)
 	case x.Truncated:

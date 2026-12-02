@@ -79,7 +79,8 @@
 - 읽는 꼴은 그대로 — `ls [--json]` · `status [--mine | --owner <주소>]` · `state [--json] [--all]` · `advise [--json]` · `journal [--json] [--by …] [--since …]` · `knob ls [--json]` · `machine`·`machines [--json]` · `agent status [--json]`.
   허용 목록이다: 이 꼴 밖의 인자가 하나라도 붙으면 쓰기로 본다(새 쓰기 인자가 생겨도 새지 않게 — 쓰기 인자 목록을 두었더니 `machine --rename`이 읽기로 샜다, 2026-11-24 ops-gate-tighten).
 - 미리 보기(`--dry-run`을 실제로 받는 `prio`·`rm`·`knob`·`machine`·`run`)도 그대로. 다른 명령의 `--dry-run`은 그 명령이 값으로 읽어 본 동작을 하니 조치로 본다(`nudge <레인> --dry-run`도 판단만이면 「하려던 것」).
-- 넘길 것 종류 — `rm`, `knob set|unset ops_agent*`, `--force`(`knob`·`machine` — 고정한 손잡이 덮기), `machine --rename`(기계 이름 바꾸기 — 되돌리기 어렵다), `machine --out`·`--tier`와 같은 손잡이 `knob set|unset tier@<기계>`·`knob set pause@<기계> 2`(「기계 빼기·순위는 사람이 정한다」 — 2026-12-01 ht-machine-out), `agent run`, `run`·`watch`·속 명령(`_…`) — 는 어느 방식이든 거절(종료 1)하고 일지 `거절`·사건 「사람이 정한다: 운영 에이전트(<ID>)가 「<명령>」를 치려 함 — <까닭>」.
+- 넘길 것 종류 — `rm`, `knob set|unset ops_agent*`, `--force`(`knob`·`machine` — 고정한 손잡이 덮기), `machine --rename`(기계 이름 바꾸기 — 되돌리기 어렵다), `machine --out`·`--tier`와 같은 손잡이 `knob set|unset tier@<기계>`·`knob set pause@<기계> 2`(「기계 빼기·순위는 사람이 정한다」 — 2026-12-01 ht-machine-out) — 는 어느 방식이든 거절(종료 1)하고 일지 `거절`·사건 「사람이 정한다: 운영 에이전트(<ID>)가 「<명령>」를 치려 함 — <까닭>」.
+- 필요 없는 것 — `agent run`(이미 돌고 있다), `run`·`watch`·속 명령(`_…` — 바퀴는 1~2분마다 저절로 돌아 고친 줄을 띄운다) — 은 어느 방식이든 거절(종료 1, 「필요 없음: <까닭>」)하고 일지 `거절`(결과 `필요 없음`)만 남긴다. 사람이 칠 일도 아니라 사건을 내지 않는다(2026-12-03 ht-opsagent-run-quiet — 겹침을 푼 뒤 친 `run`이 「사람이 정한다」 막힘으로 지휘에게 두 번 갔다).
 - 끝난 실행(실행 ID가 도는 실행과 다름 — 시간 넘김 뒤 등)·실행 상한 지남(상태의 상한 시각이 지났으면 바퀴가 아직 끝 처리를 안 했어도 — 바퀴가 멈춰도 새지 않게)·꺼짐이면 거절.
 - `판단만`이면 그 명령을 하지 않고 일지에 `하려던 것`(대상 = 하위 명령, 왜 = `--why`, 상태 = 친 명령 줄) 한 줄, 종료 0.
 - `조치`면 그대로 먹는다 — 일지의 「누가」는 에이전트 터미널 주소.

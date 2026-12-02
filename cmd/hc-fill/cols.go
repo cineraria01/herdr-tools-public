@@ -429,6 +429,15 @@ const (
 	sfHot  = 3 // 넘침 시작
 	sfAt   = 4 // 마지막 잰 때
 	sfLast = 5 // 마지막 더 받은 때
+	sfHave = 6 // 바퀴 끝의 부하 여유로 더 받은 레인 수(flexHave — 바퀴 밖 status·상태 한 장의 「부하 여유 n」, 옛 판 줄은 없음 = 0)
+)
+
+// WSL 바탕 PC 수치 host.tsv(sysm.go — hostSave가 쓰고 hostRecs가 읽는다, docs/hc-fill/load-steer.md 「재기」). 모름 「-」
+const (
+	hoMach = 1 // WSL 기계(바탕 기계 이름은 없다)
+	hoCPU  = 2 // 바탕 PC CPU %
+	hoDisk = 3 // 홈 드라이브 남음(바이트)
+	hoAt   = 4 // 잰 때(유닉스 초)
 )
 
 // cv: 칸 하나와 값(aupd·lset)

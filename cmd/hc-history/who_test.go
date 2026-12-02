@@ -61,7 +61,7 @@ printf '%s\n' "$in" | exec "$REAL_SQLITE3" "$@"
 	if o, e, rc := call(t, "", "who", "lane-b"); rc != 0 || !strings.Contains(o, "!! 감사 없음 !!") {
 		t.Errorf("who: %d %s %s", rc, o, e)
 	}
-	if o, e, rc := call(t, "", "ask", "--q", "lands-day"); rc != 0 || !strings.HasPrefix(o, "날짜\t착지\t반송\n") {
+	if o, e, rc := call(t, "", "ask", "--q", "lands-day"); rc != 0 || !strings.HasPrefix(o, "날짜(이 기계 시간)\t착지\t반송\n") {
 		t.Errorf("ask: %d %q %s", rc, o, e)
 	}
 	if o, e, rc := call(t, "", "ask", "SELECT '' AS e, 'x y' AS s, '한' AS k, NULL AS n"); rc != 0 || o != "e\ts\tk\tn\n\tx y\t한\t\n" {

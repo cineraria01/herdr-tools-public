@@ -53,8 +53,97 @@ const sysSnip = `{ R=${HC_FILL_SYS_ROOT:-}; if [ -r "$R/proc/meminfo" ]; then up
 // loadLine1: 「load <1분 부하> <코어 수>」 한 줄을 내는 조각 머리(loadSnip·sysOnlySnip이 같이 쓴다)
 const loadLine1 = `{ l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null) || l=$(sysctl -n vm.loadavg | awk '{print $2}'); c=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu); printf 'load %s %s\n' "$l" "$c"; `
 
-// sysOnlySnip: sysTick이 부르는 조각 — 부하와 수치만
-const sysOnlySnip = loadLine1 + sysSnip + `} 2>/dev/null || :`
+// sysOnlySnip: sysTick이 부르는 조각 — 부하와 수치(WSL이면 바탕 PC 수치 한 줄 더 — hostSnip)
+var sysOnlySnip = loadLine1 + sysSnip + hostSnip() + `} 2>/dev/null || :`
+
+// hostSnip: WSL 안이면(커널 이름에 microsoft) 바탕 Windows를 같은 winSnip으로 재서 「hostsys <winSnip 여섯 칸>」 한 줄(못 재면 칸 모두 「-」).
+// WSL의 Windows 연동(powershell.exe)으로 그 WSL이 도는 바로 그 PC를 잰다 — 바탕 기계와 WSL 기계의 짝 설정이 따로 없다(2026-12-03 사용자
+// 「재서 판정에만 쓰기」 — 상황판에 바탕 기계 줄은 그대로 없다, host_only). 상한 20초(PowerShell 첫 기동). HC_FILL_SYS_ROOT는 시험의 가짜 /proc
+func hostSnip() string {
+	// powershell.exe는 hc exec의 PATH에 없어(실물 hyeongsu-wsl 12-03) 전체 경로로 대신한다
+	return `if grep -qi microsoft "$R/proc/sys/kernel/osrelease"; then w=/mnt/c/Windows/System32; p=$(command -v powershell.exe || echo "$w/WindowsPowerShell/v1.0/powershell.exe"); ` +
+		`t=$(command -v timeout) && t="$t 20"; h=$($t "$p" ` + strings.Join(winArgs()[1:], " ") + ` </dev/null | tr -d '\r'); ` +
+		`case "$h" in "sys "*) printf 'host%s\n' "$h";; *) echo 'hostsys - - - - - -';; esac; fi; `
+}
+
+// hostM: 바탕 PC 수치 — CPU %(-1 모름)·홈 드라이브 남음(바이트, -1 모름)·잰 때. Got 거짓 = 바탕 없음(WSL 아님·기록 없음)
+type hostM struct {
+	Got   bool
+	CPU   float64
+	DiskF int64
+	At    int64
+}
+
+// hostParse: 조각 출력의 「hostsys …」 줄(없으면 Got 거짓) — 칸 읽기는 sysParse 그대로
+func hostParse(out string, now int64) hostM {
+	for _, ln := range strings.Split(out, "\n") {
+		if f := strings.Fields(ln); len(f) > 0 && f[0] == "hostsys" {
+			f[0] = "sys"
+			s := sysParse(f)
+			if !s.Got {
+				return hostM{Got: true, CPU: -1, DiskF: -1, At: now}
+			}
+			return hostM{Got: true, CPU: s.CPU, DiskF: s.DiskF, At: now}
+		}
+	}
+	return hostM{}
+}
+
+// HOSTNOW: 이번 바퀴 sysTick이 잰 바탕 PC(WSL 기계 → 수치, loadMu). hostRecs는 이것을 지난 기록(<DATA>/host.tsv) 위에 얹는다
+var HOSTNOW map[string]hostM
+
+// hostRecs: 기계 → 바탕 PC 마지막 수치(이번 바퀴 잰 것, 없으면 host.tsv — 「기계 CPU% 디스크남음 잰때」, 모름 「-」)
+func hostRecs() map[string]hostM {
+	o := map[string]hostM{}
+	for _, r := range readRows(DATA + "/host.tsv") {
+		at, err := strconv.ParseInt(r.F(hoAt), 10, 64)
+		if err != nil || at <= 0 {
+			continue
+		}
+		h := hostM{Got: true, CPU: -1, DiskF: -1, At: at}
+		if v, err := strconv.ParseFloat(r.F(hoCPU), 64); err == nil && v >= 0 && v <= 100 {
+			h.CPU = v
+		}
+		if v, err := strconv.ParseInt(r.F(hoDisk), 10, 64); err == nil && v >= 0 {
+			h.DiskF = v
+		}
+		o[r.F(hoMach)] = h
+	}
+	loadMu.Lock()
+	for m, h := range HOSTNOW {
+		o[m] = h
+	}
+	loadMu.Unlock()
+	return o
+}
+
+// hostSave: 바퀴의 sysTick 끝 — 바탕 PC 기록을 host.tsv에(이번에 잰 것으로 바꾸고 나머지는 그대로). 짝 없는 기록은 하루 뒤 버린다
+func hostSave(now int64) {
+	var b strings.Builder
+	ms := []string{}
+	all := hostRecs()
+	for m := range all {
+		ms = append(ms, m)
+	}
+	sort.Strings(ms)
+	for _, m := range ms {
+		h := all[m]
+		if now-h.At > noQueueKeep {
+			continue
+		}
+		cpu, dk := "-", "-"
+		if h.CPU >= 0 {
+			cpu = strconv.FormatFloat(h.CPU, 'f', 1, 64)
+		}
+		if h.DiskF >= 0 {
+			dk = strconv.FormatInt(h.DiskF, 10)
+		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%d\n", m, cpu, dk, h.At)
+	}
+	if err := writeAtomic(DATA+"/host.tsv", b.String()); err != nil {
+		say("경고: 바탕 PC 기록을 못 씀 — %v", err)
+	}
+}
 
 // sysParse: 「sys …」 줄의 칸 → 수치(칸 수가 틀리면 모두 모름, 칸 하나가 틀리면 그 칸만 — 남음이 전체보다 크면 그 짝 둘 다 모름)
 func sysParse(f []string) sysM {
@@ -136,7 +225,8 @@ const sysEvery = 120
 // 거치며 바뀌지 않게 -EncodedCommand(UTF-16LE base64)로 넘긴다(winArgs)
 const winSnip = `$ErrorActionPreference='SilentlyContinue'; $o=Get-CimInstance Win32_OperatingSystem; ` +
 	`$c=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; if($c -eq $null){$c=-1}; ` +
-	`$d=Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $env:HOMEDRIVE } | Select-Object -First 1; ` +
+	`$hd=$env:HOMEDRIVE; if(-not $hd){$hd=$env:SystemDrive}; if(-not $hd){$hd='C:'}; ` + // WSL 연동으로 띄우면 HOMEDRIVE가 비어 디스크가 0 0(모름)이었다(실물 hyeongsu-wsl 12-03)
+	`$d=Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $hd } | Select-Object -First 1; ` +
 	`$u=-1; if($o.LastBootUpTime){$u=((Get-Date)-$o.LastBootUpTime).TotalSeconds}; ` +
 	`[string]::Format([cultureinfo]::InvariantCulture, 'sys {0:F0} {1:F1} {2:F0} {3:F0} {4:F0} {5:F0}', [double]$u, [double]$c, ` +
 	`[double]$o.TotalVisibleMemorySize*1024, [double]$o.FreePhysicalMemory*1024, [double]$d.Size, [double]$d.FreeSpace)`
@@ -275,7 +365,7 @@ func sysTick() {
 	old := loadRecs()
 	now := nowUnix()
 	loadMu.Lock()
-	SYSTRY, SYSONLY = map[string]string{}, map[string]sysM{}
+	SYSTRY, SYSONLY, HOSTNOW = map[string]string{}, map[string]sysM{}, map[string]hostM{}
 	loadMu.Unlock()
 	var wg sync.WaitGroup
 	for _, m := range noQueueNames(CONN) {
@@ -308,9 +398,15 @@ func sysTick() {
 			if l := loadParse(out); rc == 0 && l.Sys.Got {
 				loadMu.Lock()
 				SYSONLY[m] = l.Sys
+				if h := hostParse(out, now); h.Got { // WSL의 바탕 PC — 그 기계 한 장에만(상황판 기계 줄은 없다)
+					HOSTNOW[m] = h
+				}
 				loadMu.Unlock()
 			}
 		}(m)
 	}
 	wg.Wait()
+	if len(HOSTNOW) > 0 { // 이번에 잰 바탕 PC가 있을 때만(감사 atpfnua-jsks16 낮음 3 — 바퀴마다 같은 내용을 다시 썼다)
+		hostSave(now)
+	}
 }

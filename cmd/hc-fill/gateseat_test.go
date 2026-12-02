@@ -61,8 +61,9 @@ func TestLoadParseGates(t *testing.T) {
 		{"load 2.0 8\nload=2.00 cpus=8 verifies=2 gates=1\n", 2, 1, true, true},
 		{"load 2.0 8\nload=2.00 cpus=8 verifies=1 gates=0\n", 1, 0, true, true},
 		{"load 2.0 8\nload=2.00 cpus=8 verifies=1\n", 1, 0, true, false}, // 옛 판 워커 — 병합 수 모름
-		{"load 2.0 8\nload=2.00 cpus=8 verifies=1 gates=x\n", 1, 0, true, false},
-		{"load 2.0 8\nload=2.00 cpus=8 verifies=1 gates=2\n", 1, 0, true, false}, // 병합 > 전체는 틀린 꼴
+		// 틀린 꼴은 줄 전체가 모름 — 병합기 검증 기계 고르기와 같은 읽기(busy.ParseProbe, ht-busy-one-sheet: 같은 줄 → 같은 값)
+		{"load 2.0 8\nload=2.00 cpus=8 verifies=1 gates=x\n", 0, 0, false, false},
+		{"load 2.0 8\nload=2.00 cpus=8 verifies=1 gates=2\n", 0, 0, false, false}, // 병합 > 전체는 틀린 꼴
 	} {
 		l := loadParse(c.in)
 		if !l.OK || l.Ver != c.ver || l.VerOK != c.verOK || l.Gates != c.gates || l.GatesOK != c.gatesOK {
