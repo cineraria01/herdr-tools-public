@@ -171,6 +171,8 @@ func secKRidReplace(k *K) {
 	k.kSlowLaunch("kd", "HC_FAKE_LANE_SLOW=box-1/kd=30", "HERDR_TIMEOUT_LANE=1")
 	rid1 := k.qcol("kd", 17)
 	k.run("rm", "kd")
+	k.check("미확정 시도(?)가 남은 줄의 rm은 거절(종료 2 — 대기열 밖 실행이 될 수 있다, ht-rm-mid-launch)", k.rc == 2 && k.qcol("kd", 17) == rid1, k.out)
+	k.run("rm", "kd", "--force") // 그래도 빼면 아래 교체 길(옛 실행 정리 기다림)이 지킨다
 	write(k.t, k.T+"/kd2.md", "# 지시문 kd 새 판\n본문\n")
 	k.fill(nil, "add", "--name", "kd", "--project", "app", "--brief", k.T+"/kd2.md")
 	k.check("줄 교체 준비: 새 줄 ID가 다름·옛 시도 box-1 ?", rid1 != "" && k.qcol("kd", 17) != rid1 && k.kUnsure("kd", "box-1"), rid1, k.qcol("kd", 17), read(k.DATA+"/try.tsv"))

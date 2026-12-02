@@ -13,7 +13,7 @@ hc-fill merger why [<N>]          # 설정 merger 줄마다 그 병합기의 최
 hc-fill merger restart <프로젝트>   # 병합기를 지금 띄우는 길 그대로 한 번 다시 띄운다(docs/hc-lane/merger.md 「병합기 살아 있음」). ls·status 끝에 프로젝트마다 병합기 한 줄. 살아 있으면 안 띄움(종료 1)
 hc-fill run --dry-run           # 무엇을 어디에 띄울지만. --dry-run 없이 한 바퀴 띄운다
 hc-fill watch --every 60        # 계속(한 번에 하나만, 이미 돌면 종료 75). 바퀴 시작 간격이 60초 — 쉼은 60초 − 바퀴에 든 시간, 하한 설정 rest_min
-hc-fill rm <레인> [--force]     # 대기열에서만 뺀다(떠 있는 터미널은 그대로). 주차 줄(refs/park/<레인>에 준비 커밋)은 --force 없이 거절(종료 2)
+hc-fill rm <레인> [--force]     # 대기열에서만 뺀다(떠 있는 터미널은 그대로). 주차 줄(refs/park/<레인>에 준비 커밋)·지금 뜨는 중인 줄(docs/hc-fill/queue.md 「띄우는 중인 줄 빼기」)은 --force 없이 거절(종료 2)
 hc-fill retry <레인>            # 띄우기 거절(hc-lane 종료 11 — 다시 해도 같음)로 멈춘 줄을 다음 바퀴에 다시(edit도 풂, 임대 거절은 임대가 풀리면 스스로, 대기열에 없으면 종료 2)
 hc-fill edit <레인> [--after <레인>,…|-] [--after-any-project] [--priority <우선>] [--only <기계>,…|-] [--brief <지시문>] [--overlap-ok | --overlap-check] [--early | --no-early] [--pr-of <원래 레인>|-]   # 그 줄의 칸만 바꾼다(주차·줄 ID·주인 그대로). 겹침 검사·먼저 띄움은 아직 안 뜬 줄만(docs/hc-fill/edit.md)
 hc-fill machine --rename <옛> <새> [--dry-run] [--json] [--why <까닭>]   # 기계 이름을 설정·상태 파일·손잡이·병합기 켬 표식에서 한 번에(잠금 안, 실패면 전부 되돌림). 차례 dry-run → 실행 → merger restart → 설정 커밋(docs/hc-fill/machine-rename.md)

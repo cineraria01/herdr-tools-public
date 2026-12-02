@@ -93,7 +93,8 @@ func secH(k *K) {
 	// run이 대기열을 읽은 뒤(띄우는 동안) 그 레인이 rm·다시 add되면 새 줄을 옛 실행 주소로 덮지 않는다
 	k.fresh()
 	k.add("rr")
-	k.set("HC_FAKE_LANE_HOOK='" + k.FILL + "' rm rr; '" + k.FILL + "' add --name rr --project app --brief '" + k.brief("rr2") + "'")
+	// 맨 rm은 띄우는 중이라 거절된다(ht-rm-mid-launch — cmd/hc-fill rmlaunch_test.go) — 여기서는 --force로 뺀 뒤의 길을 본다
+	k.set("HC_FAKE_LANE_HOOK='" + k.FILL + "' rm rr --force; '" + k.FILL + "' add --name rr --project app --brief '" + k.brief("rr2") + "'")
 	k.run("run")
 	k.unset("HC_FAKE_LANE_HOOK")
 	k.check("띄우는 동안 rm·다시 add된 줄은 옛 실행으로 up이 되지 않음(새 줄 그대로 대기)",

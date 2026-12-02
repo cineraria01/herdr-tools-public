@@ -218,6 +218,11 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		tryMark(lane, mm, "")
 		rejParse(out)
 		return 4
+	case heldHC: // 이 기계의 앞 실행 폴더를 아직 쥔 쪽이 있다 — 아무것도 안 만들었다. 실패가 아니라 정상 넘김(ht-rm-mid-launch — 「실패」로 적혀 자가 점검이 결정 필요로 올렸다)
+		LFWHY = "다음 기계로 넘김(" + mm + " 옛 폴더를 아직 쥔 쪽 있음 — 그 기계 hc-sweep이 다음 바퀴에 거둠)"
+		say("넘김 %s @%s: %s", lane, mm, LFWHY)
+		tryMark(lane, mm, "")
+		return 1
 	default:
 		LFWHY = runeCut(fmt.Sprintf("hc-lane 종료 %d @%s: %s", lr, mm, strings.TrimSpace(lcTail3(out))), 200)
 		if launchUnsure(lr, out) { // 발사가 나갔을 수 있다 — 확정 실패가 아니라 미확정(?)(재감사 R-01)
@@ -283,18 +288,6 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		return 6 // 띄운 주소는 있고 시작 확인이 미확정
 	}
 	return 5
-}
-
-// launchUnsure: hc-lane 띄우기의 실패 종료 가운데 발사가 나갔을 수 있는 것(참). 확정 실패는 hc run 전의 거절·실패
-// (종료 1·2·10, 못 띄움 127)뿐이고, hc-lane이 hc run 뒤 결과를 모른다고 한 1(「hc run 결과를 확인하지 못했다」)·바깥 상한(「결과 모름」)·
-// 갑작스런 끝(panic·신호·그 밖의 종료)은 미확정이다
-func launchUnsure(rc int, out string) bool {
-	switch rc {
-	case 1, 2, 10, 127:
-	default:
-		return true
-	}
-	return strings.Contains(out, "hc run 결과를 확인하지 못했다") || strings.Contains(out, "결과 모름") || strings.Contains(out, "panic:")
 }
 
 // ownerCheck <주인 지휘>: 있음 살아 있음, 없음 확인, 모름(까닭 why). hc-lane coord --check 1은 「없거나 끝남」과 「살아 있으나 pid 없음」이
@@ -495,6 +488,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 				}
 			} else {
 				say("줄 바뀜 %s: 띄우는 동안 대기열 줄이 빠지거나 다시 들어왔다 — 띄운 %s %s 은 옛 줄의 실행이라 새 줄에 적지 않음(지휘가 정리)", lane, m, ADDR)
+				offQueueTell(lane, m, ADDR, owner, reply, bc)
 			}
 			placed, UPNOW = true, UPNOW+","+lane
 			break
@@ -505,8 +499,9 @@ func place(lane, p, brief, only, reply, owner, after string) {
 		} else {
 			stuck += "," + m + "=" + ADDR
 		}
-		if qset(true, RID, lane, "wait", "-", "-", stuck, "", "") != 0 {
+		if qc := qset(true, RID, lane, "wait", "-", "-", stuck, "", ""); qc != 0 {
 			say("줄 바뀜 %s: 상태 안 잡힘 %s %s 을 새 줄에 적지 않음(지휘가 정리)", lane, m, ADDR)
+			offQueueTell(lane, m, ADDR, owner, reply, qc)
 			break
 		}
 		why := SWHY

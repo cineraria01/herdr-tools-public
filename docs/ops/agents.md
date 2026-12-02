@@ -67,7 +67,7 @@ herdr-tools로 <할 일>을 해라. 먼저 쓸 도구의 `<도구> --skill`을 �
 
 | 명령 | 보이는 것 |
 |---|---|
-| `hc-fill rm <레인> --dry-run` | 뺄 줄·상태·되돌리는 add 한 줄(주차 줄 거절은 실제와 같다) |
+| `hc-fill rm <레인> --dry-run` | 뺄 줄·상태·되돌리는 add 한 줄(주차 줄·지금 뜨는 중인 줄 거절은 실제와 같다 — `rmGuard` 하나) |
 | `hc-fill prio <레인> <우선> --dry-run` | 전 → 후, 큐 메타도 바꿀지 |
 | `hc-fill knob set <이름> <값> --why <까닭> --dry-run` · `knob unset <이름> --dry-run` | 바뀔 값과 지금 값(이름·범위·고정 검사는 실제와 같다) |
 | `hc-fill knob save <이름> --dry-run` | 설정 파일에 정해 둘 값과 그 파일 경로(손잡이·파일 안 씀) |

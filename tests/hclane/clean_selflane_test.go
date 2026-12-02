@@ -63,9 +63,15 @@ func cleanSelfLaneSec(k *K) {
 	w = k.writer(k.wt, `mkdir -p "$1/.codegraph" 2>/dev/null`)
 	k.runE(self("sl-e2e"), "clean", "--repo", k.R, "--branch", "sl-e2e")
 	k.check("레인 안 clean(나): 지우지 않고 0", k.rc == 0 && k.kept("sl-e2e") && k.last(`"clean":"deferred"`))
-	k.run("--name", "sl-e2e", "--repo", k.R, "--", "true") // 쓰는 쪽(cwd가 그 폴더)이 아직 산다 — clean holdGate가 lsof로 본다
-	k.check("(나) 쓰는 쪽이 살아 있는 동안 같은 이름 다시 띄움 → 일시 실패(종료 1, 거절 11 아님)·폴더 그대로", k.rc == 1 &&
+	ops := filepath.Join(k.T, "ops-sl-e2e.tsv")
+	k.runE([]string{"HERDR_TOOLS_OPLOG=" + ops}, "--name", "sl-e2e", "--repo", k.R, "--", "true") // 쓰는 쪽(cwd가 그 폴더)이 아직 산다 — clean holdGate가 lsof로 본다
+	// 2026-12-03 ht-rm-mid-launch: 일시 넘김은 전용 종료 75(rcHeld — hc-fill이 「실패」가 아니라 「넘김」으로 적고 다음 기계로), 운영 기록의
+	// 그 줄은 die가 아니라 refuse(띄우지 않음). 옛 판: 종료 1·die 1
+	k.check("(나) 쓰는 쪽이 살아 있는 동안 같은 이름 다시 띄움 → 넘김(종료 75, 거절 11 아님)·폴더 그대로", k.rc == 75 &&
+		strings.Contains(k.errf(), "다음 기계로 넘김") &&
 		strings.Contains(k.errf(), "아직 쓰는 쪽이 있다") && strings.Contains(k.errf(), "pid "+strconv.Itoa(w.c.Process.Pid)) && k.kept("sl-e2e"))
+	k.check("(나) 넘김의 운영 기록 줄은 refuse 75(die·warn 아님)", strings.Contains(read(ops), "\trefuse\t75\t") &&
+		strings.Contains(read(ops), "다음 기계로 넘김") && !strings.Contains(read(ops), "\tdie\t"))
 	// 그 띄우기가 다른 기계로 가도 이 폴더는 이 기계 hc-sweep의 「다음 바퀴」 정리로 넘어간다(감사 atpdw11 중간 1)
 	k.check("(나) 쓰는 쪽에 막힌 띄우기 앞 정리는 그 기계 hc-sweep --later로 넘김(저장소·가지·폴더)", read(k.HCLOG+".later") == k.R+" sl-e2e "+k.wt+"\n" &&
 		strings.Contains(k.errf(), "그 기계 hc-sweep이 다음 바퀴에 거둔다"))

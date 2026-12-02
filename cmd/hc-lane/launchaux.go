@@ -27,6 +27,11 @@ import (
 // 5·8 시작했는지 모름(미확정)·시작 확인 미확정 — 그 밖의 종료(신호·panic)도 hc-fill이 미확정으로 읽는다
 const rcRefuse = 11
 
+// rcHeld: 띄우기 앞 정리(leftClean)가 이 기계의 앞 실행 폴더를 쥔 쪽에 막혀 아무것도 안 만들고 끝남 — 일시(그 폴더는 이 기계 hc-sweep이
+// 다음 바퀴에 거둠)이고 다른 기계로 넘기면 된다. hc-fill은 「넘김」으로 적는다(실패 아님 — 2026-12-03 ht-rm-mid-launch).
+// 옛 hc-fill은 그 밖의 종료라 미확정으로 읽어 이 기계를 다시 본다(안전 쪽)
+const rcHeld = 75
+
 // leaseWatchPre: 결정적 실패 가운데 그 임대 값이 바뀌면 풀리는 것 — 「<이 글><임대 sha>」 한 줄(hc-fill reject.go가 읽는다)
 const leaseWatchPre = "hc-lane: 풀리면 다시: 임대 "
 

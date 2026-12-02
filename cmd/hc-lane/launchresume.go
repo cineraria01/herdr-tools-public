@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/proc"
 )
 
@@ -38,7 +39,12 @@ func leftClean() {
 		if xrun(os.Stderr, os.Stderr, "hc-sweep", "--later", repo, branch, wt) != 0 {
 			later = "다음 바퀴 넘기기 실패(hc-sweep --later) — 같은 이름 다시 띄우기가 다시 본다"
 		}
-		die("앞 실행이 남긴 작업 트리 %s 를 아직 쓰는 쪽이 있다(위 clean 출력) — %s", wt, later)
+		// 실패가 아니라 정상 넘김 — 종료 rcHeld(hc-fill이 「넘김」으로 적고 다음 기계로), 운영 기록은 die가 아닌 refuse(띄우지 않음) 한 줄
+		// (2026-12-03 ht-rm-mid-launch — die 1·「실패」로 적혀 자가 점검이 「결정 필요」로 두 번 올렸다)
+		msg := fmt.Sprintf("다음 기계로 넘김 — 앞 실행이 남긴 작업 트리 %s 를 아직 쓰는 쪽이 있다(위 clean 출력) — %s", wt, later)
+		fmt.Fprintf(os.Stderr, "hc-lane: %s\n", msg)
+		oplog.Fatal("hc-lane", "", oplog.Refuse, rcHeld, msg)
+		exit(rcHeld)
 	default:
 		errf("hc-lane: 남은 작업 트리를 지우지 못했다(clean 종료 %d) — 그대로 둔다\n", rc)
 	}

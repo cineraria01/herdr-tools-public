@@ -264,9 +264,7 @@ func rmCmd(args []string) {
 	rc := withQ(func() {
 		r := qrow(name)
 		gone = r
-		if r != nil && rowMode(r) == mParked && !force {
-			refuse("%s: 주차 중(refs/park/%s) — 먼저 해 둔 준비 커밋이 있어 지우고 다시 넣으면 새로 뜬다. 선행만 바꿀 거면 hc-fill edit %s --after <선행>, 그래도 지우려면 --force", name, name, name)
-		}
+		rmGuard(name, r, force)
 		if r != nil {
 			st, undo = r.F(qState), rmUndo(r)
 		}
@@ -279,6 +277,45 @@ func rmCmd(args []string) {
 	say("뺌 %s (떠 있는 터미널은 그대로)", name)
 	rmLease(gone)
 	prCloseReq(name, "hc-fill rm "+why) // 열린 PR이 있으면 다음 바퀴에 까닭 댓글 뒤 닫는다(pr.go)
+}
+
+// rmGuard <이름> <줄|nil> <--force>: rm이 줄을 빼지 않는 경우(종료 2) — rm과 미리 보기(rmPreview)가 같이 쓴다. 주차 중, 지금 뜨는 중
+func rmGuard(name string, r Row, force bool) {
+	if r == nil || force {
+		return
+	}
+	if rowMode(r) == mParked {
+		refuse("%s: 주차 중(refs/park/%s) — 먼저 해 둔 준비 커밋이 있어 지우고 다시 넣으면 새로 뜬다. 선행만 바꿀 거면 hc-fill edit %s --after <선행>, 그래도 지우려면 --force", name, name, name)
+	}
+	if at, ok := rmLaunching(r); ok {
+		refuse("%s: 지금 %s — 대기열 바퀴가 띄우거나 띄운 결과를 확인하는 동안 줄을 빼면 그 실행이 대기열 밖(감사·PR 거울 없음)에서 돈다. "+
+			"바퀴가 끝나 떠 있음이 된 뒤 다시(그 실행을 멈추려면 그 레인에 hc send, 이미 제출했으면 hc-fill withdraw %s), 그래도 지금 빼려면 --force", name, at, name)
+	}
+}
+
+// rmLaunching <줄>: 대기열 바퀴가 지금 이 줄을 띄우는 중인가 — 시도 기록(try.tsv)에 이 줄 ID의 시도가 주소 미확정(?)으로 있다. 바퀴는
+// hc-lane을 부르기 전에 ?를 적고, 띄운 실행을 줄에 묶거나(bindRun) 결과를 확정한 뒤에야 고친다(launch2.go) — 그사이 rm이 줄을 빼면
+// 띄운 실행이 대기열 밖에서 돌았다(2026-12-02 web-updates-0138-label, ht-rm-mid-launch). 띄우기가 시간을 넘기는 등 결과를 모르는
+// 시도도 같은 ?다(다음 바퀴 tryUnsure가 확정) — 그 실행도 떠 있을 수 있어 같게 거절한다. 답은 「<받은 주소> 로 뜨는 중」(못 받았으면
+// 「<기계> 로 뜨는 중(주소 아직 모름)」)
+func rmLaunching(r Row) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	for _, x := range readRows(DATA + "/try.tsv") {
+		if x.F(trName) != r.F(qName) || x.F(trRID) != r.F(qRID) || x.F(trAddr) != "?" {
+			continue
+		}
+		switch a := dash(x.F(trGot)); {
+		case a == "-":
+			return x.F(trMach) + " 로 뜨는 중(주소 아직 모름)", true
+		case strings.Contains(a, "/"):
+			return a + " 로 뜨는 중", true
+		default:
+			return x.F(trMach) + "/" + a + " 로 뜨는 중", true
+		}
+	}
+	return "", false
 }
 
 // rmLease <뺀 줄>: 그 줄 실행의 터미널이 끝났음이 확인되면(pget 끝남) 그 실행이 남긴 레인 임대를 놓는다 — 줄이 빠져 이어 띄울 일(revive)이

@@ -560,7 +560,7 @@ func secF2k(k *K) {
 	k.fOfresh("block")
 	k.fOadd("writer", "파일: bin/tool", "--only", "box-1")
 	k.runE([]string{"HC_FILL_CRASH_AT=after-launch"}, "run")
-	k.run("rm", "writer")
+	k.run("rm", "writer", "--force") // 띄운 결과 모름(?) — 맨 rm은 거절(ht-rm-mid-launch), 여기서는 그래도 뺀 뒤의 쓰기 예약을 본다
 	k.mj("box-2")
 	k.fOadd("follower", "파일: bin/tool", "--only", "box-2")
 	k.run("run")

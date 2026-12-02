@@ -25,7 +25,7 @@
 | 종류 | 자리 |
 |---|---|
 | `die` | hc-lane·hc-fill·hc-merger·herdr-sync·herdr-tools-publish·ovis-split·herdr-settings-merge(`die1`·`die2`)·herdr-tools-config(`die2`)의 `die` |
-| `refuse` | hc-fill `refuse`(종료 2), `internal/proc` 「모름 — 띄우지 않음」 |
+| `refuse` | hc-fill `refuse`(종료 2), `internal/proc` 「모름 — 띄우지 않음」, hc-lane 띄우기 앞 정리가 쥔 쪽에 막혀 다음 기계로 넘김(종료 75 `rcHeld` — 이상 아님, 2026-12-03 ht-rm-mid-launch) |
 | `timeout` | `internal/proc` 시간 넘김·출력 관 기다림 넘김, hc-merger `dieGit`의 git 시간 넘김(75) |
 | `warn` | `internal/proc`의 나머지 알림(못 띄움·고아 처리·자식 기록 실패 등 — 모두 `note` 하나로), hc-lane `errf`, herdr-sync `warn` |
 | `exit` | hc-lane·hc-fill `exit()`의 0이 아닌 종료 — 같은 프로세스가 도구의 `die`·`refuse`(`oplog.Fatal`) 줄을 이미 남겼거나 사용법(`usage()`, 종료 2)으로 끝나면 남기지 않는다. proc의 계속 도는 알림(`refuse`·`timeout`·`warn`)은 이 줄을 끄지 않는다 |
