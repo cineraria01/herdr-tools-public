@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-var ath = Thresholds{StageMin: 90, SkewHi: 2, SkewLo: 0.5, IdleMin: 10, WaitMin: 15}
+var ath = Thresholds{StageMin: 90, IdleMin: 10, WaitMin: 15}
 
 // aBase: 기계 a 빈 자리 3(자리 5·에이전트 2, 레인 0/5), 앞 레인 하나가 일하는 중
 func aBase() State {

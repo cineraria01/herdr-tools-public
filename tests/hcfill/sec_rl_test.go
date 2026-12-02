@@ -99,6 +99,14 @@ func secRelaunch(k *K) {
 	k.fresh()
 	k.cpConf()
 	k.confAppend("audit " + k.EXA)
+	// 기계 수치는 가짜 /proc(WSL 아님 · CPU 두 표본이 같아 모름)으로 — 시험 기계의 진짜 CPU·바탕 PC(WSL의 PowerShell)·macOS iostat에 기대면
+	// status 기계 줄 끝 한 장 글이 기계마다 달라진다(감사 atpfw8e 중간 1 — WSL에서 찍은 골든이 맥·WSL 아닌 리눅스에서 깨졌다)
+	sr := k.T + "/sysroot"
+	mkdirs(k.t, sr+"/proc")
+	write(k.t, sr+"/proc/uptime", "12345.67 999.0\n")
+	write(k.t, sr+"/proc/meminfo", "MemTotal:       32768000 kB\nMemAvailable:   16384000 kB\n")
+	write(k.t, sr+"/proc/stat", "cpu  100 0 100 800 0 0 0 0 0 0\n")
+	k.set("HC_FILL_SYS_ROOT=" + sr)
 
 	// 1. 먼저 띄움(early)·먼저 띄움 끔(no-early)·선행 없는 줄(-) — 띄운 값과 ls·status 글
 	k.add("ea", "--after", "pz", "--only", "box-1")

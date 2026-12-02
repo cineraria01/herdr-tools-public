@@ -102,7 +102,6 @@ func stateHandle(f opsstate.Facts) opsstate.HandleFacts {
 
 func stateThresholds() opsstate.Thresholds {
 	return opsstate.Thresholds{StageMin: knobInt("state_stage"),
-		SkewHi: float64(knobInt("state_hot")) / 100, SkewLo: float64(knobInt("state_cool")) / 100,
 		IdleMin: knobInt("idle"), WaitMin: knobInt("advise_wait"), SlowMin: knobInt("advise_merge_slow"),
 		PinMin: knobInt("advise_pinned"), SpecMiss: knobInt("advise_spec_miss"),
 		Age: opsstate.AgeTh{Overlap1: knobInt("age_overlap1"), Overlap2: knobInt("age_overlap2"), Early: knobInt("age_early"),
@@ -189,14 +188,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},
 		Attention: []opsstate.Attn{}, RecentActs: []opsstate.Act{}}
 
-	// 바퀴 기록의 나이(tick.tsv 마지막 줄의 끝 초)
-	tick := opsstate.Source{Name: "tick"}
-	end := stateTickEnd()
-	if end > 0 {
-		tick.AgeS = ptrI(int(now.Unix() - end))
-	} else {
-		tick.Why = "바퀴 기록 없음(tick.tsv) — run이 아직 안 돌았거나 다른 기계"
-	}
+	tick, end := stateTick(now)
 
 	// 이번에 부르는 것: hc ls·hc machine ls
 	hc := opsstate.Source{Name: "hc", AgeS: ptrI(0)}
@@ -488,16 +480,6 @@ func watchName(co string) string {
 		n = n[:21]
 	}
 	return "lane-watch-" + n
-}
-
-func stateTickEnd() int64 {
-	var end int64
-	for _, l := range readLines(DATA + "/tick.tsv") {
-		if _, _, _, _, ok := tickParse(l); ok {
-			end, _ = strconv.ParseInt(strings.SplitN(l, "\t", 2)[0], 10, 64)
-		}
-	}
-	return end
 }
 
 // stateAddedAge: 대기열 10칸(이 기계 분 「2006-01-02T15:04」) → 기다린 초

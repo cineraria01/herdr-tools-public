@@ -26,14 +26,16 @@ func fake() State {
 		Schema: 1,
 		At:     t0,
 		Sources: []Source{
-			{Name: "tick", AgeS: ip(40), Calls: 0},
+			{Name: "tick", AgeS: ip(40), Calls: 0, LimitS: ip(600)},
 			{Name: "remote", AgeS: ip(0), Calls: 3, Secs: 1.5},
 		},
 		Machines: []Machine{
 			{Name: "a", Reach: "ok", Load1: fp(37.2), Cores: ip(12), LoadPerCore: fp(3.1), Live: ip(3), Seats: ip(3), Lanes: ip(2), LaneCap: ip(3), Free: ip(0),
 				Health: Health{Sleep: "off", Keychain: "ok", DiskFreeGB: fp(120), Tailscale: "ok"}, Steer: "자리 2(지휘, 30분)", SkipWhy: "",
-				Sys: Sys{CPUPct: fp(72), MeasuredAt: &t0, Work: []Work{{Name: "lane-stuck", Kind: "lane", Stage: "작업 중(working)", Since: &t0}}}},
+				Sheet: &Sheet{Level: LvHot, Why: "코어당 3.10", VerLane: ip(1), VerMerge: ip(0), LoadAt: &t0, HostCPU: fp(12)},
+				Sys:   Sys{CPUPct: fp(72), MeasuredAt: &t0, Work: []Work{{Name: "lane-stuck", Kind: "lane", Stage: "작업 중(working)", Since: &t0}}}},
 			{Name: "b", Reach: "ok", Load1: fp(0.8), Cores: ip(8), LoadPerCore: fp(0.1), Live: ip(0), Seats: ip(3), Lanes: ip(0), LaneCap: ip(3), Free: ip(3),
+				Sheet:  &Sheet{Level: LvIdle},
 				Health: Health{Sleep: "off", Keychain: "ok", DiskFreeGB: fp(80), Tailscale: "ok"}},
 			MachineUnknown("u", "연결 안 됨"),
 		},
@@ -57,7 +59,7 @@ func fake() State {
 	}
 }
 
-var th = Thresholds{StageMin: 90, SkewHi: 2.0, SkewLo: 0.5}
+var th = Thresholds{StageMin: 90}
 
 // ① 사람용·json이 같은 사실을 담는다
 func TestHumanJSONSameFacts(t *testing.T) {

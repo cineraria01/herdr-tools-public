@@ -88,7 +88,7 @@ type HandleFacts struct {
 }
 
 // critKinds: 위험 등급인 손댈 것 — 그대로 두면 착지·레인이 선다
-var critKinds = map[string]bool{"lane-escalated": true, "lane-error": true, "lane-blocked": true, "merger": true, "cordon": true}
+var critKinds = map[string]bool{"lane-escalated": true, "lane-error": true, "lane-blocked": true, "merger": true, "cordon": true, "tick-stale": true}
 
 func itemLevel(it Item) string {
 	switch {

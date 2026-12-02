@@ -89,11 +89,24 @@ document.addEventListener("toggle", (e) => { const k = e.target.dataset && e.tar
 // 기계 한 대의 등급 — 화면에서 따로 재지 않고 상태 한 장 attention[](SSD·메모리·끊김·격리·수치 모름 — 서버의 한 판정)에서 그 기계 몫만 모은다.
 // CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(숫자 색만, ht-auto-handle)
 const CL = { crit:"crit", warn:"warn", unknown:"unk" };
+// 기계 한 장(machines[].sheet — 서버가 대기열 배치와 같은 판정으로 채움, ht-busy-sheet-users). 값마다 잰 때가 따로다: 부하·검증은 sheet.load_at,
+// CPU·메모리는 measured_at — 한 칸에 두 값을 한 나이로 섞지 않는다(사람 글 opsstate.SheetNote와 같은 꼴). 10분(서버 flexStale) 넘은 값은 묵음
+const fresh = (iso) => has(iso) && ago(iso) <= 600;
+const aged = (iso) => has(iso) ? " · " + dur(ago(iso)) + " 전" : "";
+function sheetTx(x) {
+  const s = x.sheet;
+  if (!s) return "";
+  const p = ["판정 " + (s.level || "모름") + (s.why ? "(" + s.why + ")" : "")];
+  if (has(s.load_at) && has(x.load1) && has(x.cores)) p.push(`부하 ${x.load1.toFixed(1)}/${x.cores} ${dur(ago(s.load_at))} 전`);
+  if (has(x.cpu_pct) && has(x.measured_at)) p.push(`CPU ${Math.round(x.cpu_pct)}% ${dur(ago(x.measured_at))} 전`);
+  if (has(s.host_cpu)) p.push(`바탕 PC CPU ${Math.round(s.host_cpu)}%`);
+  return p.join(" · ");
+}
 function judge(x, i, A) {
   x.i = i; x.busy = !!(x.work && x.work.length); x.sL = x.mL = x.cL = "";
   const mine = A.filter((a) => a.target_kind === "machine" && a.target === x.name), lv = (k) => { const a = mine.find((m) => m.kind === k); return a ? CL[a.level] || "unk" : ""; };
   x.sL = lv("ssd"); x.mL = lv("mem");
-  if (x.reach === "ok" && has(x.cpu_pct) && x.cpu_pct > C.cpu_warn_pct) x.cL = "hot";
+  if (x.reach === "ok" && has(x.cpu_pct) && x.cpu_pct > C.cpu_warn_pct && fresh(x.measured_at)) x.cL = "hot"; // 묵은 CPU로 지금 뜨겁다고 칠하지 않는다(S-4)
   x.lvl = mine.some((a) => a.level === "crit") ? "crit" : mine.some((a) => a.level === "warn") ? "warn" : mine.length || x.reach !== "ok" ? "unk" : "ok";
   return x;
 }
@@ -226,7 +239,9 @@ function machine(x) {
   const detail = ctl(x) + (off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${conf}` : `
     <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
     <div><h3>자원</h3><ul>
-      <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" : "모름"}${has(x.load1) ? " · 부하 " + x.load1.toFixed(1) : ""}</span>${bar(has(x.cpu_pct) ? x.cpu_pct / 100 : null, x.cL)}</li>
+      <li><span class="k">판정</span><span title="${esc(sheetTx(x))}">${x.sheet ? esc((x.sheet.level || "모름") + (x.sheet.why ? " — " + x.sheet.why : "")) : "모름"}</span></li>
+      <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" + aged(x.measured_at) : "모름"}</span>${bar(has(x.cpu_pct) ? x.cpu_pct / 100 : null, x.cL)}</li>
+      <li><span class="k">부하</span><span class="num">${has(x.load1) ? x.load1.toFixed(1) + (has(x.cores) ? "/" + x.cores : "") + aged(x.sheet && x.sheet.load_at) : "모름"}</span></li>
       <li><span class="k">메모리</span><span class="num">${gib(memUsed)} / ${gib(x.mem_total)} · 남음 ${gib(x.mem_free)}</span>${bar(has(memUsed) ? memUsed / x.mem_total : null, x.mL)}</li>
       <li><span class="k">SSD</span><span class="num">${gb(ssdUsed)} / ${gb(x.disk_total)} · 남음 ${gb(x.disk_free)}</span>${bar(has(ssdUsed) ? ssdUsed / x.disk_total : null, x.sL)}</li></ul></div>
     <div><h3>기계</h3><ul>
@@ -390,8 +405,13 @@ function live() {
     $("#liveTxt").textContent = "연결 끊김 · 마지막 갱신 " + (okAt ? hm(new Date(okAt)) : "없음");
     return;
   }
-  el.classList.remove("stale");
-  $("#liveTxt").textContent = okAt ? `갱신 ${Math.floor((Date.now() - okAt) / 1000)}초 전` : "불러오는 중";
+  // 「갱신 n초 전」은 이 화면이 상태 한 장을 받은 때뿐이다 — 그 값들은 대기열 바퀴 기록이라 바퀴 기록 나이를 함께, 한도(sources tick.limit_s)를 넘으면
+  // 「판정 못 함」(서버 손댈 것 tick-stale과 같은 기준 — 바퀴가 멎은 옛 값을 「갱신 3초 전」으로 보이지 않게, J-9)
+  const tk = ((S && S.sources) || []).find((x) => x.name === "tick"), since = okAt ? (Date.now() - okAt) / 1000 : 0;
+  const tAge = tk && has(tk.age_s) ? tk.age_s + since : null, stale = has(tAge) && tk && has(tk.limit_s) && tAge > tk.limit_s;
+  el.classList.toggle("stale", !!stale);
+  const tTx = has(tAge) ? ` · 바퀴 기록 ${dur(tAge)} 전` : tk && tk.why ? " · 바퀴 기록 모름" : "";
+  $("#liveTxt").textContent = !okAt ? "불러오는 중" : (stale ? `판정 못 함: 바퀴 기록 ${dur(tAge)} 전 · ` : "") + `갱신 ${Math.floor(since)}초 전` + (stale ? "" : tTx);
 }
 async function pull() {
   try {

@@ -7,6 +7,7 @@ package main
 // (macOS) 코어 문맥·키체인 점검이 통과가 아님 · 전체 상한 넘김. 「모름」을 성공·한가함으로 읽지 않는다.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,11 +18,40 @@ import (
 	"strings"
 	"time"
 
+	"herdr-tools/internal/busy"
+	"herdr-tools/internal/hcjson"
 	wm "herdr-tools/internal/workermac"
 )
 
-// specLabel: 병합기 추측 검증 일꾼 터미널의 라벨(cmd/hc-merger) — 그 기계는 「검증 중」
-const specLabel = "hc-merger-spec=1"
+// verifying <기계>: 그 기계가 검증 중인가 — 한 장과 바쁨 판정 하나(busy.ProbeSheet·busy.Busy, 병합기 검증 기계 고르기·대기열 배치와 같은 재기
+// hc-lane merger --spec-idle). 병합 검증(추측·착지 실행·병합기 기계 착지)과 레인 자신의 검증·시험을 모두 센다(2026-12-03 ht-busy-sheet-users J-4 —
+// 옛 판은 추측 일꾼 라벨 터미널만 봐 착지 실행·레인 검증 중인 기계를 다시 띄웠다). 검증 중이면 그 글(「검증 2(레인 1 · 병합 1)」), 아니면 빈 값.
+// 검증 중이 아니면 v는 빈 값이고 none이 그 글(「없음」, hc-lane이 없는 기계 — Herdr 코어만 있는 리눅스 서버 등, hc가 그 명령을 못 띄움(부재 —
+// hcjson.NoSh)는 「없음(hc-lane 없음)」 — 그 기계에서는 검증이 돌 수 없다, 감사 atpfw8e 중간 2).
+// 못 재면(닿지 않음·그 밖 띄우기 실패·옛 판·꼴이 다름) err — 한가함으로 읽지 않는다
+func verifying(ctx context.Context, m string) (v, none string, err error) {
+	var stderr bytes.Buffer
+	out, rc := wm.Output(ctx, 30, &stderr, "hc", "exec", "--on", m, "--json", "--timeout", "15", "--", "hc-lane", "merger", "--spec-idle")
+	if rc != 0 && hcjson.NoSh(stderr.String()) {
+		return "", "없음(hc-lane 없음)", nil
+	}
+	r, err := hcjson.ParseExec([]byte(out), stderr.Bytes(), rc)
+	switch {
+	case err != nil:
+		return "", "", fmt.Errorf("hc exec 실패(종료 %d): %w", rc, err)
+	case r.Code != 0 || r.TimedOut:
+		return "", "", fmt.Errorf("hc-lane merger --spec-idle 종료 %d", r.Code)
+	}
+	p, ok := busy.ParseProbe(strings.TrimSpace(string(r.Stdout)))
+	if !ok {
+		return "", "", fmt.Errorf("--spec-idle 꼴이 다름: %q", strings.TrimSpace(string(r.Stdout)))
+	}
+	now := time.Now().Unix()
+	if lv, why := busy.Busy(busy.ProbeSheet(p, now), busy.Th{Now: now}); lv == busy.Verifying {
+		return why, "", nil
+	}
+	return "", "없음", nil
+}
 
 type machine struct {
 	Name    string  `json:"name"`
@@ -181,10 +211,10 @@ func status(ctx context.Context, w io.Writer, base string, ms map[string]machine
 			}
 			line += fmt.Sprintf("\t터미널 %d: %s\t병합기: %s", len(ts), list(lanes), list(merge))
 		}
-		if sp, err := terms(ctx, m, false, specLabel); err != nil {
-			line += "\t검증 중: 모름"
+		if v, none, err := verifying(ctx, m); err != nil {
+			line += "\t검증 중: 모름(" + err.Error() + ")"
 		} else {
-			line += "\t검증 중: " + list(names(sp))
+			line += "\t검증 중: " + or(v, none)
 		}
 		fmt.Fprintln(w, line)
 	}
@@ -195,14 +225,6 @@ func ver(mi machine) string {
 		return "모름"
 	}
 	return *mi.Version
-}
-
-func names(ts []term) []string {
-	var r []string
-	for _, t := range ts {
-		r = append(r, t.name())
-	}
-	return r
 }
 
 func list(s []string) string {
@@ -243,21 +265,21 @@ func one(ctx context.Context, o opts, w io.Writer, base string, ms map[string]ma
 		plan += " · 다시 띄우기 · 코어 문맥·키체인 점검"
 	}
 	// 검증 중인 기계: 손잡이 --busy (skip 기본 · wait · go)
-	for {
-		sp, err := terms(ctx, m, false, specLabel)
+	for o.busy != "go" {
+		v, _, err := verifying(ctx, m)
 		if err != nil {
-			return "실패", "병합기 검증 터미널을 모른다: " + err.Error()
+			return "실패", "검증 중인지 모른다: " + err.Error()
 		}
-		if len(sp) == 0 || o.busy == "go" {
+		if v == "" {
 			break
 		}
 		if o.dry || o.busy == "skip" {
 			if o.dry {
-				return "할 일", plan + " — 지금은 검증 중(" + list(names(sp)) + "), --busy " + o.busy
+				return "할 일", plan + " — 지금은 검증 중(" + v + "), --busy " + o.busy
 			}
-			return "건너뜀", "병합기 검증 중(" + list(names(sp)) + ") — 기다리려면 --busy wait, 그대로 하려면 --busy go"
+			return "건너뜀", "검증 중(" + v + ") — 기다리려면 --busy wait, 그대로 하려면 --busy go"
 		}
-		fmt.Fprintf(w, "기다림: 검증 중 %s\n", list(names(sp)))
+		fmt.Fprintf(w, "기다림: 검증 중 %s\n", v)
 		select {
 		case <-ctx.Done():
 			return "실패", fmt.Sprintf("검증이 끝나기를 기다리다 전체 상한(%d초) 넘김", o.timeout)

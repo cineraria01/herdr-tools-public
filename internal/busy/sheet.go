@@ -103,21 +103,60 @@ func gateMark(args string) bool {
 
 // verifyMark: 검증 나무의 뿌리 표식 — 명령 줄에 검증 스크립트가 든 것, 또는 검증하는 동안 살아 있는 부모(추측 일꾼 --spec-verify,
 // 착지 일꾼 --land-run, hc-lane land). 스크립트가 exec로 다른 실행 파일로 바뀌면 스크립트 경로가 명령 줄에서 사라져 부모로만 잡힌다
-// (감사 atp3g05 중간 1). ponytail: hc-lane land는 rebase·push 동안도 센다 — 짧아서 그대로, 검증 등록부가 생기면 그것으로
+// (감사 atp3g05 중간 1). 레인이 스크립트 밖에서 바로 돌리는 무거운 시험·렌더(heavyMark)도 뿌리다.
+// ponytail: hc-lane land는 rebase·push 동안도 센다 — 짧아서 그대로, 검증 등록부가 생기면 그것으로
 func verifyMark(args string) bool {
 	f := strings.Fields(args)
-	if strings.Contains(args, verified.Script) || gateMark(args) {
+	if strings.Contains(args, verified.Script) || gateMark(args) || heavyMark(f) {
 		return true
 	}
 	return len(f) > 1 && filepath.Base(f[0]) == "hc-lane" && f[1] == "land"
 }
 
+// heavyMark: 레인이 검증 스크립트 밖에서 바로 돌리는 무거운 시험·렌더의 뿌리(2026-12-03 ht-busy-sheet-users — 조사 J-3: 02:55 레인 검증 나무가
+// CPU 220%인 워커를 병합기가 「검증 0」으로 골랐다). 실행 파일 이름과 첫 인자로만 본다(셸 껍데기 「zsh -c 'go test …'」는 아니고 그 자식이 뿌리).
+// 짓기(go build)·가벼운 명령은 안 센다. ponytail: 이름 목록 — 새 시험 도구는 여기 한 줄
+func heavyMark(f []string) bool {
+	if len(f) == 0 {
+		return false
+	}
+	arg := func(i int) string {
+		if i < len(f) {
+			return filepath.Base(f[i])
+		}
+		return ""
+	}
+	switch b := arg(0); b {
+	case "ffmpeg", "xcodebuild", "pytest", "vitest", "jest":
+		return true
+	case "go", "bun", "cargo", "swift", "deno", "playwright":
+		return arg(1) == "test"
+	case "npm", "pnpm", "yarn":
+		return arg(1) == "test" || arg(1) == "run" && strings.HasPrefix(arg(2), "test")
+	case "node", "python", "python3":
+		return arg(1) == "-m" && arg(2) == "pytest" || heavyMark(f[1:]) && arg(1) != "go"
+	}
+	return false
+}
+
+// roundMark: 병합기 바퀴(hc-merger --round · hc-lane merger --round) — 그 아래 검증(병합기 기계의 착지 hc-lane land)은 병합 갈래(K-1 셋째)
+func roundMark(f []string) bool {
+	switch {
+	case len(f) > 1 && filepath.Base(f[0]) == "hc-merger":
+		return f[1] == "--round"
+	case len(f) > 2 && filepath.Base(f[0]) == "hc-lane":
+		return f[1] == "merger" && f[2] == "--round"
+	}
+	return false
+}
+
 // VerifyCount: 「pid ppid args」 표에서 도는 검증 나무 수 — 표식 프로세스 가운데 조상에 표식이 없는 것만(껍데기와 그 자식은 하나).
-// 재는 프로세스 self와 그 조상은 빼고 본다(바쁨 기다림 중인 추측 일꾼이 자신을 세지 않게). gates = 그 가운데 뿌리가 병합 검증인 것
+// 재는 프로세스 self와 그 조상은 빼고 본다(바쁨 기다림 중인 추측 일꾼이 자신을 세지 않게). gates = 그 가운데 병합 검증 — 뿌리가 추측 일꾼·
+// 착지 실행이거나 조상에 병합기 바퀴(roundMark — 병합기 기계에서 도는 착지)가 있는 것
 func VerifyCount(ps string, self int) (n, gates int) {
 	type pr struct {
-		pp         int
-		mark, gate bool
+		pp                int
+		mark, gate, round bool
 	}
 	t := map[int]pr{}
 	for _, line := range strings.Split(ps, "\n") {
@@ -131,7 +170,7 @@ func VerifyCount(ps string, self int) (n, gates int) {
 			continue
 		}
 		args := strings.Join(f[2:], " ")
-		t[pid] = pr{pp, verifyMark(args), gateMark(args)}
+		t[pid] = pr{pp, verifyMark(args), gateMark(args), roundMark(f[2:])}
 	}
 	mine := map[int]bool{}
 	for p, n := self, 0; p > 1 && n < 256 && !mine[p]; p, n = t[p].pp, n+1 {
@@ -141,16 +180,17 @@ func VerifyCount(ps string, self int) (n, gates int) {
 		if !x.mark || mine[pid] {
 			continue
 		}
-		root := true
+		root, gate := true, x.gate
 		for p, k := x.pp, 0; p > 1 && k < 256; p, k = t[p].pp, k+1 {
 			if t[p].mark && !mine[p] {
 				root = false
 				break
 			}
+			gate = gate || t[p].round
 		}
 		if root {
 			n++
-			if x.gate {
+			if gate {
 				gates++
 			}
 		}
@@ -190,3 +230,13 @@ func (s Sheet) Per() float64 {
 
 // Ver: 도는 검증 나무 수(모름이면 0 — VerOK를 먼저 본다)
 func (s Sheet) Ver() int { return s.VerLane + s.VerMerge }
+
+// ProbeSheet: 한 기계의 재기(--spec-idle 한 줄) → 한 장(부하·검증 갈래, 잰 때 at). CPU·메모리·바탕은 모름 — 병합기 고르기(hc-merger
+// pickState)·코어 업데이트(hc-core-relaunch)가 대기열 배치와 같은 Busy를 이 한 장으로 부른다. 옛 판 3칸 꼴(병합 갈래 모름)은 모두 레인 갈래
+func ProbeSheet(p Probe, at int64) Sheet {
+	s := Sheet{Lanes: -1, Out: -1, L1: p.Load, Cores: p.Cpus, LoadOK: p.Cpus > 0, LoadAt: at, VerOK: true, VerLane: p.Ver, CPU: -1, MemF: -1, HostCPU: -1, HostDiskF: -1}
+	if p.GatesKnown {
+		s.VerLane, s.VerMerge = p.Ver-p.Gates, p.Gates
+	}
+	return s
+}

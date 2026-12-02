@@ -430,6 +430,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 
 	o = append(o, machineItems(s, f, free, th, downLive)...)
 
+	o = append(o, tickStaleItem(s)...) // 바퀴 기록이 묵음 — 아래 판정이 모두 그 바퀴 값이다(sheet.go)
 	// 재료를 못 읽음 — 위 판정이 비었어도 「없음」이 아니다
 	for _, x := range s.Sources {
 		if x.Why != "" {
@@ -455,15 +456,16 @@ func machineItems(s State, f Facts, free map[string]int, th Thresholds, live map
 			o = append(o, downItem(m, live[m.Name]))
 			continue
 		}
-		if m.LoadPerCore == nil || th.SkewHi <= 0 {
-			continue
-		}
-		switch p := *m.LoadPerCore; {
-		case p >= th.SkewHi:
-			hot = append(hot, fmt.Sprintf("%s %.2f(도는 레인 %s%s)", m.Name, p, ival(m.Lanes), VerNote(m.Verifies, m.MergeVerifies)))
+		switch skewSide(m) { // 바쁨·한가는 기계 한 장의 판정 하나(busy.Busy — 대기열 배치와 같다). 코어당 부하 잣대를 따로 두지 않는다
+		case LvHot:
+			hot = append(hot, fmt.Sprintf("%s %s(도는 레인 %s%s)", m.Name, m.Sheet.Why, ival(m.Lanes), VerNote(m.Verifies, m.MergeVerifies)))
 			hotSet[m.Name] = true
-		case p <= th.SkewLo:
-			cool = append(cool, fmt.Sprintf("%s %.2f", m.Name, p))
+		case LvIdle: // 한가 = load_busy 밑 전부라 코어당 값을 붙여 사람이 가늠한다(감사 atpfw8e 낮음 1)
+			c := m.Name
+			if m.LoadPerCore != nil {
+				c += fmt.Sprintf(" 코어당 %.2f", *m.LoadPerCore)
+			}
+			cool = append(cool, c)
 		}
 	}
 	// 옮길 일이 있을 때만 — 도는 레인은 옮길 수 없고, 새 줄은 이미 부하를 보고 한가한 기계로 간다(2026-11-24 fill-polish-1124)

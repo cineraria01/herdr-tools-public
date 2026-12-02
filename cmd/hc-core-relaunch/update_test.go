@@ -1,9 +1,10 @@
 package main
 
 // 판 맞추기(--update·--all)와 점검 판정 시험 — 가짜 hc·ssh·worker-mac-check(PATH 앞)만 쓴다. 실제 기계에 업데이트·다시 띄우기를 돌리지 않는다.
-// 기계 상태는 $FAKE/m/<기계>/ 파일: ver(판) state(연결) os(uname) terms·spec(「주소 이름」 줄) check(점검 출력)
+// 기계 상태는 $FAKE/m/<기계>/ 파일: ver(판) state(연결) os(uname) terms(「주소 이름」 줄) idle(hc-lane merger --spec-idle 한 줄 — 없으면 검증 0,
+// 「fail」이면 그 명령이 종료 1) idlen(idle이 보이는 횟수 — 다 쓰면 idle을 지움) check(점검 출력)
 // slow(업데이트가 멈춤) vanish(업데이트가 터미널을 지움) finish(업데이트가 터미널을 finished로 — 목록에는 남음)
-// drop(업데이트 뒤 연결 상태를 그 값으로) reconn(machine ls를 그 횟수만큼 읽으면 다시 connected) stuck(업데이트해도 판 그대로) sshrc(ssh 종료 코드) specn(검증 터미널이 보이는 횟수).
+// drop(업데이트 뒤 연결 상태를 그 값으로) reconn(machine ls를 그 횟수만큼 읽으면 다시 connected) stuck(업데이트해도 판 그대로) sshrc(ssh 종료 코드).
 
 import (
 	"bytes"
@@ -34,13 +35,22 @@ case "$1" in
         [ -f "$d/drop" ] && cp "$d/drop" "$d/state"
         echo "updated $3" ;;
     esac ;;
-  ls) f=terms; for a; do [ "$a" = --label ] && f=spec; done
-    printf '{"terminals":['; sep=
-    for d in "$S"/m/*; do n=${d##*/}; [ -f "$d/$f" ] || continue
-      while read -r ad nm st; do printf '%s{"address":"%s/%s","name":"%s","state":"%s"}' "$sep" "$n" "$ad" "$nm" "${st:-live}"; sep=,; done <"$d/$f"
-      if [ "$f" = spec ] && [ -f "$d/specn" ]; then n=$(($(cat "$d/specn") - 1)); echo $n >"$d/specn"; [ $n -le 0 ] && rm -f "$d/spec" "$d/specn"; fi
+  ls) printf '{"terminals":['; sep=
+    for d in "$S"/m/*; do n=${d##*/}; [ -f "$d/terms" ] || continue
+      while read -r ad nm st; do printf '%s{"address":"%s/%s","name":"%s","state":"%s"}' "$sep" "$n" "$ad" "$nm" "${st:-live}"; sep=,; done <"$d/terms"
     done; echo ']}' ;;
-  exec) cat "$S/m/$3/os" ;;
+  exec) d=$S/m/$3
+    case "$*" in
+      *--spec-idle*) l=$(cat "$d/idle" 2>/dev/null || echo "load=0.10 cpus=8 verifies=0 gates=0"); code=0
+        [ "$l" = fail ] && { l=; code=1; }
+        case "$l" in nocmd|spawnerr) # hc가 그 기계에서 hc-lane을 못 띄움(실물 꼴 — 종료 1, 표준 오류 오류 JSON 하나): 부재 os error 2 · 그 밖 권한 os error 13
+          w="No such file or directory (os error 2)"; [ "$l" = spawnerr ] && w="Permission denied (os error 13)"
+          printf '{"error":{"hint":"","kind":"spawn_failed","message":"cannot start hc-lane: %s"}}\n' "$w" >&2; exit 1 ;;
+        esac
+        if [ -f "$d/idlen" ]; then k=$(($(cat "$d/idlen") - 1)); echo $k >"$d/idlen"; [ $k -le 0 ] && rm -f "$d/idle" "$d/idlen"; fi
+        printf '{"code":%d,"signal":null,"stdout":"%s","stderr":"","timed_out":false,"truncated":false}\n' "$code" "$(printf '%s\n' "$l" | base64 | tr -d '\n')" ;;
+      *) cat "$d/os" ;;
+    esac ;;
 esac
 `
 
@@ -238,27 +248,65 @@ func TestUpdateDryRun(t *testing.T) { // ⑦
 	}
 }
 
+// 「검증 중」은 그 기계의 한 장과 바쁨 판정(busy.Busy — 병합기 고르기·대기열 배치와 같은 재기 hc-lane merger --spec-idle)이다.
+// 병합 검증(추측 일꾼·착지 실행)이든 레인 자신의 검증·시험이든 같다(J-4 — 옛 판은 추측 일꾼 라벨 터미널만 봐 레인 검증·착지 실행 중인 기계를 다시 띄웠다)
 func TestUpdateBusyKnob(t *testing.T) {
 	f := newFake(t)
 	f.mach("w1", "0.1.0", "Darwin", "t1 lane-a")
-	f.set("w1", "spec", "t9 spec-abc")
+	f.set("w1", "idle", "load=1.00 cpus=8 verifies=1 gates=1")
 	out, rc := f.run("--update", "w1") // 기본 skip — 손대지 않고 3
-	if rc != 3 || !strings.Contains(out, "w1\t건너뜀\t병합기 검증 중(spec-abc)") || !strings.Contains(out, "검증 중: spec-abc") {
+	if rc != 3 || !strings.Contains(out, "w1\t건너뜀\t검증 중(검증 1(병합))") || !strings.Contains(out, "검증 중: 검증 1(병합)") {
 		t.Fatalf("skip rc=%d\n%s", rc, out)
 	}
 	if strings.Contains(f.log(), "machine update") {
 		t.Fatalf("건너뛸 기계를 업데이트:\n%s", f.log())
 	}
-	f.set("w1", "specn", "2") // wait — 상태·첫 확인에 보이고 그다음 사라지면 한다
+	f.set("w1", "idlen", "2") // wait — 상태·첫 확인에 보이고 그다음 사라지면 한다
 	out, rc = f.run("--update", "--busy", "wait", "w1")
-	if rc != 0 || !strings.Contains(out, "기다림: 검증 중 spec-abc") || !strings.Contains(out, "w1\t성공") {
+	if rc != 0 || !strings.Contains(out, "기다림: 검증 중 검증 1(병합)") || !strings.Contains(out, "w1\t성공") {
 		t.Fatalf("wait rc=%d\n%s", rc, out)
 	}
 	f.set("w1", "ver", "0.1.0")
-	f.set("w1", "spec", "t9 spec-abc")
+	f.set("w1", "idle", "load=1.00 cpus=8 verifies=1 gates=1")
 	out, rc = f.run("--update", "--busy", "go", "w1") // go — 그대로 한다
 	if rc != 0 || !strings.Contains(out, "w1\t성공") {
 		t.Fatalf("go rc=%d\n%s", rc, out)
+	}
+}
+
+// J-4: 레인 자신의 검증(병합기 라벨 터미널 없음)이 도는 기계도 「검증 중」 — 기본 skip으로 건너뛴다. 재기를 못 하면 「모름」은 실패(한가함이 아니다)
+func TestUpdateBusyLaneVerify(t *testing.T) {
+	f := newFake(t)
+	f.mach("w1", "0.1.0", "Darwin", "t1 lane-a")
+	f.set("w1", "idle", "load=6.00 cpus=8 verifies=2 gates=0")
+	out, rc := f.run("--update", "w1")
+	if rc != 3 || !strings.Contains(out, "w1\t건너뜀\t검증 중(검증 2(레인))") {
+		t.Fatalf("레인 검증 → 건너뜀 rc=%d\n%s", rc, out)
+	}
+	f.set("w1", "idle", "fail")
+	out, rc = f.run("--update", "w1")
+	if rc != 1 || !strings.Contains(out, "w1\t실패\t검증 중인지 모른다") || !strings.Contains(out, "검증 중: 모름") {
+		t.Fatalf("재기 못 함 → 실패 rc=%d\n%s", rc, out)
+	}
+	f.set("w1", "idle", "spawnerr") // 부재가 아닌 띄우기 실패(권한)는 모름 — 실패
+	out, rc = f.run("--update", "w1")
+	if rc != 1 || !strings.Contains(out, "w1\t실패\t검증 중인지 모른다") {
+		t.Fatalf("띄우기 실패 → 실패 rc=%d\n%s", rc, out)
+	}
+	if strings.Contains(f.log(), "machine update") {
+		t.Fatalf("업데이트하면 안 됨:\n%s", f.log())
+	}
+}
+
+// 감사 atpfw8e 중간 2: hc-lane이 없는 기계(Herdr 코어만 있는 리눅스 서버 — hc가 「cannot start hc-lane: … (os error 2)」)는 그 기계에서 검증이
+// 돌 수 없다 — 「검증 0(hc-lane 없음)」으로 업데이트한다(옛 판처럼). 닿지 않음·시간 넘김·꼴 다름·그 밖 띄우기 실패는 지금처럼 실패
+func TestUpdateCoreOnlyMachine(t *testing.T) {
+	f := newFake(t)
+	f.mach("srv", "0.1.0", "Linux", "t1 shell")
+	f.set("srv", "idle", "nocmd")
+	out, rc := f.run("--update", "srv")
+	if rc != 0 || !strings.Contains(out, "srv\t성공") || !strings.Contains(out, "검증 중: 없음(hc-lane 없음)") {
+		t.Fatalf("코어만 있는 기계 → 업데이트 rc=%d\n%s", rc, out)
 	}
 }
 

@@ -34,7 +34,6 @@ import (
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/verified"
-	"herdr-tools/internal/workermac"
 )
 
 // idleInfo: 한 기계의 한가함 재기
@@ -46,27 +45,41 @@ type idleInfo struct {
 	gatesKnown bool // gates 칸이 있었다(옛 판 워커의 3칸 꼴은 모름 — 병합 검증 자리로 고르지 않는다)
 }
 
-func (i idleInfo) String() string {
-	return busy.Probe{Load: i.load, Cpus: i.cpus, Ver: i.verifies, Gates: i.gates, GatesKnown: i.gatesKnown}.String()
-}
+func (i idleInfo) String() string { return i.probe().String() }
 
 // free: 도는 검증 0 — 고르기의 기준 하나(부하는 차례에만 — pickState)
 func (i idleInfo) free() bool { return i.verifies == 0 }
 
-// pickState: 잰 값 하나 → 고르기 상태(결정표 — docs/hc-lane/merger.md 「검증 기계 고르기」). ok=false(못 잼)면 모름.
-// pct = 손잡이 idle_load(코어당 부하 상한 %), gate = 그 기계가 병합 검증 자리를 받음(merger_gate@<기계> 1)
-func pickState(i idleInfo, ok bool, pct int, gate bool) int {
-	switch {
-	case !ok:
-		return idUnknown
-	case i.free() && workermac.Below(i.load, i.cpus, pct):
-		return idIdle
-	case i.free():
-		return idHot
-	case gate && i.gateFree():
-		return idGate
+// pickState: 잰 값 하나 → 고르기 상태와 까닭(결정표 — docs/hc-lane/merger.md 「검증 기계 고르기」). ok=false(못 잼)면 모름.
+// 판정은 대기열 배치와 같은 한 장(busy.ProbeSheet)과 바쁨 판정 하나(busy.Busy) — 문턱만 이 고르기의 손잡이 idle_load(코어당 부하 상한 %).
+// 검증 중(레인 갈래 — 레인이 바로 돌리는 시험·렌더 포함 — 이든 병합 갈래든)이면 고르지 않고, 검증 0인데 문턱을 넘으면 검증 0 기계 뒤.
+// gate = 그 기계가 병합 검증 자리를 받음(merger_gate@<기계> 1). 까닭은 busy.Busy의 글(「검증 2(레인 1 · 병합 1)」·「코어당 0.85」)
+func pickState(i idleInfo, ok bool, pct int, gate bool) (int, string) {
+	if !ok {
+		return idUnknown, ""
 	}
-	return idBusy
+	s := busy.ProbeSheet(i.probe(), 1)
+	lv, why := busy.Busy(s, busy.Th{Load: float64(pct) / 100, Now: 1})
+	switch {
+	case lv == busy.Idle:
+		return idIdle, why
+	case lv == busy.Unknown:
+		return idUnknown, why
+	case s.Ver() == 0: // 바쁨(문턱 넘음)이지만 검증 0 — 방금 「내줌」으로 비운 기계의 남은 1분 부하(11-30 17:02·18:02)
+		return idHot, why
+	case gate && i.gateFree():
+		return idGate, why
+	}
+	if lv == busy.Hot { // 부하 넘음이 먼저 나온 까닭 — 검증 갈래도 붙인다(고르지 않는 까닭은 검증)
+		_, vw := busy.Busy(s, busy.Th{Now: 1})
+		why = vw + " · " + why
+	}
+	return idBusy, why
+}
+
+// probe: 고르기 값 → 재기(busy.Probe)
+func (i idleInfo) probe() busy.Probe {
+	return busy.Probe{Load: i.load, Cpus: i.cpus, Ver: i.verifies, Gates: i.gates, GatesKnown: i.gatesKnown}
 }
 
 // gateFree: 병합 검증 자리가 빔 — 도는 병합 검증 0(gates 칸을 모르면 false)
@@ -235,12 +248,16 @@ func (m *M) idleProbeAll(c *specCtx, busy map[string]bool) {
 		go func(mach string) {
 			defer wg.Done()
 			i, ok, txt := probeRemote(mach)
+			st, bw := pickState(i, ok, pct, gateOn(mach))
 			if ok {
 				txt = i.String()
+				if bw != "" {
+					txt = bw + " · " + txt
+				}
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			c.idle[mach], why[mach] = pickState(i, ok, pct, gateOn(mach)), txt
+			c.idle[mach], why[mach] = st, txt
 			if ok {
 				c.perCore[mach] = i.load / float64(i.cpus)
 			}
@@ -253,7 +270,7 @@ func (m *M) idleProbeAll(c *specCtx, busy map[string]bool) {
 		}
 	}
 	if len(notes) > 0 {
-		fmt.Printf("hc-lane merger: 검증 기계 고르기 — %s (차례: 검증 0 → 검증 0·부하 높음(idle_load %d%%) → 병합 검증 자리, 같은 칸은 목록 차례)\n",
+		fmt.Printf("hc-lane merger: 검증 기계 고르기 — %s (한 장과 바쁨 판정 — 검증은 레인 검증·레인이 바로 돌리는 시험·렌더·병합 검증 모두. 차례: 검증 0 → 검증 0·부하 높음(idle_load %d%%) → 병합 검증 자리, 같은 칸은 목록 차례)\n",
 			strings.Join(append(notes, skipped...), " · "), pct)
 	}
 }

@@ -173,17 +173,28 @@ func TestStateSysBusyUnknown(t *testing.T) {
 	t.Cleanup(func() { LOCAL = ol })
 	LOCAL = "here"
 	thr := float64(knobInt("web_cpu_warn_pct"))
-	s := opsstate.State{Machines: []opsstate.Machine{{Name: "hot", Reach: "ok"}, {Name: "cool", Reach: "ok"}, {Name: "edge", Reach: "ok"}, {Name: "unk", Reach: "ok"}}}
-	rec := func(cpu float64) loadRec {
-		return loadRec{l: mLoad{Sys: sysM{Got: true, Up: 1, CPU: cpu, MemT: -1, MemF: -1, DiskT: -1, DiskF: -1, At: 1700000000}}}
+	s := opsstate.State{Machines: []opsstate.Machine{{Name: "hot", Reach: "ok"}, {Name: "cool", Reach: "ok"}, {Name: "edge", Reach: "ok"}, {Name: "unk", Reach: "ok"},
+		{Name: "old", Reach: "ok"}, {Name: "ver", Reach: "ok", Sheet: &opsstate.Sheet{Level: opsstate.LvVerify, Why: "검증 1(레인)"}},
+		{Name: "load", Reach: "ok", Sheet: &opsstate.Sheet{Level: opsstate.LvHot, Why: "코어당 4.27"}}}}
+	now := time.Now().Unix()
+	rec := func(cpu float64, at int64) loadRec {
+		return loadRec{l: mLoad{Sys: sysM{Got: true, Up: 1, CPU: cpu, MemT: -1, MemF: -1, DiskT: -1, DiskF: -1, At: at}}}
 	}
-	recs := map[string]loadRec{"hot": rec(thr + 7), "cool": rec(20), "edge": rec(thr), "unk": rec(-1)}
+	recs := map[string]loadRec{"hot": rec(thr+7, now-60), "cool": rec(20, now-60), "edge": rec(thr, now-60), "unk": rec(-1, now-60),
+		"old": rec(thr+7, now-3600), "ver": rec(20, now-60), "load": rec(20, now-60)}
 	stateSys(&s, recs, nil, true, &opsstate.Source{Name: "hc"})
 	h := s.Machines[0].Work
 	if len(h) != 1 || h[0].Kind != "busy" || h[0].Name != "바쁨 — 하는 일 모름" || h[0].Stage != fmt.Sprintf("CPU %.0f%%", thr+7) {
 		t.Fatalf("CPU 높음 + 아는 일 0: %+v", h)
 	}
-	for _, m := range s.Machines[1:] {
+	// 한 장의 판정(ht-busy-sheet-users): 검증 중·바쁨은 아는 일이 0이어도 「쉬는 중」이 아니다 — 레인이 바로 돌리는 시험·부하 넘음
+	for i, want := range map[int]string{5: "busy|검증 중 — 하는 일 모름|검증 1(레인)", 6: "busy|바쁨 — 하는 일 모름|코어당 4.27"} {
+		if w := s.Machines[i].Work; len(w) != 1 || w[0].Kind+"|"+w[0].Name+"|"+w[0].Stage != want {
+			t.Errorf("%s: %+v, want %s", s.Machines[i].Name, w, want)
+		}
+	}
+	s.Machines = s.Machines[:5]
+	for _, m := range s.Machines[1:] { // old: CPU가 문턱을 넘지만 한 시간 전 값 — 지금 바쁘다고 적지 않는다(값마다 나이 — S-4)
 		if m.Work == nil || len(m.Work) != 0 {
 			t.Errorf("%s: 쉬는 중(빈 목록)이어야: %+v", m.Name, m.Work)
 		}

@@ -50,11 +50,13 @@ type State struct {
 
 // Source: 재료 하나 — 어디서 언제 읽었나, 이번 호출에서 든 원격 호출 수·초
 type Source struct {
-	Name  string  `json:"name"`
-	AgeS  *int    `json:"age_s"`
-	Calls int     `json:"calls"`
-	Secs  float64 `json:"secs"`
-	Why   string  `json:"why"`
+	Name  string `json:"name"`
+	AgeS  *int   `json:"age_s"`
+	Calls int    `json:"calls"`
+	// LimitS: 이 나이를 넘으면 그 재료로 판정 못 함(tick만 — 바퀴 간격의 몇 배, sheet.go TickStaleWhat). 모름 nil
+	LimitS *int    `json:"limit_s"`
+	Secs   float64 `json:"secs"`
+	Why    string  `json:"why"`
 }
 
 type Machine struct {
@@ -89,8 +91,9 @@ type Machine struct {
 	AcceptFrom  string `json:"accept_from"`
 	OutPending  bool   `json:"out_pending"`
 	// NoQueue: 설정 machine 줄이 없는 hc 기계(웹 상황판이 보이려고만 — 자리·레인 칸은 nil). advise·지문은 이 기계를 안 본다(ht-web-board-all)
-	NoQueue bool `json:"no_queue"`
-	Sys          // 기계 수치·지금 하는 일(sys.go — 웹 상황판)
+	NoQueue bool   `json:"no_queue"`
+	Sheet   *Sheet `json:"sheet"` // 지금 하는 일 한 장과 바쁨 판정(sheet.go — 대기열 배치와 같은 busy.Busy), 닿지 않음·대기열 밖 nil
+	Sys            // 기계 수치·지금 하는 일(sys.go — 웹 상황판)
 }
 
 // Health: 빈 글 = 모름(json null)
@@ -259,18 +262,17 @@ type Knob struct {
 	Until string `json:"until"`
 }
 
-// Thresholds: 손댈 것의 문턱(손잡이 state_stage·state_hot·state_cool·idle·advise_wait). 0이면 그 본보기는 끈다
+// Thresholds: 손댈 것의 문턱(손잡이 state_stage·idle·advise_wait — 치우침의 바쁨·한가는 기계 한 장의 판정 sheet.go). 0이면 그 본보기는 끈다
 type Thresholds struct {
 	// StageMin: 같은 단계에 이만큼(분) 머문 레인. 터미널이 살아 있는(또는 모르는, Lane.Open) 줄만 — 끝난 줄은 자리를 잡지 않고 hc read할
 	// 터미널도 없다(2026-11-24 지휘: 스스로 착지·정리하고 완료로 보고한 레인·착지 없는 검토 레인이 거짓 양성이었다. 완료 뒤 멈춤은 done_stall 사건이 따로 본다)
-	StageMin       int
-	SkewHi, SkewLo float64 // 코어당 부하가 SkewHi 이상인 기계와 SkewLo 이하인 기계가 함께 있으면
-	IdleMin        int     // 빈 자리가 있는데 대기 줄이 이만큼(분) 넘게 기다리면(손잡이 idle)
-	WaitMin        int     // 감사 자리 없음·병합 줄 안 움직임이 이만큼(분) 넘으면(손잡이 advise_wait)
-	SlowMin        int     // 병합기의 지금 착지가 이만큼(분) 넘으면 병합 줄이 느림(손잡이 advise_merge_slow)
-	PinMin         int     // --only로 묶인 기계가 모두 상한이라 이만큼(분) 못 뜬 대기 줄(손잡이 advise_pinned, 0이면 끔)
-	SpecMiss       int     // 한 프로젝트의 최근 착지가 이만큼 연달아 「추측 실패 → 직접 통과」(손잡이 advise_spec_miss, 0이면 끔)
-	Age            AgeTh   // 오래 선 것 단계 문턱(advise_age.go, 손잡이 age_*) — 모두 0이면 지금과 같은 출력
+	StageMin int
+	IdleMin  int   // 빈 자리가 있는데 대기 줄이 이만큼(분) 넘게 기다리면(손잡이 idle)
+	WaitMin  int   // 감사 자리 없음·병합 줄 안 움직임이 이만큼(분) 넘으면(손잡이 advise_wait)
+	SlowMin  int   // 병합기의 지금 착지가 이만큼(분) 넘으면 병합 줄이 느림(손잡이 advise_merge_slow)
+	PinMin   int   // --only로 묶인 기계가 모두 상한이라 이만큼(분) 못 뜬 대기 줄(손잡이 advise_pinned, 0이면 끔)
+	SpecMiss int   // 한 프로젝트의 최근 착지가 이만큼 연달아 「추측 실패 → 직접 통과」(손잡이 advise_spec_miss, 0이면 끔)
+	Age      AgeTh // 오래 선 것 단계 문턱(advise_age.go, 손잡이 age_*) — 모두 0이면 지금과 같은 출력
 }
 
 // minutesRe: 단계 글의 경과 분(「감사 대기(자리 없음 N분)」) — 차수(「N번째」)·sha는 판단 칸이라 남긴다(감사 atozipa 중간 1)

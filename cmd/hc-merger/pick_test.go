@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"herdr-tools/internal/busy"
 	"herdr-tools/internal/verified"
 )
 
@@ -31,7 +32,7 @@ func TestPickStateTable(t *testing.T) {
 		{"검증 중 · 병합 검증 자리 받음 · 옛 꼴(gates 모름)", idleInfo{load: 1, cpus: 8, verifies: 1}, true, true, idBusy},
 		{"검증 중 · 자리 없음", idleInfo{load: 0.5, cpus: 8, verifies: 1, gatesKnown: true}, true, false, idBusy},
 	} {
-		if got := pickState(c.i, c.ok, 50, c.gate); got != c.want {
+		if got, _ := pickState(c.i, c.ok, 50, c.gate); got != c.want {
 			t.Errorf("%s: %s, 바람 %s", c.name, pickWord[got], pickWord[c.want])
 		}
 	}
@@ -44,6 +45,29 @@ func TestPickStateTable(t *testing.T) {
 		if !strings.Contains(table, "| "+w+" |") {
 			t.Errorf("문서 결정표에 상태 「%s」 줄이 없다", w)
 		}
+	}
+}
+
+// J-3(ht-busy-sheet-users): 레인이 바로 돌리는 시험(go test)이 도는 기계는 「검증 0」이 아니다(가짜 ps) — 02:55 레인 검증 나무가 CPU 220%인
+// 워커를 「검증 0」으로 골랐다. 고르기의 한 장·단계는 대기열 배치와 같은 busy.ProbeSheet·busy.Busy(같은 줄 → 같은 단계 — busy 꾸러미 시험)
+func TestPickStateLaneTestNotFree(t *testing.T) {
+	ps := "  100     1 /u/.local/bin/claude\n  101   100 /bin/zsh -c go test ./...\n  102   101 go test ./...\n  103   102 /tmp/go-build1/x.test"
+	i, ok := parseIdle(busy.FromPS(ps, 999, 0.4, 10).String())
+	if !ok || i.verifies != 1 || i.gates != 0 {
+		t.Fatalf("레인 go test = 검증 1(병합 0): %+v %v", i, ok)
+	}
+	st, why := pickState(i, ok, 50, false)
+	if st != idBusy || why != "검증 1(레인)" {
+		t.Fatalf("검증 중(레인) — 고르지 않음: %s %q", pickWord[st], why)
+	}
+	if st, why := pickState(i, ok, 50, true); st != idGate || why != "검증 1(레인)" {
+		t.Fatalf("병합 검증 자리를 받은 기계는 레인 검증만이면 병합 검증 자리: %s %q", pickWord[st], why)
+	}
+	if lv, _ := busy.Busy(busy.ProbeSheet(busy.Probe{Load: 0.4, Cpus: 10, Ver: 1, GatesKnown: true}, 1), busy.Th{Load: 3, Now: 1}); lv != busy.Verifying {
+		t.Fatalf("대기열 배치 문턱(load_busy 300)으로도 같은 한 장은 검증 중: %v", lv)
+	}
+	if st, why := pickState(idleInfo{load: 42.7, cpus: 10, verifies: 2, gatesKnown: true}, true, 50, false); st != idBusy || why != "검증 2(레인) · 코어당 4.27" {
+		t.Fatalf("부하 넘음 + 검증: %s %q", pickWord[st], why)
 	}
 }
 

@@ -123,8 +123,8 @@ func TestSkewTurnUnknownNextTick(t *testing.T) {
 func stSkewState() opsstate.State {
 	hot, cool, one := 3.3, 0.1, 1
 	return opsstate.State{Machines: []opsstate.Machine{
-		{Name: "a", Reach: "ok", LoadPerCore: &hot, Free: &one},
-		{Name: "b", Reach: "ok", LoadPerCore: &cool, Free: &one},
+		{Name: "a", Reach: "ok", LoadPerCore: &hot, Free: &one, Sheet: &opsstate.Sheet{Level: opsstate.LvHot, Why: "코어당 3.30"}},
+		{Name: "b", Reach: "ok", LoadPerCore: &cool, Free: &one, Sheet: &opsstate.Sheet{Level: opsstate.LvIdle}},
 	}}
 }
 
@@ -136,7 +136,7 @@ func stSkew(t *testing.T) (item, ev string) {
 	for _, r := range ROWS {
 		ws = append(ws, adviseWait(r, now))
 	}
-	it := opsstate.Advise(stSkewState(), opsstate.Facts{Waits: ws}, opsstate.Thresholds{SkewHi: 2, SkewLo: 0.5})
+	it := opsstate.Advise(stSkewState(), opsstate.Facts{Waits: ws}, opsstate.Thresholds{})
 	for _, x := range it {
 		if x.Kind == "skew" {
 			t.Logf("hc-fill advise: [%s] %s — %s", x.Kind, x.What, x.Evidence)

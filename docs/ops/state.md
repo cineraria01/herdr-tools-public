@@ -82,7 +82,7 @@
 
 - [지금 손댈 것](advise.md)(`hc-fill advise`)의 항목을 요약 한 줄씩(「무엇 — 근거」) 적는다 — 같은 판정을 두 군데 두지 않는다(2026-11-24 ops-advise).
   항목 종류·문턱 손잡이·다음 명령·확신은 그 문서에 있다. 상태 한 장에는 다음 명령이 없으니, 줄이 있으면 `hc-fill advise`로 본다.
-- 규칙으로 조치하지 않는다. 문턱은 손잡이다(`hc-fill knob set <이름> <값> --why …`): `state_stage`·`state_hot`·`state_cool`·`idle`·`advise_wait`.
+- 규칙으로 조치하지 않는다. 문턱은 손잡이다(`hc-fill knob set <이름> <값> --why …`): `state_stage`·`idle`·`advise_wait`(부하 치우침은 [한 장](#한-장)의 판정).
 - 이 기계의 상주가 옛 판·판 모름이면(hc-sweep 상주 판 점검 결과 한 장, [상주 판 점검](../hc-sweep/resident.md), 문턱 `sweep_resident_grace`) 그 줄도 여기에 나온다.
 
 ## 흔한 판단 예
@@ -92,6 +92,14 @@
 - 「배포 4커밋 밀림」 → `herdr-sync --status`로 실제 판을 확인하고, 병합 줄이 비었을 때 배포한다.
 - 「병합기 p: gone」 → `hc-fill merger restart p --why …`.
 - 「지휘 t 감시 안 돎」 → 다음 바퀴에 hc-fill이 다시 띄운다(열린 레인이 있는 주인). 이어지면 `hc-lane coord --watch t`.
+
+## 한 장
+기계마다 「지금 하는 일 한 장」(`internal/busy` — 2026-12-03 ht-busy-one-sheet·ht-busy-sheet-users, 사용자 「쉬는중이라고 나오면서 90% … 맞지 않지 않나?」 → 「위와 비슷한 부분들 모두 조사후 수정」)과 그 한 장을 보는 바쁨 판정 하나(`busy.Busy`)를 쓰는 곳이 모두 같은 결과만 읽는다.
+- 배치(등급 건너뜀·같은 등급 안 차례·모두 바쁨 관문·부하 여유) · 병합기 검증 기계 고르기(`hc-merger` `pickState` — 같은 재기 `hc-lane merger --spec-idle`을 `busy.ProbeSheet`로) · 코어 업데이트(`hc-core-relaunch --update`의 「검증 중」) · 상태 한 장 `machines[].sheet` · `hc-fill status` 기계 줄 끝 「판정 …」 · 상황판 · advise 치우침(바쁨 = 판정 `바쁨`, 한가 = 판정 `한가함` — 코어당 부하 잣대를 따로 두지 않는다. 옛 손잡이 `state_hot`·`state_cool`은 없앴다).
+- 「같은 한 장 → 같은 단계」는 판정 재료(검증 갈래·못 잼·묵음)에서 그렇다. 부하 문턱은 쓰는 쪽 손잡이라 다를 수 있다 — 배치·상태 한 장은 `load_busy`(코어당 3.0), 병합기 고르기는 `merger_idle_load`(코어당 0.5 — 검증 0 기계 사이 차례에만). 검증 0·코어당 1.0인 기계는 병합기에게 「검증 0·부하 높음」, 상태 한 장에서는 「한가함」이다. advise 치우침의 한가 쪽 목록에는 그 기계 코어당 값을 붙여 사람이 가늠한다.
+- 검증 수는 레인 갈래(레인 검증 스크립트·`hc-lane land`·레인이 스크립트 밖에서 바로 돌리는 시험·렌더 — `go test`·`bun test`·`pytest`·`vitest`·`jest`·`ffmpeg`·`xcodebuild` 등)와 병합 갈래(추측 일꾼·착지 실행·병합기 기계의 `hc-merger --round` 아래 착지)로 가른다.
+- 값마다 잰 때가 따로다: 1분 부하·검증 수는 바퀴의 부하 조각(`sheet.load_at`), CPU·메모리·SSD는 2분마다 재는 수치 조각(`measured_at`). 한 줄에 둘을 한 나이로 묶지 않는다(사람 글 `opsstate.SheetNote` 「판정 검증 중(검증 2(레인 1 · 병합 1)) · 부하 5.2/10 1분 전 · CPU 29% 3분 전」 — 사람 표·`hc-fill status`·상황판이 같은 글).
+- 바퀴 기록이 한도(`sources[].limit_s`)를 넘게 묵으면 손댈 것 `tick-stale` 「판정 못 함: 바퀴 기록 n분 전」(위험)을 한 번 낸다(`opsstate.TickStaleWhat` 한 곳). 상황판 위 줄도 「갱신 n초 전」 옆에 바퀴 기록 나이를 보이고 묵으면 같은 글로 바꾼다.
 
 ## json 칸
 
@@ -108,6 +116,7 @@
 | `sources[].calls` | 이번 호출에서 부른 바깥 명령 수(`hc` 줄은 이 기계 코어에 묻는 hc, `deploy` 줄은 이 기계 git rev-list) |
 | `sources[].secs` | 이번 호출에서 그 재료에 든 초 |
 | `sources[].why` | 못 읽었으면 까닭 |
+| `sources[].limit_s` | 이 나이를 넘으면 그 재료로 판정 못 함(초) — `tick`만: 바퀴 간격(`tick.tsv` 최근 바퀴 끝 사이 중앙값)의 5배, 10분 밑으로는 안 내림. 바퀴 기록이 둘 미만이면 `null`. 넘으면 손댈 것 `tick-stale` 「판정 못 함: 바퀴 기록 n분 전」(위험) 한 번 — 자리·빈 자리·부하·병합기 살아 있음·대기 까닭이 모두 그 바퀴 값이다(2026-12-03 ht-busy-sheet-users, 조사 J-9) |
 | `machines` | 기계마다 한 줄 — 설정 `machine` 줄 차례, 그 뒤에 설정에 없는 hc 기계(이 기계 + `hc machine ls`에 등록된 기계, `no_queue`) |
 | `machines[].no_queue` | 설정 `machine` 줄이 없는 기계(루프 기계·리눅스 서버·Windows 등) — 보이기만 한다: 자리·레인·빈 자리 칸은 `null`, `hc-fill advise`·지문은 이 기계를 안 본다. 수치·부하는 2분마다 따로 잰다([웹 상황판](web.md) 「재기」) |
 | `machines[].name` | 기계 이름 |
@@ -124,6 +133,13 @@
 | `machines[].verifies` | 도는 저장소 검증 수(레인·추측·착지 검증 합친 검증 나무 수, `hc-lane merger --spec-idle`과 같은 셈, 부하와 같은 때 읽음) |
 | `machines[].merge_verifies` | 그 가운데 병합기 검증(추측 일꾼·착지 실행, `--spec-idle`의 `gates=`) 수 — 자리·레인 상한에는 안 든다. 옛 판 워커·모름이면 `null` |
 | `machines[].lane_cap` | hc-fill 레인 상한 |
+| `machines[].sheet` | 그 기계의 「지금 하는 일 한 장」과 바쁨 판정([한 장](#한-장)) — 닿지 않음·대기열 밖 기계는 `null` |
+| `machines[].sheet.level` | 판정 `한가함` · `검증 중` · `모름` · `바쁨` — 대기열 배치(모두 바쁨 관문 `load_busy`, 부하 여유를 켠 기계는 CPU·바탕 PC CPU 넘침이 이어짐)와 같은 함수 `busy.Busy` |
+| `machines[].sheet.why` | 판정 까닭(「검증 2(레인 1 · 병합 1)」·「코어당 4.27」·「부하 모름」), 한가함이면 빈 글 |
+| `machines[].sheet.ver_lane` | 레인 갈래 검증 나무 수(레인 검증 스크립트·`hc-lane land`·레인이 바로 돌리는 시험·렌더 — `go test`·`ffmpeg` 등), 모름 `null` |
+| `machines[].sheet.ver_merge` | 병합 갈래(추측 일꾼·착지 실행·병합기 기계의 `hc-merger --round` 아래 착지), 모름 `null` |
+| `machines[].sheet.load_at` | 1분 부하·검증 수를 잰 때(RFC3339, 같은 조각) — CPU·메모리를 잰 때는 `measured_at`(다른 조각, 2분마다). 모름 `null` |
+| `machines[].sheet.host_cpu` | 바탕 PC(WSL이 도는 Windows) CPU %, 바탕 없음·10분 넘게 묵음 `null` |
 | `machines[].free` | 마지막 바퀴의 띄우기가 판정한 보통 레인 빈 자리(연결·유형 모를 터미널·멈춤·자리·레인상한을 띄우기와 같은 함수로, `load.tsv`) — 옛 기록이면 모름. `hc-fill advise`의 빈 자리는 이 값만 읽는다 |
 | `machines[].cordon` | 어느 점검 항목으로든 격리 중이면 `{"since_s": 가장 이른 시작부터 초, "why": "<까닭>; <까닭>…"}`(저장소 읽기는 「<프로젝트> <폴더>: <오류>」, 그 밖은 항목 머리 「원격 쓰기 거절 — 」 등 + 글), 아니면 `null`([격리](../hc-fill/cordon.md)) |
 | `machines[].accept` | 받기 상태(손잡이 `pause@<기계>` — `hc-fill machine <기계> --pause`·`--out`·`--resume`, [부하 보고 고르기](../hc-fill/load-steer.md) 「받기 상태」): `받는 중` · `이번 일까지만`(새 레인을 안 받음) · `뺌`(병합 검증·착지 실행도 안 받음). 대기열 밖 기계(`no_queue`)는 빈 글 |
@@ -148,7 +164,7 @@
 | `machines[].sys_why` | 수치를 모르는 까닭(재서 일부 칸만 모르면 빈 값) |
 | `machines[].work` | 그 기계에서 지금 도는 일 — 이번 `hc ls`의 이름 붙은 에이전트 터미널 + 병합기 기록이 그 기계에 맡긴 검증 + 남은 병합기 검증 수 + 「바쁨 — 하는 일 모름」(판정 한 곳 `statesys.go`, [웹 상황판](web.md) 「지금 하는 일」). 빈 목록 = 쉬는 중. `hc ls`를 못 읽었으면 `null` |
 | `machines[].work[].name` | 터미널 이름(병합 검증은 그 묶음 레인, 대상 모름은 「병합 검증 n개(대상 모름)」) |
-| `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(병합기 기록의 기다리는 대상 — 기계 `merge[].waits[].machine`, 그 주소가 이번 `hc ls`에 있으면 그 터미널, 단계 `land`면 병합기 기계 — 단계는 「병합 검증 · <역할> (<프로젝트>)」. 기록에 대상이 없는데 그 기계 `merge_verifies`가 남으면 그 수만큼 대상 모름 한 줄) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인) · `busy` 아는 일이 0인데 CPU가 `web_cpu_warn_pct`를 넘음(단계 「CPU n%」). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
+| `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(병합기 기록의 기다리는 대상 — 기계 `merge[].waits[].machine`, 그 주소가 이번 `hc ls`에 있으면 그 터미널, 단계 `land`면 병합기 기계 — 단계는 「병합 검증 · <역할> (<프로젝트>)」. 기록에 대상이 없는데 그 기계 `merge_verifies`가 남으면 그 수만큼 대상 모름 한 줄) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인) · `busy` 아는 일이 0인데 한 장의 판정이 검증 중·바쁨(이름 「<판정> — 하는 일 모름」, 단계 = 판정 까닭) 또는 10분 안에 잰 CPU가 `web_cpu_warn_pct`를 넘음(단계 「CPU n%」). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
 | `machines[].work[].stage` | 단계 — 레인은 `lanes[].stage`와 같은 글, 그 밖은 상태(작업 중·쉼·끝남·막힘) |
 | `machines[].work[].since` | 그 줄의 지금 단계가 시작된 때 — `agent`·`audit`(단계 = hc 상태)는 그 상태가 마지막으로 바뀐 때(`hc get`의 `status_ms`), `lane`·`merge`는 터미널을 띄운 때(`created_ms` — 대기열·병합기가 띄운 때가 곧 일을 시작한 때). 모르면 `null`. 며칠씩 열어 둔 지휘·사람 세션이 「작업 중 8일째」로 보였다(만든 때를 일한 시간으로 썼다, 2026-11-30 ht-board-session-age) |
 | `machines[].work[].opened` | 터미널을 만든 때(`hc get`의 `created_ms`), 모르면 `null`. `hc get`은 터미널마다 이 기계 코어에 한 번(`sources[]`의 `hc` 호출 수에 셈) |

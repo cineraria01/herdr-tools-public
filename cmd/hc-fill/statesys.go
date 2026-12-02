@@ -73,6 +73,7 @@ func stateMachine(mc Machine, nq bool, recs map[string]loadRec, conn []string, c
 			x.MergeVerifies = rec.l.gatesPtr()
 		}
 	}
+	x.Sheet = stateSheet(m, now.Unix())
 	return x
 }
 
@@ -191,7 +192,7 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	}
 	thr := float64(knobInt("web_cpu_warn_pct")) // 상황판 CPU 막대가 노래지는 문턱과 같은 하나(web.go webConf — index.html x.cL)
 	for _, i := range idx {
-		workRest(&s.Machines[i], thr)
+		workRest(&s.Machines[i], thr, time.Now())
 	}
 }
 
@@ -238,9 +239,10 @@ func mergeJobs(ms []opsstate.MergeLine, live map[string]bool, now time.Time) (me
 }
 
 // workRest: 하는 일을 다 모은 뒤 한 기계 — (c) 그 기계가 센 병합기 검증 수(부하 조각 gates)가 아는 병합 검증 줄보다 많으면 남은 수를
-// 「병합 검증 n개(대상 모름)」 한 줄로, (d) 그래도 아는 일이 0인데 CPU가 문턱(thr)을 넘으면 「바쁨 — 하는 일 모름」. 「쉬는 중」(빈 목록)은
-// 아는 일이 0이고 바쁘지도 않을(또는 CPU를 못 잰) 때만. hc ls를 못 읽었으면(null) 그대로 모름
-func workRest(m *opsstate.Machine, thr float64) {
+// 「병합 검증 n개(대상 모름)」 한 줄로, (d) 그래도 아는 일이 0인데 그 기계 한 장의 판정이 검증 중·바쁨이면(ht-busy-sheet-users — 레인이 바로 돌리는
+// 시험·렌더, 부하 넘음) 「<판정> — 하는 일 모름」(단계 = 판정 까닭), 아니면 CPU가 문턱(thr)을 넘고 그 값이 flexStale 안에 잰 것이면 「바쁨 — 하는 일
+// 모름」(묵은 CPU로 지금 바쁘다고 적지 않는다 — S-4). 「쉬는 중」(빈 목록)은 아는 일이 0이고 바쁘지도 않을(또는 못 잰) 때만. hc ls를 못 읽었으면(null) 그대로 모름
+func workRest(m *opsstate.Machine, thr float64, now time.Time) {
 	if m.Work == nil {
 		return
 	}
@@ -254,7 +256,11 @@ func workRest(m *opsstate.Machine, thr float64) {
 		m.Work = append(m.Work, opsstate.Work{Name: fmt.Sprintf("병합 검증 %d개(대상 모름)", *g-k), Kind: "merge",
 			Stage: "병합기 기록에 대상 없음 — 부하 조각이 센 병합기 검증 수"})
 	}
-	if len(m.Work) == 0 && m.CPUPct != nil && *m.CPUPct > thr {
+	switch {
+	case len(m.Work) > 0:
+	case m.Sheet != nil && (m.Sheet.Level == opsstate.LvVerify || m.Sheet.Level == opsstate.LvHot):
+		m.Work = append(m.Work, opsstate.Work{Name: m.Sheet.Level + " — 하는 일 모름", Kind: "busy", Stage: m.Sheet.Why})
+	case m.CPUPct != nil && *m.CPUPct > thr && m.MeasuredAt != nil && now.Sub(*m.MeasuredAt) <= flexStale*time.Second:
 		m.Work = append(m.Work, opsstate.Work{Name: "바쁨 — 하는 일 모름", Kind: "busy", Stage: fmt.Sprintf("CPU %.0f%%", *m.CPUPct)})
 	}
 }

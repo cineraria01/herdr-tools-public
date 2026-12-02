@@ -7,11 +7,13 @@ import (
 
 // fill-polish-1124 가: 코어당 부하 치우침은 옮길 일이 있을 때만(대기 줄이 바쁜 기계로만 갈 때) 손댈 것으로 낸다
 
-// skewBase: 바쁜 h(자리 남음, 도는 레인 2)와 한가한 c(자리 남음)
+// skewBase: 바쁜 h(자리 남음, 도는 레인 2)와 한가한 c(자리 남음) — 바쁨·한가는 한 장의 판정(Sheet.Level)
 func skewBase() State {
 	return State{Machines: []Machine{
-		{Name: "h", Reach: "ok", Cores: ip(10), LoadPerCore: fp(3), Live: ip(2), Seats: ip(4), Lanes: ip(2), LaneCap: ip(4), Free: ip(2)},
-		{Name: "c", Reach: "ok", Cores: ip(8), LoadPerCore: fp(0.1), Live: ip(0), Seats: ip(3), Lanes: ip(0), LaneCap: ip(3), Free: ip(3)},
+		{Name: "h", Reach: "ok", Cores: ip(10), LoadPerCore: fp(3), Live: ip(2), Seats: ip(4), Lanes: ip(2), LaneCap: ip(4), Free: ip(2),
+			Sheet: &Sheet{Level: LvHot, Why: "코어당 3.00"}},
+		{Name: "c", Reach: "ok", Cores: ip(8), LoadPerCore: fp(0.1), Live: ip(0), Seats: ip(3), Lanes: ip(0), LaneCap: ip(3), Free: ip(3),
+			Sheet: &Sheet{Level: LvIdle}},
 	}}
 }
 
@@ -29,7 +31,7 @@ func TestSkewWaitToHot(t *testing.T) {
 	if len(it) != 1 {
 		t.Fatalf("항목 %d개: %+v", len(it), it)
 	}
-	for _, w := range []string{"바쁨 h 3.00(도는 레인 2)", "한가 c 0.10", "대기 줄 1 가운데 바쁜 기계로만 갈 줄 1(w1)"} {
+	for _, w := range []string{"바쁨 h 코어당 3.00(도는 레인 2)", "한가 c", "대기 줄 1 가운데 바쁜 기계로만 갈 줄 1(w1)"} {
 		if !strings.Contains(it[0].Evidence, w) {
 			t.Errorf("근거에 %q 없음: %s", w, it[0].Evidence)
 		}
@@ -72,9 +74,9 @@ func TestSkewVerifies(t *testing.T) {
 		lanes, ver *int
 		want       string
 	}{
-		{ip(0), ip(1), "바쁨 h 3.00(도는 레인 0 · 검증 1) "},
-		{ip(0), nil, "바쁨 h 3.00(도는 레인 0) "},
-		{ip(2), ip(0), "바쁨 h 3.00(도는 레인 2) "},
+		{ip(0), ip(1), "바쁨 h 코어당 3.00(도는 레인 0 · 검증 1) "},
+		{ip(0), nil, "바쁨 h 코어당 3.00(도는 레인 0) "},
+		{ip(2), ip(0), "바쁨 h 코어당 3.00(도는 레인 2) "},
 	} {
 		s := skewBase()
 		s.Machines[0].Lanes, s.Machines[0].Verifies = c.lanes, c.ver

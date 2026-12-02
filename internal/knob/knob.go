@@ -75,8 +75,6 @@ var Defs = []Def{
 	{Name: "cordon", Tool: "hc-fill", Default: "5", Min: 0, Max: 1440, Unit: "분", Desc: "기계가 저장소 폴더를 이만큼 못 읽거나 원격 저장소가 자격을 이만큼 거절하면 격리 — 새 레인·감사·병합 검증을 안 보내고 돌아오면 스스로 풂(0이면 격리 안 하고 5분에 알리기만, docs/hc-fill/cordon.md)"},
 	// 상태 한 장의 「눈에 띄는 것」 문턱(2026-11-24 ops-state, docs/ops/state.md) — 사실만 보이고 조치는 하지 않는다
 	{Name: "state_stage", Tool: "hc-fill", Default: "90", Min: 0, Max: 10080, Unit: "분", Desc: "레인이 같은 단계에 이만큼 머물면 눈에 띄는 것(0이면 끔)"},
-	{Name: "state_hot", Tool: "hc-fill", Default: "200", Min: 0, Max: 10000, Unit: "%", Desc: "코어당 부하 이 값 이상인 기계와 state_cool 이하인 기계가 함께 있으면 눈에 띄는 것(0이면 끔)"},
-	{Name: "state_cool", Tool: "hc-fill", Default: "50", Min: 0, Max: 10000, Unit: "%", Desc: "치우침의 한가한 쪽 코어당 부하"},
 	{Name: "sibling_min", Tool: "hc-fill", Default: "120", Min: 0, Max: 10080, Unit: "분", Desc: "hc-fill add가 같은 프로젝트에 다른 지휘가 이만큼 안에 넣은 안 끝난 레인을 보인다(0이면 끔)"},
 	{Name: "nudge_every", Tool: "hc-fill", Default: "10", Min: 0, Max: 1440, Unit: "분", Desc: "hc-fill nudge가 한 레인에 다시 보내기까지(0이면 막지 않음)"},
 	// 멈춘 레인(2026-11-25 ht-lane-hang-detect, docs/hc-fill/hang.md)

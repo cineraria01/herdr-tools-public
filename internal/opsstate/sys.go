@@ -108,6 +108,9 @@ func size(p *int64, k float64) string {
 func sysLines(m Machine, now time.Time) string {
 	pad := "  " + strings.Repeat(" ", len(m.Name))
 	ls := []string{pad + " " + SysNote(m, now)}
+	if t := SheetNote(m, now); t != "" {
+		ls = append(ls, pad+"   한 장 "+t)
+	}
 	for _, w := range m.Work {
 		ls = append(ls, pad+"   일 "+w.Name+" · "+w.Stage+" · "+WorkAge(w, now))
 	}
