@@ -95,6 +95,31 @@ func TestStackDonePick(t *testing.T) {
 	}
 }
 
+// ①-2 완료 보고 뒤 표식 없음(12-03 실물 — 레인 환경 누락으로 표식이 한 번도 오르지 않았는데 비고는 늘 「감사 전」): 앞 레인의 마지막 보고가
+// 완료인데 원격 표식이 없으면 비고가 「완료 표식 없음」. 완료 보고 전이면 지금 그대로 「감사 전」
+func TestStackDoneMarkMissing(t *testing.T) {
+	s := sdSetup(t, "stack_at@app done")
+	s.git(s.fr, "push", "-q", "origin", ":"+stackDoneRefs+"A")
+	oe := EV
+	t.Cleanup(func() { EV = oe })
+	EVBAD, EV = false, nil
+	judge := func() string {
+		t.Helper()
+		if s.pick("B") {
+			t.Fatal("표식 없는 A 위에 쌓았다")
+		}
+		why, _ := stackJudge(qrow("B"), "선행", []string{"A"}, true)
+		return why
+	}
+	if w := judge(); w != "선행 A 감사 전(병합 줄에 없음)" {
+		t.Fatalf("완료 보고 전: %q", w)
+	}
+	EV = []string{"2026-12-03T07:37:00Z\there\there/A\tA\t완료\t" + s.c + "\t끝"}
+	if w := judge(); w != "선행 A 완료 표식 없음(완료 보고 뒤 "+stackDoneRefs+"A 없음)" {
+		t.Fatalf("완료 보고 뒤 표식 없음: %q", w)
+	}
+}
+
 // ② 손잡이를 끈 프로젝트의 레인 환경은 오늘과 한 글자도 다르지 않다 — done인 프로젝트만 HC_LANE_STACK_DONE=1(완료 커밋 표식을 올리라)
 func TestStackDoneEnvs(t *testing.T) {
 	sdSetup(t, "stack_at@app done")

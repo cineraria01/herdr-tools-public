@@ -225,6 +225,11 @@ func stackChain(m map[string]string, name, kind, f string, done bool) (stackLink
 			d, q := m[stackDoneRefs+at], qrow(at)
 			if !done || d == "" || q == nil || q.F(qState) != "up" {
 				if at == f {
+					// 완료 보고는 났는데 표식이 원격에 없다 — 레인 쪽 올리기가 조용히 빠진 것(12-03 ht-stack-done-dead: 레인 환경 누락으로 이틀간 0줄)
+					if done && d == "" && q != nil && q.F(qState) == "up" && !EVBAD && evF(lastev(f, q.F(qAddr), ""), evState) == "완료" {
+						say("쌓아 띄움 안 함 %s: %s %s 가 완료 보고를 냈는데 원격 %s%s 가 없다(그 레인 hc-lane report 출력의 완료 커밋 표식 경고)", name, kind, f, stackDoneRefs, f)
+						return c, kind + " " + f + " 완료 표식 없음(완료 보고 뒤 " + stackDoneRefs + f + " 없음)"
+					}
 					say("쌓아 띄움 안 함 %s: %s %s 가 병합 줄에 없다(아직 제출 전·반송·지휘가 거둠)", name, kind, f)
 					return c, kind + " " + f + " 감사 전(병합 줄에 없음)"
 				}

@@ -14,6 +14,15 @@ import (
 
 const stackDoneRefs = "refs/herdr/stack-done/"
 
+// stackDoneEnv: 레인 터미널에 넘길 HC_LANE_STACK_DONE(laneEnvs) — hc-fill이 hc-lane에 준 값을 레인 안 report 완료(donePost)가 보게.
+// 12-01부터 이 줄이 없어 표식이 한 번도 오르지 않았다(12-03 ht-stack-done-dead). 읽기 레인은 착지하지 않으니 넘기지 않는다
+func stackDoneEnv() []string {
+	if os.Getenv("HC_LANE_STACK_DONE") != "1" || read {
+		return nil
+	}
+	return []string{"HC_LANE_STACK_DONE=1"}
+}
+
 // donePost: 자기 작업 트리 완료를 적은 뒤(prePost 머리) — 환경이 켜졌을 때만 올린다. 실패는 알리기만(뒤 레인은 오늘처럼 감사 통과·제출을 기다린다)
 func donePost(lane, sha string) {
 	if os.Getenv("HC_LANE_STACK_DONE") != "1" || !lnameOK(lane) || mreserved(lane) || len(sha) != 40 {

@@ -82,6 +82,8 @@
 
 - 손잡이 `stack_at`(`submit` 기본 = 앞 레인 감사 통과·제출 뒤 · `done` = 앞 레인 완료 보고 뒤). 프로젝트별 `stack_at@<프로젝트>`가 낱개 `stack_at`보다 앞선다. `stack`이 켜진 프로젝트에서만 뜻. 일주일 재서(완료 → 착지·겹침 대기 시간·다시 쌓기 충돌 수) 기본값을 정한다.
 - **완료 커밋을 원격에**: `done`인 프로젝트의 쓰기 레인은 띄울 때 환경 `HC_LANE_STACK_DONE=1`(hc-fill `stackEnvs`)을 받고, `hc-lane report 완료 <sha>`가 그 커밋을 원격 `refs/herdr/stack-done/<레인>`에 올린다(`cmd/hc-lane/stackdone.go` `donePost`, 다시 완료하면 그 커밋으로). 정리(`hc-lane clean` — 착지·제출 뒤·작업 트리 걷기)가 미리 검증 표식과 같은 자리(`cleanPre`)에서 지운다. `submit`이면 환경이 없어 아무것도 올리지 않는다(원격 참조·동작이 지금 그대로).
+  - hc-lane은 받은 `HC_LANE_STACK_DONE=1`을 레인 터미널 환경으로 넘긴다(`laneEnvs` → `stackDoneEnv`, 다른 기계·이어 띄우기도 같은 길, 읽기 레인은 빼고). 12-01~12-03 이 넘기기가 없어 표식이 한 번도 오르지 않았다(ht-stack-done-dead).
+  - 표식이 빠지면 조용하지 않다: 레인 쪽은 `hc-lane report 완료` 출력에 경고 한 줄(올리기 실패), 대기열 쪽은 앞 레인의 마지막 보고가 완료인데 원격 표식이 없으면 비고가 「감사 전」 대신 「쌓지 않음: 앞 레인 A 완료 표식 없음(완료 보고 뒤 refs/herdr/stack-done/A 없음)」(`stackChain`).
   - PR 거울의 `refs/herdr/pr-src/<레인>`은 같이 쓰지 않았다 — 손잡이 `pr`·바퀴당 gh 상한(`pr_max`)·GitHub 원격에 매여 있어 꺼진 저장소·상한에 걸린 바퀴에는 커밋이 없다.
   - 이 참조는 **승인이 아니다**: 뒤 레인을 띄울 때(`stackFrom` → `stackSrc` — `lane/<앞>`이 P가 아니고 완료 표식이 있으면 그것을 받아 P인지 본다, 아니면 거절 11)만 읽는다. 감사 통과 판정(`stackJudge`의 `lane/<A>` = 제출 orig)·감사 통과 넘기기(`stackKeep` → `stackPickAt(…, false)`)·승인 patch-id(`stackNow`·`forkOf`)·병합기는 읽지 않는다.
 - **판정**: `stackJudge`의 앞 레인이 병합 줄에 없고, 떠 있고(14칸 up), 완료 표식이 있으면 그 커밋 C를 바탕으로 고른다(STREF 빈 값). 앞 레인이 이미 감사 통과로 제출됐으면 지금 길(P) 그대로. 그 밖 조건(같은 프로젝트·앞 레인 하나 또는 한 줄로 쌓임·깊이)은 그대로 — 완료 길의 사슬은 그 줄의 쌓음 기록(stack.tsv) 선행으로 올라간다. 선행 길·겹침 길 모두.
