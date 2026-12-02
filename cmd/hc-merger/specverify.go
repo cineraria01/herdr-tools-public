@@ -127,7 +127,7 @@ func specRunVerify(wt, lg, top, base, id, shard, tree string, ev *specEvidence) 
 			pp.push()
 		}
 	}()
-	env := append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
+	env := prepEnv(top, base) // 저장소 준비 값(LANE_*)은 준비 훅·준비 스크립트에만 — 검증은 착지와 같은 verifyEnv(candidate.go)
 	if _, err := os.Stat(wt + "/.claude/herdr-setup.sh"); err == nil {
 		c := shellCmd(wt, "bash", ".claude/herdr-setup.sh")
 		c.Stdout, c.Stderr = lf, lf
@@ -152,7 +152,7 @@ func specRunVerify(wt, lg, top, base, id, shard, tree string, ev *specEvidence) 
 	pp = specPartsSeed(id, shardOwn(id, shard), tree, wt+".parts", lf)
 	c := shellCmd(wt, "bash", verified.Script)
 	c.Stdout, c.Stderr = lf, lf
-	c.Env = append(env, "HC_LANE=spec-"+id[:8], "HERDR_SPEC_VERIFY=1", "HERDR_VERIFIED_TREE=", "HERDR_VERIFY_PARTS="+pp.file, noLoadGate,
+	c.Env = verifyEnv("HC_LANE=spec-"+id[:8], "HERDR_SPEC_VERIFY=1", "HERDR_VERIFIED_TREE=", "HERDR_VERIFY_PARTS="+pp.file,
 		"HERDR_VERIFY_SHARD="+shard,     // 나눔 몫(없으면 빈 값 — 전체)
 		"HERDR_LAND_PHASE="+wt+".phase") // 안쪽 단계 한 줄(착지와 같은 계약 — 예: 부하 기다림. 병합기가 진행을 잴 때 읽는다, staterec.go)
 	defer os.Remove(wt + ".phase")

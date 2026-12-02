@@ -109,6 +109,7 @@
 - **셸 환경**(2026-11-23 merger-journal-rounds B — 한 검증 기계에서 준비 훅이 `bun: command not found`(종료 127)로 「모름」이었다. 일꾼은 hc 코어가 물려준 PATH로 돌았고, 같은 기계에서 hc-lane이 띄우는 레인은 zsh·`~/.zshrc`를 읽고 돌아 괜찮았다): 일꾼의 준비 훅과 검증은 hc-lane 레인의 준비 단계와 같은 길(`internal/shx`의 `ZX` — zsh·`~/.zshrc`가 있으면 로그인 zsh로 그걸 읽은 셸, 없으면 지금 환경)로 돈다.
   병합기 기계 착지·워커 착지도 이 한 길이다(2026-11-30 ht-merger-hook-env — [병합기 「셸 환경·명령 없음」](merger.md)).
   2026-11-30 사용자 결정으로 색인 도구를 걷어 내 병합기는 PATH를 바꾸지 않는다(준비 훅은 `~/.zshrc`가 짠 PATH 그대로). 시험 `TestSpecSetupUsesShellEnv`·`TestHookSharedDirSpec`.
+  **검증 스크립트 환경은 착지와 같다**(2026-12-02 ht-spec-env-same — 추측 일꾼만 검증에도 `LANE_REPO`를 줘 그 값을 지우지 않는 저장소 시험이 그 기계의 진짜 클론을 읽고, 추측이 9시간 모두 실패했다 — 직접 검증은 통과): 세 길의 검증 환경은 한 곳(`cmd/hc-merger/candidate.go`의 `verifyEnv`)에서 짓고, `LANE_REPO`·`LANE_BASE`는 준비 훅·추측 준비 훅에만 준다(`prepEnv`). 길마다 다른 값은 그 머리말의 것뿐이다. 시험 `cmd/hc-merger/specenv_test.go`.
 - **맡길 기계 고르기**(2026-11-24 merger-verifier-pick — 「맨 앞도 검증 기계에」 첫 실사용에서 병합기가 레인이 전체 검증을 잇달아 돌리던 목록 첫 기계에 맨 앞을 맡겨 600초를 기다린 뒤 직접 검증, 제출 → 착지 21분. 그때 「빈 기계」는 병합기의 추측이 안 도는 기계였고 레인의 검증·부하는 몰랐다): 설계는 `cmd/hc-merger/verifierpick.go` 머리말.
   - **맡기기 전 한가함 확인**: 바퀴에 처음 고를 때 후보 기계(병합기 기계·추측이 도는 기계 뺌) 전부에 함께 `hc exec --on <기계> --json --timeout <HC_LANE_SPEC_IDLE_MAX, 기본 15초> -- hc-lane merger --spec-idle`(읽기만 — 그 기계의 1분 부하·코어 수·도는 저장소 검증 수 = 검증 나무 수, 출력 `load=… cpus=… verifies=…`)을 부르고 그 바퀴 동안 그 값을 쓴다.
     검증 나무 = 명령 줄에 `.claude/herdr-verify.sh`가 든 프로세스, 또는 검증하는 동안 살아 있는 부모(추측 일꾼 `--spec-verify`·착지 일꾼 `--land-run`·`hc-lane land`) — 조상이 이미 표식이면 같은 나무, 재는 프로세스 자신과 조상은 안 셈(`verifyCount`).

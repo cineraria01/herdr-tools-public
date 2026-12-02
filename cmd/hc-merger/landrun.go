@@ -90,7 +90,7 @@ func landRun(a []string) (int, string) {
 		return rcLandRunNot, ""
 	}
 	defer lf.Close()
-	env := append(os.Environ(), "HERDR_MERGER=1")
+	env := verifyEnv("HERDR_MERGER=1") // 병합기가 준 착지 값은 env 인자로 이미 환경에 — 검증 환경은 다른 두 길과 같은 한 곳(candidate.go)
 	if id := os.Getenv("HC_MERGER_LAND_SPEC"); id != "" {
 		if line, _, ok := specPartsGet(id, ""); ok && len(strings.Fields(line)) >= 2 && os.WriteFile(wt+".parts", []byte(line+"\n"), 0o666) == nil {
 			env = append(env, "HERDR_VERIFY_PARTS_FROM="+wt+".parts")

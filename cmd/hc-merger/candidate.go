@@ -126,7 +126,7 @@ func (m *M) runCandidate() (int, string) {
 	}
 	c := shellCmd(m.mwt, self, "land", m.base)
 	c.Stdout, c.Stderr = lf, lf
-	c.Env = append(append(os.Environ(), "HERDR_MERGER=1", "HERDR_LAND_PHASE="+pf), m.landEnv(lf, m.ex, "HERDR_VERIFY_PARTS_FROM="+m.sparts)...)
+	c.Env = verifyEnv(append([]string{"HERDR_MERGER=1", "HERDR_LAND_PHASE=" + pf}, m.landEnv(lf, m.ex, "HERDR_VERIFY_PARTS_FROM="+m.sparts)...)...)
 	// 착지에도 상한(재감사 3바퀴 merger/R-3M07 — 검증·착지 훅이 끝나지 않으면 일꾼·상주가 사건 없이 끝없이 기다렸다). 넘으면 무리째 거두고
 	// 124(모름 — 일시 실패, judge가 원격부터 본다). keep: 이 일꾼이 죽으면 상한을 걸 쪽이 없지만 그 착지는 끝까지 가게 둔다(다음 바퀴가
 	// 기다리다 상한을 넘기면 쉰 바퀴로 센다 — childWait)
@@ -149,7 +149,7 @@ func setupHook(wt, top, base string, lf *os.File, rec string) (int, string) {
 		off = fi.Size()
 	}
 	c := shellCmd(wt, "bash", ".claude/herdr-setup.sh") // PATH는 그 셸 환경 그대로(병합기가 손대지 않는다)
-	c.Env = append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
+	c.Env = prepEnv(top, base)
 	c.Stdout, c.Stderr = lf, lf
 	// 준비 훅에도 상한(E11·G1 — 의존성 설치가 망에서 멈추면 main에 쓰는 유일한 프로세스가 선다). 넘으면 무리째 거두고 큐를 둔 채 쉰다
 	rc, ran := proc.WaitFor(c, rec, setupMax(), setupMax() <= 0)
@@ -168,6 +168,31 @@ func setupHook(wt, top, base string, lf *os.File, rec string) (int, string) {
 	}
 	fmt.Fprintf(lf, "hc-lane merger: 준비 훅(.claude/herdr-setup.sh) 실패(종료 %d)\n", rc)
 	return 75, nc
+}
+
+// 병합기가 띄우는 준비·검증의 환경은 이 둘로만 짓는다 — 세 길(추측 일꾼·병합기 기계 착지·워커 착지) 모두(ht-spec-env-same, 2026-12-02:
+// 추측 일꾼만 검증 스크립트에도 LANE_REPO를 줘, 그 값을 지우지 않는 저장소 시험이 그 기계의 진짜 클론을 읽고 추측이 9시간 동안 모두
+// 실패했다 — 착지는 통과). 추측은 「착지가 돌릴 검증을 미리 돌린 것」이라 검증 환경이 같아야 그 결과를 대신 쓸 수 있다.
+//
+// prepEnv: 준비 훅(.claude/herdr-setup.sh)·추측 준비 훅 — 지금 환경 + LANE_REPO(그 기계 클론)·LANE_BASE(기본 브랜치). 저장소 준비 값은
+// 여기에만 준다(docs/hc-lane/merger-spec-verify.md 「추측 준비 훅」의 계약)
+func prepEnv(top, base string) []string {
+	return append(os.Environ(), "LANE_REPO="+top, "LANE_BASE="+base)
+}
+
+// verifyEnv: 검증 스크립트(추측 일꾼)와 hc-lane land(병합기 기계·워커 착지 — land가 검증·착지 스크립트에 그대로 물려준다)의 환경 —
+// 지금 환경에서 레인 준비 값(LANE_* — 병합기가 레인 터미널에서 떠도 검증에 새지 않게)을 빼고 관문 끔(noLoadGate)을 더한 것 + 길마다의
+// 값(own). 길마다 다른 값은 짝이 있거나 그 길에만 뜻이 있는 것뿐이다(specenv_test.go가 차이를 고정한다):
+// 둘 다 — HC_LANE(추측 spec-<아이디 8> · 착지 레인)·HERDR_LAND_PHASE(같은 계약) · 추측만 — HERDR_SPEC_VERIFY·HERDR_VERIFY_SHARD·
+// HERDR_VERIFY_PARTS(착지는 HERDR_VERIFY_PARTS_FROM)·빈 HERDR_VERIFIED_TREE(착지는 land가 통과 기록을 보고 둔다) · 착지만 — land의 인자(landEnv)
+func verifyEnv(own ...string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "LANE_") {
+			env = append(env, kv)
+		}
+	}
+	return append(append(env, noLoadGate), own...)
 }
 
 // noLoadGate: 병합기가 띄우는 검증(직접 착지·워커 착지 실행·추측 일꾼)은 검증 부하 관문(hc-lane verify-gate)을 끈다 — 기계는 병합기가
@@ -196,6 +221,7 @@ func (m *M) landEnv(lf *os.File, ex, parts string) []string {
 			ex += " --force-with-lease=refs/heads/" + m.base + ":" + m.B
 		}
 	}
+	// noLoadGate는 verifyEnv도 더하지만 워커에는 이 값이 env 인자로 간다 — --land-run이 verifyEnv 앞 옛 판이어도 관문을 끄게 남긴다
 	env := []string{"HC_LANE=" + m.br, "HERDR_LAND_PUSH_EXTRA=" + strings.TrimSpace(ex),
 		"HERDR_LAND_VERDICT=" + v, "HERDR_LAND_PATCHID=" + p, "HERDR_LAND_SHA=" + m.C0, "HERDR_SPEC_TREE=" + m.stree, noLoadGate}
 	if parts != "" {
