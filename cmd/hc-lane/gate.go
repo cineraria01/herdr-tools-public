@@ -165,6 +165,11 @@ var gateTable = []kindRow{
 		return opsIn("막힘", events.OpsMerger)(x) && strings.HasPrefix(x.Key, "hc-merger-front:")
 	}, frontDone},
 	{"운영 돌아옴·진행", brNews, opsIn("중간", events.OpsCordon, events.OpsUnreach, events.OpsMergerP, events.OpsEgoIdle), nil},
+	// 판 바뀜: 알림 한 번(docs/hc-sweep/upstream.md 「소식 한 번」) — 할 일은 실물 점검이 하고, 점검 실패는 막힘으로 따로 온다(위 운영 막힘)
+	{"판 바뀜 소식", brNews, func(x events.Event) bool {
+		_, _, ok := upNew(x)
+		return ok && x.State == "중간"
+	}, nil},
 	{"운영 막힘", brNow, func(x events.Event) bool { return isOps(x) && x.State == "막힘" }, opsKeyDone},
 	{"운영 알림", brNow, isOps, nil},
 	{"충돌 반송", brHold, func(x events.Event) bool {

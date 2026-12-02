@@ -194,7 +194,7 @@ func TestStopFirstHoldersThenRetry(t *testing.T) {
 	log := sfTasks(t)
 	top := "/w/repo.wt/sf-h"
 	f := &sfFake{cleans: []result{cleanHeld, cleanDone}}
-	stopFirstClean("t5", "sf-h", "t5@100", "/w/repo", "sf-h", top, f.run)
+	stopFirstClean("t5", "sf-h", "t5@100", "/w/repo", "sf-h", top, 1, f.run)
 	if b := read(t, log); len(f.called) != 1 || !strings.Contains(b, "작업 트리 정리 다음 바퀴(hc-lane clean sf-h) — hc-lane clean: 지우기 직전 이 폴더를 쥔 프로세스가 있다") {
 		t.Fatalf("쥔 프로세스로 멈춘 clean을 다음 바퀴로 남기지 않음:\n%s", b)
 	}
@@ -218,7 +218,7 @@ func TestStopFirstHoldersThenRetry(t *testing.T) {
 func TestStopFirstTransientRetry(t *testing.T) {
 	log := sfTasks(t)
 	f := &sfFake{cleans: []result{coreRestart, cleanDone, cleanStopped}}
-	stopFirstClean("t6", "sf-t", "t6@1", "/w/repo", "sf-t", "/w/repo.wt/sf-t", f.run)
+	stopFirstClean("t6", "sf-t", "t6@1", "/w/repo", "sf-t", "/w/repo.wt/sf-t", 1, f.run)
 	if p := pendingCleans(log); len(p) != 1 || p[0].branch != "sf-t" || p[0].run != "t6@1" || p[0].top != "/w/repo.wt/sf-t" || p[0].n != 1 {
 		t.Fatalf("일시 오류를 다음 바퀴로 남기지 않음: %+v\n%s", p, read(t, log))
 	}
@@ -227,7 +227,7 @@ func TestStopFirstTransientRetry(t *testing.T) {
 		t.Fatalf("다음 바퀴에 지우지 않음: %v\n%s", f.called, read(t, log))
 	}
 
-	stopFirstClean("t7", "sf-s", "t7@1", "/w/repo", "sf-s", "/w/repo.wt/sf-s", f.run)
+	stopFirstClean("t7", "sf-s", "t7@1", "/w/repo", "sf-s", "/w/repo.wt/sf-s", 1, f.run)
 	if !strings.Contains(read(t, log), "\t작업 트리 정리(hc-lane clean sf-s) 실패\t") || len(pendingCleans(log)) != 0 {
 		t.Fatalf("clean이 스스로 멈춘 것을 다시 하려 함:\n%s", read(t, log))
 	}
@@ -239,7 +239,7 @@ func TestStopFirstGiveUp(t *testing.T) {
 	f := &sfFake{}
 	for i := 0; i < stopFirstTries; i++ {
 		f.cleans = []result{cleanHeld}
-		stopFirstClean("t9", "sf-g", "t9@1", "/w/repo", "sf-g", "/w/repo.wt/sf-g", f.run)
+		stopFirstClean("t9", "sf-g", "t9@1", "/w/repo", "sf-g", "/w/repo.wt/sf-g", i+1, f.run)
 	}
 	n := len(f.called)
 	retryCleans(false, f.run)
@@ -344,7 +344,7 @@ func TestStopFirstHoldersRealLsof(t *testing.T) {
 	rcHeld := holdersMain([]string{dir})
 	c.Process.Kill()
 	c.Wait()
-	if !strings.Contains(why, "pid "+strconv.Itoa(c.Process.Pid)+" "+dir+"/.codegraph") || rcHeld != 1 {
+	if !strings.Contains(why, "pid "+strconv.Itoa(c.Process.Pid)+" sleep "+dir+"/.codegraph") || rcHeld != 1 { // 명령 이름(-F c — ht-stop-first-gaps)
 		t.Fatalf("쥔 프로세스를 못 봄: %q (--holders 종료 %d)", why, rcHeld)
 	}
 	if why, unk := folderHolders(dir, nil, run, 0); why != "" || unk {

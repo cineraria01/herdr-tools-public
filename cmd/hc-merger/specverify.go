@@ -8,6 +8,7 @@ package main
 // 자식 무리가 남음(proc.Orphans — 준비 훅·검증 명령은 고아 기록에 올라 다음 일꾼이 거두거나 미룬다)
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -175,7 +176,9 @@ func specRunVerify(wt, lg, top, base, id, shard, tree string, ev *specEvidence) 
 		// 시험 실패로 가르는 기준(merger-batch-culprit): 보통 종료(1~125 — 75 기다림 상한 뺌, 126·127 실행 못 함과 신호는 범위 밖)이고
 		// 이 검증의 출력에 실패한 시험 줄(failLine)이 있다. 아니면 환경 문제와 가를 수 없다 — 병합기는 그 실패를 반송 근거로 쓰지 않는다
 		if rc >= 1 && rc <= 125 && rc != 75 {
-			ev.test = firstFail(lg, off)
+			if ev.test = firstFail(lg, off); ev.test == "" {
+				ev.note = assertFail(lg, off) // 검사 스크립트 실패 — 기록 본문에 보이기만(test=0, 판정 근거 아님)
+			}
 		}
 		return resFail
 	}
@@ -241,6 +244,7 @@ func wtState(wt string, lf *os.File) (string, bool) {
 type specEvidence struct {
 	rc   int
 	test string
+	note string // 시험 줄이 아닌 첫 실패(검사 스크립트 AssertionError — assertFail). 기록 본문에만, test=0 그대로
 }
 
 // shellCmd: 이 기계의 셸 환경에서 wt 안의 명령 — 일꾼은 hc run --on으로 떠 hc 코어 PATH(bun 등이 없다)를 물려받으니, 같은 기계에서
@@ -312,8 +316,8 @@ func specWrite(top string, r specRow, res specResult, ev specEvidence, lg string
 			test = 1
 		}
 		msg := fmt.Sprintf("hc-merger-spec-fail id=%s machine=%s at=%d log=%s exit=%d test=%d", r.id, machine(), at, lg, ev.rc, test)
-		if ev.test != "" {
-			msg += "\n\n" + ev.test
+		if b := cmp.Or(ev.test, ev.note); b != "" { // 시험 실패 근거는 test=1일 때만 — note는 「추측 실패 기록」 일지 줄에 보이기만(missNote)
+			msg += "\n\n" + b
 		}
 		fc, ok := commitTree("", et, "", msg)
 		if !ok || runO("push", "-q", "--force-with-lease="+specFails+r.id+":", "origin", fc+":"+specFails+r.id) != 0 {

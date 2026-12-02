@@ -162,6 +162,12 @@ func upstreamPrint(path string) int {
 		return 3
 	}
 	fmt.Printf("hc %s · 마지막 판 %s\n", rec.HC, dashS(rec.Last))
+	// 실물 점검이 한 번도 안 온 기계: 대기열은 레인 받는 기계(설정 machine 줄)에만 점검을 띄운다 — 레인 없는 기계(루프 기계)의 보류는
+	// 풀 길이 없어 「보류 있음(1)」로 남지 않게 점검 안 함으로 적는다(닫기 보류 자체는 그대로 — 닫지 않는 쪽)
+	never := rec.Inst == ""
+	for _, b := range rec.Bundles {
+		never = never && b.Probed == ""
+	}
 	rc := 0
 	for _, id := range keys(rec.Bundles) {
 		b := rec.Bundles[id]
@@ -169,9 +175,13 @@ func upstreamPrint(path string) int {
 		if b.Base {
 			base = " (처음 기준)"
 		}
-		if b.Skip { // 안 잰 것(점검 - -)과 구별 — 점검은 설치본 판만 잰다
+		switch {
+		case b.Skip: // 안 잰 것(점검 - -)과 구별 — 점검은 설치본 판만 잰다
 			fmt.Printf("%s: %s%s · 잴 수 없음(설치본%s과 다름 — 그 세션이 끝나면 사라짐)\n", id, b.State, base, instOf(rec))
-		} else {
+		case never && b.State == upstream.Pending:
+			fmt.Printf("%s: %s%s · 점검 안 함(이 기계에 실물 점검이 아직 한 번도 안 옴 — 대기열은 레인 받는 기계에만 띄우니, 레인 없는 기계면 계속 이 상태 · 닫기 보류는 그대로)\n", id, b.State, base)
+			continue
+		default:
 			fmt.Printf("%s: %s%s · 점검 %s %s\n", id, b.State, base, dashS(b.Result), dashS(b.Probed))
 		}
 		for _, row := range b.Rows {

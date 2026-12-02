@@ -6,9 +6,14 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"herdr-tools/internal/gitx"
+	"herdr-tools/internal/proc"
 )
 
 func init() { register("gc", gcMain, nil) }
@@ -21,12 +26,19 @@ var (
 	gcP        string
 )
 
+// 착지한 레인의 옛 자리(ginLane): 레인 → 착지 커밋 C(없거나 모르면 "") · 패치가 같아 거둔 레인(차례대로 — 원격 레인·주차 가지를 놓는다)
+var (
+	gcMarks     map[string]string
+	gcSameLanes []string
+	gcPidSets   map[string]map[string]bool // 범위 → 커밋 patch-id 집합(nil은 모름)
+)
+
 func gcKeepf(t, why string) { fmt.Printf("%s남김 %s %s\n", gcP, t, why); gcKn++ }
 func gcGone(t, what string) { fmt.Printf("%s지움 %s %s\n", gcP, t, what); gcDn++ }
 
-// jdg: 들어갔고 --min-age보다 오래됐으면 true. 아니면 「남김」을 찍는다
-func jdg(t, c string, ts int64) bool {
-	switch gn, r := gin(c); r {
+// jdg: 들어갔고(레인 가지면 ginLane) --min-age보다 오래됐으면 true. 아니면 「남김」을 찍는다
+func jdg(t, lane, c string, ts int64) bool {
+	switch gn, r := ginLane(lane, c); r {
 	case 0:
 	case 1:
 		d, _ := xout("git", "-C", repo, "show", "-s", "--format=%cs", c)
@@ -175,7 +187,7 @@ func rgc(prefix string) {
 			continue
 		}
 		ct, _ := strconv.ParseInt(cts, 10, 64)
-		if !jdg(x.r, x.s, ct) {
+		if !jdg(x.r, "", x.s, ct) {
 			continue
 		}
 		if dry {
@@ -216,7 +228,7 @@ func gcMain(args []string) int {
 	gcP = dryP()
 	gcNow = now()
 	gcKeep = strings.Fields(cfg("gc.keep_branches", ""))
-	gcKeepRe = nil
+	gcKeepRe, gcMarks, gcSameLanes, gcPidSets = nil, map[string]string{}, nil, map[string]map[string]bool{}
 	res, err := gcKeepPatterns(gcKeep)
 	if err != nil {
 		die("gc: 설정 gc.keep_branches 무늬를 읽지 못했다(%v) — 아무것도 지우지 않았다", err)
@@ -242,10 +254,170 @@ func gcMain(args []string) int {
 	}
 
 	gcRemotes()
+	gcLandedRelease()
 	gcPrune()
 	fmt.Printf("%s지움 %d · 남김 %d\n", gcP, gcDn, gcKn)
 	if gcErr {
 		return 1
 	}
 	return 0
+}
+
+// ginLane: gin과 같되 「안 들어감」(1)인 레인 가지 c가 그 레인이 착지한 몫과 패치가 같으면 들어감(0)으로 — 착지 때 rebase·풀이로 커밋이 달라져
+// (문맥이 바뀌어 커밋마다의 patch-id --verbatim이 다름) 옛 자리가 24시간 뒤에도 「안 들어감」으로 영영 남았다(ht-stop-first-gaps, 감사 land L-2 —
+// 다른 기계로 옮겨 착지한 레인의 작업 트리·로컬 가지). 셋을 다 볼 때만: ① 원격 착지 표식 refs/hc-landed/<레인>/<초>(직접 착지·병합기 모두 —
+// 착지 커밋 C, 가장 늦은 것) ② 이 기계 대기열(hc-fill queue.tsv — hc-fill이 gc를 부르는 기계)에 그 레인의 끝나지 않은 줄이 없음(끝 칸이
+// 착지·반송끝·되돌려줌·끝남, 또는 줄 없음 — 대기열 파일이 없으면 모름) ③ gcSamePatch. 하나라도 아니거나 모르면 gin 그대로(남김)
+func ginLane(lane, c string) (string, int) {
+	n, r := gin(c)
+	if r != 1 || lane == "" || !remote || !gcQueueEnded(lane) {
+		return n, r
+	}
+	C := gcLandedMark(lane)
+	if C == "" || !gcSamePatch(c, C) {
+		return n, r
+	}
+	fmt.Printf("%s착지와 패치 같음 %s %s (refs/hc-landed/%s/… = %s) — 안 들어감 %s개지만 거둔다\n", gcP, lane, short12(c), lane, short12(C), n)
+	if !slices.Contains(gcSameLanes, lane) {
+		gcSameLanes = append(gcSameLanes, lane)
+	}
+	return "0", 0
+}
+
+// gcQueueEnded: 이 기계 hc-fill 대기열에 그 레인 이름의 끝나지 않은 줄이 없나(19칸 끝 — hc-fill rowend.go. 죽음은 다시 띄우기를 기다리니 안 끝남).
+// 대기열 파일을 못 읽으면 false(모름 — 남김)
+func gcQueueEnded(lane string) bool {
+	d := os.Getenv("HC_FILL_DATA")
+	if d == "" {
+		d = os.Getenv("HOME") + "/.local/share/hc-fill"
+	}
+	ls, err := readLines(d + "/queue.tsv")
+	if err != nil {
+		return false
+	}
+	for _, l := range ls {
+		if f := strings.Split(l, tab); f[0] == lane && !slices.Contains([]string{"착지", "반송끝", "되돌려줌", "끝남"}, at(f, 18)) {
+			return false
+		}
+	}
+	return true
+}
+
+// gcLandedMark: 레인의 가장 늦은 착지 표식 refs/hc-landed/<레인>/<초>의 커밋(이 클론에 없으면 받아 온다). 없거나 모르면 ""(실행에 한 번)
+func gcLandedMark(lane string) string {
+	if v, ok := gcMarks[lane]; ok {
+		return v
+	}
+	c, best, pre := "", int64(-1), "refs/hc-landed/"+lane+"/"
+	if ls, r := xout("git", "-C", repo, "ls-remote", "origin", pre+"*"); r == 0 {
+		for _, ln := range strings.Split(ls, "\n") {
+			s, rf, _ := strings.Cut(ln, tab)
+			sec, ok := strings.CutPrefix(rf, pre)
+			if n, err := strconv.ParseInt(sec, 10, 64); ok && err == nil && isDigits(sec) && gitx.ObjID(s) && n > best {
+				c, best = s, n
+			}
+		}
+	}
+	if c != "" && xrun(nil, nil, "git", "-C", repo, "cat-file", "-e", c+"^{commit}") != 0 &&
+		xfetch(repo, "-q", "--no-write-fetch-head", "--refmap=", "origin", pre+strconv.FormatInt(best, 10)) != 0 {
+		c = ""
+	}
+	gcMarks[lane] = c
+	return c
+}
+
+// gcSamePatch: c의 레인 몫(F = merge-base(c, C), F..c — 병합 커밋이 끼면 모름)의 커밋마다 patch-id가 착지 쪽(F..C) 커밋들의 patch-id 집합에
+// 모두 있는가. 커밋마다 견준다 — 착지 커밋 C 위에는 착지 훅의 접기 커밋·같은 묶음의 다른 레인 커밋이 얹혀 「C의 마지막 k커밋」 누적 비교는 실물에서
+// 늘 달랐다(감사 atpfgvk 중간 1). patch-id는 승인 착지·병합기 묶음 승인(gitx.PatchID)과 같은 -U0 --binary 차이의 --stable 값이라 문맥만 바뀐
+// rebase는 같다. c가 C의 조상이면(몫 없음) 참, 빈 커밋은 잃을 것이 없어 셈에서 빠진다. 착지 뒤 더 고친 커밋이 하나라도 있으면 거짓(남김). 모르면 거짓
+func gcSamePatch(c, C string) bool {
+	fork, r := xout("git", "-C", repo, "merge-base", c, C)
+	if r != 0 || !gitx.ObjID(fork) {
+		return false
+	}
+	if m, r := xout("git", "-C", repo, "rev-list", "--merges", fork+".."+c); r != 0 || m != "" {
+		return false
+	}
+	lane, ok := gcPids(fork + ".." + c)
+	if !ok {
+		return false
+	}
+	landed, ok := gcPids(fork + ".." + C)
+	if !ok {
+		return false
+	}
+	for p := range lane {
+		if !landed[p] {
+			return false
+		}
+	}
+	return true
+}
+
+// gcPids: 범위 rng의 병합 아닌 커밋마다 patch-id 집합(대상 기계의 `git log -p -U0 --binary` 한 번 → 이 기계 `git patch-id --stable` — 커밋마다의
+// `diff -U0 --binary <부모> <커밋>`과 같은 값). 실행에 한 번(같은 갈래점의 레인 가지·주차 가지가 착지 쪽을 다시 읽지 않게). 모르면 (nil, false)
+func gcPids(rng string) (map[string]bool, bool) {
+	if s, ok := gcPidSets[rng]; ok {
+		return s, s != nil
+	}
+	gcPidSets[rng] = nil
+	lp, r := xoutQ("git", "-C", repo, "log", "-p", "-U0", "--binary", "--no-color", "--no-ext-diff", "--no-merges", "--format=commit %H", rng, "--")
+	if r != 0 {
+		return nil, false
+	}
+	set := map[string]bool{}
+	if lp != "" {
+		c := exec.Command("git", "patch-id", "--stable")
+		c.Stdin, c.Stderr = strings.NewReader(lp+"\n"), os.Stderr
+		b, err := proc.Output(c)
+		if err != nil {
+			return nil, false
+		}
+		for _, ln := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			f := strings.Fields(ln)
+			if len(f) != 2 || !gitx.ObjID(f[0]) {
+				return nil, false // 잘린·다른 꼴 출력은 모름
+			}
+			set[f[0]] = true
+		}
+	}
+	gcPidSets[rng] = set
+	return set, true
+}
+
+// gcLandedRelease: ginLane이 거둔 레인의 원격 레인 가지 refs/heads/<레인>·주차 가지 refs/park/<레인>도 착지 몫과 패치가 같을 때만(gcSamePatch),
+// ls-remote 때 값 그대로일 때만 지운다. 착지 뒤 더 고친 것(패치 다름)은 남긴다. 되돌리기: git push origin <sha>:<참조>
+func gcLandedRelease() {
+	for _, lane := range gcSameLanes {
+		C := gcMarks[lane]
+		ls, r := xout("git", "-C", repo, "ls-remote", "origin", "refs/heads/"+lane, "refs/park/"+lane)
+		if r != 0 {
+			gcKeepf("원격 "+lane, "레인·주차 가지를 읽지 못함")
+			gcErr = true
+			continue
+		}
+		for _, ln := range strings.Split(ls, "\n") {
+			s, rf, ok := strings.Cut(ln, tab)
+			if !ok || !gitx.ObjID(s) || rf == "refs/heads/"+base {
+				continue
+			}
+			if xrun(nil, nil, "git", "-C", repo, "cat-file", "-e", s+"^{commit}") != 0 &&
+				xfetch(repo, "-q", "--no-write-fetch-head", "--refmap=", "origin", rf) != 0 {
+				gcKeepf(rf, "커밋을 받지 못함")
+				gcErr = true
+				continue
+			}
+			switch {
+			case !gcSamePatch(s, C):
+				gcKeepf(rf, "착지("+short12(C)+")와 패치가 다름 — 착지 뒤 더 고친 것")
+			case dry:
+				gcGone(rf, s)
+			case xrun(os.Stderr, os.Stderr, "git", "-C", repo, "push", "-q", "--force-with-lease="+rf+":"+s, "origin", ":"+rf) != 0:
+				gcKeepf(rf, "push 지우기 실패")
+				gcErr = true
+			default:
+				gcGone(rf, s)
+			}
+		}
+	}
 }

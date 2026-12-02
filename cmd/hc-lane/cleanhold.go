@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"herdr-tools/internal/holders"
+	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/proc"
 )
 
@@ -38,14 +40,33 @@ func holdGate(when string) {
 		case unknown:
 			stopHeld(when+"이 폴더를 쥔 프로세스를 확인하지 못했다: "+wt, why)
 		}
-		stopHeld(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, why)
+		stopHeldBy(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, why)
 	}
 	out, r := xoutQ("hc-sweep", "--holders", wt)
 	switch r {
 	case 0:
 		return
 	case 1:
-		stopHeld(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, out)
+		stopHeldBy(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, out)
 	}
 	stopHeld(fmt.Sprintf("%s이 폴더를 쥔 프로세스를 확인하지 못했다(%s의 hc-sweep --holders 종료 %d): %s", when, on, r, wt), out)
+}
+
+// heldInfo: 이 held가 운영 기록 info인가(stopHeldBy가 정한다 — stopAs가 본다)
+var heldInfo bool
+
+// stopHeldBy: 쥔 프로세스가 있어 멈춤(stopHeld) — hc-sweep이 터미널을 닫은 직후 부른 첫 바깥 clean(HC_LANE_CLEAN_TRY=1)이면 그 글을 heldNote로.
+// 쥔 프로세스를 확인하지 못함(lsof 실패·옛 판 hc-sweep)·쓰는 터미널 남음(termGate)은 정상 흐름이 아니라 첫 번째도 warn(감사 atpfgvk 낮음 2)
+func stopHeldBy(msg, detail string) {
+	heldInfo = os.Getenv("HC_LANE_CLEAN_TRY") == "1"
+	stopHeld(msg, detail)
+}
+
+// heldNote: errf와 같은 출력이되 운영 기록 종류가 info — stopHeldBy의 첫 held 글.
+// 닫힌 세션의 자식이 몇 초~1분 더 살아 거의 늘 걸리고(12-02 56번 가운데 48번) 다음 바퀴에 지워진다 — ops.tsv warn의 절반이 이 줄이었다
+// (ht-stop-first-gaps). 두 번째부터(다음 바퀴에도 쥠)는 errf 그대로 warn
+func heldNote(format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	fmt.Fprint(os.Stderr, msg)
+	oplog.Log("hc-lane", "", oplog.Info, -1, strings.TrimSuffix(msg, "\n"))
 }

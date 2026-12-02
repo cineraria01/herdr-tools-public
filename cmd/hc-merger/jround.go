@@ -95,6 +95,32 @@ func scanFail(path string, off int64, test bool) string {
 	return pickFail(lines, firstLine(lines, test, false), path, test)
 }
 
+// assertAt: node 쌓임 줄 「at file:///…/x.mjs:42:3」·「at f (/…/x.mjs:42:3)」의 파일·줄
+var assertAt = regexp.MustCompile(`^\s*at\s+(?:.*\()?(?:file://)?([^\s()]+?):(\d+)(?::\d+)?\)?\s*$`)
+
+// assertFail: 시험 실행기가 아닌 검사 스크립트(node assert)의 첫 실패 — 「AssertionError …」 줄과 바로 뒤 「at <파일>:<줄>」(ht-smalls-1203,
+// 한 웹 저장소의 scripts/check-legal.mjs). 보이기만 한다: 시험 실패 근거(firstFail·기록 test=1)가 아니라 병합기 판정은 그대로. 없으면 빈 값
+func assertFail(path string, off int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		return ""
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	prev := ""
+	for sc.Scan() {
+		if g := assertAt.FindStringSubmatch(sc.Text()); g != nil && strings.HasPrefix(prev, "AssertionError") {
+			return bcut(120, flat(prev)) + " at " + g[1] + ":" + g[2]
+		}
+		prev = strings.TrimSpace(sc.Text())
+	}
+	return ""
+}
+
 // firstLine: 옛 규칙의 첫 실패 줄. noTop이면 「--- FAIL」 줄(시험 이름 줄)과 맨 「FAIL」(요약)은 건너뛴다(꾸러미 줄만)
 func firstLine(lines []string, test, noTop bool) string {
 	timedOut := false

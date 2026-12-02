@@ -18,7 +18,7 @@ const testA = "(fail) 평소: 두 레인이 서로 다른 서비스 메서드를
 // miss: 추측 실패 기록 줄 + 직접 통과 착지 한 번
 func miss(q, lane, sha, test string) []string {
 	return []string{
-		smj(q, lane, SpecMissTag, "-", SpecMissLine("0123abcd", "v1", test)+" — 구성원 "+lane),
+		smj(q, lane, SpecMissTag, "-", SpecMissLine("0123abcd", "v1", test, test != "")+" — 구성원 "+lane), // 빈 시험 = 기록 못 읽음
 		smj(q, lane, "착지", sha, "병합기 착지, 직접 검증(추측 실패) — 제출 x"),
 	}
 }
@@ -31,15 +31,15 @@ func TestSpecMissOf(t *testing.T) {
 	ls = append(ls, miss("1-b", "b", "s3", testA)...)
 	ls = append(ls, miss("1-c", "c", "s4", "")...) // 실패 기록을 못 읽음 — 시험 모름이지만 셈
 	got := SpecMissOf(ls)
-	want := &SpecMiss{Run: 3, Lanes: []string{"a", "b", "c"}, Tests: []string{testA, testA, ""}}
+	want := &SpecMiss{Run: 3, Lanes: []string{"a", "b", "c"}, Tests: []string{testA, testA, ""}, Unread: 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("연속 3: %+v", got)
 	}
 
 	// 착지 스크립트 길(옆으로 뺌)도 같은 셈 · 묶음 착지는 한 번(레인 a+b)
 	side := []string{
-		smj("2-a", "a", SpecMissTag, "-", SpecMissLine("0123abcd", "v1", testA)+" — 구성원 a+b"),
-		smj("2-b", "b", SpecMissTag, "-", SpecMissLine("0123abcd", "v1", testA)+" — 구성원 a+b"),
+		smj("2-a", "a", SpecMissTag, "-", SpecMissLine("0123abcd", "v1", testA, true)+" — 구성원 a+b"),
+		smj("2-b", "b", SpecMissTag, "-", SpecMissLine("0123abcd", "v1", testA, true)+" — 구성원 a+b"),
 		smj("2-a", "a", "착지", "s9", "병합기 착지(묶음 2: a+b), 직접 검증(옆으로 뺌) — 제출 x"),
 		smj("2-b", "b", "착지", "s9", "병합기 착지(묶음 2: a+b), 직접 검증(옆으로 뺌) — 제출 y"),
 	}
@@ -84,7 +84,9 @@ func TestSpecMissKeepAndCut(t *testing.T) {
 	if got := SpecMissTestOf("추측 0123abcd(v1) 실패, 첫 실패 「scripts/tests/x.test.mjs:77 잘린"); got != "scripts/tests/x.test.mjs:77 잘린" {
 		t.Fatalf("잘린 줄: %q", got)
 	}
-	if got := SpecMissTestOf(SpecMissLine("0123abcd", "v1", "") + " — 구성원 a"); got != "" {
-		t.Fatalf("모름: %q", got)
+	for _, read := range []bool{false, true} {
+		if got := SpecMissTestOf(SpecMissLine("0123abcd", "v1", "", read) + " — 구성원 a"); got != "" {
+			t.Fatalf("모름(읽음 %v): %q", read, got)
+		}
 	}
 }

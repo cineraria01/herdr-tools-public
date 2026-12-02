@@ -42,19 +42,20 @@ func Path() string {
 // 디스크 이미지 볼륨에서 lsof가 상한까지 묶이지 않게(경로는 커널이 주는 vnode 경로라 그대로 나온다. 피했다는 경고는 -w로 끔).
 // -u <내 uid>: 내 프로세스만 — root가 아니면 lsof는 남의 프로세스 파일을 어차피 못 보고, 지울 후보도 내 폴더뿐이다.
 // 후보만 묻는 +D는 -b와 함께 못 쓰고(lsof 사용 오류) 열거 비용도 같아 쓰지 않는다.
-// -F fn: f 줄도 요청한다 — macOS lsof는 -F n에도 f 줄을 내지만 리눅스 lsof는 n 줄만 내 온전함 검사(레코드마다 f·n)를 못 넘는다
+// -F fn: f 줄도 요청한다 — macOS lsof는 -F n에도 f 줄을 내지만 리눅스 lsof는 n 줄만 내 온전함 검사(레코드마다 f·n)를 못 넘는다.
+// c: 명령 이름(인자 없이 — 누가 쥐었는지 기록, ht-stop-first-gaps)
 func Args() []string {
-	return []string{"-n", "-P", "-w", "-b", "-u", strconv.Itoa(os.Getuid()), "-F", "fn"}
+	return []string{"-n", "-P", "-w", "-b", "-u", strconv.Itoa(os.Getuid()), "-F", "cfn"}
 }
 
-// Parse: lsof(Args) 출력에서 경로마다 그 경로를 연 프로세스들(pid). 출력이 온전한지 본다(E13·R-25): 요청한 -F fn 꼴의 레코드만 —
-// 「p<숫자>」로 시작하고 그 뒤 f·n 줄만, 레코드마다 f·n이 하나 이상. 그 밖의 줄(경고·진단·요청 안 한 필드), p 앞 줄, 빈·숫자 아닌 pid,
-// 잘린 레코드가 있거나 lsof를 부른 이 프로세스(적어도 cwd)가 없으면 잘렸거나 다른 출력이라 nil(모름)
+// Parse: lsof(Args) 출력에서 경로마다 그 경로를 연 프로세스들(「<pid>」, 명령 이름 c 줄이 있으면 「<pid> <이름>」). 출력이 온전한지 본다(E13·R-25):
+// 요청한 -F cfn 꼴의 레코드만 — 「p<숫자>」로 시작하고 그 뒤 c·f·n 줄만, 레코드마다 f·n이 하나 이상. 그 밖의 줄(경고·진단·요청 안 한 필드), p 앞 줄,
+// 빈·숫자 아닌 pid, 잘린 레코드가 있거나 lsof를 부른 이 프로세스(적어도 cwd)가 없으면 잘렸거나 다른 출력이라 nil(모름)
 func Parse(out string) map[string][]string {
 	if out == "" {
 		return nil
 	}
-	m, me, pid, self := map[string][]string{}, strconv.Itoa(os.Getpid()), "", false
+	m, me, pid, who, self := map[string][]string{}, strconv.Itoa(os.Getpid()), "", "", false
 	nf, nn := 0, 0
 	whole := func() bool { return pid == "" || nf > 0 && nn > 0 } // 앞 레코드가 온전한가(첫 레코드 전이면 참)
 	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
@@ -65,9 +66,13 @@ func Parse(out string) map[string][]string {
 			if !whole() || len(l) == 1 || strings.Trim(l[1:], "0123456789") != "" {
 				return nil
 			}
-			pid, nf, nn = l[1:], 0, 0
+			pid, who, nf, nn = l[1:], l[1:], 0, 0
 		case pid == "": // 첫 p 앞 줄
 			return nil
+		case l[0] == 'c':
+			if c := strings.TrimSpace(l[1:]); c != "" {
+				who = pid + " " + c
+			}
 		case l[0] == 'f':
 			nf++
 		case l[0] == 'n':
@@ -76,7 +81,7 @@ func Parse(out string) map[string][]string {
 				self = true
 			}
 			if strings.HasPrefix(l, "n/") {
-				m[l[1:]] = append(m[l[1:]], pid)
+				m[l[1:]] = append(m[l[1:]], who)
 			}
 		default:
 			return nil // 요청 안 한 필드·오류 문구·잘린 줄
@@ -88,7 +93,7 @@ func Parse(out string) map[string][]string {
 	return m
 }
 
-// Check: top 폴더(또는 그 아래)를 쥔 프로세스 「pid <pid> <경로>」(앞 5개, except의 pid는 뺌 — 부른 쪽 자신) — 없으면 "", 모르면(list가 nil)
+// Check: top 폴더(또는 그 아래)를 쥔 프로세스 「pid <pid> [<명령 이름>] <경로>」(앞 5개, except의 pid는 뺌 — 부른 쪽 자신) — 없으면 "", 모르면(list가 nil)
 // unknown. 닫은 직후 자식(CodeGraph·훅)이 끝나는 짧은 사이를 wait 간격으로 두 번 더 본다. 정확한 pid를 죽이지 않는다(누가 쥐었는지만).
 // list는 한 번 읽기(lsof Args → Parse, 실패면 nil)
 func Check(top string, except map[string]bool, list func() map[string][]string, wait time.Duration) (why string, unknown bool) {
@@ -111,9 +116,9 @@ func Check(top string, except map[string]bool, list func() map[string][]string, 
 				if p != t && !strings.HasPrefix(p, t+"/") {
 					continue
 				}
-				for _, pid := range pids {
-					if !except[pid] {
-						held = append(held, "pid "+pid+" "+p)
+				for _, who := range pids {
+					if pid, _, _ := strings.Cut(who, " "); !except[pid] {
+						held = append(held, "pid "+who+" "+p)
 					}
 				}
 				break

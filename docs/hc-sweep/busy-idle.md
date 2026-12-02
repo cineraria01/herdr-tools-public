@@ -18,7 +18,9 @@
   - 주 기록의 끝남 알림(`<task-id><에이전트 id></task-id>`)은 증거로 쓰지 않는다(지휘 결정 2026-11-28, 감사 atp6urq M1): 멈춘 것 3개(기록 644개 가운데)를 위해 넣었다가, 다시 불린 에이전트 69건을 앞 알림 때문에 「끝남」으로 읽었다. 잘못 닫으면 일을 잃고 잘못 남기면 늦게 닫힐 뿐이다(r3 상한).
   - 다시 불린 하위 에이전트(SendMessage)는 활동으로 읽힌다: 다시 부르면 meta의 `finished`가 지워지고 도는 동안 끝 줄이 tool_use다.
   - 활동(배경 작업): 그 세션의 배경 작업 출력 파일 가운데 끝 표시가 없고 `sweep_r3` 안에 생기거나 바뀌었고 **살아 있는 프로세스가 그 파일을 쥔** 것이 있다(`bgTasks` — `배경 작업 N개 도는 중`, 하위 에이전트와 함께면 ` · `로 한 줄).
-    - 자리: `<뿌리>/claude-<uid>/<폴더 이름>/<세션 id>/tasks/<작업 id>.output`. 뿌리는 Claude 자신의 규칙대로 `$CLAUDE_CODE_TMPDIR` 또는 `/tmp`(맥은 `/private/tmp`)다 — 레인의 작업별 TMPDIR은 따르지 않는다. 리눅스도 같은 코드다(Claude 2.1.332 바이너리 `Dp()`).
+    - 자리: `<뿌리>/claude-<uid>/<폴더 이름>/<세션 id>/tasks/<작업 id>.output`. 뿌리는 Claude 자신의 규칙대로 `$CLAUDE_CODE_TMPDIR` 또는 `/tmp`(맥은 `/private/tmp`)다 — 맥에서는 레인의 작업별 TMPDIR을 따르지 않는다.
+      리눅스는 다르다(2026-12-03 리눅스 워커 실측 — 바이너리 글로 짐작한 「같은 코드」가 틀렸다): 세션 프로세스의 TMPDIR(레인이면 작업 임시 폴더) 아래 `claude-<uid>`에 두고 `/tmp/claude-<uid>`에는 세션 폴더가 없다.
+      그래서 뿌리는 `rest.TaskRoots` 한 곳이 정한다 — 위 뿌리와, 세션 파일의 `pid`로 읽은 `/proc/<pid>/environ`의 `CLAUDE_CODE_TMPDIR`·`TMPDIR` 아래 `claude-<uid>`(맥은 `/proc`이 없어 위 뿌리만). 실물 점검도 같은 함수를 쓴다(시험 `internal/rest/taskroot_test.go`·`TestProbeTasksLinuxTMPDIR`).
     - 폴더 이름은 셈하지 않고 `*/<세션 id>/tasks`를 찾는다. 하위 에이전트가 띄운 셸도 주 세션 폴더에 든다.
     - 세는 것: 일반 파일 `*.output` — run_in_background 셸, Monitor, 시간을 넘겨 배경으로 넘어간 전경 명령이 모두 같은 꼴이다. 링크(`a….output` → 하위 에이전트 기록)는 안 센다(하위 에이전트는 위 규칙). 끝난 전경 명령의 파일은 Claude가 지운다.
     - 끝 표시: 파일 끝이 `\n[exited with code N]\n`(끝남, N이 `unknown`일 수도) 또는 `\n[killed]\n`(TaskStop·터미널 닫힘)으로 끝난다(끝 64바이트만 읽는다 — 출력 가운데의 같은 글은 끝이 아님). 모르는 끝 글(다른 Claude 판)은 도는 중으로 읽는다(닫지 않는 쪽, r3까지).
@@ -64,7 +66,7 @@
   | 자리 | 조치 | 활동 | 모름 | 모름의 상한 |
   |---|---|---|---|---|
   | hc-sweep `settle` | R1·R2·R3 닫기 | 안 닫음 | R3만 닫음 | `sweep_r3`(지금 그대로) |
-  | hc-fill `endClose`(주차·반송 닫기) | 레인 터미널 닫기 | 안 닫음, 「… 남김: 안에서 일이 도는 중(…)」, 다음 바퀴 | 안 닫음, 다음 바퀴 | 그 기계의 hc-sweep이 나중에 닫는다 |
+  | hc-fill `endClose`(주차·반송 닫기 — 닫으면 `endLater`가 그 작업 트리를 그 기계 `hc-sweep --later`로 넘긴다, 2026-12-03 ht-stop-first-gaps) | 레인 터미널 닫기 | 안 닫음, 「… 남김: 안에서 일이 도는 중(…)」, 다음 바퀴 | 안 닫음, 다음 바퀴 | 그 기계의 hc-sweep이 나중에 닫는다 |
   | hc-fill `aCloseTerm`(감사 터미널, 수거 뒤·판정 넘긴 뒤) | 감사 터미널 닫기 | 안 닫음, 「감사 터미널 남김 …」 | 같음 | 지금 상한 그대로: `audit_close`바퀴 · 수거 뒤 「정리 필요」 한 번 |
   | hc-lane clean `auditCloseBusy`(hc-sweep이 레인 터미널을 닫은 뒤 그 실행을 넘겨 부른 바깥 clean — 2026-12-02부터) | 끝난 감사 터미널 닫기 | 안 닫음, 「끝난 감사 터미널 <주소> 남김 — …」, termGate가 지금처럼 멈춤 | 같음 | 지금처럼 clean 멈춤 → hc-fill 바퀴·hc-sweep |
   | hc-fill `oaFinish`·`oaClose`(운영 에이전트) | 턴 끝남으로 치기 · 닫기 | 끝으로 안 침 · 안 닫고 다음 띄우기 직전에 다시 | 같음 | `ops_agent_timeout`(시간 넘김이면 끝 — 그래도 닫기는 쉼일 때만) |

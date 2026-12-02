@@ -9,7 +9,7 @@ import "strings"
 
 // SpecMissTag: 일지 결과 칸(10칸) — 병합기가 맨 앞 추측 실패로 직접 검증하기로 한 바퀴(착지 스크립트 길의 옆으로 뺌 포함)에 그 추측의
 // 실패 기록에서 읽은 첫 실패 시험을 맨 앞 구성원마다 한 줄(추측 아이디마다 한 번). 까닭 칸 「추측 <아이디 8>(<기계>) 실패, 첫 실패
-// 「<시험 줄>」 — 구성원 …」, 기록을 못 읽었으면 「첫 실패 모름」
+// 「<시험 줄>」 — 구성원 …」, 모르면 「첫 실패 모름(기록 못 읽음)」·「첫 실패 모름(시험 줄 꼴 아님)」(옛 판은 까닭 없이 「첫 실패 모름」)
 const SpecMissTag = "추측 실패 기록"
 
 // specMissTest: 까닭 칸의 첫 실패 시험 머리
@@ -25,6 +25,9 @@ type SpecMiss struct {
 	Run   int      `json:"run"`             // 이어진 착지 수
 	Lanes []string `json:"lanes,omitempty"` // 그 가운데 최근 SpecMissKeep번의 레인(묶음은 「a+b」, 이른 차례)
 	Tests []string `json:"tests,omitempty"` // 같은 차례의 첫 실패 시험 줄(모르면 빈 값)
+	// Unread·NotTest: Tests의 모름 가운데 추측 실패 기록을 못 읽은 수 · 읽었는데 시험 줄 꼴이 아닌 수(나머지 모름은 까닭 없는 옛 판 줄)
+	Unread  int `json:"unread,omitempty"`
+	NotTest int `json:"not_test,omitempty"`
 }
 
 // specMissWhy: 착지·반송 줄 까닭 칸의 직접 검증 까닭이 추측 실패인가(내장 착지 길 「추측 실패」, 착지 스크립트 길 「옆으로 뺌」)
@@ -51,10 +54,19 @@ func SpecMissTestOf(why string) string {
 	return strings.TrimSpace(r)
 }
 
-// SpecMissLine: SpecMissTag 줄 까닭(구성원 꼬리 앞) — id8·기계·첫 실패 시험 줄(빈 값 = 모름)
-func SpecMissLine(id8, mach, test string) string {
-	if test == "" {
-		return "추측 " + id8 + "(" + mach + ") 실패, 첫 실패 모름"
+// 첫 실패 모름의 까닭 둘(ht-smalls-1203): 추측 실패 기록을 못 읽음 · 읽었는데 시험 줄 꼴이 아님(검사 스크립트 실패 등)
+const (
+	specMissUnread  = "첫 실패 모름(기록 못 읽음)"
+	specMissNotTest = "첫 실패 모름(시험 줄 꼴 아님)"
+)
+
+// SpecMissLine: SpecMissTag 줄 까닭(구성원 꼬리 앞) — id8·기계·첫 실패 시험 줄(빈 값 = 모름). read: 추측 실패 기록을 읽었나(모름의 까닭)
+func SpecMissLine(id8, mach, test string, read bool) string {
+	switch {
+	case !read:
+		return "추측 " + id8 + "(" + mach + ") 실패, " + specMissUnread
+	case test == "":
+		return "추측 " + id8 + "(" + mach + ") 실패, " + specMissNotTest
 	}
 	return "추측 " + id8 + "(" + mach + ") 실패, " + specMissTest + test + "」"
 }
@@ -66,9 +78,11 @@ func SpecMissOf(lines []string) *SpecMiss {
 		miss, stop  bool // 추측 실패 → 직접 통과 · 끊음(추측 통과·직접 검증 실패)
 		known       bool // 추측 실패인데 구성원의 SpecMissTag 줄이 있다
 		lanes, test string
+		why         string // 모름의 까닭 — 그 줄의 specMissUnread·specMissNotTest(옛 판 줄은 빈 값)
 	}
 	var ls []land
 	test, seen := map[string]string{}, map[string]bool{} // 큐 이름 → 첫 실패 시험(줄이 있으면 키가 있다)
+	why := map[string]string{}
 	for _, l := range lines {
 		c := strings.Split(l, "\t")
 		if len(c) < 12 {
@@ -76,7 +90,12 @@ func SpecMissOf(lines []string) *SpecMiss {
 		}
 		switch {
 		case c[9] == SpecMissTag:
-			test[c[1]] = SpecMissTestOf(c[11])
+			test[c[1]], why[c[1]] = SpecMissTestOf(c[11]), ""
+			for _, w := range []string{specMissUnread, specMissNotTest} {
+				if strings.Contains(c[11], w) {
+					why[c[1]] = w
+				}
+			}
 		case c[9] == "돌려보냄" && strings.Contains(c[11], ", 직접 검증("):
 			ls = append(ls, land{stop: true})
 		case c[9] != "착지" || strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음"):
@@ -85,14 +104,14 @@ func SpecMissOf(lines []string) *SpecMiss {
 			if x.sha == c[10] {
 				x.lanes += "+" + c[2]
 				if t, ok := test[c[1]]; ok && x.miss && !x.known {
-					x.known, x.test = true, t
+					x.known, x.test, x.why = true, t, why[c[1]]
 				}
 			}
 		default:
 			seen[c[10]] = true
 			x := land{sha: c[10], lanes: c[2], stop: specPassWhy(c[11]), miss: specMissWhy(c[11])}
 			if t, ok := test[c[1]]; ok && x.miss {
-				x.known, x.test = true, t
+				x.known, x.test, x.why = true, t, why[c[1]]
 			}
 			ls = append(ls, x)
 		}
@@ -109,6 +128,12 @@ func SpecMissOf(lines []string) *SpecMiss {
 		o.Run++
 		if len(o.Lanes) < SpecMissKeep {
 			o.Lanes, o.Tests = append([]string{x.lanes}, o.Lanes...), append([]string{x.test}, o.Tests...)
+			switch x.why {
+			case specMissUnread:
+				o.Unread++
+			case specMissNotTest:
+				o.NotTest++
+			}
 		}
 	}
 	return o

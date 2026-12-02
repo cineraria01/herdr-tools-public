@@ -132,6 +132,7 @@ func stateRec(g *opsstate.MergeLine, x maRow, terms []hcjson.Terminal, termsOK b
 		return ptrI(int(max(0, n-t)))
 	}
 	g.Phase, g.PhaseWhy, g.PhaseAgeS, g.RecAgeS, g.LastRoundAgeS, g.Fails = r.Phase, r.Why, ago(r.Since), ago(r.At), ago(r.Progress), r.Fails
+	g.Host, g.Members = r.Machine, r.Members // 기계마다 하는 일(statesys.go mergeJobs)
 	live := map[string]bool{}
 	for _, t := range terms {
 		if t.State == "live" {

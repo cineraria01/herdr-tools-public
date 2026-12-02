@@ -111,7 +111,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 			jobDrop(str(t, "address"), str(t, "name"))
 		}
 		if wtRepo != "" && strings.HasPrefix(res, "닫힘") {
-			stopFirstClean(str(t, "address"), str(t, "name"), runKey(t), wtRepo, wtBranch, wtTop, run)
+			stopFirstClean(str(t, "address"), str(t, "name"), runKey(t), wtRepo, wtBranch, wtTop, 1, run)
 		}
 		if dtRepo != "" && strings.HasPrefix(res, "닫힘") {
 			line, why, msg, bad := detachedAfterClose(dtRepo, dtTop, run)

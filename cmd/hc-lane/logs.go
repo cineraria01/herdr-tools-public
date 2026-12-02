@@ -112,8 +112,11 @@ func logsMax(v string) (int64, bool) {
 func logsRun(w io.Writer, a []string) int {
 	e := &ev{ec: "logs", ed: evdir()}
 	max := int64(1 << 20)
+	peek := false // 위치를 옮기지 않고 보기만 — 위치는 30분마다 자가 점검 모으기(ht-ops-push)도 쓴다. 손으로 볼 때는 --peek
 	for i := 0; i < len(a); i++ {
 		switch a[i] {
+		case "--peek":
+			peek = true
 		case "--all":
 			e.all = true
 		case "--on":
@@ -131,7 +134,7 @@ func logsRun(w io.Writer, a []string) int {
 			max = n
 			i++
 		default:
-			unknownArg(a[i], "", "--all", "--on", "--max")
+			unknownArg(a[i], "", "--all", "--on", "--max", "--peek")
 		}
 	}
 	e.pick()
@@ -200,9 +203,11 @@ func logsRun(w io.Writer, a []string) int {
 	for k, v := range next {
 		cur[k] = v
 	}
-	if err := logsCursorWrite(cp, cur); err != nil {
-		fmt.Fprintf(os.Stderr, "hc-lane logs: 위치 파일을 못 썼다 — 다음에 같은 줄을 다시 받는다: %v\n", err)
-		return 1
+	if !peek {
+		if err := logsCursorWrite(cp, cur); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-lane logs: 위치 파일을 못 썼다 — 다음에 같은 줄을 다시 받는다: %v\n", err)
+			return 1
+		}
 	}
 	if got < want || e.pbad {
 		return 1

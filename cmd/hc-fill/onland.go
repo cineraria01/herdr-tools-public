@@ -401,7 +401,7 @@ func onlandOnce(name string, rs []Row) {
 	// 모두 요약으로 실렸다, 2026-11-30 ht-alert-smalls). 성공은 걸린 시간을 싣는다
 	tail := ""
 	if b, err := os.ReadFile(lg); rc != 0 && err == nil {
-		if t := onlandTail(b); t != "" {
+		if t := onlandWhy(b); t != "" {
 			tail = ": " + t
 		}
 	}
@@ -451,6 +451,30 @@ func onlandOnce(name string, rs []Row) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: 착지 뒤 %s 실패 열쇠 기록(%s): %v\n", name, fail, err)
 	}
+}
+
+// onlandWhy: 실패 까닭 — 「충돌·실패·다름」이 든 첫 줄(여럿이면 「외 n」), 없으면 끝 줄(onlandTail). herdr-sync는 마지막 기계 줄
+// 「<기계>: 같음」로 끝나 진짜 까닭(「충돌 <기계> <경로>」)이 위에 묻힌다(2026-12-02 09:27)
+func onlandWhy(b []byte) string {
+	first, more := "", 0
+	for _, l := range lines(string(b)) {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "--- ") || strings.HasPrefix(t, "$ ") || !strings.Contains(t, "충돌") && !strings.Contains(t, "실패") && !strings.Contains(t, "다름") {
+			continue
+		}
+		if first == "" {
+			first = onlandTail([]byte(t)) // 300자 자름은 한 곳에서
+		} else {
+			more++
+		}
+	}
+	switch {
+	case first == "":
+		return onlandTail(b)
+	case more > 0:
+		return fmt.Sprintf("%s 외 %d", first, more)
+	}
+	return first
 }
 
 func init() { register("_onland", onlandMain) }

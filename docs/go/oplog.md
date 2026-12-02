@@ -28,6 +28,7 @@
 | `refuse` | hc-fill `refuse`(종료 2), `internal/proc` 「모름 — 띄우지 않음」, hc-lane 띄우기 앞 정리가 쥔 쪽에 막혀 다음 기계로 넘김(종료 75 `rcHeld` — 이상 아님, 2026-12-03 ht-rm-mid-launch) |
 | `timeout` | `internal/proc` 시간 넘김·출력 관 기다림 넘김, hc-merger `dieGit`의 git 시간 넘김(75) |
 | `warn` | `internal/proc`의 나머지 알림(못 띄움·고아 처리·자식 기록 실패 등 — 모두 `note` 하나로), hc-lane `errf`, herdr-sync `warn` |
+| `info` | 이상이 아닌 정상 흐름의 알림 — 지금은 hc-lane clean `heldNote`(hc-sweep이 터미널을 닫은 직후 첫 바깥 clean `HC_LANE_CLEAN_TRY=1`의 held 글, 2026-12-03 ht-stop-first-gaps — 어제 warn 298줄 가운데 147줄이 이 줄이었다). 모으는 쪽은 거른다 |
 | `exit` | hc-lane·hc-fill `exit()`의 0이 아닌 종료 — 같은 프로세스가 도구의 `die`·`refuse`(`oplog.Fatal`) 줄을 이미 남겼거나 사용법(`usage()`, 종료 2)으로 끝나면 남기지 않는다. proc의 계속 도는 알림(`refuse`·`timeout`·`warn`)은 이 줄을 끄지 않는다 |
 | `panic` | herdr-hooks `call`의 recover(훅 이름·종료 코드) |
 | `usage` | 인자 오류(모르는 인자·값 없음·꼴 틀림 — 사람·에이전트가 잘못 부름): hc-lane `dieArg`·`argFail`·`mustParse`, hc-merger 상주 `dieArg`(바퀴 일꾼 `--round`의 인자 틀림은 판이 갈린 이상이라 `die`), herdr-settings-merge·herdr-tools-config `usage2`. 종료 코드 칸은 도구가 낸 그대로(hc-lane·hc-merger 1, 나머지 2). 도구 이상이 아니니 모으는 쪽은 사용법 종료처럼 거른다(2026-11-24 cli-usage-version — 그날 기록 116줄 가운데 86줄이 인자 오류의 `die`였다) |

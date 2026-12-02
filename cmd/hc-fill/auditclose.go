@@ -40,7 +40,7 @@ func aCloseDelivered() {
 	if auOK(qm) {
 		switch alive(qa) {
 		case "done", "idle":
-			done = aCloseTerm(auAn, qa)
+			done, _ = aCloseTerm(auAn, qa)
 		}
 	}
 	if n++; done || n > lim {

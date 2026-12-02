@@ -100,7 +100,7 @@ func takeover(name, rid string, m relMode, t *Term) (int, string) {
 		if bnRevoked(name, t.Addr) { // 반송의 앞 주인(hc-fill이 맡겼다·띄웠다 거둔 실행) — 마지막 보고를 가리지 않고(쉼·조용함은 본다)
 			want = ""
 		}
-		if gone, why := endClose(name, t.Addr, t.M, want); !gone {
+		if gone, why := endLater(name, t.Addr, t.M, want); !gone {
 			return 2, "같은 이름 반송된 옛 실행 터미널 살아 있음 " + t.Addr + " (" + dash(t.Status) + ", 안 닫음: " + why + ")"
 		}
 		return 1, ""

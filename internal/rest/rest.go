@@ -46,7 +46,7 @@ var (
 	SessDir = filepath.Join(home, ".claude", "sessions") // Claude 자신의 규칙(<설정 집>/sessions — macOS·리눅스 같은 코드)
 	ProjDir = filepath.Join(home, ".claude", "projects")
 	// TaskRoot: Claude가 세션마다 배경 작업 출력 파일을 두는 뿌리 — Claude 자신의 규칙($CLAUDE_CODE_TMPDIR 또는 /tmp, 그 아래 claude-<uid>).
-	// 작업별 TMPDIR은 따르지 않는다(2026-11-28 실측)
+	// 맥은 작업별 TMPDIR을 따르지 않는다(2026-11-28 실측). 리눅스는 세션 TMPDIR 아래에 둔다(2026-12-03 실측) — 세션마다 TaskRoots
 	TaskRoot = filepath.Join(cmp.Or(os.Getenv("CLAUDE_CODE_TMPDIR"), "/tmp"), "claude-"+strconv.Itoa(os.Getuid()))
 	sidRe    = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$`)           // 경로·glob 글자 없는 세션 id만
 	trailer  = regexp.MustCompile(`\n\[(killed|exited with code [^\]\n]*)\]\n$`) // Claude가 배경 작업이 끝날 때 붙이는 끝 줄
@@ -248,7 +248,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 			}
 		}
 	}
-	tasks, err := bgTasks(sid, now, r3, seeMax, held)
+	tasks, err := bgTasks(TaskRoots(sess), sid, now, r3, seeMax, held)
 	if errors.Is(err, errHeld) {
 		return Verdict{Sid: sid, Sig: err.Error()}
 	}
@@ -273,56 +273,99 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 // Claude가 끝에 trailer를 붙인다. 끝 표시 없이 남는 파일도 있다(2026-11-28 — 상한에 걸려 죽은 전경 명령, 쥔 프로세스 0): 파일 꼴은 Claude
 // 안쪽 일이라 「도는가」는 운영체제에 묻는다(held, 후보가 있을 때만 한 번). 링크(a….output — 하위 에이전트 기록, 위 규칙이 본다)는 안 센다.
 // 뿌리·세션 폴더가 없으면 0, 못 읽으면 오류(모름 — 쥔 것을 못 읽으면 errHeld). 수정 시각은 쥠과 상관없이 see로 마지막 활동에
-func bgTasks(sid string, now, r3 float64, see func(float64), held Held) (int, error) {
-	dirs, err := os.ReadDir(TaskRoot)
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
+func bgTasks(roots []string, sid string, now, r3 float64, see func(float64), held Held) (int, error) {
 	var open []string
 	counted := map[string]bool{}
-	for _, d := range dirs {
-		if !d.IsDir() {
-			continue
-		}
-		dir := filepath.Join(TaskRoot, d.Name(), sid, "tasks")
-		fis, err := os.ReadDir(dir)
+	for _, root := range roots {
+		dirs, err := os.ReadDir(root)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return 0, err
 		}
-		for _, x := range fis {
-			if !x.Type().IsRegular() || !strings.HasSuffix(x.Name(), ".output") {
-				continue
-			}
-			fi, err := x.Info()
-			if os.IsNotExist(err) { // 끝난 전경 명령의 파일은 Claude가 지운다
-				continue
-			}
-			if err != nil {
-				return 0, err
-			}
-			see(msOf(fi))
-			if now-msOf(fi) >= r3 || counted[x.Name()] { // r3 넘게 조용한 미완은 죽은 것(Claude가 끝 표시 없이 죽음 등)
-				continue
-			}
-			ended, err := endsWithTrailer(filepath.Join(dir, x.Name()), fi.Size())
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return 0, err
-			}
-			if !ended {
-				open = append(open, filepath.Join(dir, x.Name()))
-				counted[x.Name()] = true
+		for _, d := range dirs {
+			if d.IsDir() {
+				if err := bgDir(filepath.Join(root, d.Name(), sid, "tasks"), now, r3, see, counted, &open); err != nil {
+					return 0, err
+				}
 			}
 		}
 	}
+	return bgHeld(open, held)
+}
+
+// ProcDir: 프로세스 환경을 읽는 곳(리눅스 /proc — 맥에는 없어 TaskRoot만, 시험이 바꾼다)
+var ProcDir = "/proc"
+
+// TaskRoots: 그 세션(세션 파일의 pid)의 배경 작업 뿌리들 — TaskRoot, 그리고 그 Claude 프로세스 환경의 CLAUDE_CODE_TMPDIR·TMPDIR 아래
+// claude-<uid>가 다르면 그것도. 리눅스 Claude는 출력 파일을 세션 TMPDIR(레인이면 작업 임시 폴더) 아래에 둔다(2026-12-03 실측 —
+// /tmp/claude-<uid>에는 세션 폴더가 없었다, 감사 atpfh6k-g9fdk4 중간 1). 환경을 못 읽으면(맥·권한) TaskRoot만
+func TaskRoots(sess map[string]any) []string {
+	roots := []string{TaskRoot}
+	pid, _ := sess["pid"].(float64)
+	if pid <= 0 {
+		return roots
+	}
+	b, err := os.ReadFile(filepath.Join(ProcDir, strconv.Itoa(int(pid)), "environ"))
+	if err != nil {
+		return roots
+	}
+	env := map[string]string{}
+	for _, kv := range strings.Split(string(b), "\x00") {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	if d := cmp.Or(env["CLAUDE_CODE_TMPDIR"], env["TMPDIR"]); d != "" {
+		if r := filepath.Join(d, filepath.Base(TaskRoot)); r != TaskRoot {
+			roots = append(roots, r)
+		}
+	}
+	return roots
+}
+
+// bgDir: 한 tasks 폴더의 끝 표시 없는 r3 안 출력 파일을 open에(이름으로 한 번만). 폴더가 없으면 지나감
+func bgDir(dir string, now, r3 float64, see func(float64), counted map[string]bool, open *[]string) error {
+	fis, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, x := range fis {
+		if !x.Type().IsRegular() || !strings.HasSuffix(x.Name(), ".output") {
+			continue
+		}
+		fi, err := x.Info()
+		if os.IsNotExist(err) { // 끝난 전경 명령의 파일은 Claude가 지운다
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		see(msOf(fi))
+		if now-msOf(fi) >= r3 || counted[x.Name()] { // r3 넘게 조용한 미완은 죽은 것(Claude가 끝 표시 없이 죽음 등)
+			continue
+		}
+		ended, err := endsWithTrailer(filepath.Join(dir, x.Name()), fi.Size())
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !ended {
+			*open = append(*open, filepath.Join(dir, x.Name()))
+			counted[x.Name()] = true
+		}
+	}
+	return nil
+}
+
+// bgHeld: open 가운데 살아 있는 프로세스가 쥔 것의 수(후보가 있을 때만 held 한 번 — 못 읽으면 errHeld)
+func bgHeld(open []string, held Held) (int, error) {
 	if len(open) == 0 {
 		return 0, nil
 	}

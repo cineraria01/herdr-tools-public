@@ -370,8 +370,10 @@ func aCleanup() {
 		if lalive(qa, cn) {
 			switch alive(qa) {
 			case "done", "idle":
-				if aCloseTerm(cn, qa) {
+				if closed, wait := aCloseTerm(cn, qa); closed {
 					break
+				} else if wait { // 판 실물 점검 중 — 다음 바퀴에 다시(점검이 틀림으로 끝나면 까닭이 바뀌어 그때 넘긴다)
+					return
 				}
 				// 내기 직전에 다시 본다 — 바퀴 앞 목록 뒤에 끝났으면(없음·finished·주소를 다른 이름이 씀) 정리할 것이 없다(ht-alert-sources)
 				if st := pget(qa); st == pDone || st == pLive && PNAME != cn {
@@ -394,21 +396,22 @@ func aCleanup() {
 
 // aCloseTerm <감사 이름> <주소>: 판정을 읽은 차수의 감사 터미널을 스스로 닫는다 — 그 주소의 지금 터미널 이름이 이 차수 이름
 // (audit-<차수 ID>)이고 실행(<주소>@<created_ms>)이 띄울 때 try.tsv에 확정한 것과 같을 때만, 그 정확한 주소로 hc kill. 다르거나
-// 모르거나 kill이 실패하면 false(부른 쪽이 지금처럼 지휘에 알린다). 2026-11-22 지휘가 하루 세 번 손으로 닫았다
-func aCloseTerm(cn, qa string) bool {
+// 모르거나 kill이 실패하면 false(부른 쪽이 지금처럼 지휘에 알린다). 2026-11-22 지휘가 하루 세 번 손으로 닫았다. wait: 못 닫은 까닭이 그
+// 판의 실물 점검 전(rest Pending) — 곧 풀리니 넘기지 말고 다음 바퀴에(12-02 14:59 — 점검은 75초 뒤 통과)
+func aCloseTerm(cn, qa string) (closed, wait bool) {
 	run := attemptRun(cn, qa)
 	if run == "" || pget(qa) != pLive || PNAME != cn || PRUN != run {
-		return false
+		return false, false
 	}
 	if v := rest.Ask(restRun, qa, LOCAL); v.State != rest.Quiet { // 상태 done·idle은 턴 끝일 뿐(ht-rest-one-gate)
 		fmt.Println("감사 터미널 남김 " + qa + " (" + cn + "): " + rest.Why(v))
-		return false
+		return false, v.Pending()
 	}
 	if _, rc := (Cmd{Name: "hc", Args: []string{"kill", qa}, Err: errMerge}).Run(); rc != 0 {
-		return false
+		return false, false
 	}
 	fmt.Println("감사 터미널 닫음 " + qa + " (" + cn + ", 차수 " + auAid + " " + auAst + ", 실행 " + run + ")")
-	return true
+	return true, false
 }
 
 // auSameRound: 차수 줄의 sha가 완료 sha s로 시작하나(s가 -이면 차수 sha도 -)

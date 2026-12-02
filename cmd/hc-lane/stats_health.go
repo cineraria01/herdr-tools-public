@@ -13,7 +13,7 @@ import (
 
 // statsDefHealth: 정의 머리 뒤에 새 줄의 뜻(한 줄씩 — 기존 「정의:」 줄은 그대로)
 const statsDefHealth = "정의(건강) · 한 번에 착지 = 기간에 착지한 작업 가운데 그 착지 구간(그 작업의 직전 착지 — 기간 앞이어도 — 뒤, 착지 전)의 완료 SHA가 하나인 것(같은 SHA 다시 보고는 한 번), " +
-	"병합기 돌려보냄 겪음 = 그 구간에 그 작업의 제출이 일지에서 돌려보내짐\n" +
+	"병합기 돌려보냄 겪음 = 그 구간에 그 작업의 제출이 일지에서 돌려보내짐, 다시 냄(거짓 실패) = 그 가운데 돌려보낸 그 제출 ID가 뒤에 그대로 착지(hc-fill requeue — 레인 몫이 아니라 따로)\n" +
 	"정의(건강) · 막힘: 도구 = 한 문(hc-lane watch)이 운영으로 보는 막힘(종류 칸·도구 이름 표), 레인 = 그 밖 — 둘의 합이 「레인 자리」의 막힘 n, 착지 100건당은 착지 수로 나눔\n" +
 	"정의(건강) · 운영 막힘 → 풀림 = 열쇠 있는 운영 막힘(같은 이름·열쇠는 안 풀린 동안 한 번 — 풀린 뒤 다시 막히면 새 막힘)부터 한 문의 풀림(갈래 표의 그 종류 규칙 — 운영 막힘은 같은 이름의 같은 열쇠 또는 열쇠 + :up, 맨 앞 못 맡김은 그 레인 착지) 첫 사건까지 — 관측 마감까지 없으면 안 풀림\n" +
 	"정의(건강) · 기계별 착지 = 작업(레인 터미널 실행)의 사건을 적은 기계마다 착지 수. --by project: 작업의 저장소 = 그 작업 사건의 13칸(없거나 둘이면 모름). --daily n: 그 기계 시간대로 하루씩\n"
@@ -37,8 +37,12 @@ func stOncePct(m stLM) string {
 }
 
 func stRework(m stLM) string {
-	return fmt.Sprintf("한 번에 착지: %d/%d (%s) · 완료 2번 %d · 3번 이상 %d · 병합기 돌려보냄 겪음 %d%s",
-		m.rw[0], m.rw[0]+m.rw[1]+m.rw[2], stOncePct(m), m.rw[1], m.rw[2], m.rwBounce, stUnk(stOrder, m.rwUnk))
+	rq := ""
+	if m.rwRequeue > 0 {
+		rq = fmt.Sprintf(" · 다시 냄(거짓 실패) %d", m.rwRequeue)
+	}
+	return fmt.Sprintf("한 번에 착지: %d/%d (%s) · 완료 2번 %d · 3번 이상 %d · 병합기 돌려보냄 겪음 %d%s%s",
+		m.rw[0], m.rw[0]+m.rw[1]+m.rw[2], stOncePct(m), m.rw[1], m.rw[2], m.rwBounce, rq, stUnk(stOrder, m.rwUnk))
 }
 
 func stPer100(c, n int) string {

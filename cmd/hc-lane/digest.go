@@ -123,6 +123,7 @@ func (e *ev) digestText(dig []string) string {
 	var order []string
 	chain := map[string][]string{}
 	var ops []string
+	upAt, upM := map[string]int{}, map[string][]string{} // 판 바뀜 묶음 → ops 자리·기계들(같은 묶음의 여러 기계는 한 줄 — 03:12 한 원인으로 넷)
 	for _, l := range dig {
 		x := events.Cols(l)
 		pre, tag := "", e.rtag[lineKey(l)]
@@ -130,6 +131,13 @@ func (e *ev) digestText(dig []string) string {
 			pre = "[" + clock(t) + "] "
 		}
 		if x.KindOf() == events.KindOps { // 끝 줄과 같은 안내는 떼고 끝에 한 번(착지 뒤 명령 성공이 「→ hc-fill status ‖ → hc-fill status」로 갔다)
+			if m, id, ok := upNew(x); ok {
+				if _, seen := upAt[id]; seen {
+					upM[id] = append(upM[id], m)
+					continue
+				}
+				upAt[id], upM[id] = len(ops), []string{m}
+			}
 			ops = append(ops, pre+strings.TrimSuffix(wpart(l), " "+digestTail)+tag)
 			continue
 		}
@@ -157,8 +165,26 @@ func (e *ev) digestText(dig []string) string {
 	for _, lane := range order {
 		parts = append(parts, lane+": "+strings.Join(chain[lane], " → "))
 	}
+	for id, i := range upAt {
+		if ms := upM[id]; len(ms) > 1 {
+			ops[i] = strings.Replace(ops[i], "판 바뀜("+ms[0]+")", fmt.Sprintf("판 바뀜(%s — %d대)", strings.Join(ms, "·"), len(ms)), 1)
+		}
+	}
 	parts = append(parts, ops...)
 	return strings.Join(append(parts, digestTail), " ‖ ")
+}
+
+// upNew: hc-upstream 판 바뀜 소식(키 hc-upstream:<기계>:<묶음>:new — cmd/hc-sweep/upstream.go)의 기계·묶음
+func upNew(x events.Event) (mach, id string, ok bool) {
+	k, ok := strings.CutSuffix(x.Key, ":new")
+	if !ok || x.Lane != events.OpsUpstream {
+		return "", "", false
+	}
+	if k, ok = strings.CutPrefix(k, events.OpsUpstream+":"); !ok {
+		return "", "", false
+	}
+	mach, id, ok = strings.Cut(k, ":")
+	return mach, id, ok && mach != "" && id != ""
 }
 
 // digestTail: 묶음 끝 줄

@@ -278,6 +278,7 @@ type stRes struct {
 	whys            map[string]int
 	whyOrder        []string
 	bounce          map[string][]int64 // 작업 → 그 작업의 제출이 병합기에서 돌려보내진 시각
+	requeued        map[string][]int64 // 작업 → 돌려보내졌다 같은 제출 ID로 다시 내 착지한 반송의 시각(requeue — 레인 몫 아님)
 	landAt          map[string][]int64 // 작업 → 착지 시각(기간 밖 포함 — 한 번에 착지 구간 시작에만)
 	mach, repo      map[string]string  // 작업 → 사건을 적은 기계 · 13칸 저장소(둘이면 stRepoTwo)
 }
@@ -290,7 +291,7 @@ func (r *stRes) in(s string) bool { return s != "-" && s >= r.since && s < r.unt
 // stCollect: 사건 줄·일지 줄 → 한 기간의 재료. since가 비면 처음부터, until 미만
 func stCollect(evl, jrl []string, since, until string) *stRes {
 	r := &stRes{since: since, until: until, dones: map[string][]stEv{}, runs: map[string]*stRun{}, whys: map[string]int{},
-		bounce: map[string][]int64{}, landAt: map[string][]int64{}, mach: map[string]string{}, repo: map[string]string{}}
+		bounce: map[string][]int64{}, requeued: map[string][]int64{}, landAt: map[string][]int64{}, mach: map[string]string{}, repo: map[string]string{}}
 	in := r.in
 	seen := map[string]bool{}
 	for _, l := range evl {
@@ -327,6 +328,12 @@ func stCollect(evl, jrl []string, since, until string) *stRes {
 	runs := r.runs
 	runUnk, already, whys, whyOrder := 0, 0, r.whys, []string{}
 	jseen := map[string]bool{}
+	type stBn struct {
+		run, id string
+		at      int64
+	}
+	var bns []stBn
+	landedID := map[string]bool{} // 착지한 제출 ID
 	for _, l := range jrl {
 		f := strings.Split(l, tab)
 		// 착지·돌려보냄 밖의 바퀴 줄(묶음 실패·lease 바뀜·일시 실패·맨 앞 충돌·추측 기다림 — merger-journal-rounds)은 이 표에 넣지 않는다
@@ -336,7 +343,10 @@ func stCollect(evl, jrl []string, since, until string) *stRes {
 		jseen[f[1]+tab+f[3]+tab+f[9]] = true
 		if x, ok := subEv[f[3]]; ok && f[9] == "돌려보냄" && x.run != "-" { // 다시 손댄 비율 — 기간과 상관없이(착지 구간으로 거른다)
 			bt, _ := stT(orDefault(strings.Trim(f[8], "-"), f[0]))
-			r.bounce[x.run] = append(r.bounce[x.run], bt)
+			bns = append(bns, stBn{x.run, f[3], bt})
+		}
+		if f[9] == "착지" {
+			landedID[f[3]] = true
 		}
 		// 「제출이 이미 <기본> 에 있음」·「제출 내용이 이미 … 에 있음」(병합기 existing): 착지를 부르지 않고 정리만 — 기본 브랜치가 안 옮겨 갔다
 		if f[9] == "착지" && strings.Contains(f[11], "이미 ") && strings.Contains(f[11], " 에 있음") {
@@ -394,6 +404,14 @@ func stCollect(evl, jrl []string, since, until string) *stRes {
 			}
 		}
 		lands = append(lands, ld)
+	}
+	// 돌려보낸 그 제출 ID가 뒤에 그대로 착지 = hc-fill requeue로 다시 냄(거짓 실패·도구 탓 — 고친 제출은 새 ID). 레인 몫에서 뺀다
+	for _, b := range bns {
+		if landedID[b.id] {
+			r.requeued[b.run] = append(r.requeued[b.run], b.at)
+		} else {
+			r.bounce[b.run] = append(r.bounce[b.run], b.at)
+		}
 	}
 	// 레인 직접 착지: 제출한 적 없는 작업의 「착지」 보고. 병합기가 보낸 착지(「<까닭> — 제출 <sha8>, 제출 ID …|큐 …」 — 10칸은
 	// 병합기 터미널 실행이라 hasSub에 안 걸린다)는 까닭과 상관없이 일지로 센다(감사 atoxryx-kxtet1 중간)

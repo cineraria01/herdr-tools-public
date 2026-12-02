@@ -130,6 +130,9 @@ func Update(p string, f func(*Rec) *Rec) error {
 	return atomic.WriteFile(p, append(b, '\n'), 0o644)
 }
 
+// PendingWhy: 보류(실물 점검 전) 판의 까닭 머리 — 쉼 판정 답 줄(rest.Line)로 기계를 건너도 이 글로 안다(rest.Verdict.Pending)
+const PendingWhy = "이 판은 아직 확인 안 됨"
+
 // Hold: 판 cli(세션 파일의 version)인 터미널을 닫는 판정을 믿지 못할 까닭(빈 값 = 믿음). 기록이 없으면 믿음(처음 깔릴 때 보류 없이 —
 // 지휘 정정 2), 판을 못 읽으면 믿지 않음(꼴이 바뀐 판일 수 있다 — 닫지 않는 쪽)
 func (r *Rec) Hold(cli string) string {
@@ -141,8 +144,10 @@ func (r *Rec) Hold(cli string) string {
 		return "판 모름(세션 판 " + dash(cli) + " · hc " + dash(r.HC) + ")"
 	}
 	switch b := r.Bundles[id]; {
+	case b != nil && b.State == Pending && b.Skip: // 점검이 잴 수 없는 옛 판 — 기다려도 안 풀린다(PendingWhy가 아니어야 기다리는 쪽이 넘긴다)
+		return "이 판은 잴 수 없음(" + id + " — 설치본과 다른 옛 판, 실물 점검 안 함)"
 	case b == nil || b.State == Pending:
-		return "이 판은 아직 확인 안 됨(" + id + ")"
+		return PendingWhy + "(" + id + ")"
 	case b.State == Failed:
 		return "이 판은 실물 점검에서 틀림(" + id + ")"
 	case b.State != Trusted:

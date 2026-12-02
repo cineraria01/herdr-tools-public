@@ -176,31 +176,37 @@ func runKey(t map[string]any) string {
 // laneClean: 닫은 레인의 작업 트리·가지를 바깥 hc-lane clean으로(teardown → worktree remove → branch -D). 레인 실행(이름·<주소>@<created_ms>)을
 // HC_LANE·HC_LANE_JOB로 넘긴다(HC_TERMINAL_ID는 뺀다 — 레인 안 clean으로 읽혀 미뤄지지 않게): clean이 그 실행의 끝난 감사 터미널을 닫는다.
 // 그 폴더를 쓰는 터미널·쥔 프로세스가 남았는지는 clean이 지우기 직전 본다(termGate·holdGate — 있으면 종료 75 「held」).
+// try: 이 폴더 정리의 몇 번째 시도(닫은 직후 1, 「다음 바퀴」 n번째 뒤 n+1) — HC_LANE_CLEAN_TRY로 넘겨 첫 held는 운영 기록에 warn이 아니게(clean heldNote).
+// 쥔 프로세스로 멈추면 그 줄(「그 폴더를 쥔 프로세스 n개: pid <pid> <명령 이름> <경로>, …」)을 한 줄 뒤에 싣는다 — 누가 쥐었는지 closed.log·화면에
+// 남게(ht-stop-first-gaps: 첫 줄만 남겨 12-02 held 48번 모두 누가 쥐었는지 몰랐다).
 // (성공, 한 줄, 일시 — 종료 75이거나 clean 결과 줄({"clean":…})이 없음: 쓰는 쪽 남음·못 띄움·시간 넘김·hc 연결·코어 재시작)
-func laneClean(mainRepo, branch, lane, run string, r runner) (ok bool, msg string, transient bool) {
+func laneClean(mainRepo, branch, lane, run string, try int, r runner) (ok bool, msg string, transient bool) {
 	a := []string{"exec", "--cwd", mainRepo, "--timeout", "300", "--", "env", "-u", "HC_TERMINAL_ID"}
 	if lane != "" && run != "" {
 		a = append(a, "HC_LANE="+lane, "HC_LANE_JOB="+run)
 	}
+	a = append(a, "HC_LANE_CLEAN_TRY="+strconv.Itoa(try))
 	res := r(340*time.Second, nil, "hc", append(a, filepath.Join(binDir, "hc-lane"), "clean", "--repo", mainRepo, "--branch", branch)...)
 	if res.err != nil {
 		return false, cutRunes(res.err.Error(), 200), true
 	}
-	msg = "-"
+	msg, held := "", ""
 	for _, l := range strings.Split(res.errs+res.out, "\n") {
-		if strings.TrimSpace(l) != "" {
-			msg = l
-			break
+		switch t := strings.TrimSpace(l); {
+		case msg == "" && t != "":
+			msg = cutRunes(l, 200)
+		case held == "" && res.rc == 75 && strings.HasPrefix(t, "그 폴더를 쥔 프로세스"):
+			held = " — " + cutRunes(t, 400)
 		}
 	}
-	return res.rc == 0, cutRunes(msg, 200), res.rc == 75 || !strings.Contains(res.out, `{"clean":"`)
+	return res.rc == 0, dash(msg) + held, res.rc == 75 || !strings.Contains(res.out, `{"clean":"`)
 }
 
-// stopFirstClean: 닫힌 레인(또는 「다음 바퀴」 줄)의 작업 트리 top을 바깥 clean으로 거둔다(쓰는 쪽 0은 clean이 본다). 결과를 closed.log 한 줄
-// (작업 트리 정리 …(hc-lane clean <가지>) · … 실패 · 다음 바퀴 …)과 화면 한 줄로
-func stopFirstClean(addr, lane, run, repo, branch, top string, r runner) {
+// stopFirstClean: 닫힌 레인(또는 「다음 바퀴」 줄)의 작업 트리 top을 바깥 clean으로 거둔다(쓰는 쪽 0은 clean이 본다 — try는 laneClean). 결과를 closed.log
+// 한 줄(작업 트리 정리 …(hc-lane clean <가지>) · … 실패 · 다음 바퀴 …)과 화면 한 줄로
+func stopFirstClean(addr, lane, run, repo, branch, top string, try int, r runner) {
 	key := "(hc-lane clean " + branch + ")"
-	ok, msg, transient := laneClean(repo, branch, lane, run, r)
+	ok, msg, transient := laneClean(repo, branch, lane, run, try, r)
 	switch {
 	case ok:
 		record(addr, lane, "작업 트리 정리"+key, repo, "-", msg)
@@ -231,15 +237,15 @@ func treeStamp(top string) string {
 	return strconv.FormatInt(st.ModTime().UnixNano(), 10)
 }
 
-// laterMain: hc-sweep --later <메인 저장소> <가지> <작업 트리> — 이 기계의 그 작업 트리 정리를 「다음 바퀴」로 넘긴다. 같은 이름 다시 띄우기 앞
-// clean(hc-lane leftClean)이 옛 실행의 쓰는 쪽에 막히면(종료 75) 띄우기는 다른 기계로 갈 수 있어, 원래 기계 폴더를 이 기계 쓸기가 거두게(감사
-// atpdw11 중간 1). 종료 0 적음, 1 못 적음, 2 사용 오류
+// laterMain: hc-sweep --later <메인 저장소> <가지> <작업 트리> — 이 기계의 그 작업 트리 정리를 「다음 바퀴」로 넘긴다. 이 쓸기가 닫지 않은 터미널의
+// 폴더는 다시 볼 길이 없어서다: 같은 이름 다시 띄우기 앞 clean(hc-lane leftClean)이 옛 실행의 쓰는 쪽에 막혀(종료 75) 띄우기가 다른 기계로 감(감사
+// atpdw11 중간 1), 대기열이 주차·반송된 옛 실행 터미널을 닫음(hc-fill endLater — ht-stop-first-gaps). 종료 0 적음, 1 못 적음, 2 사용 오류
 func laterMain(args []string) int {
 	if len(args) != 3 || !strings.HasPrefix(args[0], "/") || !strings.HasPrefix(args[2], "/") || args[1] == "" || strings.ContainsAny(args[1], " ()\t\n") {
 		fmt.Fprintln(os.Stderr, "hc-sweep: 사용법: hc-sweep --later <메인 저장소 절대 경로> <가지> <작업 트리 절대 경로>")
 		return 2
 	}
-	why := "작업 트리 정리 다음 바퀴(hc-lane clean " + args[1] + ") — 같은 이름 다시 띄우기 앞 clean이 그 폴더를 쓰는 쪽에 막힘"
+	why := "작업 트리 정리 다음 바퀴(hc-lane clean " + args[1] + ") — 닫힌 터미널의 폴더(대기열이 닫음·같은 이름 다시 띄우기 앞 clean이 막힘)"
 	if err := record("-", args[1], why, args[0], "- "+treeStamp(args[2]), args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, "hc-sweep: closed.log 못 씀:", err)
 		return 1
@@ -327,7 +333,7 @@ func retryCleans(dry bool, r runner) {
 			record(p.addr, p.lane, "작업 트리 정리 그만둠"+key+" — 같은 자리에 새 작업 트리(같은 이름 새 실행)", p.repo, "-", p.top)
 			fmt.Printf("작업 트리 정리 그만둠: %s %s — 같은 자리에 새 작업 트리\n", p.repo, p.branch)
 		default:
-			stopFirstClean(p.addr, p.lane, p.run, p.repo, p.branch, p.top, r)
+			stopFirstClean(p.addr, p.lane, p.run, p.repo, p.branch, p.top, p.n+1, r)
 		}
 	}
 }

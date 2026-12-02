@@ -2,7 +2,9 @@
 // 터미널 = 코어가 띄운 프로그램)에서 로그인 키체인이 열리는가를 바퀴마다 보고 **상태가 바뀔 때만** 사건 hc-health 한 줄(나빠짐·회복).
 // 보는 방식은 worker-mac-check와 같다(pmset -g의 SleepDisabled 1 또는 sleep 0이면 통과 · security show-keychain-info 종료 0 열림,
 // 36 막힘). 읽기만 한다 — 설정을 바꾸거나 다른 앱·키체인 항목을 건드리지 않는다. 점검 실패(못 띄움·시간 넘김·모르는 종료 코드·읽을 수
-// 없는 출력)는 모름: 사건을 내지 않고 앞 상태를 지우지 않는다. macOS만(다른 OS는 아무것도 안 한다). HC_SWEEP_HEALTH=off면 끈다(시험).
+// 없는 출력)는 모름: 사건을 내지 않고 앞 상태를 지우지 않는다. 잠자기·키체인은 macOS만, 같은 길의 판 기록·상주 판·시험 고아는
+// 리눅스에서도(ht-sweep-linux-health — WSL 워커가 1순위가 된 뒤 그 길이 통째로 안 돌아 시험 고아가 42시간 알림 없이 돌았다), Windows는
+// 아무것도 안 한다. HC_SWEEP_HEALTH=off면 끈다(시험).
 // 11/23 워커 맥이 잠들어 레인이 끊긴 일(다른 앱이 잠자기 끔을 되돌림), 코어가 SSH 문맥으로 떠 키체인이 막혀 레인이 52분 선 일 뒤.
 package main
 
@@ -184,19 +186,24 @@ func healthCheck(machine, state string, dry bool, r runner, report func(msg, key
 
 func healthState() string { return filepath.Join(stateHome(), "hc-sweep", "health") }
 
-func healthOn() bool { return runtime.GOOS == "darwin" && os.Getenv("HC_SWEEP_HEALTH") != "off" }
+// healthOS: 건강 점검 길의 OS 판정 한 곳(시험이 바꾼다)
+var healthOS = runtime.GOOS
 
-// healthRun: 한 바퀴(macOS만) — 잠자기 끔·키체인, 상주 판 점검(resident.go, grace = 손잡이 sweep_resident_grace),
-// 시험 고아 점검(testorphan.go, orphanAge = 손잡이 sweep_test_orphan)
+func healthOn() bool { return healthOS != "windows" && os.Getenv("HC_SWEEP_HEALTH") != "off" }
+
+// healthRun: 한 바퀴(Windows 빼고) — 잠자기 끔·키체인(macOS만), 상대 판 기록(upstream.go), 상주 판 점검(resident.go, grace = 손잡이
+// sweep_resident_grace), 시험 고아 점검(testorphan.go, orphanAge = 손잡이 sweep_test_orphan)
 func healthRun(dry bool, r runner, grace, orphanAge time.Duration) {
 	if !healthOn() {
 		return
 	}
 	machine := sweepMachine()
 	lane := filepath.Join(binDir, "hc-lane")
-	report := func(msg, key string) bool { return laneReport(r, lane, "hc-health", msg, key) }
-	for _, l := range healthCheck(machine, healthState(), dry, r, report) {
-		fmt.Println(l)
+	if healthOS == "darwin" { // pmset·security는 macOS 명령
+		report := func(msg, key string) bool { return laneReport(r, lane, "hc-health", msg, key) }
+		for _, l := range healthCheck(machine, healthState(), dry, r, report) {
+			fmt.Println(l)
+		}
 	}
 	up := func(st, msg, key string) bool { return laneReportAs(r, lane, st, events.OpsUpstream, msg, key) }
 	for _, l := range upstreamCheck(machine, upstream.Path(), dry, r, cliVersions(), up) { // 상대 판 기록(upstream.go)

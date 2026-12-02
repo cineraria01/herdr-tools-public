@@ -128,9 +128,13 @@ func (p *prober) look() rest.Verdict {
 	}, p.held)
 }
 
-// tasks: 그 세션의 배경 작업 출력 파일(링크 — 하위 에이전트 기록 — 빼고)
+// tasks: 그 세션의 배경 작업 출력 파일(링크 — 하위 에이전트 기록 — 빼고). 뿌리는 쉼 판정과 같은 rest.TaskRoots(리눅스는 세션 TMPDIR 아래도)
 func (p *prober) tasks() []string {
-	fs, _ := filepath.Glob(filepath.Join(rest.TaskRoot, "*", p.sid, "tasks", "*.output"))
+	var fs []string
+	for _, root := range rest.TaskRoots(p.sess) {
+		g, _ := filepath.Glob(filepath.Join(root, "*", p.sid, "tasks", "*.output"))
+		fs = append(fs, g...)
+	}
 	var o []string
 	for _, f := range fs {
 		if fi, err := os.Lstat(f); err == nil && fi.Mode().IsRegular() {

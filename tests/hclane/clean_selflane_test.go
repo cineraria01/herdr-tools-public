@@ -105,8 +105,16 @@ func cleanSelfLaneSec(k *K) {
 		k.t.Fatal(err)
 	}
 	outer("sl-hold")
-	k.check("바깥 clean: 쥔 프로세스가 있으면 지우지 않고 종료 75·held·그 pid 알림", k.rc == 75 && k.last(`"clean":"held"`) && k.kept("sl-hold") &&
-		strings.Contains(k.errf(), "pid "+strconv.Itoa(sl.Process.Pid)+" "+k.wt+"/.omc/state"))
+	k.check("바깥 clean: 쥔 프로세스가 있으면 지우지 않고 종료 75·held·그 pid·명령 이름 알림", k.rc == 75 && k.last(`"clean":"held"`) && k.kept("sl-hold") &&
+		strings.Contains(k.errf(), "pid "+strconv.Itoa(sl.Process.Pid)+" sleep "+k.wt+"/.omc/state"))
+	// ht-stop-first-gaps: hc-sweep이 닫은 직후 첫 바깥 clean(HC_LANE_CLEAN_TRY=1)의 held는 정상 흐름 — 운영 기록에 warn 아닌 info, 두 번째부터 warn
+	for _, c := range []struct{ try, kind, not string }{{"1", "\tinfo\t", "\twarn\t"}, {"2", "\twarn\t", "\tinfo\t"}} {
+		ops := filepath.Join(k.T, "ops-held-"+c.try+".tsv")
+		k.runE([]string{"HERDR_TOOLS_OPLOG=" + ops, "HC_LANE_CLEAN_TRY=" + c.try}, "clean", "--repo", k.R, "--branch", "sl-hold")
+		b := read(ops)
+		k.check("바깥 clean held "+c.try+"번째: 운영 기록 종류 "+strings.Trim(c.kind, "\t"), k.rc == 75 && k.kept("sl-hold") &&
+			strings.Contains(b, c.kind) && !strings.Contains(b, c.not) && strings.Contains(b, "쥔 프로세스 1개: pid "+strconv.Itoa(sl.Process.Pid)+" sleep "))
+	}
 	sl.Process.Kill()
 	sl.Wait()
 	bad := filepath.Join(k.T, "bad-lsof")
@@ -116,6 +124,10 @@ func cleanSelfLaneSec(k *K) {
 	}
 	k.runE([]string{"PATH=" + bad + ":" + k.env["PATH"]}, "clean", "--repo", k.R, "--branch", "sl-hold")
 	k.check("바깥 clean: 쥔 프로세스를 모르면(lsof 실패) 지우지 않고 종료 75", k.rc == 75 && k.kept("sl-hold") && strings.Contains(k.errf(), "확인하지 못했다"))
+	// 감사 atpfgvk 낮음 2: lsof 실패는 정상 흐름이 아니다 — 닫은 직후 첫 clean(TRY=1)이어도 warn
+	opsBad := filepath.Join(k.T, "ops-held-lsof.tsv")
+	k.runE([]string{"PATH=" + bad + ":" + k.env["PATH"], "HERDR_TOOLS_OPLOG=" + opsBad, "HC_LANE_CLEAN_TRY=1"}, "clean", "--repo", k.R, "--branch", "sl-hold")
+	k.check("바깥 clean: lsof 실패의 첫 held도 운영 기록 warn(info 아님)", k.rc == 75 && strings.Contains(read(opsBad), "\twarn\t") && !strings.Contains(read(opsBad), "\tinfo\t"))
 	outer("sl-hold")
 	k.check("바깥 clean: 쥔 것이 없어지면 지움", k.rc == 0 && k.gone("sl-hold"))
 

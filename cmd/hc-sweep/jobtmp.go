@@ -73,9 +73,39 @@ func liveOwners(ls map[string]any) (map[string]bool, string) {
 		}
 	}
 	if local == 0 {
-		return nil, "이 기계 터미널이 하나도 없음"
+		return nil, noLocal
 	}
 	return live, ""
+}
+
+// noLocal: liveOwners가 이 기계 줄이 0인 목록에 내는 까닭(목록 자체는 온전히 읽음) — emptyTrust바퀴 이어지면 믿는다
+const noLocal = "이 기계 터미널이 하나도 없음"
+
+// emptyTrust: 「hc ls 성공·이 기계 터미널 0」을 믿는 바퀴 수. 바퀴 5분 × 3 = 15분은 유예(기본 10분)보다 길고, 코어 재시작·한때 잘린
+// 목록은 한 바퀴 안에 풀린다 — 리눅스 워커(hc-sweep이 터미널 밖 systemd 타이머로 돎)는 일을 안 받으면 0이 몇 시간씩 이어졌다(리눅스 워커 한 대에 6.2GB, 2026-12-02)
+const emptyTrust = 3
+
+func emptyState() string { return filepath.Join(stateHome(), "hc-sweep", "jobtmp-empty") }
+
+// emptyRun: 이번 바퀴까지 「이 기계 터미널 0」이 이어진 바퀴 수(empty 거짓이면 0으로 되돌림). dry면 기록을 안 바꾼다. 못 쓰면 다음
+// 바퀴가 옛 수를 읽어 지우기가 늦어질 뿐이다(지우는 쪽으로 틀리지 않는다)
+func emptyRun(state string, empty, dry bool) int {
+	n := 0
+	if empty {
+		b, _ := os.ReadFile(state)
+		n, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		n = max(n, 0) + 1
+	}
+	if !dry {
+		err := os.MkdirAll(filepath.Dir(state), 0o755)
+		if err == nil {
+			err = os.WriteFile(state, []byte(strconv.Itoa(n)+"\n"), 0o644)
+		}
+		if err != nil {
+			fmt.Println("작업 임시 폴더: 터미널 0 바퀴 수를 못 씀:", err)
+		}
+	}
+	return n
 }
 
 // touchedSince: 안전띠 ②: 폴더 자신이나 맨 위 항목 가운데 cutoff 뒤에 바뀐 것이 있나(안쪽 전체는 훑지 않는다 — 싸게). 못 읽으면 true
@@ -444,7 +474,16 @@ func jobOrphans(ls map[string]any, dry bool) {
 		}
 	}
 	live, why := liveOwners(ls)
-	if why != "" {
+	// 터미널 안(지킴이)에서 돌면 제 터미널이 늘 보이니 0은 잘린 목록이다 — 바퀴를 세는 것은 터미널 밖(리눅스 systemd 타이머)일 때만
+	rounds := emptyRun(emptyState(), why == noLocal && os.Getenv("HC_TERMINAL_ID") == "", dry)
+	switch {
+	case why == noLocal && rounds >= emptyTrust:
+		live = map[string]bool{}
+		fmt.Printf("작업 임시 폴더: 이 기계 터미널 0이 %d바퀴 이어짐 — 빈 목록을 믿음\n", rounds)
+	case why == noLocal && rounds > 0:
+		fmt.Printf("작업 임시 폴더: hc ls 목록을 믿을 수 없음(%s, %d/%d바퀴) — 지우지 않음\n", why, rounds, emptyTrust)
+		return
+	case why != "":
 		fmt.Printf("작업 임시 폴더: hc ls 목록을 믿을 수 없음(%s) — 지우지 않음\n", why)
 		return
 	}

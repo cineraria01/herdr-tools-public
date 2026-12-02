@@ -17,17 +17,32 @@ func specMissItem(m MergeLine, th Thresholds) (Item, bool) {
 		return Item{}, false
 	}
 	var tests []string
+	known := 0
 	for _, t := range x.Tests {
-		if t != "" && !has(tests, t) {
-			tests = append(tests, t)
+		if t != "" {
+			known++
+			if !has(tests, t) {
+				tests = append(tests, t)
+			}
 		}
 	}
-	ev := "첫 실패 시험 모름(추측 실패 기록을 못 읽음)"
+	// 모름이 섞이면 아는 수를 함께 — 「모름·X·모름」을 「같은 시험 X」로 단정하지 않는다(ht-smalls-1203)
+	part := ""
+	if known < len(x.Tests) {
+		part = fmt.Sprintf("(%d건 가운데 %d건만 앎)", len(x.Tests), known)
+	}
+	why := fmt.Sprintf("기록 못 읽음 %d · 시험 줄 꼴 아님 %d", x.Unread, x.NotTest)
+	if old := len(x.Tests) - known - x.Unread - x.NotTest; old > 0 {
+		why += fmt.Sprintf(" · 까닭 없는 옛 판 줄 %d", old)
+	}
+	ev := "첫 실패 시험 모름(" + why + ")"
 	switch {
-	case len(tests) == 1:
+	case len(tests) == 1 && part == "":
 		ev = "같은 시험 「" + tests[0] + "」 — 환경 차이 의심(추측과 착지 검증의 환경·작업 트리 견주기)"
+	case len(tests) == 1:
+		ev = "같은 시험 「" + tests[0] + "」" + part + " — 모름이 섞여 단정 못 함(hc-fill merger why로 나머지 첫 실패를 본다)"
 	case len(tests) > 1:
-		ev = "시험이 다름(「" + strings.Join(tests, "」·「") + "」) — 저장소 시험 흔들림·검증 기계 차이도 볼 것"
+		ev = "시험이 다름(「" + strings.Join(tests, "」·「") + "」)" + part + " — 저장소 시험 흔들림·검증 기계 차이도 볼 것"
 	}
 	ev += fmt.Sprintf(" · 최근 착지 %s(병합기 일지)", strings.Join(x.Lanes, ", "))
 	return Item{Key: "merge-spec-miss:" + m.Project, Kind: "merge-spec-miss",

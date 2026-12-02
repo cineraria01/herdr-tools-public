@@ -111,11 +111,15 @@ func (m *M) missNote(c *specCtx, st []specStep) {
 		return
 	}
 	mach, test := r.machine, ""
-	if kv, t, ok := m.specFailRec(c, r.id); ok { // 못 읽으면 「첫 실패 모름」 — 그래도 적는다(이 착지가 추측 실패였다는 것은 안다)
+	kv, t, read := m.specFailRec(c, r.id) // 못 읽으면 「첫 실패 모름(기록 못 읽음)」 — 그래도 적는다(이 착지가 추측 실패였다는 것은 안다)
+	if read {
 		mach, test = cmp.Or(kv["machine"], mach), flat(t)
+		if test != "" && kv["test"] != "1" { // 시험 줄이 아닌 본문(검사 스크립트 AssertionError — specverify note)
+			test = "검사 스크립트 " + test
+		}
 	}
 	now := time.Now().Unix()
-	m.jmembers(m.b, mergerstate.SpecMissTag, mergerstate.SpecMissLine(first8(r.id), mach, test), "", now, now)
+	m.jmembers(m.b, mergerstate.SpecMissTag, mergerstate.SpecMissLine(first8(r.id), mach, test, read), "", now, now)
 	if err := writeVia(p, r.id+"\n"); err != nil {
 		fmt.Fprintf(os.Stderr, "hc-lane merger: 추측 실패 기록 표식을 적지 못했다(다음 바퀴에 일지 줄이 또 나온다): %v\n", err)
 	}

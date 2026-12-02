@@ -169,7 +169,8 @@ func rowEndJudge(r Row, f endFacts) (rowEndV, bool) {
 	if b, ok := bnLast(f.BnL, name, since); ok && b.open() { // 장부의 반송이 아직 열림(맡김·띄움 대기·고치는 중·다시 냄 — bounce_state.go)
 		return rowEndV{}, false
 	}
-	if pos == 0 && mine && last.F(lsState) == "정리됨" {
+	// 정리됨 사건이 없던 옛 꼴(11-18 13칸 줄): 레인이 손으로 지우고 마지막 보고를 「정리 끝 — 워크트리·브랜치 지움」으로 남겼다 — 같은 끝
+	if pos == 0 && mine && (last.F(lsState) == "정리됨" || strings.HasPrefix(last.F(lsMsg), "정리 끝")) {
 		at := int64(num(last.F(lsAt)))
 		if at == 0 {
 			at = time.Now().Unix()
@@ -237,8 +238,8 @@ const rowEndBncMax = 10
 // rowEndRemoteFile: 프로젝트마다 마지막으로 원격을 읽은 초 「프로젝트 초」
 func rowEndRemoteFile() string { return DATA + "/rowend-remote.tsv" }
 
-// rowEndTick: run 바퀴 — 끝 칸이 없는 떠 있음·되돌려줌 줄(감사 줄 포함)을 rowEndJudge로 보고 끝이면 적는다. 「끝남」으로 적힌 줄에 그 뒤
-// 착지가 보이면 착지로 고친다. 사건으로 끝을 모르는 조용한 줄(터미널 없음·모름)이 있는 프로젝트는 rowEndRemoteEvery마다 ls-remote 한 번으로
+// rowEndTick: run 바퀴 — 끝 칸이 없는 떠 있음·되돌려줌 줄(감사 줄 포함)을 rowEndJudge로 보고 끝이면 적는다. 「끝남」·「반송끝」으로 적힌 줄에
+// 그 뒤 착지가 보이면 착지로 고친다(사건으로만 — git·원격 안 부름). 사건으로 끝을 모르는 조용한 줄(터미널 없음·모름)이 있는 프로젝트는 rowEndRemoteEvery마다 ls-remote 한 번으로
 // 착지 표식·반송 참조·병합기 줄을 함께 본다. 쓰기는 대기열 잠금 안에서 한 번(그 사이 바뀐 줄 — 상태가 다르거나 이미 끝 칸 — 은 건너뜀)
 func rowEndTick() {
 	var cand []Row
@@ -246,7 +247,7 @@ func rowEndTick() {
 		if st := r.F(qState); st != "up" && st != "sent" || r.F(qName) == "" {
 			continue
 		}
-		if e, ok := rowEnd(r); ok && e.Kind != endCleaned {
+		if e, ok := rowEnd(r); ok && e.Kind != endCleaned && e.Kind != endBounce {
 			continue
 		}
 		cand = append(cand, r)
@@ -293,7 +294,7 @@ func rowEndTick() {
 	// git을 부를 수 있는 반송 판정은 한 바퀴에 rowEndBncMax 줄까지 — 시작 자리를 분마다 돌려 같은 줄만 보지 않게
 	var gits []Row
 	for _, r := range cand {
-		if r.F(qState) == "up" && bnGit(r, f) {
+		if _, had := rowEnd(r); !had && r.F(qState) == "up" && bnGit(r, f) { // 끝 칸이 있는 줄은 사건으로만 착지로 고친다 — git 안 부름
 			gits = append(gits, r)
 		}
 	}
@@ -348,10 +349,11 @@ func rowEndTick() {
 	}
 }
 
-// rowEndNew: 그 줄에 이 끝을 적을까 — 끝 칸이 없거나, 「끝남」을 착지로 고칠 때만(한 번 적은 끝은 그대로)
+// rowEndNew: 그 줄에 이 끝을 적을까 — 끝 칸이 없거나, 「끝남」·「반송끝」을 착지로 고칠 때만(한 번 적은 끝은 그대로). 반송끝: 반송을
+// 그만둔 뒤 hc-fill requeue로 다시 내 착지한 줄(12-02 lf-e2e10)
 func rowEndNew(r Row, e rowEndV) bool {
 	o, had := rowEnd(r)
-	return !had || o.Kind == endCleaned && e.Kind == endLanded
+	return !had || (o.Kind == endCleaned || o.Kind == endBounce) && e.Kind == endLanded
 }
 
 // rowEndRemote: 사건으로 착지를 모르는 조용한 떠 있음 줄(터미널 없음·모름)이 있는 프로젝트마다, 마지막으로 읽은 지 rowEndRemoteEvery 넘었으면

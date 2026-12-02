@@ -28,7 +28,16 @@ import (
 )
 
 //go:embed web/index.html
-var webPage string
+var webHTML string
+
+// webCSS: 화면 모양(index.html 600줄 한도로 뗌 — 2026-12-03 ht-board-busy-truth). 바깥 파일을 부르지 않고(<link> 없음 — 화면 한 응답,
+// TestWebPage 지킴) 서버가 index.html의 <style> 자리 BOARDCSS 표식에 넣는다
+//
+//go:embed web/board.css
+var webCSS string
+
+// webPage: 내보내는 화면 한 장(index.html + board.css)
+var webPage = strings.Replace(webHTML, "/*BOARDCSS*/", webCSS, 1)
 
 func init() { register("web", webCmd) }
 

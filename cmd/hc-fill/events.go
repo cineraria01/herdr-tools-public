@@ -226,7 +226,26 @@ func parkTick() {
 // 이어 띄우기가 「같은 이름」으로 13바퀴 거절됐다). hc-sweep의 「닫아도 되는 터미널」과 같이 살아 있고 이름이 그 레인이고 done·idle
 // (또는 hc keep이 셸만 남김)일 때, 그 실행(<주소>@<created_ms>)의 마지막 보고(정리됨 빼고)가 「주차」면 그 정확한 주소로 hc kill.
 // 주차 뒤 닫힘은 hc-lane 감시가 조용히 넘긴다(handedOff). 반환: 이제 없음(닫았거나 이미 없음)·남긴 까닭
-func parkClose(n, a, m string) (bool, string) { return endClose(n, a, m, "주차") }
+func parkClose(n, a, m string) (bool, string) { return endLater(n, a, m, "주차") }
+
+// endLater: endClose 뒤 닫은 그 실행의 작업 트리(<저장소>.wt/<레인> — 레인 터미널의 cwd)를 그 기계 hc-sweep 「다음 바퀴」로 넘긴다(hc-sweep --later —
+// 끝남·쥔 프로세스 0을 본 뒤 바깥 clean, 주차·제출 표식이 쥔 커밋만 지운다). 주차·반송된 옛 실행은 같은 이름이 다른 기계에서 이어 뜨면 원래 폴더를
+// 아무도 다시 보지 않아 hc-lane gc 24시간까지 남았다(ht-stop-first-gaps, 12-02 7건 가운데 4건). 같은 기계에 이어 뜨면 그 띄우기 앞 clean(leftClean)이
+// 먼저 거두고 이 줄은 「같은 자리에 새 작업 트리」로 그만둔다. 같은 작업 트리에 이어 띄우는 다시 쌓기(stackRelaunch)는 endClose 그대로
+func endLater(n, a, m, want string) (bool, string) {
+	t, found, err := hcGet(a) // 닫기 전 cwd(닫은 뒤에는 칸이 없다) — 닫을지·같은 실행인지는 endClose가 본다
+	gone, why := endClose(n, a, m, want)
+	cwd := t.Cwd
+	repo, ok := strings.CutSuffix(cwd, ".wt/"+n)
+	if !gone || err != nil || !found || t.Name != n || !ok || !strings.HasPrefix(repo, "/") {
+		return gone, why
+	}
+	if out, rc := onm(nil, m, `PATH="$HOME/.local/bin:$PATH" exec hc-sweep --later "$d" "$1" "$2"`, repo, n, cwd); rc != 0 {
+		fmt.Println("다음 바퀴 넘기기 실패 " + m + " " + cwd + " (hc-sweep --later 종료 " + strconv.Itoa(rc) + ": " + runeCut(strings.TrimSpace(out), 120) +
+			") — 같은 이름 다시 띄우기·hc-lane gc가 본다")
+	}
+	return gone, why
+}
 
 // killWaitMax: endClose가 hc kill 뒤 끝남을 기다리는 초(hc-sweep closeTerm과 같은 30 — 시험이 줄인다)
 var killWaitMax = 30

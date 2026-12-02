@@ -43,6 +43,10 @@ func stop(msg string, detail ...string) { stopAs(1, "stopped", msg, detail...) }
 func stopHeld(msg string, detail ...string) { stopAs(75, "held", msg, detail...) }
 
 func stopAs(rc int, state, msg string, detail ...string) {
+	errf := errf
+	if state == "held" && heldInfo {
+		errf = heldNote // 닫은 직후 첫 바깥 clean이 쥔 프로세스에 막힘은 정상 흐름(다음 바퀴에 다시) — 운영 기록에 info(cleanhold.go stopHeldBy)
+	}
 	errf("hc-lane clean: %s\n", msg)
 	if len(detail) > 0 && detail[0] != "" {
 		ls := strings.Split(detail[0], "\n")
@@ -226,7 +230,8 @@ func cleanMain(args []string) int {
 		termGate("보관 뒤 ")
 		holdGate("지우기 직전 ")
 	}
-	// 3) teardown(있으면, 실패해도 계속) → worktree remove → 남은 무시 파일 폴더 → branch -d
+	// 3) teardown(있으면, 실패해도 계속) → worktree remove → 남은 폴더(이번 실행이 등록을 지운 폴더는 추적 파일이 있어도 지움, 처음부터
+	// 등록이 없던 폴더는 무시된 파일만 남았을 때만 — removeLeftDir) → branch -d
 	teardownStep(reg, dir)
 	if reg {
 		removeWorktree(delOnly)

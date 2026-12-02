@@ -53,7 +53,11 @@ func residentCheck(machine, dir string, dry bool, r runner, report func(msg, key
 			continue
 		}
 		// 표시 없는 상주: 다시 띄우기 줄을 쓰려고 그 환경의 hc 터미널·launchd 라벨만(못 읽으면 빈 값 — 줄이 「kill <pid>」로)
-		if e := r(10*time.Second, env, "/bin/ps", "-wwwE", "-p", strconv.Itoa(p.Pid), "-o", "command="); e.err == nil && e.rc == 0 {
+		envFlag := "-wwwE" // 리눅스 procps는 -E가 없고 BSD 꼴 e로 환경을 붙인다(2026-12-03 procps-ng 4.0.4 실측)
+		if healthOS == "linux" {
+			envFlag = "eww"
+		}
+		if e := r(10*time.Second, env, "/bin/ps", envFlag, "-p", strconv.Itoa(p.Pid), "-o", "command="); e.err == nil && e.rc == 0 {
 			procs[i].Term, procs[i].Label = resident.EnvOf(e.out)
 		}
 	}

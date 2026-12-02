@@ -173,7 +173,7 @@ func gcWorktree(x gcRec, ps [][2]string, cur string) {
 			return
 		}
 	}
-	switch _, r := gin(h); r {
+	switch _, r := ginLane(branch, h); r {
 	case 0:
 	case 1:
 		b := branch
@@ -313,7 +313,7 @@ func gcBranch(ln string, att map[string]bool, cur string) {
 		gcErr = true
 		return
 	}
-	if !jdg("가지 "+b, s, ct) {
+	if !jdg("가지 "+b, b, s, ct) {
 		return
 	}
 	if dry {

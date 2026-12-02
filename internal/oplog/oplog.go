@@ -25,6 +25,7 @@ import (
 const (
 	Die     = "die"     // 멈춤(도구의 die)
 	Warn    = "warn"    // 경고·계속
+	Info    = "info"    // 정상 흐름의 알림(이상 아님 — 모으는 쪽이 거른다)
 	Timeout = "timeout" // 바깥 명령 시간 넘김(모름)
 	Refuse  = "refuse"  // 거절·띄우지 않음(모름)
 	Exit    = "exit"    // 0이 아닌 종료(die·refuse 줄이 없을 때)

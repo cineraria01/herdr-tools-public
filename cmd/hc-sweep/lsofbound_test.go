@@ -38,7 +38,7 @@ func TestOpenPathsArgs(t *testing.T) {
 		t.Fatalf("부름 %+v", calls)
 	}
 	a := " " + strings.Join(calls[0].args, " ") + " "
-	for _, w := range []string{" -n ", " -P ", " -w ", " -b ", " -u " + strconv.Itoa(os.Getuid()) + " ", " -F fn "} {
+	for _, w := range []string{" -n ", " -P ", " -w ", " -b ", " -u " + strconv.Itoa(os.Getuid()) + " ", " -F cfn "} {
 		if !strings.Contains(a, w) {
 			t.Errorf("인자에 %q 없음: %s", w, a)
 		}

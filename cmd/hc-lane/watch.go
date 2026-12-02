@@ -149,15 +149,18 @@ func evCmd(ec string, a []string) int {
 }
 
 // sinceArg: --since·--until 값 → 사건 시각 꼴(초 단위 UTC …Z — 견주기가 글자 비교라 꼴이 같아야 한다).
-// 시각(시간대 붙으면 UTC로 바꿈, 없으면 UTC로 읽음, 날짜만이면 그날 0시 UTC), 또는 숫자에 s·m·h·d(없으면 시간) → 그만큼 전.
-// 못 읽는 꼴은 종료 2(2026-12-03 ht-since-tz — +09:00 시각이 말없이 9시간 뒤로 읽혔다)
-func sinceArg(s string) string {
+// 시각(시간대 붙으면 UTC로 바꿈, 없으면 이 기계 시간대(TZ)로 읽어 UTC로, 날짜만이면 그날 0시), 또는 숫자에 s·m·h·d(없으면 시간) → 그만큼 전.
+// 못 읽는 꼴은 종료 2(2026-12-03 ht-since-tz — +09:00 시각이 말없이 9시간 뒤로 읽혔다; ht-since-local — 사람은 이 기계 시각으로 친다)
+func sinceArg(s string) string { return sinceArgIn(s, time.Local) }
+
+// sinceArgIn: sinceArg를 시간대 없는 시각의 위치 loc로(시험이 time.Local을 바꾸지 않게 나눔)
+func sinceArgIn(s string, loc *time.Location) string {
 	if s == "" {
 		return s
 	}
 	if !onlyChars(s, "0123456789smhd") || strings.IndexAny(s[:1], "smhd") == 0 {
 		for _, f := range []string{time.RFC3339, "2006-01-02T15:04Z07:00", "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-			if t, err := time.Parse(f, s); err == nil {
+			if t, err := time.ParseInLocation(f, s, loc); err == nil {
 				return events.UTC(t)
 			}
 		}
@@ -186,7 +189,7 @@ func sinceArg(s string) string {
 // sinceBad: 못 읽는 --since·--until 값 → 사용 오류 종료 2(표준 출력 없음)
 func sinceBad(s string) {
 	argFail(2, "--since·--until 값을 읽지 못함: "+s+
-		"\nhc-lane: 예: 2026-12-02T00:00:00+09:00 · 2026-12-01T15:00:00Z · 2026-12-02(UTC 0시) · 30m·2h·1d")
+		"\nhc-lane: 예: 2026-12-02T00:00:00+09:00 · 2026-12-01T15:00:00Z · 2026-12-02(이 기계 시각 0시) · 30m·2h·1d")
 }
 
 func stdoutIsNull() bool {

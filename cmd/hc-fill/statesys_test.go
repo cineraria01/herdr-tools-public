@@ -103,3 +103,96 @@ func TestWorkAgentStatusAge(t *testing.T) {
 		t.Errorf("opened 칸 없음: %s", j)
 	}
 }
+
+// 하는 일 판정 한 곳(ht-board-busy-truth, 2026-12-03 사용자 「쉬는중이라고 나오면서 90% 돌아가서 병합중이거나」): 레인 터미널이 0이어도
+// (b) 병합기 기록이 그 기계에 맡긴 검증(추측·워커 착지 — 기다리는 대상의 기계, 병합기 기계 착지)은 「병합 검증」 일 — 이름은 그 묶음 레인,
+// (c) 기록에 대상이 없어도 그 기계가 센 병합기 검증 수가 남으면 「병합 검증 n개(대상 모름)」. 주소가 이번 hc ls에 있으면 그 터미널 줄 하나만
+func TestStateSysMergeRecordWork(t *testing.T) {
+	fakeHC(t)
+	ol := LOCAL
+	t.Cleanup(func() { LOCAL = ol })
+	LOCAL = "here"
+	one, two := 1, 2
+	s := opsstate.State{
+		Machines: []opsstate.Machine{{Name: "here", Reach: "ok"}, {Name: "w1", Reach: "ok", Verifies: &one, MergeVerifies: &one},
+			{Name: "w2", Reach: "ok", Verifies: &one, MergeVerifies: &one}, {Name: "w3", Reach: "ok", Verifies: &one, MergeVerifies: &one},
+			{Name: "w4", Reach: "ok", Verifies: &two, MergeVerifies: &two}, {Name: "w5", Reach: "ok", Verifies: &one}},
+		Merge: []opsstate.MergeLine{
+			{Project: "p", Phase: "spec-wait", Host: "here", Members: []string{"ht-a", "ht-b"},
+				Waits: []opsstate.MergeWait{{Machine: "w1", Role: "추측", AgeS: ptrI(360)}, {Machine: "w4", Addr: "w4/t9", Role: "몫 1/2"}}},
+			{Project: "q", Phase: "land", Host: "w2", Landing: "ht-c", Members: []string{"ht-c"}, PhaseAgeS: ptrI(60)},
+		}}
+	terms := []hcjson.Terminal{{Address: "w4/t9", State: "live", Name: "spec-d0e16b05-1", HasName: true, Agent: "env"}}
+	src := opsstate.Source{Name: "hc"}
+	stateSys(&s, map[string]loadRec{}, terms, true, &src)
+	ws := func(i int) []string {
+		var o []string
+		for _, w := range s.Machines[i].Work {
+			o = append(o, w.Kind+"|"+w.Name+"|"+w.Stage)
+		}
+		return o
+	}
+	unk := "merge|병합 검증 1개(대상 모름)|병합기 기록에 대상 없음 — 부하 조각이 센 병합기 검증 수"
+	want := [][]string{
+		nil,
+		{"merge|ht-a+ht-b|병합 검증 · 추측 (p)"},
+		{"merge|ht-c|병합 검증 · 착지 (q)"},
+		{unk},
+		{"merge|ht-a+ht-b|병합 검증 · 몫 1/2 (p)", unk},
+		nil, // 병합기 검증 수를 모르는 옛 판 워커의 검증 1 — 레인 검증일 수도 있어 병합 검증이라 적지 않는다
+	}
+	for i, w := range want {
+		if got := ws(i); strings.Join(got, "\n") != strings.Join(w, "\n") {
+			t.Errorf("%s 하는 일:\n got %q\nwant %q", s.Machines[i].Name, got, w)
+		}
+	}
+	if w := s.Machines[1].Work; len(w) == 1 && (w[0].Since == nil || time.Since(*w[0].Since) < 359*time.Second || time.Since(*w[0].Since) > 400*time.Second) {
+		t.Errorf("기록 기다림의 시작 = 기다린 나이 전: %+v", w[0].Since)
+	}
+	if src.Calls != 1 { // 기록에서 만든 줄은 터미널이 없어 hc get을 안 부른다(주소가 hc ls에 있는 몫 1/2만)
+		t.Errorf("hc get 수: %d", src.Calls)
+	}
+}
+
+// 화면 모양(web/board.css)은 index.html의 <style> 자리에 한 번 들어간다 — 표식이 남거나 모양이 빠지면 같은 모습이 아니다(바깥 자원 없음은 TestWebPage)
+func TestWebPageCSSInlined(t *testing.T) {
+	if strings.Contains(webPage, "/*BOARDCSS*/") || strings.Count(webPage, webCSS) != 1 || !strings.Contains(webHTML, "<style>\n/*BOARDCSS*/\n</style>") {
+		t.Fatal("board.css가 <style> 자리에 한 번 들어가야")
+	}
+	for _, want := range []string{":root {", ".cpu.hot", ".mr .doing", "@media (max-width: 760px)"} {
+		if !strings.Contains(webPage, want) {
+			t.Errorf("화면에 모양 %q 없음", want)
+		}
+	}
+}
+
+// 아는 일 0 + CPU가 상황판 CPU 문턱(web_cpu_warn_pct — 막대가 노래지는 값과 같은 하나)을 넘으면 「바쁨 — 하는 일 모름」, 문턱 이하·못 잼은 빈 목록(쉬는 중)
+func TestStateSysBusyUnknown(t *testing.T) {
+	fakeHC(t)
+	ol := LOCAL
+	t.Cleanup(func() { LOCAL = ol })
+	LOCAL = "here"
+	thr := float64(knobInt("web_cpu_warn_pct"))
+	s := opsstate.State{Machines: []opsstate.Machine{{Name: "hot", Reach: "ok"}, {Name: "cool", Reach: "ok"}, {Name: "edge", Reach: "ok"}, {Name: "unk", Reach: "ok"}}}
+	rec := func(cpu float64) loadRec {
+		return loadRec{l: mLoad{Sys: sysM{Got: true, Up: 1, CPU: cpu, MemT: -1, MemF: -1, DiskT: -1, DiskF: -1, At: 1700000000}}}
+	}
+	recs := map[string]loadRec{"hot": rec(thr + 7), "cool": rec(20), "edge": rec(thr), "unk": rec(-1)}
+	stateSys(&s, recs, nil, true, &opsstate.Source{Name: "hc"})
+	h := s.Machines[0].Work
+	if len(h) != 1 || h[0].Kind != "busy" || h[0].Name != "바쁨 — 하는 일 모름" || h[0].Stage != fmt.Sprintf("CPU %.0f%%", thr+7) {
+		t.Fatalf("CPU 높음 + 아는 일 0: %+v", h)
+	}
+	for _, m := range s.Machines[1:] {
+		if m.Work == nil || len(m.Work) != 0 {
+			t.Errorf("%s: 쉬는 중(빈 목록)이어야: %+v", m.Name, m.Work)
+		}
+	}
+	var hb bytes.Buffer
+	if err := opsstate.Human(&hb, s); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("일 바쁨 — 하는 일 모름 · CPU %.0f%% · 모름", thr+7); !strings.Contains(hb.String(), want) {
+		t.Errorf("사람 표에 %q 없음:\n%s", want, hb.String())
+	}
+}

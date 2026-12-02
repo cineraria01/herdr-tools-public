@@ -207,6 +207,9 @@ type MergeLine struct {
 	Fails map[string]int `json:"fails"`
 	// 병합기 일지 요약의 spec_miss: 맨 끝 착지부터 이어진 「추측 실패 → 직접 통과」(기록·요약 모름·옛 판 병합기면 nil) — merge-spec-miss 재료
 	SpecMiss *mergerstate.SpecMiss `json:"spec_miss"`
+	// 병합기 기록의 병합기 기계·지금 묶음 레인 — 기계마다 「하는 일」(hc-fill statesys.go — 병합 검증 · <레인>)의 재료. json 칸 아님(같은 바퀴 안에서만)
+	Host    string   `json:"-"`
+	Members []string `json:"-"`
 }
 
 // Deploy: Version 빈 글 = 모름(json null)

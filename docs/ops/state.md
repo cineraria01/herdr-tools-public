@@ -146,9 +146,9 @@
 | `machines[].disk_free` | 그 볼륨의 쓸 수 있는 공간(바이트) |
 | `machines[].measured_at` | 위 수치를 잰 때(RFC3339), 잰 적 없으면 `null` — 묵은 정도는 이것으로 본다(지난 값을 지금 값처럼 적지 않는다) |
 | `machines[].sys_why` | 수치를 모르는 까닭(재서 일부 칸만 모르면 빈 값) |
-| `machines[].work` | 그 기계에서 지금 도는 일 — 이번 `hc ls`의 이름 붙은 에이전트 터미널. `hc ls`를 못 읽었으면 `null` |
-| `machines[].work[].name` | 터미널 이름 |
-| `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(그 터미널 주소가 `merge[].waits[].addr`에 있음 — 단계는 「병합 검증 · <역할> (<프로젝트>)」) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
+| `machines[].work` | 그 기계에서 지금 도는 일 — 이번 `hc ls`의 이름 붙은 에이전트 터미널 + 병합기 기록이 그 기계에 맡긴 검증 + 남은 병합기 검증 수 + 「바쁨 — 하는 일 모름」(판정 한 곳 `statesys.go`, [웹 상황판](web.md) 「지금 하는 일」). 빈 목록 = 쉬는 중. `hc ls`를 못 읽었으면 `null` |
+| `machines[].work[].name` | 터미널 이름(병합 검증은 그 묶음 레인, 대상 모름은 「병합 검증 n개(대상 모름)」) |
+| `machines[].work[].kind` | `lane` 대기열 레인 · `audit` 감사(`audit-…`) · `merge` 병합 검증(병합기 기록의 기다리는 대상 — 기계 `merge[].waits[].machine`, 그 주소가 이번 `hc ls`에 있으면 그 터미널, 단계 `land`면 병합기 기계 — 단계는 「병합 검증 · <역할> (<프로젝트>)」. 기록에 대상이 없는데 그 기계 `merge_verifies`가 남으면 그 수만큼 대상 모름 한 줄) · `agent` 그 밖 상태를 보내는 에이전트(루프·지휘·손 레인) · `busy` 아는 일이 0인데 CPU가 `web_cpu_warn_pct`를 넘음(단계 「CPU n%」). 상태 없는 셸·env 터미널(프록시 등)은 안 넣는다 |
 | `machines[].work[].stage` | 단계 — 레인은 `lanes[].stage`와 같은 글, 그 밖은 상태(작업 중·쉼·끝남·막힘) |
 | `machines[].work[].since` | 그 줄의 지금 단계가 시작된 때 — `agent`·`audit`(단계 = hc 상태)는 그 상태가 마지막으로 바뀐 때(`hc get`의 `status_ms`), `lane`·`merge`는 터미널을 띄운 때(`created_ms` — 대기열·병합기가 띄운 때가 곧 일을 시작한 때). 모르면 `null`. 며칠씩 열어 둔 지휘·사람 세션이 「작업 중 8일째」로 보였다(만든 때를 일한 시간으로 썼다, 2026-11-30 ht-board-session-age) |
 | `machines[].work[].opened` | 터미널을 만든 때(`hc get`의 `created_ms`), 모르면 `null`. `hc get`은 터미널마다 이 기계 코어에 한 번(`sources[]`의 `hc` 호출 수에 셈) |

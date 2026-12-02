@@ -7,6 +7,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/knob"
+	"herdr-tools/internal/mergerstate"
 	"herdr-tools/internal/opsstate"
 )
 
@@ -115,19 +117,19 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	if !termsOK {
 		return
 	}
-	lanes, merges := map[string]string{}, map[string]string{}
+	lanes := map[string]string{}
 	for _, l := range s.Lanes {
 		if l.Kind != kDone && !opsstate.Ended(l) { // 끝난 단계(착지·정리됨·끝남)는 지금 하는 일이 아니다(ht-board-fix)
 			lanes[l.Name] = l.Stage
 		}
 	}
-	for _, g := range s.Merge { // 병합기가 기다리는 대상(병합기 기록 — 이름 꼴로 추측하지 않는다, staterec_test 지킴)
-		for _, w := range g.Waits {
-			if w.Addr != "" {
-				merges[w.Addr] = strings.TrimSuffix("병합 검증 · "+w.Role, " · ") + " (" + g.Project + ")"
-			}
+	live := map[string]bool{}
+	for _, t := range terms {
+		if t.State == "live" && t.Unknown == "" {
+			live[t.Address] = true
 		}
 	}
+	merges, mlanes, recJobs := mergeJobs(s.Merge, live, time.Now())
 	type job struct {
 		i    int
 		addr string
@@ -147,6 +149,9 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 			continue
 		}
 		if w, ok := workOf(t, lanes, merges); ok {
+			if w.Kind == "merge" && mlanes[t.Address] != "" { // 병합기 터미널 이름(spec-<아이디>)보다 그 묶음 레인
+				w.Name = mlanes[t.Address]
+			}
 			js = append(js, job{i, t.Address, w})
 		}
 	}
@@ -178,6 +183,79 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 	hc.Calls += len(js)
 	for _, j := range js {
 		s.Machines[j.i].Work = append(s.Machines[j.i].Work, j.w)
+	}
+	for _, j := range recJobs {
+		if i, ok := idx[j.m]; ok {
+			s.Machines[i].Work = append(s.Machines[i].Work, j.w)
+		}
+	}
+	thr := float64(knobInt("web_cpu_warn_pct")) // 상황판 CPU 막대가 노래지는 문턱과 같은 하나(web.go webConf — index.html x.cL)
+	for _, i := range idx {
+		workRest(&s.Machines[i], thr)
+	}
+}
+
+// mergeJob: 병합기 기록에만 있는 병합 검증 한 줄과 그 기계
+type mergeJob struct {
+	m string
+	w opsstate.Work
+}
+
+// mergeJobs: 병합기 기록이 기계마다 맡긴 검증 — 기다리는 대상(추측·몫·마무리·워커 착지 실행 — 그 기계)과 병합기 기계에서의 착지(land).
+// 기다리는 주소가 이번 hc ls에 살아 있으면 그 터미널 줄로(merges 주소 → 단계, mlanes 주소 → 묶음 레인 — 띄운 때는 hc get으로), 아니면
+// 기록만으로 한 줄(recs — 시작 = 기다린 나이 전). 병합기가 검증을 hc 터미널 밖에서 돌리거나 주소를 아직 못 찾았을 때 그 기계가 「쉬는 중」으로
+// 보였다(2026-12-03 사용자 「쉬는중이라고 나오면서 90% 돌아가서 병합중이거나」). 레인은 착지 단계면 맨 앞, 아니면 지금 묶음(「+」)
+func mergeJobs(ms []opsstate.MergeLine, live map[string]bool, now time.Time) (merges, mlanes map[string]string, recs []mergeJob) {
+	merges, mlanes = map[string]string{}, map[string]string{}
+	since := func(a *int) *time.Time {
+		if a == nil {
+			return nil
+		}
+		t := now.Add(-time.Duration(*a) * time.Second)
+		return &t
+	}
+	for _, g := range ms {
+		ln := cmp.Or(g.Landing, strings.Join(g.Members, "+"))
+		stage := func(role string) string {
+			return strings.TrimSuffix("병합 검증 · "+role, " · ") + " (" + g.Project + ")"
+		}
+		add := func(m, addr, role string, age *int) {
+			switch {
+			case addr != "" && live[addr]:
+				merges[addr], mlanes[addr] = stage(role), ln
+			case m != "" && m != "-":
+				recs = append(recs, mergeJob{m, opsstate.Work{Name: cmp.Or(ln, "병합기 "+g.Project), Kind: "merge", Stage: stage(role), Since: since(age)}})
+			}
+		}
+		for _, w := range g.Waits {
+			add(w.Machine, w.Addr, w.Role, w.AgeS)
+		}
+		if g.Phase == mergerstate.Land { // 병합기 기계에서 착지(기다리는 대상 없음 — 그 기계가 검증·push)
+			add(g.Host, "", "착지", g.PhaseAgeS)
+		}
+	}
+	return merges, mlanes, recs
+}
+
+// workRest: 하는 일을 다 모은 뒤 한 기계 — (c) 그 기계가 센 병합기 검증 수(부하 조각 gates)가 아는 병합 검증 줄보다 많으면 남은 수를
+// 「병합 검증 n개(대상 모름)」 한 줄로, (d) 그래도 아는 일이 0인데 CPU가 문턱(thr)을 넘으면 「바쁨 — 하는 일 모름」. 「쉬는 중」(빈 목록)은
+// 아는 일이 0이고 바쁘지도 않을(또는 CPU를 못 잰) 때만. hc ls를 못 읽었으면(null) 그대로 모름
+func workRest(m *opsstate.Machine, thr float64) {
+	if m.Work == nil {
+		return
+	}
+	k := 0
+	for _, w := range m.Work {
+		if w.Kind == "merge" {
+			k++
+		}
+	}
+	if g := m.MergeVerifies; g != nil && *g > k {
+		m.Work = append(m.Work, opsstate.Work{Name: fmt.Sprintf("병합 검증 %d개(대상 모름)", *g-k), Kind: "merge",
+			Stage: "병합기 기록에 대상 없음 — 부하 조각이 센 병합기 검증 수"})
+	}
+	if len(m.Work) == 0 && m.CPUPct != nil && *m.CPUPct > thr {
+		m.Work = append(m.Work, opsstate.Work{Name: "바쁨 — 하는 일 모름", Kind: "busy", Stage: fmt.Sprintf("CPU %.0f%%", *m.CPUPct)})
 	}
 }
 

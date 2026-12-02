@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/upstream"
 )
 
 // 묻기: 판정은 그 터미널이 있는 기계에서만 할 수 있다(그 기계의 ~/.claude·임시 뿌리). 다른 도구·다른 기계는 그 기계의
@@ -79,6 +81,11 @@ func Ask(run Runner, addr, local string) Verdict {
 }
 
 // Why: 조치하지 않은 까닭 한 줄(쉼이면 빈 값) — 「안에서 일이 도는 중(…)」·「쉼 모름(…)」
+// Pending: 모름의 까닭이 그 판의 실물 점검 전(곧 풀린다 — 점검이 틀림으로 끝나면 까닭이 바뀐다)
+func (v Verdict) Pending() bool {
+	return v.State == Unknown && strings.HasPrefix(v.Sig, upstream.PendingWhy)
+}
+
 func Why(v Verdict) string {
 	switch v.State {
 	case Quiet:

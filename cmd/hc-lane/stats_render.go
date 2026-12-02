@@ -59,6 +59,7 @@ type stLM struct {
 	noAud, noSubT     int
 	rw                [3]int         // 착지 구간의 완료 SHA 하나 · 둘 · 셋 이상
 	rwBounce          int            // 착지 구간에 병합기 돌려보냄을 겪은 작업
+	rwRequeue         int            // 착지 구간에 다시 낸 반송(requeue — 같은 제출 ID 착지)을 겪은 작업
 	rwUnk             map[string]int // 작업·완료를 모름
 	mach              map[string]int // 작업이 돈 기계 → 착지 수(모르면 「모름」)
 }
@@ -116,6 +117,12 @@ func (r *stRes) landStats(lands []stLand) stLM {
 		for _, bt := range r.bounce[ld.run] {
 			if bt > rs && bt <= ld.at {
 				m.rwBounce++
+				break
+			}
+		}
+		for _, bt := range r.requeued[ld.run] {
+			if bt > rs && bt <= ld.at {
+				m.rwRequeue++
 				break
 			}
 		}

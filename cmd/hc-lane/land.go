@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/tri"
 )
 
@@ -218,8 +219,7 @@ func landCmd() int {
 			die("land: 커밋 안 된 변경이나 멈춘 rebase가 있다(git status). 커밋하거나 rebase를 마친 뒤 같은 줄을 다시")
 		}
 		if rb(ob) != 0 {
-			lerr(fmt.Sprintf("hc-lane land: rebase 충돌 — 양쪽 내용을 살려 풀고 git add → git rebase --continue 한 뒤 착지 줄(hc-lane land %s)을 다시", base))
-			exit(3)
+			landStop3(fmt.Sprintf("hc-lane land: rebase 충돌 — 양쪽 내용을 살려 풀고 git add → git rebase --continue 한 뒤 착지 줄(hc-lane land %s)을 다시", base))
 		}
 		if headhook, rc = lb("HEAD"); rc != 0 {
 			die("land: rebase 뒤 착지 훅 조회 실패")
@@ -236,6 +236,41 @@ func landCmd() int {
 		exit(landHook())
 	}
 	return landBuiltin()
+}
+
+// rebaseStopWhy: 멈춘 rebase의 까닭 — 미해결 경로가 있으면 「rebase 충돌」, 없이 멈춰 있으면 「rebase 멈춤(충돌 아님)」(훅 등 — help/land.txt),
+// 멈춘 rebase도 없으면 「rebase 실패(멈춘 rebase 없음)」, git을 못 읽으면 「rebase 멈춤(까닭 모름)」
+func rebaseStopWhy() string {
+	un, rc := gitOut("ls-files", "--unmerged")
+	switch {
+	case rc != 0:
+		return "rebase 멈춤(까닭 모름)"
+	case un != "":
+		return "rebase 충돌"
+	}
+	switch rebaseStopped() {
+	case tri.Yes:
+		return "rebase 멈춤(충돌 아님)"
+	case tri.No:
+		return "rebase 실패(멈춘 rebase 없음)"
+	case tri.Unknown:
+	}
+	return "rebase 멈춤(까닭 모름)"
+}
+
+// landStop3: rebase가 멈춰 종료 3 — 운영 기록 그 줄에 까닭(rebaseStopWhy)을 싣는다(자가 점검이 정상 충돌과 훅 중단을 가른다, 12-02 08:45).
+// conflict 글은 충돌일 때만 보이고, 충돌이 아니면 멈춘 까닭을 보라는 글. conflict가 비면(착지 스크립트가 이미 알림) 까닭만 남긴다
+func landStop3(conflict string) {
+	why := rebaseStopWhy()
+	switch {
+	case why == "rebase 실패(멈춘 rebase 없음)": // 이을 rebase가 없다 — 안내 없이 운영 기록만(착지 스크립트가 제 글을 찍었다)
+	case why != "rebase 충돌":
+		lerr("hc-lane land: " + why + " — git status로 멈춘 까닭(훅 등)을 보고 고친 뒤 git rebase --continue(또는 --abort), 그다음 같은 줄을 다시")
+	case conflict != "":
+		lerr(conflict)
+	}
+	oplog.Fatal("hc-lane", "", oplog.Exit, 3, "종료 3 — "+why) // 머리는 Exited의 「종료 3」 그대로(그 글을 보는 잡음 무늬가 그대로 맞게)
+	exit(3)
 }
 
 // landHook: 저장소의 .claude/herdr-land.sh에 맡긴다(rebase·push는 그 스크립트가). 착지 성공 직후 메인 폴더를 앞당긴다
@@ -287,6 +322,9 @@ func landHook() int {
 	rc = lrun(append(argv, "bash", ".claude/herdr-land.sh", base)...)
 	if rc != 0 {
 		lfail(rc)
+		if rc == 3 { // 착지 스크립트의 rebase 멈춤 — 운영 기록 줄에 까닭(충돌·충돌 아님)
+			landStop3("")
+		}
 		return rc
 	}
 	switch gu := gitRunQ("remote", "get-url", "origin"); gu {
@@ -360,11 +398,9 @@ func landBuiltin() int {
 		}
 		if rb(bs) != 0 {
 			if lpid != "" {
-				lerr("hc-lane land: 승인 착지 중 rebase 충돌 — 풀면 내용이 승인과 달라진다. 양쪽 내용을 살려 풀고 git add → git rebase --continue 뒤 커밋으로 hc-lane report 완료 <sha>(새 감사)")
-			} else {
-				lerr(fmt.Sprintf("hc-lane land: rebase 충돌. 양쪽 내용을 살려 풀고 git add → git rebase --continue 뒤 같은 줄(hc-lane land %s)을 다시", base))
+				landStop3("hc-lane land: 승인 착지 중 rebase 충돌 — 풀면 내용이 승인과 달라진다. 양쪽 내용을 살려 풀고 git add → git rebase --continue 뒤 커밋으로 hc-lane report 완료 <sha>(새 감사)")
 			}
-			exit(3)
+			landStop3(fmt.Sprintf("hc-lane land: rebase 충돌. 양쪽 내용을 살려 풀고 git add → git rebase --continue 뒤 같은 줄(hc-lane land %s)을 다시", base))
 		}
 		if mgx == "1" && isFile(lf) {
 			eprintf("hc-lane land: 기본 브랜치에 전용 착지 스크립트(.claude/herdr-land.sh)가 생겼다 — 병합기 MVP-1은 내장 길로 넣지 않는다\n")
