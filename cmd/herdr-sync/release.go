@@ -413,8 +413,9 @@ func release(rel *relInfo, pub, checked string, pubwarn func(string)) {
 		pubwarn("릴리스 건너뜀 — 공개 검사한 커밋이 범용 저장소 HEAD(기계에 깐 소스)와 다르다(그사이 origin/main이 앞섬) — 다음 herdr-sync에서")
 		return
 	}
-	if u := unknownTargets(BINS, machOS); len(u) > 0 { // 자산 목록(리눅스 자산 유무)이 그 기계 접속에 따라 갈리지 않게(R-218)
-		pubwarn("릴리스 보류 — 바이너리 줄 대상 기계의 OS를 모른다(" + strings.Join(u, " ") + " — 연결 안 됨). 다음 herdr-sync에서, 기계는 각자 짓는다")
+	osOf := knownOS(machOS) // 꺼진 기계는 예전에 닿아 안 OS로(relos.go) — 자산 목록이 그 기계 접속에 따라 갈리지 않게(R-218)
+	if u := unknownTargets(BINS, osOf); len(u) > 0 {
+		pubwarn("릴리스 보류 — 바이너리 줄 대상 기계의 OS를 모른다(" + strings.Join(u, " ") + " — 연결 안 됨, 닿은 적도 없음). 다음 herdr-sync에서, 기계는 각자 짓는다")
 		return
 	}
 	c12, tag := checked[:12], "bin-"+checked[:12]
@@ -476,7 +477,7 @@ func release(rel *relInfo, pub, checked string, pubwarn func(string)) {
 			return
 		}
 	}
-	lxt := linuxTools(tools, BINS, machOS)
+	lxt := linuxTools(tools, BINS, osOf)
 	lx := map[string]bool{}
 	for _, t := range lxt {
 		if !build("linux", "amd64", t, t+"-linux-amd64") {

@@ -101,7 +101,7 @@ case $2 in worker.repo) echo src/a ;; worker.tools) [ -n "${BAD-}" ] && { echo "
 	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
 	t.Setenv("WORKER_MAC_BREW_DIR", "")
 	s, err := load(context.Background())
-	if err != nil || s.repos != "src/a" || s.trust != "Documents/app" || s.tools != "git node" || s.brew != "/opt/homebrew/bin" {
+	if err != nil || s.repos != "src/a" || s.trust != "src" /* worker.trust 없음 → worker.repo의 부모(보호 폴더 고정값 없음) */ || s.tools != "git node" || s.brew != "/opt/homebrew/bin" {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if want := []string{"worker.slots_file", "worker.proxy"}; !reflect.DeepEqual(s.miss, want) {
@@ -132,7 +132,7 @@ func TestTimeout(t *testing.T) {
 	// [B27] 받은 앞줄은 보존하되, 끊긴 원격 점검은 성공(0)이 아니다
 	if rc := checkOne(context.Background(), &b, settings{}, "w1"); rc != 1 || !strings.Contains(b.String(), "통과\t앞\tx\n") ||
 		!strings.Contains(b.String(), "실패\t원격 점검\t") ||
-		!strings.Contains(b.String(), "모름\t키체인(hc 문맥)\thc 기계 w1 연결 안 됨") || !strings.Contains(b.String(), "-- w1: 통과 2 · 실패 1 · 모름 4") {
+		!strings.Contains(b.String(), "모름\t키체인(hc 문맥)\thc 기계 w1 연결 안 됨") || !strings.Contains(b.String(), "-- w1: 통과 2 · 실패 1 · 모름 3") { // worker.repo 없음 — 저장소 폴더(hc 문맥) 줄 없음
 		t.Errorf("rc %d\n%s", rc, b.String())
 	}
 	if time.Since(start) > 15*time.Second {
@@ -166,7 +166,7 @@ func TestRemoteEndMark(t *testing.T) {
 	}
 	b.Reset()
 	t.Setenv("MARK", "1")
-	if rc := checkOne(context.Background(), &b, settings{}, "w1"); rc != 0 || strings.Contains(b.String(), "원격 점검") || !strings.Contains(b.String(), "-- w1: 통과 2 · 실패 0 · 모름 4") {
+	if rc := checkOne(context.Background(), &b, settings{}, "w1"); rc != 0 || strings.Contains(b.String(), "원격 점검") || !strings.Contains(b.String(), "-- w1: 통과 2 · 실패 0 · 모름 3") {
 		t.Errorf("표식 있음: rc %d\n%s", rc, b.String())
 	}
 	for _, l := range strings.Split(strings.TrimSpace(readF(d+"/args")), "\n") {

@@ -29,17 +29,16 @@ type vwhy struct {
 	at            int64
 }
 
-// preWhen: 통과한 맨 앞 추측을 띄운 때가 착지 무리의 마지막 제출(큐 이름 <UTC초>-<레인>)보다 앞이면 mergerstate.PreBefore(미리 줄 — 완료
-// 보고 뒤 감사 동안 띄운 미리 검증의 적중), 같거나 뒤면 PreAfter(제출 뒤 추측 검증), 띄운 시각·제출 시각을 모르면 ""(가름 없음 — ht-smalls-1201 5)
+// preWhen: 통과한 맨 앞 추측을 띄운 때가 착지 무리의 마지막 제출보다 앞이면 mergerstate.PreBefore(미리 줄 — 완료 보고 뒤 감사 동안 띄운
+// 미리 검증의 적중), 같거나 뒤면 PreAfter(제출 뒤 추측 검증), 띄운 시각·제출 시각을 모르면 ""(가름 없음 — ht-smalls-1201 5).
+// 제출 시각은 제출 기록 커밋(refs/merge-queue-meta — 레인 제출 때 지음, requeue는 그 커밋을 그대로 옮긴다)의 커밋 시각이다. 큐 이름의 초는
+// 다시 지은 이름(requeue·restack·prhold)이면 다시 넣은 때라 제출 뒤 추측을 「제출 전」으로 셌다(2026-12-03 감사 atpcpv1 낮음 2) — 기록 없는
+// 손 제출만 이름으로 본다
 func (m *M) preWhen() string {
 	var last int64
 	for _, e := range m.b {
-		n := strings.TrimPrefix(e.q, "refs/merge-queue/")
-		if qLane(n) == "" {
-			return ""
-		}
-		s, err := strconv.ParseInt(n[:10], 10, 64)
-		if err != nil {
+		s, ok := subAt(e)
+		if !ok {
 			return ""
 		}
 		last = max(last, s)
@@ -51,6 +50,21 @@ func (m *M) preWhen() string {
 		return mergerstate.PreBefore
 	}
 	return mergerstate.PreAfter
+}
+
+// subAt: 제출 하나의 제출 시각(UTC 초) — 제출 기록 커밋의 커밋 시각, 기록이 없으면(손 제출) 큐 이름 <UTC초>-<레인>. 못 읽으면 ok=false
+func subAt(e entry) (int64, bool) {
+	if e.m != "" && e.m != "-" {
+		ct, rc := outQ("show", "-s", "--format=%ct", e.m)
+		s, err := strconv.ParseInt(ct, 10, 64)
+		return s, rc == 0 && err == nil && s > 0
+	}
+	n := strings.TrimPrefix(e.q, "refs/merge-queue/")
+	if qLane(n) == "" {
+		return 0, false
+	}
+	s, err := strconv.ParseInt(n[:10], 10, 64)
+	return s, err == nil
 }
 
 // frontWhy: 맨 앞 무리를 병합기가 직접 검증하는(손잡이 front_local 0이면 기다리는) 까닭. rows = 이번 바퀴에 읽은 추측 전부(옛 기준의 같은

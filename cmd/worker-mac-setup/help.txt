@@ -14,7 +14,8 @@
 #   되돌리기: 각 기계 ~/.ssh/{authorized_keys,known_hosts,config}.bak-mesh-<날짜>, hc machine rm <이름>, 만든 키.
 # 설정(herdr-tools-config get, 경로는 그 기계 $HOME 기준):
 #   worker.slots_file  검증 자리 파일 (없으면 그 단계 없음·체크리스트 앞에 「설정 없음」, --slots를 주면 종료 64)
-#   worker.trust       Claude 폴더 신뢰를 넣을 경로들, 첫 경로는 폴더도 만든다 (없으면 Documents/app)
+#   worker.repo        저장소 후보들(worker-mac-check와 같음) — 처음 있는 폴더를 hc 문맥에서 한 번 읽는다(보호 폴더면 접근 질문이 뜬다)
+#   worker.trust       Claude 폴더 신뢰를 넣을 경로들, 첫 경로는 폴더도 만든다 (없으면 worker.repo 후보마다 그 부모 폴더, 그것도 없으면 신뢰 안 넣음)
 #   worker.ssh_key     SSH 안내에 쓸 맥 개인 키 (없으면 ~/.ssh/id_ed25519)
 #   worker.mesh        서로 잇는 워커 hc 기계 이름들(맥 ~/.ssh/config 별칭과 같게). 루프·리눅스 기계·이 맥은 넣지 않는다
 #                      (없으면 셋업의 워커 연결 단계를 건너뛰고, mesh는 종료 2)
@@ -23,7 +24,7 @@
 # 자동으로 하는 것(모두 되돌릴 수 있고 sudo가 필요 없다):
 #   hc 기계 등록, 폴더, 검증 자리 파일, Claude 첫 실행 안내·폴더 신뢰(~/.claude.json, 백업),
 #   herdr-core launchd 작업과 코어를 GUI(Aqua) 문맥으로 다시 띄우기(코어에 살아 있는 터미널이 0개일 때만),
-#   Chrome 첫 실행(SSH에서 한 번), 관리자 단계 스크립트 사본, 문서 폴더 접근 질문 띄우기,
+#   Chrome 첫 실행(SSH에서 한 번), 관리자 단계 스크립트 사본, 저장소 폴더 hc 문맥 읽기(보호 폴더면 접근 질문),
 #   CodeGraph(코드 색인 도구, codegraph.sh — 상한 600초): 판 고정 1.6.4를 npm 무결성(본 패키지·darwin-arm64)이 고정 값과 같을 때만
 #   npm i -g --ignore-scripts, 설치 직후 맨 먼저 codegraph telemetry off, 기본 PATH에 없으면 ~/.local/bin/codegraph 링크,
 #   Claude MCP(claude mcp add -s user) 뒤 ~/.claude.json mcpServers.codegraph에 "alwaysLoad": true 하나만(다른 키·순서 그대로),

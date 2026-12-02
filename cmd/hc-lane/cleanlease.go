@@ -135,7 +135,10 @@ func keepOffSelf() {
 	}
 }
 
-// cleanLease: 정리가 끝나면 이 실행의 임대만 놓는다
+// cleanLease: 정리가 끝나면 이 실행의 임대만 놓고, 이 실행의 미리 검증·완료 커밋 표식만 지운다. 표식에는 실행 칸이 없어 레인 임대
+// (refs/hc-lanes/<레인> — 실행 하나)로 가린다: 다른 실행이 쥐었으면(주차 레인이 다른 기계에서 다시 뜸) 표식도 그 실행의 것이라 둔다 —
+// 옛 판은 저장소·가지로만 묶여 늦은 정리(hc-sweep 다음 바퀴)가 새 실행의 표식을 지웠다(2026-12-03 감사 atpdxrz 낮음 1). 새 실행은 뜰 때
+// 임대를 먼저 잡고 완료 보고 때 표식을 올리니, 임대를 본 뒤 표식을 읽어 본 값으로 지우면 그 사이 새 표식을 덮지 않는다
 func cleanLease() {
 	if !remote {
 		return
@@ -144,10 +147,18 @@ func cleanLease() {
 		errf("hc-lane clean: 임대 기록 조회 실패 — 임대를 보존한다\n")
 		return
 	}
-	cleanPre()
 	token := saved
 	if os.Getenv("HC_LANE") == owner && os.Getenv("HC_LANE_LEASE") != "" {
 		token = os.Getenv("HC_LANE_LEASE")
+	}
+	cur, r := leaseX("show", owner, "")
+	switch v := firstWord(cur); {
+	case r != 0:
+		errf("hc-lane clean: 임대를 읽지 못했다 — 미리 검증 표식을 둔다(병합기가 나이 상한에 치운다)\n")
+	case v != "-" && v != token:
+		fmt.Printf("미리 검증 표식 보존: refs/hc-lanes/%s 를 다른 실행이 쥐었다 — 표식도 그 실행의 것\n", owner)
+	default:
+		cleanPre()
 	}
 	if token == "" {
 		return
@@ -156,7 +167,7 @@ func cleanLease() {
 		fmt.Printf("[dry-run] 이 실행의 임대 refs/hc-lanes/%s 확인\n", owner)
 		return
 	}
-	_, r := leaseX("drop", owner, token)
+	_, r = leaseX("drop", owner, token)
 	switch r {
 	case 0:
 		fmt.Printf("임대 확인: refs/hc-lanes/%s 없음(놓음)\n", owner)

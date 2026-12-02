@@ -178,7 +178,8 @@ func slotsOK(s string) bool {
 var nonDigit = regexp.MustCompile(`[^0-9]`)
 
 func setup(ctx context.Context, cfg *wm.Config, o opts, mesh, d string) int {
-	slotsFile, trust := cfg.Get("worker.slots_file"), cfg.Get("worker.trust", "Documents/app")
+	repos := cfg.Get("worker.repo", "") // 신뢰 기본값·저장소 폴더 읽기(없으면 그 단계 없음)
+	slotsFile, trust := cfg.Get("worker.slots_file"), cfg.Get("worker.trust", wm.DefaultTrust(repos))
 	key := cfg.Get("worker.ssh_key", "~/.ssh/id_ed25519")
 	if cfg.Err != nil {
 		fmt.Fprintln(os.Stderr, cfg.Err)
@@ -256,17 +257,21 @@ func setup(ctx context.Context, cfg *wm.Config, o opts, mesh, d string) int {
 		return 1
 	}
 
-	// 3. 문서 폴더 접근 질문을 지금 띄운다(그 맥 화면에서 허용). 허용 전엔 hc 터미널의 ~/Documents 작업이 멈춘다.
-	if !o.dry {
+	// 3. 저장소 폴더(worker.repo에서 처음 있는 것)를 hc 문맥에서 한 번 읽는다 — 보호 폴더 안이면 그 접근 질문이 지금 뜬다(그 맥 화면에서
+	// 허용). 일에 필요 없는 폴더(옛 판의 ~/Documents)는 읽지 않는다
+	if !o.dry && repos != "" {
 		time.Sleep(3 * time.Second)
-		r, _ := wm.Output(ctx, 12, nil, "hc", "exec", "--on", m, "--", "/bin/sh", "-c", `ls "$HOME/Documents" >/dev/null 2>&1 && echo ok || echo no`)
-		switch wm.Trim(r) {
+		r, _ := wm.Output(ctx, 12, nil, "hc", "exec", "--on", m, "--", "/bin/sh", "-c", wm.RepoReadScript(repos))
+		st, d, _ := strings.Cut(wm.Trim(r), " ")
+		switch st {
 		case "ok":
-			say("문서 폴더(hc 문맥): 이미 허용")
+			say("저장소 폴더(hc 문맥): ~/" + d + " 읽힘")
 		case "no":
-			say("문서 폴더(hc 문맥): 거부됨 — 아래 체크리스트 5")
+			say("저장소 폴더(hc 문맥): ~/" + d + " 거부됨 — 아래 체크리스트 5")
+		case "none":
+			say("저장소 폴더(hc 문맥): worker.repo 폴더가 아직 없다 — 저장소를 받은 뒤 worker-mac-check로 본다")
 		default:
-			say("문서 폴더(hc 문맥): 응답 없음 — 그 맥 화면에 「herdr-core … 문서 폴더」 질문이 떠 있다. 허용한다(체크리스트 5)")
+			say("저장소 폴더(hc 문맥): 응답 없음 — 그 맥 화면에 「herdr-core … 폴더」 접근 질문이 떠 있을 수 있다. 허용한다(체크리스트 5)")
 		}
 	}
 
@@ -315,8 +320,8 @@ func checklist(m, user, cl string) {
  3. [그 맥] 시스템 설정 → 사용자 및 그룹 → 자동으로 로그인 → %[2]s
  4. [이 맥] 관리자 단계(암호는 그 맥 계정 것, 사용자가 직접 친다):
     ! ssh -t %[1]s 'sudo /bin/bash ~/.local/state/worker-mac-setup/root-setup.sh'     → ROOT_SETUP_DONE
- 5. [그 맥] 「herdr-core이(가) 문서 폴더의 파일에 접근하려고 합니다」 → 허용.
-    닫혔으면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더 → herdr-core → 문서 폴더 켜기
+ 5. [그 맥] (저장소가 보호 폴더 — 문서·데스크탑 등 — 안일 때만) 「herdr-core이(가) … 폴더의 파일에 접근하려고 합니다」 → 허용.
+    닫혔으면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더 → herdr-core → 그 폴더 켜기
  6. [이 맥] gh 로그인(그 맥에서 따로, 토큰 복사 안 함):
     ! ssh -t %[1]s 'zsh -lic "gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git"'
  7. [이 맥] Claude 로그인(그 맥에서 따로): ! ssh -t %[1]s 'zsh -lic "claude auth login"'

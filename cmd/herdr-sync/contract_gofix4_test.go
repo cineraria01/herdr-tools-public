@@ -18,12 +18,13 @@ import (
 )
 
 // fakeTarStall: 진짜 tar를 감싼다. FAKE_TAR_STALL=<파일>이고 목록(-T)이 맥 모음 나무 목록(mc<n>)이면 묶음 40960바이트만 내고
-// 시작 표식(<파일>에 자기 pid)을 적은 뒤 멈춘다(exec sleep — 같은 pid). 그 밖은 진짜 tar 그대로
+// 시작 표식(<파일>에 자기 pid)을 적은 뒤 시험이 끌 때까지 멈춘다(exec sleep — 같은 pid). 그 밖은 진짜 tar 그대로.
+// 멈춤은 시험이 끄는 사건으로 끝난다 — 예전 「sleep 30」은 부하 속에서 시험이 끄기 전에 스스로 끝나 묶음이 닫혔다(2026-12-03 ht-backlog-lane-1203 6번)
 const fakeTarStall = `#!/bin/sh
 list= prev=
 for a; do [ "$prev" = -T ] && list=$a; prev=$a; done
 if [ -n "${FAKE_TAR_STALL-}" ]; then case ${list##*/} in mc[0-9]*)
-  REALTAR "$@" | head -c 40960; echo $$ > "$FAKE_TAR_STALL"; exec sleep 30 ;; esac; fi
+  REALTAR "$@" | head -c 40960; echo $$ > "$FAKE_TAR_STALL"; exec sleep 86400 ;; esac; fi
 exec REALTAR "$@"
 `
 
@@ -93,17 +94,24 @@ func (s *sx) gofix4() {
 		if !s.is(rf, "old big\n") {
 			return true
 		}
-		fi, err := os.Stat(T + "/conf/.git/herdr-sync-stage/big.md")
+		fi, err := os.Stat(T + "/conf/.git/herdr-sync-stage/beta/big.md") // 준비 폴더 안은 나무 안 상대 경로(stage.go collectTree)
 		return err == nil && fi.Size() > 0
 	}
-	for i := 0; i < 100 && !wrote(); i++ {
+	stop := func() { // herdr-sync를 SIGKILL하고, 자기가 띄운 가짜 tar(sleep — 시험이 끌 때까지 멈춤)만 끈다
+		c.Process.Kill()
+		c.Wait()
+		if p, err := os.FindProcess(tp); err == nil && proc.Alive(tp) {
+			p.Kill()
+		}
+	}
+	for i := 0; !wrote(); i++ { // 사건(받는 쪽이 씀)을 기다린다 — 못 보고 끄면 「도중 SIGKILL」을 보지 못한 채 통과한다
+		if i == 600 {
+			stop()
+			s.t.Fatal("받는 tar가 묶음을 60초 지나도 쓰지 않았다")
+		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	c.Process.Kill()
-	c.Wait()
-	if p, err := os.FindProcess(tp); err == nil && proc.Alive(tp) { // 자기가 띄운 가짜 tar(sleep)만 끈다
-		p.Kill()
-	}
+	stop()
 	s.ok("나무 모음 도중 SIGKILL: 저장소 최종 파일은 옛 값 그대로", s.is(rf, "old big\n"))
 	s.waitOrphansGone(c.Process.Pid)
 	jp := M + "/.local/state/herdr-sync/repo-journal.tsv"

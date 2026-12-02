@@ -74,8 +74,9 @@ func dashName(ms []string) bool {
 // load: 설정. 키가 없으면 기본값, 기본값도 없으면 빈 값 + miss(그 항목은 「모름 … 설정 없음」). 설정 오류는 err(종료 2)
 func load(ctx context.Context) (settings, error) {
 	c := &wm.Config{Ctx: ctx}
+	repos := c.Get("worker.repo")
 	s := settings{
-		repos: c.Get("worker.repo"), trust: c.Get("worker.trust", "Documents/app"), slots: c.Get("worker.slots_file"),
+		repos: repos, trust: c.Get("worker.trust", wm.DefaultTrust(repos)), slots: c.Get("worker.slots_file"),
 		tools: c.Get("worker.tools", "git node"), px: c.Get("worker.proxy"), brew: os.Getenv("WORKER_MAC_BREW_DIR"),
 	}
 	if s.brew == "" {
@@ -110,6 +111,9 @@ func (c *checker) line(st, item, detail string) {
 func (c *checker) footer(m string) {
 	fmt.Fprintf(c.w, "-- %s: 통과 %d · 실패 %d · 모름 %d\n", m, c.p, c.f, c.u)
 }
+
+// rd: hc 문맥에서 worker.repo 저장소 폴더를 읽는 점검(옛 「문서 폴더(hc 문맥)」 — 일에 필요 없는 ~/Documents를 읽었다)
+const rd = "저장소 폴더(hc 문맥)"
 
 var missItem = map[string]string{"worker.repo": "저장소", "worker.slots_file": "검증 자리 파일", "worker.proxy": "프록시 status"}
 
@@ -243,7 +247,11 @@ func macVer(ctx context.Context, tool string) string {
 
 // hcChecks: hc 터미널 문맥(코어가 띄운 프로그램) 점검
 func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
-	items := []string{"키체인(hc 문맥)", "brew PATH(hc 문맥)", "문서 폴더(hc 문맥)", "gh 로그인"}
+	items := []string{"키체인(hc 문맥)", "brew PATH(hc 문맥)"}
+	if s.repos != "" {
+		items = append(items, rd)
+	}
+	items = append(items, "gh 로그인")
 	if s.px != "" {
 		items = append(items, s.px+" status")
 	}
@@ -279,13 +287,21 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 	default:
 		c.line("실패", "brew PATH(hc 문맥)", s.brew+" 없음 — 코어가 로그인 환경 없이 떴다 (hc-core-relaunch "+m+")")
 	}
-	switch wm.Trim(hcx(15, `ls "$HOME/Documents" >/dev/null 2>&1 && echo ok || echo no`)) {
-	case "ok":
-		c.line("통과", "문서 폴더(hc 문맥)", "~/Documents 읽힘")
-	case "no":
-		c.line("실패", "문서 폴더(hc 문맥)", "읽기 거부 (TCC 파일 및 폴더 → herdr-core → 문서 폴더)")
-	default:
-		c.line("실패", "문서 폴더(hc 문맥)", "15초 안 응답 — 그 맥 화면에 폴더 접근 질문이 떠 있을 수 있다")
+	// 일하는 폴더(worker.repo에서 찾은 저장소)만 읽는다 — 보호 폴더 안이면 TCC 질문·거부가 여기서 보인다
+	// worker.repo가 없거나 끈 기계는 줄 없음(없음은 위 「저장소 설정 없음」 한 줄)
+	if s.repos != "" {
+		r := wm.Trim(hcx(15, wm.RepoReadScript(s.repos)))
+		st, d, _ := strings.Cut(r, " ")
+		switch st {
+		case "ok":
+			c.line("통과", rd, "~/"+d+" 읽힘")
+		case "no":
+			c.line("실패", rd, "~/"+d+" 읽기 거부 (TCC 파일 및 폴더 → herdr-core)")
+		case "none":
+			c.line("모름", rd, "worker.repo 폴더가 하나도 없다")
+		default:
+			c.line("실패", rd, "15초 안 응답 — 그 맥 화면에 폴더 접근 질문이 떠 있을 수 있다")
+		}
 	}
 	gh := wm.Trim(hcx(20, `gh auth status --hostname github.com 2>&1 | grep -m1 -E "Logged in to github.com|not logged|token .* invalid"`))
 	if acct := ghAccount(gh); acct != "" {
