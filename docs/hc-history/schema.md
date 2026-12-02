@@ -74,5 +74,6 @@
 |---|---|
 | `defects` | `k`(PRIMARY KEY — sha256("defect" · 출처 · 서명) 앞 32자) `source`(`selfcheck`·`audit`·`notice`·`flaky`·`manual`) `sig` `tool`(도구·파일) `title` `evidence`(가장 늦게 본 것) `status`(열림·요청함·레인·착지·닫힘·결정 필요·구조 필요) `fix_lane`(고침 레인 이름 — 나누기(dispatch)가 요청마다 하나뿐인 이름 `ht-dfx-<열쇠 6자>-<n>`으로 채운다, 착지는 이 이름으로만 잇는다) `fix_sha` `fix_at`(정수) `hits`(정수 — 본 횟수) `first_at` `last_at`(정수) `risk`(위험 영역 이름, 아니면 빈 값 — `internal/riskarea`) |
 | `defect_obs` | `k` `obs` `at`(정수) `evidence` — PRIMARY KEY(`k`, `obs`): 한 번 본 것. `k`가 빈 줄은 읽음 표식(`report:<감사 ID>`) |
+| `defect_acts` | 나누기 기록 — [나누기](dispatch.md) 「기록 표」 |
 
 - 찾아보기: `defects(status)`.

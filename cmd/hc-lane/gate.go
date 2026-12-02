@@ -161,6 +161,8 @@ var gateTable = []kindRow{
 	}, nil},
 	{"놀고 있음", brNews, opsIn("중간", events.OpsFillIdle), nil},
 	{"하루 건강 보고", brNews, opsIn("중간", events.OpsDayHealth), nil}, // 수집 실패를 적은 날도 소식(다시 시도하지 않는 기록 — 판단할 것 없음)
+	// 결함 장부 하루 요약(hc-history dispatch): 판단할 것은 따로 막힘(결정 필요·구조 필요)으로 온다
+	{"결함 장부 하루 요약", brNews, opsIn("중간", events.OpsDispatch), nil},
 	{"병합기 맨 앞 못 맡김", brHold, func(x events.Event) bool {
 		return opsIn("막힘", events.OpsMerger)(x) && strings.HasPrefix(x.Key, "hc-merger-front:")
 	}, frontDone},

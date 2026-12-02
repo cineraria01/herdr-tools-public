@@ -19,3 +19,15 @@ func TestGateDayHealthIsNews(t *testing.T) {
 		}
 	}
 }
+
+// ht-defect-dispatch: 결함 장부 하루 요약(hc-history-dispatch 중간)은 소식, 같은 이름의 막힘(위험 영역·구조 필요·결정 필요)은 운영 막힘(판단 필요)
+func TestGateDefectDispatch(t *testing.T) {
+	sum := events.Cols("2026-12-03T00:00:00Z\tctl\t-\thc-history-dispatch\t중간\t-\t결함 장부(2026-12-02): 새로 찾음 2 · 자동 요청 1 · 착지 0 · 결정 필요 1 · 구조 필요 0 — hc-history defect ls\t-\t-\t-\t-\thd:sum:2026-12-02\t-\tops")
+	if r := classify(sum); r.name != "결함 장부 하루 요약" || r.br != brNews {
+		t.Errorf("요약: %s %v", r.name, r.br)
+	}
+	blk := events.Cols("2026-12-03T00:00:00Z\tctl\t-\thc-history-dispatch\t막힘\t-\t결함 0123456789ab 위험 영역(병합기) — 결정 필요\t-\t-\t-\t-\thd:0123456789abcdef0123456789abcdef\t-\tops")
+	if r := classify(blk); r.name != "운영 막힘" || r.br != brNow {
+		t.Errorf("막힘: %s %v", r.name, r.br)
+	}
+}

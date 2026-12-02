@@ -257,6 +257,9 @@ var Defs = []Def{
 	// 작업 이력 DB(2026-12-03 ht-history-core, docs/hc-history/README.md). 기본 90일: 원본 줄은 정리된 표가 못 담은 것을 되짚는 데만 쓰고,
 	// 석 달이면 지난 감사 두세 바퀴(보통 한 달 안)를 덮으며 크기는 어림 1년 200MB 아래(설계 「지우지 않는다」)
 	{Name: "history_raw_days", Tool: "hc-history", Default: "90", Min: 1, Max: 3650, Unit: "일", Desc: "작업 이력 DB의 원본 줄(raw 표)을 이만큼 지나면 ingest 끝에 지움 — 정리된 표(사건·착지·감사·조치·오류·배포·닫음)는 안 지움"},
+	// 결함 장부 나누기(2026-12-03 ht-defect-dispatch, docs/hc-history/dispatch.md). 기본 6: 고침 레인 하나가 감사·착지까지 한두 시간이라
+	// 하루 여섯이면 워커 자리를 고침 레인이 차지하지 않고, 지휘가 하루에 볼 결과(넘김·실패)도 손에 든다 — 넘으면 다음 날로 미룬다
+	{Name: "defect_auto_day", Tool: "hc-history", Default: "6", Min: 0, Max: 100, Unit: "건", Desc: "결함 장부 나누기가 하루(이 기계 날짜)에 내는 받은편지 고침 요청 수 상한 — 넘는 결함은 열림으로 두고 다음 날(0이면 요청 끔, 위험 영역·구조 필요 알림은 그대로)"},
 }
 
 // Find: 표에서 이름으로. 묶음 손잡이(「접두@값」)는 Name을 그 저장 이름으로 바꾼 사본을 돌려준다

@@ -36,6 +36,7 @@ const (
 	OpsFillPR    = "hc-fill-pr"
 	OpsAgent     = "hc-fill-agent"
 	OpsDayHealth = "hc-fill-health"
+	OpsDispatch  = "hc-history-dispatch" // 결함 장부 나누기(cmd/hc-history dispatch — 위험 영역·구조 필요·결정 필요 막힘, 하루 요약 중간)
 	// NAS 공용 자료 정리(hc-sweep nas.go — docs/hc-sweep/nas-lifecycle.md)
 	OpsNasFail    = "hc-nas-fail"
 	OpsNasVerify  = "hc-nas-verify"
@@ -79,6 +80,7 @@ var Ops = []Op{
 	{OpsFillPR, "hc-fill knob ls"},
 	{OpsAgent, "hc-fill agent status"},
 	{OpsDayHealth, "hc-lane stats --all --since 1d"},
+	{OpsDispatch, "hc-history defect ls"},
 	{OpsNasFail, "hc-sweep --dry-run"},
 	{OpsNasVerify, "hc-sweep --dry-run"},
 	{OpsNasUnknown, "hc-sweep --dry-run"},

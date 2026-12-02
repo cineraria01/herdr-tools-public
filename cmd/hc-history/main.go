@@ -35,7 +35,7 @@ const dbKey = "history.db"
 // cmds: 하위 명령 — 명령마다 help/<명령>.txt 도움말 조각이 짝이다(TestSubHelp)
 var cmds = map[string]func([]string, io.Reader, io.Writer, io.Writer) int{
 	"ingest": ingestCmd, "backfill": backfillCmd, "who": whoCmd, "ask": askCmd, "backup": backupCmd, "notes": notesCmd,
-	"defect": defectCmd,
+	"defect": defectCmd, "dispatch": dispatchCmd,
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
