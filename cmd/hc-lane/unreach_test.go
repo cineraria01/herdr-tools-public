@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -14,11 +16,11 @@ func TestUnreachOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	told := unreachTold(sent)
-	if fmt.Sprint(told) != "[win gone]" {
+	if fmt.Sprint(told) != "map[gone:#unreach win:#unreach]" {
 		t.Fatalf("보냄 기록에서 되살림: %v", told)
 	}
 	step := func(mu, ems []string, pbad bool) string {
-		d, u, g := unreachStep(told, mu, ems, pbad)
+		d, u, g := unreachStep(told, mu, nil, ems, pbad)
 		return fmt.Sprint(d, u, g)
 	}
 	cases := []struct {
@@ -30,14 +32,14 @@ func TestUnreachOnce(t *testing.T) {
 		{"같은 상태가 이어지면 다시 안 냄", []string{"win"}, nil, false, "[] [] [gone]"},
 		{"hc machine ls 실패 바퀴(모름이 비어 보임)는 알린 기계를 그대로", nil, nil, true, "[] [] []"},
 		{"새로 안 닿은 기계만 알림", []string{"win", "m2", "gone"}, nil, false, "[m2] [] []"},
-		{"실제로 읽었으면 다시 닿음 한 번", nil, []string{"win", "gone"}, false, "[] [win gone] []"},
+		{"실제로 읽었으면 다시 닿음 한 번", nil, []string{"win", "gone"}, false, "[] [gone win] []"},
 	}
 	for _, c := range cases {
 		if got := step(c.mu, c.ems, c.pbad); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
-	if unreachTold("") != nil {
+	if len(unreachTold("")) != 0 {
 		t.Error("wait(보냄 기록 없음)는 빈 값")
 	}
 	// 손잡이 host_only(바탕 운영체제만 있는 기계, ht-auto-handle): 그 기계는 「연결 안 됨」 후보에서 빠지고, 기본 「-」면 지금과 같다
@@ -49,7 +51,7 @@ func TestUnreachOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		e := &ev{ec: "wait"}
-		if got := fmt.Sprint(e.unreachRound(nil, []string{"hq", "m2"})); got != c.want {
+		if got := fmt.Sprint(slices.Sorted(maps.Keys(e.unreachRound(map[string]string{}, []string{"hq", "m2"})))); got != c.want {
 			t.Errorf("host_only %q: 알린 기계 %s, want %s", c.knobs, got, c.want)
 		}
 	}

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"herdr-tools/internal/toolcfg"
 )
 
 func init() {
@@ -371,14 +373,12 @@ func rmLease(r Row) {
 	}
 }
 
-// leaseMachine <기계>: 그 기계에 띄운 레인의 임대 제목 기계 칸 — hc-lane leaseWho(--on이면 그 기계, 이 기계면 hostname -s)
+// leaseMachine <기계>: 그 기계에 띄운 레인의 임대 제목 기계 칸 — hc-lane leaseWho(--on이면 그 기계, 이 기계면 toolcfg.SelfOrHost)
 func leaseMachine(m string) string {
 	if m != LOCAL {
 		return m
 	}
-	h, _ := os.Hostname()
-	h, _, _ = strings.Cut(h, ".")
-	return h
+	return toolcfg.SelfOrHost()
 }
 
 // nameState <주소>: 이름으로 부른 hc get(응답 주소는 tN이라 견주지 않는다 — pget과 다름). 끝남 확정·살아 있음·모름

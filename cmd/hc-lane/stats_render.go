@@ -302,6 +302,7 @@ func (r *stRes) seatLines(p func(string, ...any)) {
 			held = append(held, ct-ft)
 		}
 	}
-	p("자리 점유(터미널 생김 → 정리됨): %s%s", stDur(occ), stUnk([]string{"실행 ID 없음"}, map[string]int{"실행 ID 없음": ou}))
+	// 터미널 수명이다 — 완료 뒤 닫히기(hc-sweep 쉼 상한)·작업 트리 정리까지 들어 있어 일한 시간이 아니다(2026-12-03 ht-watch-words S-9)
+	p("자리 점유 = 터미널 수명(실행 생김 → 정리됨, 완료 뒤 닫히기까지 포함): %s%s", stDur(occ), stUnk([]string{"실행 ID 없음"}, map[string]int{"실행 ID 없음": ou}))
 	p("완료 → 정리됨: %s", stDur(held))
 }

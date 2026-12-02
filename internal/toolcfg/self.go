@@ -68,6 +68,21 @@ func Self(local string, remotes []string, rerr error, ts func() string) string {
 	return ok(local)
 }
 
+// SelfOrHost: 레인 임대 제목의 기계 칸(hc-lane이 쓰고 hc-lane「이미 돎」·hc-fill 임대 놓기가 견준다) — 이 기계의 hc 이름(Self 차례:
+// HC_LANE_MACHINE → Tailscale 자기 이름), 둘 다 모르면 호스트 이름 첫 마디(모르면 ""). 2026-12-03 ht-watch-words S-9: hostname -s만 써서
+// WSL 워커가 바탕 Windows 기계 이름으로 적혀 「이미 돎」이 엉뚱한 hc 기계에서 주인을 찾았다
+func SelfOrHost() string {
+	if m := Self("", nil, nil, TailscaleSelf); m != "" {
+		return m
+	}
+	h, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	h, _, _ = strings.Cut(h, ".")
+	return h
+}
+
 // Here: 이 기계 이름의 한 곳(herdr-sync localName·hc-lane lane_nice@<이 기계>) — local(설정 hc-fill.tsv의 제어 기계)이 원격 목록에 없으면
 // (기본 설치·이 기계가 제어 기계) local, 목록에 있거나(제어 기계가 따로 — 재감사 3-가: 넘긴 뒤 지휘 맥이 제어 기계 이름으로 손잡이를 읽었다)
 // 목록을 못 읽었으면 Self. 모르면 ""

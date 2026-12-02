@@ -37,9 +37,12 @@ type ev struct {
 	wsf          string
 	myp          string
 	ems, unk     []string
-	lanes        []string // --lane(events·wait): 이 레인들의 사건만(evargs.go laneOK)
-	kind         string   // --kind(events·wait): 이 종류(ops·lane)의 사건만(evargs.go laneOK)
-	expl         bool     // --explain(events): 사건마다 한 문의 판정 한 줄(gateexplain.go)
+	rdwhy        map[string]string // 이 바퀴 사건을 못 읽은 ems 기계 → 까닭(rdWhy) — unk(hc machine ls 끊김)와 가른다
+	lost         lostN             // 묵어 버린 이 지휘 몫 소식 — 다시 보낼 수 있는 첫 바퀴에 한 줄(lostSend)
+	wborn        int64             // 지휘가 생긴 ms(0 아직 안 물음, -1 모름 — gatesend.go bornBefore)
+	lanes        []string          // --lane(events·wait): 이 레인들의 사건만(evargs.go laneOK)
+	kind         string            // --kind(events·wait): 이 종류(ops·lane)의 사건만(evargs.go laneOK)
+	expl         bool              // --explain(events): 사건마다 한 문의 판정 한 줄(gateexplain.go)
 	pbad         bool
 	wgrace       int64
 	wbmax        int64
@@ -256,12 +259,13 @@ func (e *ev) evreadCtx(n, c int) (ctx, win []string) {
 	for _, m := range e.unk {
 		win = append(win, "모름 "+m)
 	}
-	e.rlanes, e.rwait = nil, false
+	e.rlanes, e.rwait, e.rdwhy = nil, false, map[string]string{}
 	for _, m := range e.ems {
-		o, rc := rexec(m, "sh", "-c", evrdFill, "hc-lane", strconv.Itoa(nr), strconv.Itoa(lrWin))
+		o, rc, se := rexecE(m, "sh", "-c", evrdFill, "hc-lane", strconv.Itoa(nr), strconv.Itoa(lrWin))
 		if rc != 0 {
 			if rc != 9 {
 				win = append(win, "모름 "+m)
+				e.rdwhy[m] = rdWhy(rc, se) // 연결 끊김(unk)이 아니라 「사건 못 읽음」(unreach.go)
 			}
 			continue
 		}
@@ -382,7 +386,9 @@ func (e *ev) loop(to int64) int {
 	now := func() int64 { return time.Now().Unix() }
 	end := now() + to*60
 	idle0 := now()
-	told := unreachTold(e.wsf) // 「연결 안 됨」을 알린 기계 — 보냄 기록에서(새 판으로 넘겨줘도 다시 안 냄)
+	// 「연결 안 됨」·「사건 못 읽음」을 알린 기계와 아직 수를 안 알린 버린 소식 — 보냄 기록에서(새 판으로 넘겨줘도 다시 안 내고 이어 센다)
+	told := unreachTold(e.wsf)
+	e.lost = lostTold(e.wsf, lastSeg(e.wto))
 	lsf, lf0, lsa := 0, "", false
 	if e.mine {
 		e.myp = me
@@ -469,6 +475,9 @@ func (e *ev) loop(to int64) int {
 				return 0
 			}
 			idle0 = now()
+		}
+		if e.ec == "watch" {
+			e.lostSend() // 묵어 버린 이 지휘 몫이 있으면 보낼 수 있는 첫 바퀴에 그 수를 한 줄
 		}
 		if e.ec == "wait" && now() >= end {
 			fmt.Fprintf(os.Stderr, "hc-lane wait: %d분 동안 새 사건 없음\n", to)

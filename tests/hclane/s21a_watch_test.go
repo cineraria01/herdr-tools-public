@@ -128,15 +128,16 @@ func s21aWatch(k *K) {
 	upto(w3.Done)
 	wrc := w3.Wait()
 	k.check("watch: 지휘 터미널이 사라지면 스스로 종료 0, 잠금 지움", wrc == 0 && strings.Contains(read(T+"/we"), "사라짐") && !exists(WD+"/watch.t7cc"))
-	// 원격 기계 연결 실패: 「연결 안 됨」 한 번, 다음 바퀴에 다시 보고 붙으면 그 사건
+	// 연결된(hc machine ls) 원격 기계의 사건 읽기 실패: 「사건 못 읽음」 한 번(「연결 안 됨」 아님 — ht-watch-words), 다음 바퀴에 다시 보고
+	// 읽히면 그 사건
 	MH := T + "/mh"
 	k.set(`HC_FAKE_MACHINES={"machines":[{"name":"m9","state":"connected"},{"name":"m8","state":"connected"}]}`, "HC_FAKE_MACH_HOME="+MH)
 	os.RemoveAll(MH + "/m9")
 	write(k.t, MH+"/m8/.nosh", "") // m8: sh 없는 기계(lane-nosh) — 「연결 안 됨」을 보내지 않는다
 	w4 := k.s21aW(live, "--all", "--to", "t7cc")
-	upto(func() bool { return strings.Contains(send(), "연결 안 됨 m9") })
+	upto(func() bool { return strings.Contains(send(), "사건 못 읽음 m9(") })
 	time.Sleep(2500 * time.Millisecond)
-	k.check("watch: 원격 연결 실패는 「연결 안 됨」 한 번만", s21aCountF(send(), "연결 안 됨 m9") == 1)
+	k.check("watch: 연결된 기계의 읽기 실패는 「사건 못 읽음」 한 번만(「연결 안 됨」 아님)", s21aCountF(send(), "사건 못 읽음 m9(") == 1 && !strings.Contains(send(), "연결 안 됨 m9"))
 	k.check("watch: sh 없는 기계는 「연결 안 됨」·「모름」 없음(lane-nosh)", !strings.Contains(send(), "m8") && !strings.Contains(read(T+"/we"), "모름 m8"))
 	write(k.t, MH+"/m9/.local/state/hc-lane/events.tsv", ev(s21aUTC(), "h9", "t3", "lane-r", "완료", "eeee9999", "원격")+
 		ev(s21aUTC(), "h9", "-", "hc-disk-low", "중간", "-", "여유적음"))

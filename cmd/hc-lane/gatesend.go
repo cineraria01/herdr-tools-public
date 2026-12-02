@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +70,8 @@ func (e *ev) gate(lines []string) []string {
 	e.vd, e.rtag, e.rpre = map[string]gverdict{}, map[string]string{}, map[string]string{}
 	w := e.world(lines)
 	me := lastSeg(e.wto)
-	var out, cur, old []string
+	var out, cur, old, lost []string
+	var lostSeen map[string]bool // 이 바퀴 처음 쓸 때 보냄 기록에서(다른 지휘 watch도 같은 파일에 적는다)
 	for _, l := range lines {
 		if l == "" {
 			continue
@@ -97,8 +100,19 @@ func (e *ev) gate(lines []string) []string {
 					over = ", 상한 " + mins(staleMax) + " 넘음"
 				}
 				old = append(old, "안 보냄(묵음 "+mins(w.now.Sub(v.at))+over+"): "+digestCut(wpart(l), 160)+" — "+v.kind)
+				if lostSeen == nil {
+					lostSeen = lostKeys(e.wsf)
+				}
+				if id := lostID(k); !lostSeen[id] && e.bornBefore(v.at) {
+					lostSeen[id] = true
+					lost = append(lost, strings.Join([]string{lostMark, me, x.State, events.UTC(v.at), id}, tab))
+					e.lost.add(x.State, v.at)
+				}
 			}
 		}
+	}
+	if len(lost) > 0 && e.wsf != "" && appendLines(e.wsf, lost...) != nil { // 커서보다 먼저 — 새 판으로 넘어가도 셈이 남게(lostTold)
+		fmt.Fprintf(os.Stderr, "hc-lane watch: 보냄 표시를 쓰지 못했다: %s\n", e.wsf)
 	}
 	if len(cur) > 0 {
 		e.appendCur(cur...)
@@ -111,6 +125,112 @@ func (e *ev) gate(lines []string) []string {
 		e.wlog(l)
 	}
 	return out
+}
+
+// lostN: 이 지휘가 받는 쪽이었는데 묵어(staleAge) 버린 사건 수 — 버리기는 그대로 두고 수만 알린다(2026-12-03 ht-watch-words J-10:
+// 12-02 지휘 질문 창 보류 사이 「안 보냄(묵음 120분)」 33줄, 착지 일곱이 지휘에게 안 갔는데 지휘는 몰랐다)
+type lostN struct {
+	n, land, block int
+	since          time.Time // 버린 것 가운데 가장 이른 사건 시각
+}
+
+func (l *lostN) add(st string, at time.Time) {
+	l.n++
+	switch st {
+	case "착지":
+		l.land++
+	case "막힘":
+		l.block++
+	}
+	if l.since.IsZero() || at.Before(l.since) {
+		l.since = at
+	}
+}
+
+// lostText: 지휘에게 보내는 한 줄(버린 것이 없으면 "")
+func (l lostN) lostText() string {
+	if l.n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("hc-lane watch: 못 보낸 소식 %d건(착지 %d · 막힘 %d) — 보내지 못한 채 %s 넘게 묵어 버렸다. 목록은 hc-lane events --since %s",
+		l.n, l.land, l.block, mins(staleAge), events.UTC(l.since))
+}
+
+// lostMark·lostSentMark: 보냄 기록(공용 sent)의 「<표식><탭><지휘 ID>…」 — 버린 사건 한 줄마다 「#lost 지휘 상태 시각 <사건 열쇠>」, 그 지휘에게
+// 수를 보냈으면 「#lostsent 지휘」. 지휘 칸이 있어 같은 기계의 다른 지휘 watch 몫과 섞이지 않고, 열쇠가 있어 같은 사건을 두 번 세지 않는다
+const lostMark, lostSentMark = "#lost", "#lostsent"
+
+// lostID <사건 열쇠>: #lost 줄의 열쇠 칸 — 열쇠 원문(탭이 든 사건 줄)이 아니라 해시라 공용 기록의 다른 읽는 쪽이 사건으로 볼 일이 없다
+func lostID(k string) string {
+	s := sha256.Sum256([]byte(k))
+	return hex.EncodeToString(s[:8])
+}
+
+// lostKeys <보냄 기록>: 어느 지휘 몫이든 이미 #lost로 센 사건(lostID) — 사건마다 한 번만 센다(감사 atpfniy-c1zuco 중간 1: 앞 대표가 알린 사건을
+// 새 커서로 뜬 다음 대표의 첫 바퀴가 다시 셌다)
+func lostKeys(sent string) map[string]bool {
+	ks := map[string]bool{}
+	if sent == "" {
+		return ks
+	}
+	ls, _ := readLines(sent)
+	for _, s := range ls {
+		if f := strings.SplitN(s, tab, 5); len(f) == 5 && f[0] == lostMark {
+			ks[f[4]] = true
+		}
+	}
+	return ks
+}
+
+// bornBefore <사건 시각>: 이 watch의 지휘가 그 사건 전에 생겼나 — 생기기 전 사건은 그 지휘가 「못 받은」 것이 아니다(감사 atpfniy-c1zuco 중간 1).
+// 생긴 시각(created_ms)은 pid 동안 그대로라 한 번만 묻는다. 모르면(지휘 조회 실패) 센다 — 위 열쇠가 두 번 세기는 막는다
+func (e *ev) bornBefore(at time.Time) bool {
+	if e.wborn == 0 {
+		e.wborn = -1
+		if b, ok := liveRun(e.wto); ok {
+			if n, err := strconv.ParseInt(b, 10, 64); err == nil {
+				e.wborn = n
+			}
+		}
+	}
+	return e.wborn < 0 || e.wborn <= at.UnixMilli()
+}
+
+// lostTold <보냄 기록> <지휘 ID>: 그 지휘에게 아직 수를 안 보낸 버린 사건(마지막 #lostsent 뒤의 #lost) — watch가 새 판으로 넘어가도 이어 센다
+func lostTold(sent, me string) lostN {
+	var l lostN
+	if sent == "" {
+		return l
+	}
+	ls, _ := readLines(sent)
+	for _, s := range ls {
+		f := strings.SplitN(s, tab, 5)
+		switch {
+		case len(f) < 2 || f[1] != me:
+		case f[0] == lostSentMark:
+			l = lostN{}
+		case f[0] == lostMark && len(f) == 5:
+			at, err := time.Parse(time.RFC3339, f[3])
+			if err != nil {
+				at = time.Now()
+			}
+			l.add(f[2], at)
+		}
+	}
+	return l
+}
+
+// lostSend: 버린 것이 있으면 한 줄 — 보낼 수 있는 첫 바퀴에(질문 창 보류·보내기 실패면 다음 바퀴에 다시, 셈은 이어 쌓인다)
+func (e *ev) lostSend() {
+	m := e.lost.lostText()
+	if m == "" || !e.wsend(m) {
+		return
+	}
+	e.wlog(strings.TrimPrefix(m, "hc-lane watch: "))
+	e.lost = lostN{}
+	if e.wsf != "" && appendLines(e.wsf, lostSentMark+tab+lastSeg(e.wto)) != nil {
+		fmt.Fprintf(os.Stderr, "hc-lane watch: 보냄 표시를 쓰지 못했다: %s\n", e.wsf)
+	}
 }
 
 // waitSent: 지휘가 wait로 받은 사건 가운데 한 문이 그 지휘를 받는 쪽으로 정한 것은 공용 보냄 기록에도 적는다 — 「누가 받았나」는 sent

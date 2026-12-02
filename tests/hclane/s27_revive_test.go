@@ -53,7 +53,6 @@ func s27Revive(k *K) {
 	rv := func(extra []string, name string, args ...string) {
 		run(extra, append([]string{"--revive", "--name", name, "--repo", k.R}, args...)...)
 	}
-	hn, _ := k.exe(k.T, "", nil, "hostname", "-s")
 
 	// ① 작업 트리·가지 있음 + 터미널 없음 → 띄움(만들기·훅·풀기 건너뜀), 변경·임대 그대로
 	run(nil, "--name", "rv-a", "--repo", k.R)
@@ -188,9 +187,10 @@ func s27Revive(k *K) {
 
 	// 옛 판이 만든 작업 트리(upstream·임대 주인 표식·레인 기록 없음)와 손으로 만든 임대
 	k.git(k.R, "worktree", "add", "-q", "-b", "rv-old", k.R+".wt/rv-old", "origin/main")
-	k.sh(k.R, `c=$(git commit-tree -m "hc-lane lease rv-old $1 2026-01-01T00:00:00Z" "$(git hash-object -t tree -w /dev/null)") && git push -q origin "$c:refs/hc-lanes/rv-old"`, hn)
+	// 임대 기계 칸 = 이 기계의 hc 이름(HC_LANE_MACHINE → Tailscale, 호스트 이름 아님 — ht-watch-words S-9)
+	k.sh(k.R, `c=$(git commit-tree -m "hc-lane lease rv-old $1 2026-01-01T00:00:00Z" "$(git hash-object -t tree -w /dev/null)") && git push -q origin "$c:refs/hc-lanes/rv-old"`, "rvbox")
 	lold := s22lref(k, "rv-old")
-	rv(nil, "rv-old")
+	rv([]string{"HC_LANE_MACHINE=rvbox"}, "rv-old")
 	k.check("옛 판 작업 트리: upstream·표식 없어도 가지·임대가 맞으면 띄움", k.rc == 0 && k.has("HC_LANE_LEASE="+lold) && s22lref(k, "rv-old") == lold)
 
 	// 바퀴 순서: 이어 띄운 뒤 gc → 그 터미널이 쓰니 남김 / gc가 먼저 지움 → 이어 띄우기는 「작업 트리 없음」

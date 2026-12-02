@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/toolcfg"
 )
 
 // queueOnly: 대기열만 — 지휘 터미널이 쓰기 레인을 HC_LANE_FILL=1·--direct 없이 띄우면 아무것도 만들기 전에 거절(true면 종료 2)
@@ -399,12 +400,12 @@ func takeLease() (string, int) {
 	}
 }
 
-// leaseWho: 임대 제목의 기계 칸 — --on이면 그 기계, 아니면 이 기계 hostname -s(모르면 -)
+// leaseWho: 임대 제목의 기계 칸 — --on이면 그 기계, 아니면 이 기계의 hc 이름(toolcfg.SelfOrHost, 모르면 -)
 func leaseWho() string {
 	if on != "" {
 		return on
 	}
-	if h, r := outOf(nil, []string{"hostname", "-s"}); r == 0 {
+	if h := toolcfg.SelfOrHost(); h != "" {
 		return h
 	}
 	return "-"

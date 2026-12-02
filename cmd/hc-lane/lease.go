@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/toolcfg"
 )
 
 func init() {
@@ -106,7 +107,7 @@ func leaseHolder(sub string) string {
 		return fmt.Sprintf("다른 실행이 쥐고 있다(%s)", sub)
 	}
 	a := f[3] + "/" + f[2]
-	if h, r := outOf(nil, []string{"hostname", "-s"}); r == 0 && h == f[3] { // 이 기계가 잡은 임대(기계 칸 = hostname -s)
+	if f[3] == toolcfg.SelfOrHost() { // 이 기계가 잡은 임대(기계 칸 = leaseWho — 이 기계의 hc 이름)
 		a = f[2]
 	}
 	g, rc := hcGetRaw(10, a)
