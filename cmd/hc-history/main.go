@@ -47,7 +47,7 @@ func run(a []string, in io.Reader, out, errw io.Writer) int {
 		return 0
 	}
 	cmds := map[string]func([]string, io.Reader, io.Writer, io.Writer) int{
-		"ingest": ingestCmd, "backfill": backfillCmd, "who": whoCmd, "ask": askCmd, "backup": backupCmd,
+		"ingest": ingestCmd, "backfill": backfillCmd, "who": whoCmd, "ask": askCmd, "backup": backupCmd, "notes": notesCmd,
 	}
 	f, ok := cmds[a[0]]
 	if !ok {

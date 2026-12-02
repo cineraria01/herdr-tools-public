@@ -1,7 +1,7 @@
 # hc-history: 작업 이력 DB (쌓기·누가·묻기·지난 기록 채우기)
 
 ```sh
-hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인> [--json] · hc-history ask '<SQL>'|--q <이름> [--json] · hc-history backup
+hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인> [--json] · hc-history ask '<SQL>'|--q <이름> [--json] · hc-history backup · hc-history notes [--dry-run]
 ```
 
 - 목적: 흩어진 도구 기록을 SQLite 한 파일에 쌓아 「이 착지는 누가 작업·감사·병합했나」를 한 번에 묻는다(2026-12-03 사용자 「누가 병합 시켰는지 누가 감사를 했는지, 누가 작업을 했는지 등등 기록을 좀 모두 남겨놓아야 … sqlite3 같은걸로」 → 「사건 DB + 커밋 꼬리말 (추천)」).
@@ -79,6 +79,10 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - `hc-history backup`은 DB 옆에 `<DB>.<YYYYMMDD>.bak`을 하루 한 번(`sqlite3 .backup`) 만들고 날짜 사본은 가장 새것 7개만 둔다.
 - 오늘 사본이 있으면 만들지 않는다.
 - 다른 기계로 옮기기는 이 명령 밖이다(NAS 계획과 함께 따로).
+
+## 커밋 노트 (notes)
+
+- `hc-history notes`는 착지한 커밋마다 「누가 작업·감사·병합했나」 꼬리말 줄을 이 기계 전용 참조 `refs/notes/hc-local`에 붙여 origin `refs/notes/hc`로 올린다 — [커밋 노트](notes.md).
 
 ## 깔기
 

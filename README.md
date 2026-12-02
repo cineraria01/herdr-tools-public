@@ -79,6 +79,7 @@ README에는 아래 목차 줄만 둔다.
 - [hc-fill (빈 자리에 기다리는 레인을 바로 띄우기, 맥)](docs/hc-fill/usage.md)
 - [hc-fill: 병합 줄에서 거두기 (withdraw)](docs/hc-fill/withdraw.md)
 - [hc-history: 작업 이력 DB (쌓기·누가·묻기·지난 기록 채우기)](docs/hc-history/README.md)
+- [hc-history notes: 착지 커밋에 이력 노트 (refs/notes/hc)](docs/hc-history/notes.md)
 - [hc-history: 표 꼴 (뒤 레인이 맞추는 정본)](docs/hc-history/schema.md)
 - [hc-job-server (자동 루프를 Herdr 터미널 하나로 지키는 감독)](docs/hc-job-server/usage.md)
 - [hc-lane 사건 (report·events·wait — 레인이 적고 지휘는 그것만 읽는다)](docs/hc-lane/events.md)
