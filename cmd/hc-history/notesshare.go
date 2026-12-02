@@ -117,27 +117,36 @@ func noteBundle(rs []map[string]any) (body string, parts, lanes []string) {
 	return strings.Join(parts, "\n"), parts, lanes
 }
 
-// groupProject: 한 커밋 착지들의 프로젝트 — 같은 커밋 = 같은 저장소라 하나다. 착지가 아는 첫 프로젝트, 없으면 사건 저장소 칸으로 찾은 첫 것
-// (repoProjects는 부름마다 처음 필요할 때 한 번), 그래도 없으면 빈 값
-func groupProject(db, here string, g []map[string]any, byRepo *map[string]string) (string, error) {
+// groupProject: 한 커밋 착지들의 프로젝트 — 같은 커밋 = 같은 저장소라 하나다. 찾는 차례: 착지가 아는 첫 프로젝트 → 사건 저장소 칸으로 찾은
+// 첫 것 → 그 커밋이 정확히 한 저장소에만 있으면 그 프로젝트(commitProject — 저장소 칸까지 빈 옛 착지, ht-history-notes-norepo). 그래도
+// 없으면 빈 값. 후보(repoProjects)는 부름마다 처음 필요할 때 한 번
+func groupProject(db, here string, g []map[string]any, idx **repoIndex) (string, error) {
 	for _, r := range g {
 		if p := str(r, "project"); p != "" {
 			return p, nil
 		}
 	}
-	for _, r := range g {
-		if *byRepo == nil {
-			m, err := repoProjects(db, here)
-			if err != nil {
-				return "", err
-			}
-			*byRepo = m
+	if *idx == nil {
+		x, err := repoProjects(db, here)
+		if err != nil {
+			return "", err
 		}
-		if p := (*byRepo)[str(r, "repo")]; p != "" {
+		*idx = x
+	}
+	sha, blank := "", true
+	for _, r := range g {
+		if p := (*idx).byID[str(r, "repo")]; p != "" {
 			return p, nil
 		}
+		blank = blank && val(r, "repo") == "unknown" // 빈 값·「-」
+		if s := str(r, "sha"); len(s) > len(sha) {
+			sha = s
+		}
 	}
-	return "", nil
+	if !blank { // 저장소 칸이 이 기계에 없는 저장소를 가리킨다 — 다른 저장소의 같은 커밋으로 붙이지 않는다
+		return "", nil
+	}
+	return commitProject((*idx).dirs, sha), nil
 }
 
 // notesLanes: 표 notes에 담은 레인 칸(lanes)이 있나. 이 칸 전 판의 표면 칸을 더한다 — 그 판의 줄은 lanes가 비어 한 번씩 다시 보고(자기 노트면
@@ -177,19 +186,29 @@ func noRepo(p, here string, rows []map[string]any, c *noteCount, out io.Writer) 
 	}
 	c.norepo += n
 	if n > 0 {
-		fmt.Fprintf(out, "저장소 모름 — 프로젝트 %q의 이 기계(%s) repo 줄이 없다(사건 저장소 칸으로도 못 찾음): 착지 %d개 — 다시 세지 않고, 줄이 생기면 붙인다\n", p, here, n)
+		fmt.Fprintf(out, "저장소 모름 — 프로젝트 %q의 이 기계(%s) repo 줄이 없다(사건 저장소 칸·커밋으로도 못 찾음): 착지 %d개 — 다시 세지 않고, 줄이 생기면 붙인다\n", p, here, n)
 	}
 	return ms
 }
 
-// repoProjects: 사건 저장소 칸(gitx.RepoID — hc-lane 사건 13칸) → 프로젝트. 후보는 DB가 아는 프로젝트(대기열·착지 장부)마다 이 기계 repo 줄
-// 저장소의 origin 주소를 같은 식별자로(hc-fill projRepoID와 같은 길). 두 프로젝트가 같은 저장소면 이름 차례 앞의 것
-func repoProjects(db, here string) (map[string]string, error) {
+// repoIndex: 프로젝트 빈 착지의 프로젝트 찾기 후보 — byID 사건 저장소 칸 → 프로젝트, dirs 커밋 찾기 후보(저장소마다 하나)
+type repoIndex struct {
+	byID map[string]string
+	dirs []projDir
+}
+
+type projDir struct{ project, dir string }
+
+// repoProjects: 후보는 DB가 아는 프로젝트(대기열·착지 장부)마다 이 기계 repo 줄 저장소. 사건 저장소 칸(gitx.RepoID — hc-lane 사건 13칸)은
+// 그 저장소 origin 주소의 같은 식별자와 맞춘다(hc-fill projRepoID와 같은 길). 두 프로젝트가 같은 저장소(origin 식별자, 없으면 폴더)면 이름
+// 차례 앞의 것 — 커밋 찾기에서 한 저장소가 두 번 세여 「둘 이상」이 되지 않게 dirs에도 한 번만
+func repoProjects(db, here string) (*repoIndex, error) {
 	rows, err := sqlJSON(db, "SELECT DISTINCT project FROM (SELECT project FROM queue UNION SELECT project FROM landed) WHERE project NOT IN ('','-') ORDER BY project;")
 	if err != nil {
 		return nil, err
 	}
-	m := map[string]string{}
+	x := &repoIndex{byID: map[string]string{}}
+	seen := map[string]bool{}
 	for _, r := range rows {
 		p := str(r, "project")
 		dir, err := repoFor(p, here)
@@ -199,10 +218,18 @@ func repoProjects(db, here string) (map[string]string, error) {
 		if dir == "" {
 			continue
 		}
+		key := "dir " + dir
 		u, rc := gitx.Out(dir, nil, "config", "--get", "remote.origin.url")
-		if id := gitx.RepoID(u); rc == 0 && id != "" && m[id] == "" {
-			m[id] = p
+		if id := gitx.RepoID(u); rc == 0 && id != "" {
+			key = id
+			if x.byID[id] == "" {
+				x.byID[id] = p
+			}
+		}
+		if !seen[key] {
+			seen[key] = true
+			x.dirs = append(x.dirs, projDir{p, dir})
 		}
 	}
-	return m, nil
+	return x, nil
 }

@@ -506,3 +506,72 @@ func TestNotesWaitState(t *testing.T) {
 		t.Fatalf("상태를 다시 읽은 뒤: %d\n%s\n%s", rc, o, r.note(r.c1))
 	}
 }
+
+// secondRepo: 두 번째 프로젝트 p의 이 기계 저장소(원격 o2.git) — 첫 저장소의 커밋 c0~c2를 다 받고 그 위에 이 저장소에만 있는 커밋 d1.
+// 설정 repo 줄과 대기열 줄(DB가 아는 프로젝트)을 더한다
+func (r *notesRig) secondRepo(p string) (origin, d1 string) {
+	t := r.t
+	t.Helper()
+	origin, w2 := filepath.Join(r.workdir, "o2.git"), filepath.Join(r.workdir, "w2")
+	gitIn(t, r.workdir, "init", "-q", "--bare", "-b", "main", origin)
+	gitIn(t, r.workdir, "clone", "-q", origin, w2)
+	gitIn(t, w2, "pull", "-q", r.origin, "main")
+	writeFile(t, filepath.Join(w2, "d1"), "d1")
+	gitIn(t, w2, "add", "--", "d1")
+	gitIn(t, w2, "commit", "-q", "-m", "d1", "--", "d1")
+	gitIn(t, w2, "push", "-q", "origin", "main")
+	home := os.Getenv("HOME")
+	cfg, _ := os.ReadFile(filepath.Join(home, "cfg", "hc-fill.tsv"))
+	writeFile(t, filepath.Join(home, "cfg", "hc-fill.tsv"), string(cfg)+"repo "+p+" ctl "+w2+"\n")
+	d := home + "/.local/share/hc-fill"
+	q, _ := os.ReadFile(d + "/queue.tsv")
+	writeFile(t, d+"/queue.tsv", string(q)+strings.Join([]string{"lane-q2", p, "/b.md", "-", "-", "up", "m1", "t1", "-", "1796000000", "-", "tc9",
+		"normal", "-", "auto", "-", "r-q2"}, "\t")+"\n")
+	if o, e, rc := call(t, "", "ingest", "--state"); rc != 0 {
+		t.Fatalf("ingest --state: %d %s %s", rc, o, e)
+	}
+	return origin, gitIn(t, w2, "rev-parse", "main")
+}
+
+// ht-history-notes-norepo: project·저장소 칸이 다 빈 착지는 설정 repo 줄 저장소들에서 커밋을 찾는다 — 정확히 한 곳에만 있으면 그 프로젝트로
+// 붙이고, 두 곳 다 있거나(c0) 어디에도 없으면(ghost) norepo로 처음 한 번만 센다
+func TestNotesProjectFromCommit(t *testing.T) {
+	r := newNotesRig(t)
+	o2, d1 := r.secondRepo("proj2")
+	ghost := "abd" + strings.Repeat("0", 37)
+	r.landMore(d1[:8], "", false, "lane-8")
+	r.landMore(r.c0[:8], "", false, "lane-5")
+	r.landMore(ghost, "", false, "lane-6")
+	o, e, rc := call(t, "", "notes")
+	if rc != 0 || !strings.Contains(o, "저장소 모름 2") || !strings.Contains(o, "붙임 3") || !strings.Contains(gitIn(t, o2, "notes", "--ref=hc", "show", d1), "Lane: lane-8") {
+		t.Fatalf("첫 부름: %d\n%s\n%s", rc, o, e)
+	}
+	if noteState(t, d1) != notePushed || noteState(t, r.c0[:8]) != noteNoRepo || noteState(t, ghost) != noteNoRepo || r.note(d1) != "" {
+		t.Fatalf("표: %v", askJSON(t, "SELECT * FROM notes"))
+	}
+	o, _, rc = call(t, "", "notes")
+	if rc != 0 || !strings.Contains(o, "저장소 모름 0") || strings.Contains(o, "저장소 모름 —") || !strings.Contains(o, "붙임 0") {
+		t.Fatalf("둘째 부름: %d\n%s", rc, o)
+	}
+}
+
+// 옛 판이 norepo로 남긴 줄(사건 sha 열쇠·프로젝트 빈 값)은 새 판의 다음 부름에 커밋 찾기로 붙고 norepo 줄은 지워진다
+func TestNotesNoRepoRowRetried(t *testing.T) {
+	r := newNotesRig(t)
+	o2, d1 := r.secondRepo("proj2")
+	if _, _, rc := call(t, "", "notes"); rc != 0 {
+		t.Fatal("첫 부름")
+	}
+	db, _ := dbPath()
+	if _, err := sqlRun(nil, db, []string{"INSERT INTO notes(full, project, state, at, lanes) VALUES('" + d1[:8] + "', '', 'norepo', 1, 'lane-8');"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.landMore(d1[:8], "", false, "lane-8")
+	o, e, rc := call(t, "", "notes")
+	if rc != 0 || !strings.Contains(o, "저장소 모름 0") || !strings.Contains(o, "붙임 1 ") || !strings.Contains(gitIn(t, o2, "notes", "--ref=hc", "show", d1), "Lane: lane-8") {
+		t.Fatalf("새 판: %d\n%s\n%s", rc, o, e)
+	}
+	if noteState(t, d1[:8]) != "" || noteState(t, d1) != notePushed {
+		t.Fatalf("표: %v", askJSON(t, "SELECT * FROM notes"))
+	}
+}

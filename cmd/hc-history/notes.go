@@ -250,7 +250,7 @@ func notesWork(db, here string, have, lanes bool) (todo map[string][]map[string]
 		commits[k] = append(commits[k], r)
 	}
 	todo = map[string][]map[string]any{}
-	var byRepo map[string]string
+	var idx *repoIndex
 	for _, k := range order {
 		g := commits[k]
 		if !slices.ContainsFunc(g, func(r map[string]any) bool { return num(r, "covered") == 0 }) {
@@ -263,7 +263,7 @@ func notesWork(db, here string, have, lanes bool) (todo map[string][]map[string]
 			wait = append(wait, g...)
 			continue
 		}
-		p, err := groupProject(db, here, g, &byRepo)
+		p, err := groupProject(db, here, g, &idx)
 		if err != nil {
 			return nil, nil, nil, 0, err
 		}

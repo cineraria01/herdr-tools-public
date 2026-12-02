@@ -96,3 +96,19 @@ func notesList(repo, ref string) map[string]string {
 	}
 	return m
 }
+
+// commitProject: 커밋이 정확히 한 저장소에만 있으면 그 프로젝트, 둘 이상이거나 없으면 빈 값(norepo로 남는다). 받기 없이 이 기계에 있는
+// 개체만 본다 — 짧은 sha가 모호하거나 꼴이 아니면 resolve가 빈 값이라 없음으로 친다
+func commitProject(dirs []projDir, sha string) string {
+	found := ""
+	for _, d := range dirs {
+		if resolve(d.dir, sha) == "" {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = d.project
+	}
+	return found
+}
