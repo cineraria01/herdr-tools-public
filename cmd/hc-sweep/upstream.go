@@ -2,7 +2,7 @@ package main
 
 // 상대 판 기록(ht-upstream-contract, docs/hc-sweep/upstream.md — 사용자 「문제점들 다 고치자」 → 「다섯 묶음 모두 (추천)」. 업계의 계약 시험
 // contract test: 기대는 목록으로 두고 상대 판이 바뀔 때마다 진짜 상대에게 돌려 본다). 건강 점검 바퀴가 도는 김에 이 기계의 판 묶음(살아 있는
-// Claude 세션 파일의 version × hc --version)을 읽어 internal/upstream 기록에 적는다. 처음 본 묶음들은 믿는 기준(보류 없이 — 지휘 정정 2,
+// Claude 세션 파일의 version × 도는 코어 판 hc server status)을 읽어 internal/upstream 기록에 적는다. 처음 본 묶음들은 믿는 기준(보류 없이 — 지휘 정정 2,
 // 점검은 hc-fill이 한 대씩 차례로), 그 뒤 새로 나타난 묶음은 보류(쉼 판정이 그 판 터미널에 모름)이고 운영 사건 hc-upstream 소식 한 번.
 // 판을 못 읽으면 모름 = 사건 없음·기록 그대로. 실물 점검은 upstreamprobe.go
 
@@ -21,30 +21,35 @@ import (
 	"herdr-tools/internal/upstream"
 )
 
-// hcVersion: 이 기계 hc 판(「hc 0.1.22」의 끝 칸). 못 읽으면 빈 값
+// hcVersion: 이 기계에서 도는 코어 판(hc server status의 version). hc --version은 깔린 파일 판이라, 파일만 새 판이고 코어가 옛 판으로
+// 도는 동안 실물 점검 통과가 새 판 묶음에 붙었다(보고서 J-11). 코어가 안 돌거나 못 읽으면 빈 값(모름)
 func hcVersion(r runner) string {
-	res := r(15*time.Second, nil, "hc", "--version")
-	f := strings.Fields(res.out)
-	if res.err != nil || res.rc != 0 || len(f) != 2 || f[0] != "hc" {
+	res := r(15*time.Second, nil, "hc", "server", "status")
+	var v struct {
+		Version string `json:"version"`
+	}
+	if res.err != nil || res.rc != 0 || json.Unmarshal([]byte(res.out), &v) != nil || v.Version == "" || strings.ContainsAny(v.Version, " \t\r\n") {
 		return ""
 	}
-	return f[1]
+	return v.Version
 }
 
-// cliVersions: 살아 있는 Claude 세션 파일들의 판(이름 = pid, 그 pid가 살아 있는 것만 — 죽은 세션이 남긴 파일의 옛 판을 새 판으로 읽지 않게)
+// cliVersions: 살아 있는 Claude 세션 파일들의 판(이름 = pid). 그 pid가 파일에 적힌 시작 시각 procStart(UTC)로 살아 있는 것만 — 죽은
+// 세션이 남긴 파일의 옛 판을, 그 번호를 받은 다른 프로세스 때문에 산 것으로 읽지 않게. procStart가 없거나 못 풀면 pid만(proc.Same)
 func cliVersions() []string {
 	fis, _ := filepath.Glob(filepath.Join(rest.SessDir, "*.json"))
 	seen := map[string]bool{}
 	var vs []string
 	for _, p := range fis {
 		pid, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(p), ".json"))
-		if err != nil || pid <= 0 || !proc.Alive(pid) {
+		if err != nil || pid <= 0 {
 			continue
 		}
 		var m struct {
-			Version string `json:"version"`
+			Version   string `json:"version"`
+			ProcStart string `json:"procStart"`
 		}
-		if b, err := os.ReadFile(p); err != nil || json.Unmarshal(b, &m) != nil || m.Version == "" || seen[m.Version] {
+		if b, err := os.ReadFile(p); err != nil || json.Unmarshal(b, &m) != nil || m.Version == "" || seen[m.Version] || !proc.Same(pid, proc.FromUTC(m.ProcStart)) {
 			continue
 		}
 		seen[m.Version] = true
@@ -58,7 +63,7 @@ func cliVersions() []string {
 func upstreamCheck(machine, path string, dry bool, r runner, clis []string, report func(st, msg, key string) bool) []string {
 	hcv := hcVersion(r)
 	if hcv == "" {
-		return []string{"판 기록: 모름(hc --version 못 읽음) — 기록 그대로"}
+		return []string{"판 기록: 모름(hc server status로 도는 코어 판을 못 읽음) — 기록 그대로"}
 	}
 	var lines []string
 	now := time.Now().Format(time.RFC3339)

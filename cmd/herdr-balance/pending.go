@@ -56,11 +56,8 @@ func leftover(tabID string) ([]string, error) {
 	if err := json.Unmarshal(b, &pd); err != nil || pd.PID <= 0 || pd.Workers == nil {
 		return nil, fmt.Errorf("미완료 배치 %s 를 못 읽음(꼴이 틀림) — 보류", p)
 	}
-	if pd.PID != os.Getpid() && proc.Alive(pd.PID) { // 같은 pid면 이 실행(--watch)이 앞 회차에 떼다 만 것
-		st, err := proc.StartTime(pd.PID)
-		if err != nil || pd.Start == "" || st == pd.Start {
-			return nil, fmt.Errorf("다른 실행(pid %d)이 %s 탭을 맞추는 중이거나 모름 — 보류(%s)", pd.PID, tabID, p)
-		}
+	if pd.PID != os.Getpid() && proc.Same(pd.PID, pd.Start) { // 같은 pid면 이 실행(--watch)이 앞 회차에 떼다 만 것
+		return nil, fmt.Errorf("다른 실행(pid %d)이 %s 탭을 맞추는 중이거나 모름 — 보류(%s)", pd.PID, tabID, p)
 	}
 	return pd.Workers, nil
 }

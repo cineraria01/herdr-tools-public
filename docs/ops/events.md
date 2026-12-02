@@ -113,6 +113,14 @@
 - 사람에게: 묻지 않는다(되돌릴 수 있는 다시 띄우기).
 - 다음: `hc-fill state`
 
+## hc-resident-stall
+
+- 뜻: 그 기계의 상주(launchd 지킴이로 뜬 hc-sweep·hc-fill watch 등)의 터미널은 살아 있는데, 그 상주가 바퀴마다 고치는 기록(지킴이 `--beat <초>:<파일>`)이 바퀴 간격의 3배를 넘게 안 바뀌었다(hc-launchd-guard, [launchd 작업](../hc-launchd-guard/guard.md)). 같은 멈춤(같은 기록 시각)에 한 번. 글에 이름·기록 나이·기록 파일·바퀴 간격이 있다. 지킴이는 다시 띄우지 않는다.
+- 흔한 까닭: 상주가 자식(hc·git·원격 호출)에 걸려 멎음, 잠금 기다림, 바퀴 하나가 몹시 길어짐.
+- 받으면: `hc read <이름>`으로 그 터미널 화면을 보고, 걸린 자식이 있으면 그 정확한 pid만 끈다. 그래도 안 돌면 그 터미널을 닫으면(`hc kill <주소>`) 다음 부름에 지킴이가 다시 띄운다.
+- 사람에게: 묻지 않는다(되돌릴 수 있는 다시 띄우기).
+- 다음: `hc read <이름>`
+
 ## hc-test-orphan
 
 - 뜻: 그 기계에 부모 없는(ppid 1) 시험 고아 — 인자에 시험 임시 경로(`herdr-test-bin.*`·`herdr-verify-ram-*`·임시 폴더 바로 아래 `Test*`)가 든 프로세스 — 가 `sweep_test_orphan`분(기본 30)을 넘겨 남아 있다(hc-sweep, [시험 고아 점검](../hc-sweep/test-orphans.md)). 같은 pid·시작 시각에 한 번. 글에 pid·시작 시각·경과·CPU·명령 줄이 있다.

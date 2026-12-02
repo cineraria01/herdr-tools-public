@@ -11,7 +11,7 @@
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>mkdir -p "$HOME/.local/state/hc-fill" &amp;&amp; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" exec "$HOME/.local/bin/hc-launchd-guard" --log "$HOME/.local/state/hc-fill/watch.log" hc-fill-watch -- hc-fill watch --every 60</string>
+    <string>mkdir -p "$HOME/.local/state/hc-fill" &amp;&amp; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" exec "$HOME/.local/bin/hc-launchd-guard" --log "$HOME/.local/state/hc-fill/watch.log" --beat "480:$HOME/.local/share/hc-fill/tick.tsv" hc-fill-watch -- hc-fill watch --every 60</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

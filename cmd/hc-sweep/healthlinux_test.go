@@ -44,8 +44,8 @@ func (f *lxFake) run(_ time.Duration, _ []string, name string, args ...string) r
 			o.WriteString(p.start.Format("Mon Jan _2 15:04:05 2006") + " " + p.cmd + "\n")
 		}
 		return result{out: o.String()}
-	case b == "hc" && len(args) == 1 && args[0] == "--version":
-		return result{out: "hc 0.1.22\n"}
+	case b == "hc" && len(args) == 2 && args[0] == "server" && args[1] == "status":
+		return result{out: `{"version":"0.1.22"}` + "\n"}
 	case b == "hc-lane":
 		return result{}
 	}

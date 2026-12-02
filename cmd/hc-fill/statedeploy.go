@@ -136,14 +136,20 @@ func deploySkipOnly(lines []string) map[string]bool {
 // 끝을 처음 본 때(landSeen) 가운데 늦은 것)가 손잡이 deploy_grace분 안. 없으면 빈 값(2026-11-24 지휘 — 착지 뒤 배포가 도는 1~2분에 밀림 사건이 거짓으로 나갔다)
 func deployHold(now time.Time) string {
 	host, repo := deployTarget()
+	// 표식 넷째 칸(그 pid의 시작 시각)이 지금 그 pid의 시작 시각과 다르면 낡은 표식(재부팅 등으로 번호를 다른 프로세스가 받음) — 보류 안 함.
+	// 판정은 proc.Same·SameStart 한 곳(배포 기계에서는 셸이 kill -0·ps 값만 가져온다)
 	if host != LOCAL {
-		if o, rc := onm(nil, host, `[ -f "$d" ] || exit 0; p=$(cut -f1 "$d" | head -n 1); [ "$p" -gt 0 ] 2>/dev/null && kill -0 "$p" 2>/dev/null && echo "$p"; exit 0`,
+		if o, rc := onm(nil, host, `[ -f "$d" ] || exit 0; p=$(cut -f1 "$d" | head -n 1); [ "$p" -gt 0 ] 2>/dev/null && kill -0 "$p" 2>/dev/null || exit 0
+s=$(head -n 1 "$d" | cut -f4); n=$(LC_ALL=C ps -o lstart= -p "$p" 2>/dev/null); printf '%s\t%s\t%s\n' "$p" "$s" "$n"; exit 0`,
 			"~/.local/state/herdr-sync/deploying"); rc == 0 && strings.TrimSpace(o) != "" {
-			return "배포 도는 중(" + host + " herdr-sync pid " + strings.TrimSpace(o) + ")"
+			f := append(strings.Split(strings.TrimRight(o, "\n"), "\t"), "", "")
+			if proc.SameStart(f[1], f[2], nil) {
+				return "배포 도는 중(" + host + " herdr-sync pid " + strings.TrimSpace(f[0]) + ")"
+			}
 		}
 	} else if b, err := os.ReadFile(HOME + "/.local/state/herdr-sync/deploying"); err == nil {
-		f := strings.Split(strings.TrimSpace(string(b)), "\t")
-		if pid, _ := strconv.Atoi(f[0]); pid > 0 && proc.Alive(pid) {
+		f := append(strings.Split(strings.TrimSpace(string(b)), "\t"), "", "", "")
+		if pid, _ := strconv.Atoi(f[0]); proc.Same(pid, f[3]) {
 			return "배포 도는 중(herdr-sync pid " + f[0] + ")"
 		}
 	}

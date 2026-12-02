@@ -27,6 +27,7 @@ const (
 	OpsUnreach   = "hc-fill-unreach"
 	OpsCordon    = "hc-fill-cordon"
 	OpsStaleRes  = "hc-stale-resident"
+	OpsStallRes  = "hc-resident-stall" // 터미널은 살아 있는데 맥박 기록이 멎은 상주(cmd/hc-launchd-guard --beat)
 	OpsTestOrph  = "hc-test-orphan"
 	OpsUpstream  = "hc-upstream"
 	OpsEgoIdle   = "hc-ego-idle"
@@ -69,6 +70,7 @@ var Ops = []Op{
 	{OpsUnreach, "hc machine ls"},
 	{OpsCordon, "hc-fill machine"},
 	{OpsStaleRes, "hc-fill state"},
+	{OpsStallRes, "hc read <이름>"},
 	{OpsTestOrph, "ps -o pid,ppid,etime,%cpu,command -p <pid>"},
 	{OpsUpstream, "hc-sweep --upstream"},
 	{OpsEgoIdle, "hc-sweep --dry-run"},

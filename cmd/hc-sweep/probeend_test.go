@@ -48,8 +48,8 @@ func probeFake(c *probeCalls, addr string, repRC int) runner {
 			return result{}
 		case name == "hc" && len(args) > 0 && args[0] == "ls":
 			return result{out: `{"machines":[],"terminals":[{"address":"t7","cwd":"` + c.dir + `","name":"upstream-probe-agent","state":"live"}]}`}
-		case name == "hc" && len(args) == 1 && args[0] == "--version":
-			return result{out: "hc 0.1.22\n"}
+		case name == "hc" && len(args) == 2 && args[0] == "server" && args[1] == "status":
+			return result{out: `{"version":"0.1.22"}` + "\n"}
 		case name == "ps":
 			return result{}
 		}

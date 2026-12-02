@@ -65,10 +65,11 @@ func rowResult(name string, diffs bool, conf int) {
 	}
 }
 
-// deployStart: 잠금을 쥔 뒤 — 도는 배포 표식
+// deployStart: 잠금을 쥔 뒤 — 도는 배포 표식. 넷째 칸은 이 프로세스의 시작 시각(proc.StartTime, 모르면 빈 값) — 읽는 쪽이 pid 재사용을 가른다
 func deployStart() {
 	deploying = true
-	os.WriteFile(deployMarkFile(), []byte(fmt.Sprintf("%d\t%d\t%s\n", os.Getpid(), time.Now().Unix(), deployKind)), 0o644)
+	st, _ := proc.StartTime(os.Getpid())
+	os.WriteFile(deployMarkFile(), []byte(fmt.Sprintf("%d\t%d\t%s\t%s\n", os.Getpid(), time.Now().Unix(), deployKind, st)), 0o644)
 }
 
 // deployBy: 부른 곳 — HERDR_SYNC_BY(스스로 배포는 「스스로」), 없으면 hc 터미널, 없으면 -
@@ -213,7 +214,8 @@ func showLog(args []string) int {
 	return 0
 }
 
-// running: 지금 도는 배포(표식의 pid가 살아 있을 때) — 「종류 pid n · m초째」, 없으면 "", 표식은 있는데 pid가 죽었으면 그렇다고
+// running: 지금 도는 배포(표식의 pid가 그 시작 시각으로 살아 있을 때 — proc.Same) — 「종류 pid n · m초째」, 없으면 "".
+// pid가 죽었거나 그 번호를 다른 프로세스가 받았으면(낡은 표식 — 재부팅 등) 없음
 func running() string {
 	b, err := os.ReadFile(deployMarkFile())
 	if os.IsNotExist(err) {
@@ -227,7 +229,11 @@ func running() string {
 	if len(f) < 3 || pid <= 0 {
 		return "모름 (표식이 깨졌다: " + deployMarkFile() + ")"
 	}
-	if !proc.Alive(pid) {
+	start := "" // 옛 꼴(세 칸) 표식은 모름 — 살아 있으면 도는 것으로
+	if len(f) > 3 {
+		start = f[3]
+	}
+	if !proc.Same(pid, start) {
 		return ""
 	}
 	st, _ := strconv.ParseInt(f[1], 10, 64)

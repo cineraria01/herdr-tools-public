@@ -1,8 +1,9 @@
 // hc-launchd-guard: launchd 작업을 Herdr 코어 문맥으로 옮기는 얇은 지킴이(2026-11-21 go-launchd-tcc, Go 판 2026-11-22 go-shell-remove)
 //
-//	hc-launchd-guard [--log <파일>] <이름> -- <도구> [인자…]
+//	hc-launchd-guard [--log <파일>] [--beat <초>:<파일>] <이름> -- <도구> [인자…]
 //
-// 이 기계에 <이름> 터미널이 살아 있으면 아무것도 안 하고 0. 없으면
+// 이 기계에 <이름> 터미널이 살아 있으면 띄우지 않고 0 — --beat가 있으면 그 상주가 바퀴마다 고치는 기록 <파일>이 <초>의 3배를 넘게
+// 묵었을 때 운영 사건 hc-resident-stall(「멈춘 상주 — <이름> 기록 n분 전」)만 알린다(다시 띄우지 않는다, 2026-12-03 보고서 J-9). 없으면
 // hc run --bg --no-parent --outlive-parent --rm --name <이름> --cwd $HOME -- /usr/bin/env -u HC_TERMINAL_ID -u HC_SCOPE -u HC_TERMINAL_SOCKET <도구 절대 경로> [인자…]
 // 로 띄우고 0. 살아 있는지 모르면(hc ls 실패·시간 넘김·출력 관을 붙든 자손, 목록 아님, 같은 이름 이 기계 항목의 주소·상태를 모름)
 // 띄우지 않고 75 — launchd가 다시 부른다. hc run이 실패했는데 터미널도 없으면 75(까닭 한 줄). 그 자리에서 도구를 돌리는 길은 없다.
@@ -52,12 +53,31 @@ func run(args []string) int {
 		fmt.Println(version.String(me))
 		return 0
 	}
-	log := ""
-	if len(args) > 0 && args[0] == "--log" {
+	log, beat := "", ""
+	for len(args) > 0 && (args[0] == "--log" || args[0] == "--beat") {
 		if len(args) < 2 {
 			return usage()
 		}
-		log, args = args[1], args[2:]
+		if args[0] == "--log" {
+			log = args[1]
+		} else {
+			beat = args[1]
+		}
+		args = args[2:]
+	}
+	var every time.Duration
+	if beat != "" {
+		s, f, _ := strings.Cut(beat, ":")
+		n, err := strconv.Atoi(s)
+		if err != nil || n <= 0 || f == "" {
+			fmt.Fprintf(os.Stderr, "%s: --beat <초>:<파일> (초는 1 이상): %s\n", me, beat)
+			return 2
+		}
+		if beat, err = filepath.Abs(f); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", me, err)
+			return 2
+		}
+		every = time.Duration(n) * time.Second
 	}
 	name := ""
 	if len(args) > 0 {
@@ -108,10 +128,11 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s: HOME으로 못 옮긴다: %v\n", me, err)
 		return 2
 	}
-	g := guard{name: name, lsMax: secs("HC_LAUNCHD_GUARD_LS_SECS", 20), runMax: secs("HC_LAUNCHD_GUARD_RUN_SECS", 60)}
+	g := guard{name: name, lsMax: secs("HC_LAUNCHD_GUARD_LS_SECS", 20), runMax: secs("HC_LAUNCHD_GUARD_RUN_SECS", 60), beat: beat, every: every}
 
 	switch st, why := g.alive(); st {
 	case alive:
+		g.checkBeat(time.Now())
 		return 0
 	case unknown:
 		return g.unknown("hc ls를 못 읽음(" + why + ")")
@@ -141,7 +162,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintf(os.Stderr, "쓰는 법: %s [--log <파일>] <이름> -- <도구> [인자…]\n", me)
+	fmt.Fprintf(os.Stderr, "쓰는 법: %s [--log <파일>] [--beat <초>:<파일>] <이름> -- <도구> [인자…]\n", me)
 	return 2
 }
 
@@ -205,6 +226,40 @@ func (g guard) rotate(log string, f *os.File, max int64) {
 type guard struct {
 	name          string
 	lsMax, runMax time.Duration
+	beat          string        // --beat 파일(상주가 바퀴마다 고치는 기존 기록), 없으면 맥박을 안 본다
+	every         time.Duration // 그 상주의 바퀴 간격
+}
+
+// beatTimes: 맥박 기록이 바퀴 간격의 이 배를 넘게 안 바뀌면 멈춘 상주
+const beatTimes = 3
+
+// checkBeat: 터미널은 live인데 맥박 기록(--beat 파일 수정 시각)이 간격의 beatTimes배를 넘게 묵었으면 운영 사건 hc-resident-stall —
+// 알리기만 한다(다시 띄우지 않는다, 보고서 J-9). 키는 그 기록 시각 — 같은 멈춤에는 한 번(hc-lane report --key), 기록이 다시 바뀌었다가
+// 또 멈추면 새로. 기록이 없거나 못 읽으면 모름(알리지 않음 — 첫 바퀴 전일 수 있다)
+func (g guard) checkBeat(now time.Time) {
+	if g.beat == "" {
+		return
+	}
+	st, err := os.Stat(g.beat)
+	if err != nil {
+		return
+	}
+	age := now.Sub(st.ModTime())
+	if age <= beatTimes*g.every {
+		return
+	}
+	msg := fmt.Sprintf("멈춘 상주 — %s 기록 %d분 전(%s, 바퀴 %s의 %d배 넘음) · 터미널은 살아 있어 다시 띄우지 않음", g.name, int(age/time.Minute), g.beat, g.every, beatTimes)
+	var env []string
+	for _, kv := range os.Environ() { // 부른 터미널·레인의 사건으로 적히지 않게(hc-sweep laneReportOn과 같은 칸)
+		if k, _, _ := strings.Cut(kv, "="); k != "HC_TERMINAL_ID" && k != "HC_LANE" && k != "HC_LANE_OWNER" && k != "HC_LANE_JOB" {
+			env = append(env, kv)
+		}
+	}
+	c := exec.Command("hc-lane", "report", "중간", "-", msg, "--name", "hc-resident-stall", "--key", fmt.Sprintf("guard-stall:%s:%d", g.name, st.ModTime().Unix()))
+	c.Env = env
+	if rc := proc.WaitMax(c, "", g.runMax); rc != 0 {
+		g.say(fmt.Sprintf("%s — 알림 실패(hc-lane 종료 %d), 다음 부름에 같은 키로", msg, rc))
+	}
 }
 
 type state int

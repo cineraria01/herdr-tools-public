@@ -11,17 +11,38 @@ import (
 	"herdr-tools/internal/upstream"
 )
 
-// 상대 판 기록(ht-upstream-contract ①②·운영 장면): 가짜 hc --version
+// 상대 판 기록(ht-upstream-contract ①②·운영 장면): 가짜 hc server status — 「hc <판>」은 도는 코어가 그 판인 JSON, 그 밖은 출력 그대로.
+// hc --version(깔린 파일 판)은 늘 다른 판(9.9.9)을 내 판정이 그것을 안 읽는지 본다(ht-pid-start-check)
 
 func upRun(hcOut string) runner {
 	return func(_ time.Duration, _ []string, name string, args ...string) result {
 		if name == "hc" && len(args) == 1 && args[0] == "--version" {
+			return result{out: "hc 9.9.9\n"}
+		}
+		if name == "hc" && len(args) == 2 && args[0] == "server" && args[1] == "status" {
 			if hcOut == "" {
 				return result{rc: 1}
+			}
+			if v, ok := strings.CutPrefix(hcOut, "hc "); ok {
+				return result{out: `{"pid":1,"version":"` + v + `"}` + "\n"}
 			}
 			return result{out: hcOut + "\n"}
 		}
 		return result{rc: 127}
+	}
+}
+
+// 판 묶음 열쇠는 도는 코어 판 — hc --version(파일 판 9.9.9)이 아니다(보고서 J-11: 파일만 새 판이고 코어가 옛 판이면 점검 통과가 새 판에 붙었다)
+func TestUpstreamKeyIsRunningCore(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "upstream.json")
+	var s sent
+	upstreamCheck("w1", p, false, upRun("hc 0.1.22"), []string{"2.0.1"}, s.rep(true))
+	rec := loadUp(t, p)
+	if rec == nil || rec.HC != "0.1.22" || rec.Bundles[upstream.ID("2.0.1", "0.1.22")] == nil {
+		t.Fatalf("코어 판으로 적어야: %+v", rec)
+	}
+	if v := hcVersion(upRun(`{"version":"0.1 .2"}`)); v != "" {
+		t.Fatalf("빈칸 든 판은 모름: %q", v)
 	}
 }
 
@@ -84,7 +105,7 @@ func TestUpstreamCheckBaselineThenChange(t *testing.T) {
 	}
 }
 
-// 판 못 읽음(hc --version 실패·꼴이 다름) → 모름: 사건 없음·기록 그대로. dry-run은 쓰지 않는다
+// 판 못 읽음(hc server status 실패·JSON 아님) → 모름: 사건 없음·기록 그대로. dry-run은 쓰지 않는다
 func TestUpstreamCheckUnreadable(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "upstream.json")
 	var s sent
