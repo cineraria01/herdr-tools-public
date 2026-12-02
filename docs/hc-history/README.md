@@ -63,6 +63,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - 착지 기록이 없으면 `착지 기록 없음`과 종료 1, 꼴이 아닌 인자는 종료 2다.
 - 감사 실행은 그 레인 감사 줄(`audit-<ID>`)의 실행마다 `감사 실행   <차수>차 <기계> <모델>·<추론> · 대화 기록: …` 한 줄이다.
 - `--json`은 provenance 칸 그대로에 그 착지의 실행 목록 `runs`(sha·role·machine·model·effort·transcript·at·round)를 더한다.
+- 그 착지가 고친 결함 장부 줄마다 `닫은 결함 <열쇠 12자> <상태> — <제목>` 한 줄(`--json`은 칸 `defects` — k·title·status·fix_sha)을 더한다([결함 장부](defects.md)).
 - 인자는 꼴(16진 sha·레인 이름 글자)을 본 뒤에만 질문 글에 든다.
 
 ## 묻기 (ask)
@@ -87,6 +88,10 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 ## 커밋 노트 (notes)
 
 - `hc-history notes`는 착지한 커밋마다 「누가 작업·감사·병합했나」 꼬리말 줄을 이 기계 전용 참조 `refs/notes/hc-local`에 붙여 origin `refs/notes/hc`로 올린다 — [커밋 노트](notes.md).
+
+## 결함 장부 (defect)
+
+- `hc-history defect scan|add|ls|show`는 찾은 문제(자가 점검 요청·착지한 레인의 남은 감사 지적·되풀이 알림·흔들리는 시험·손으로)를 뿌리마다 한 줄로 쌓는다 — [결함 장부](defects.md).
 
 ## 깔기
 

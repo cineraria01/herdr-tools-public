@@ -65,3 +65,14 @@
 | `deploy` | 범용 커밋 12자(`c12`)와 착지 sha가 앞자리로 맞는(어느 쪽이 짧든) 첫 배포 줄(파일 차례)의 `at results` — 그 커밋을 그대로 배포한 때만 찬다. 여러 착지 뒤 머리 하나를 배포하면 앞 착지들은 「없음」(조상 판단은 노트 레인 몫) |
 
 - sha는 양쪽 앞자리로 맞춘다 — 사건 sha는 보고한 글자 그대로라 직접 착지는 8자만 남고, `who`에 전체 sha를 줘도 그 착지가 나온다(감사 atpfh0e M-1, `TestWhoShortLandingSha`).
+
+## 결함 장부 — defects · defect_obs
+
+- 모은 줄이 아니라 판정한 줄이라 앞 세 칸(`k`·`src`·`seen`) 꼴 밖이다 — 정의는 `cmd/hc-history/defects.go` `defectsDDL`, 쓰는 법은 [결함 장부](defects.md).
+
+| 표 | 칸 |
+|---|---|
+| `defects` | `k`(PRIMARY KEY — sha256("defect" · 출처 · 서명) 앞 32자) `source`(`selfcheck`·`audit`·`notice`·`flaky`·`manual`) `sig` `tool`(도구·파일) `title` `evidence`(가장 늦게 본 것) `status`(열림·요청함·레인·착지·닫힘·결정 필요·구조 필요) `fix_lane`(고침 레인 이름 — 나누기(dispatch)가 요청마다 하나뿐인 이름 `ht-dfx-<열쇠 6자>-<n>`으로 채운다, 착지는 이 이름으로만 잇는다) `fix_sha` `fix_at`(정수) `hits`(정수 — 본 횟수) `first_at` `last_at`(정수) `risk`(위험 영역 이름, 아니면 빈 값 — `internal/riskarea`) |
+| `defect_obs` | `k` `obs` `at`(정수) `evidence` — PRIMARY KEY(`k`, `obs`): 한 번 본 것. `k`가 빈 줄은 읽음 표식(`report:<감사 ID>`) |
+
+- 찾아보기: `defects(status)`.

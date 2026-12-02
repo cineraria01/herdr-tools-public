@@ -69,6 +69,10 @@ func whoCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 			fmt.Fprintf(errw, "%s who: %v\n", me, err)
 			return 1
 		}
+		if err := attachDefects(db, rows); err != nil {
+			fmt.Fprintf(errw, "%s who: %v\n", me, err)
+			return 1
+		}
 	}
 	if asJSON {
 		b, err := json.MarshalIndent(rows, "", "  ")
@@ -124,6 +128,24 @@ func attachRuns(db, where string, rows []map[string]any) error {
 			}
 		}
 		r["runs"] = l
+	}
+	return nil
+}
+
+// attachDefects: 착지 줄마다 칸 defects(그 착지가 고친 결함 장부 줄 — k·title·status·fix_sha)
+func attachDefects(db string, rows []map[string]any) error {
+	ds, err := landedDefects(db)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		l := []map[string]any{}
+		for _, d := range ds {
+			if d["fix_sha"] == r["sha"] {
+				l = append(l, d)
+			}
+		}
+		r["defects"] = l
 	}
 	return nil
 }
@@ -217,5 +239,9 @@ func whoText(r map[string]any) string {
 	fmt.Fprintf(&b, "  PR          %s\n", pr)
 	fmt.Fprintf(&b, "  착지        %s (기계 %s)\n", cell(r, "landed_at"), cell(r, "land_machine"))
 	fmt.Fprintf(&b, "  배포        %s\n", cell(r, "deploy"))
+	ds, _ := r["defects"].([]map[string]any)
+	for _, d := range ds {
+		fmt.Fprintf(&b, "  닫은 결함   %s %s — %s\n", cell(d, "k")[:12], cell(d, "status"), cell(d, "title"))
+	}
 	return b.String()
 }

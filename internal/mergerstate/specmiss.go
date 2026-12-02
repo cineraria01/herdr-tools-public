@@ -30,8 +30,9 @@ type SpecMiss struct {
 	NotTest int `json:"not_test,omitempty"`
 }
 
-// specMissWhy: 착지·반송 줄 까닭 칸의 직접 검증 까닭이 추측 실패인가(내장 착지 길 「추측 실패」, 착지 스크립트 길 「옆으로 뺌」)
-func specMissWhy(why string) bool {
+// SpecMissWhy: 착지·반송 줄 까닭 칸의 직접 검증 까닭이 추측 실패인가(내장 착지 길 「추측 실패」, 착지 스크립트 길 「옆으로 뺌」).
+// 결함 장부의 흔들리는 시험(cmd/hc-history defects_src.go)도 이것으로 가른다
+func SpecMissWhy(why string) bool {
 	return strings.Contains(why, ", 직접 검증(추측 실패)") || strings.Contains(why, ", 직접 검증(옆으로 뺌)")
 }
 
@@ -109,7 +110,7 @@ func SpecMissOf(lines []string) *SpecMiss {
 			}
 		default:
 			seen[c[10]] = true
-			x := land{sha: c[10], lanes: c[2], stop: specPassWhy(c[11]), miss: specMissWhy(c[11])}
+			x := land{sha: c[10], lanes: c[2], stop: specPassWhy(c[11]), miss: SpecMissWhy(c[11])}
 			if t, ok := test[c[1]]; ok && x.miss {
 				x.known, x.test, x.why = true, t, why[c[1]]
 			}

@@ -88,6 +88,7 @@ func ddl() string {
 		name := "ix_" + strings.NewReplacer("(", "_", ")", "").Replace(ix)
 		fmt.Fprintf(&b, "CREATE INDEX IF NOT EXISTS %s ON %s;\n", name, ix)
 	}
+	b.WriteString(defectsDDL) // 결함 장부 — 모은 줄이 아니라 판정한 줄이라 tables(k·src·seen 꼴) 밖(defects.go)
 	b.WriteString("DROP VIEW IF EXISTS provenance;\n" + provenanceView + ";\n")
 	return b.String()
 }

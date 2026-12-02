@@ -1,0 +1,484 @@
+package main
+
+// 결함 장부의 출처 다섯(docs/hc-history/defects.md 「출처」) — 있는 자료만 읽는다(새 기록 파일을 만들지 않는다):
+// (a) 자가 점검 요청 req.tsv(설정 selfcheck.host 기계) (b) 착지한 레인의 마지막 차수 감사 보고서에 남은 지적
+// (c) 되풀이 알림(advise 같은 항목 하루 adviseRepeat번, 운영 에이전트 「사람이 정한다」) (d) 흔들리는 시험(추측 실패 → 직접 검증 착지, requeue)
+// (e) 손으로(defect add — defects.go). (c)(d)는 DB에 이미 쌓인 사건·일지에서, (a)(b)는 그 기계 파일을 backfill과 같은 hc exec 길로
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"herdr-tools/internal/events"
+	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/mergerstate"
+	"herdr-tools/internal/toolcfg"
+)
+
+// 감사 지적 절 머리 꼴(실제 reports/audit-*.md에서 본 것): 「낮음 1 — 제목」·「낮음 1 · 제목」·「[낮음] 1. 제목」·「[낮음 1] 제목」·
+// 「[낮음] L2 제목」·「L2(낮음) 제목」·「L-1 [낮음] 제목」·「M1 — 제목」·「1. [낮음] 제목」. 심각도 낱말이 머리 맨 앞에 있어야 한다
+// (「앞 차수에서 남은 낮음」 같은 묶음 머리는 지적이 아니다)
+var (
+	sevHead = []*regexp.Regexp{
+		regexp.MustCompile(`^\d+\.\s*\[?(높음|중간|낮음)\]?`),
+		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*\d+)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`),
+		regexp.MustCompile(`^(?:[HML])-?\d+\.?\s*[\[(](높음|중간|낮음)[\])]`),
+		regexp.MustCompile(`^([HML])-?\d+\.?(?:\s|$|—|·|:)`),
+		regexp.MustCompile(`^(높음|중간|낮음)\s*\d*`),
+	}
+	sevWord    = regexp.MustCompile(`^(?:높음|중간|낮음)(?:\s|$)`) // 「M1 중간 — 제목」의 코드 뒤 낱말
+	sevLetter  = map[string]string{"H": "높음", "M": "중간", "L": "낮음"}
+	verdictRe  = regexp.MustCompile(`판정:\s*\**\s*높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`)
+	tickRe     = regexp.MustCompile("`([^`]+)`")
+	pathRe     = regexp.MustCompile(`^\.?[A-Za-z0-9_@-][A-Za-z0-9_.@/-]*\.[A-Za-z0-9]+(?::[0-9,\-–~]+)?$`)
+	parenHead  = regexp.MustCompile(`^\([^)]*\)\s*`)
+	fixedWords = []string{"고쳐짐", "이미 됨", "고침 확인", "에서 고침"}
+)
+
+func isFixed(s string) bool {
+	for _, w := range fixedWords {
+		if strings.Contains(s, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathOf: 백틱 글 가운데 처음 파일 경로처럼 생긴 것(뒤 「:줄」 뺌)
+func pathOf(s string) string {
+	for _, g := range tickRe.FindAllStringSubmatch(s, -1) {
+		if p := strings.TrimSpace(g[1]); pathRe.MatchString(p) {
+			p, _, _ = strings.Cut(p, ":")
+			return strings.TrimPrefix(p, "./")
+		}
+	}
+	return ""
+}
+
+// headOf: 「###」 머리 줄의 지적(심각도·제목·머리의 파일) — 지적 머리가 아니면 false
+func headOf(h string) (sev, title, file string, ok bool) {
+	for _, re := range sevHead {
+		g := re.FindStringSubmatch(h)
+		if g == nil {
+			continue
+		}
+		sev = g[1]
+		if s, ok := sevLetter[sev]; ok {
+			sev = s
+		}
+		rest := strings.TrimSpace(h[len(g[0]):])
+		for {
+			r := strings.TrimLeft(rest, " —–:·.-")
+			r = sevWord.ReplaceAllString(parenHead.ReplaceAllString(r, ""), "")
+			if r == rest {
+				break
+			}
+			rest = r
+		}
+		parts := strings.Split(rest, " — ")
+		for len(parts) > 1 {
+			last := strings.TrimSpace(parts[len(parts)-1])
+			if p := pathOf(last); p != "" && strings.Trim(last, "`") == strings.Trim(tickRe.FindString(last), "`") {
+				file = p
+			} else if !isFixed(last) {
+				break
+			}
+			parts = parts[:len(parts)-1]
+		}
+		title = strings.TrimSpace(strings.Join(parts, " — "))
+		return sev, title, file, title != "" // 제목 없는 「## 높음」은 묶음 머리
+	}
+	return "", "", "", false
+}
+
+// prevSec: 앞 차수 지적을 되짚는 절(「앞 지적의 고침」·「앞 차수 지적 — 고쳐졌나」·「앞 감사 지적 — 모두 고쳐짐」) — 그 안의 지적은 「그대로」가 아니면 고쳐진 것
+func prevSec(h string) bool {
+	return strings.Contains(h, "앞") && (strings.Contains(h, "고침") || strings.Contains(h, "고쳐"))
+}
+
+// parseAudit: 보고서 글 → 지적. 절 머리(##~#### 꼴)만 믿는다 — 지적은 심각도로 시작하는 머리, 아니면 「##」는 새 절.
+// 지적이 하나도 없는데 판정 줄이 0·0·0이 아니거나 판정 줄도 없으면 못 읽음
+func parseAudit(text string) ([]finding, bool) {
+	var fs []finding
+	prev := false
+	cur := -1
+	for _, l := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") {
+			lv := len(t) - len(strings.TrimLeft(t, "#"))
+			cur = -1
+			sev, title, file, ok := headOf(strings.TrimSpace(t[lv:]))
+			switch {
+			case lv >= 2 && ok:
+				if lv == 2 {
+					prev = false
+				}
+				fixed := isFixed(t) || prev && !strings.Contains(t, "그대로")
+				fs = append(fs, finding{sev: sev, title: title, file: file, fixed: fixed})
+				cur = len(fs) - 1
+			case lv <= 2:
+				prev = lv == 2 && prevSec(t)
+			}
+			continue
+		}
+		if cur >= 0 && fs[cur].file == "" {
+			fs[cur].file = pathOf(t)
+		}
+	}
+	if len(fs) > 0 {
+		return fs, true
+	}
+	g := verdictRe.FindStringSubmatch(text)
+	return nil, g != nil && g[1] == "0" && g[2] == "0" && g[3] == "0"
+}
+
+// auditSightings: 착지한 레인(landed)마다 마지막 차수 보고서에 남은(고쳐짐 아닌) 지적. 못 읽은 보고서는 「못 읽음」 한 뿌리(읽는 쪽 꼴 맞추기)
+func auditSightings(reps []report, landed map[string]bool) []sighting {
+	last := map[string]int{}
+	var order []string
+	for i, r := range reps {
+		if !landed[r.lane] {
+			continue
+		}
+		j, ok := last[r.lane]
+		if !ok {
+			order = append(order, r.lane)
+		}
+		if !ok || r.round > reps[j].round || r.round == reps[j].round && r.at >= reps[j].at {
+			last[r.lane] = i
+		}
+	}
+	var out []sighting
+	for _, lane := range order {
+		r := reps[last[lane]]
+		ev := fmt.Sprintf("감사 %s · %s %d차 · 보고서 %s:reports/audit-%s.md", r.aid, r.lane, r.round, r.machine, r.aid)
+		if r.lost { // 기계 목록은 기계마다 다르다 — scan을 모든 감사 기계를 아는 기계(지휘 맥)에서 돌리지 않았다는 흔적(감사 atpftgr L-1)
+			out = append(out, sighting{source: "audit", sig: "(모르는 기계 " + r.machine + ")", title: "감사 보고서를 못 읽음 — scan 기계의 hc가 감사 기계 " +
+				r.machine + "를 모른다(scan은 모든 기계가 연결된 지휘 맥에서)", evidence: ev, obs: r.aid, at: r.at})
+			continue
+		}
+		fs, ok := parseAudit(r.text)
+		if !ok {
+			out = append(out, sighting{source: "audit", sig: "(보고서 못 읽음)", tool: "cmd/hc-history/defects_src.go",
+				title: "감사 보고서 절 머리를 못 읽음 — 보고서 꼴과 parseAudit를 맞춘다", evidence: ev, obs: r.aid, at: r.at})
+			continue
+		}
+		for _, f := range fs {
+			if f.fixed {
+				continue
+			}
+			sig := f.title
+			if f.file != "" {
+				sig = f.file + ": " + f.title
+			}
+			out = append(out, sighting{source: "audit", sig: sig, tool: f.file, title: f.title, evidence: ev + " · " + f.sev, obs: r.aid, at: r.at})
+		}
+	}
+	return out
+}
+
+// testRe: 시험 줄의 시험 이름(go test 「--- FAIL: TestX (0.1s)」, 꾸러미 「FAIL<TAB>pkg」)
+var testRe = regexp.MustCompile(`(?:--- FAIL:|FAIL\t)\s*(\S+)`)
+
+func testName(s string) string {
+	if g := testRe.FindStringSubmatch(s); g != nil {
+		return g[1]
+	}
+	return ""
+}
+
+// flakySightings: (d) 흔들리는 시험 — 병합기 일지 「추측 실패 기록」의 첫 실패 시험이 같은 큐 이름의 직접 검증(추측 실패)에서 착지했거나,
+// hc-fill requeue가 거짓 실패로 다시 낸 반송(일지 requeue 「됨」 — 시험은 그 까닭·그 앞 마지막 반송 까닭에서, 못 찾으면 「(시험 모름)」 한 뿌리)
+func flakySightings(db string) ([]sighting, error) {
+	ms, err := defectRead(db, "SELECT k, at, queue, lane, result, why FROM merges WHERE result IN ('"+mergerstate.SpecMissTag+
+		"','착지','돌려보냄') ORDER BY at, k;")
+	if err != nil {
+		return nil, err
+	}
+	landed := map[string]string{} // 큐 이름 → 추측 실패로 직접 검증 착지한 때
+	for _, m := range ms {
+		if m["result"] == "착지" && mergerstate.SpecMissWhy(cell(m, "why")) {
+			landed[cell(m, "queue")] = cell(m, "at")
+		}
+	}
+	var out []sighting
+	for _, m := range ms {
+		if m["result"] != mergerstate.SpecMissTag {
+			continue
+		}
+		at, ok := landed[cell(m, "queue")]
+		name := testName(mergerstate.SpecMissTestOf(cell(m, "why")))
+		if !ok || name == "" {
+			continue
+		}
+		out = append(out, sighting{source: "flaky", sig: name, title: "흔들리는 시험 " + name,
+			evidence: fmt.Sprintf("병합기 일지 %s(%s) 추측 실패 → 직접 검증 착지 %s", cell(m, "queue"), cell(m, "lane"), at),
+			obs:      "spec:" + cell(m, "k"), at: unix(at)})
+	}
+	rq, err := defectRead(db, "SELECT k, time, target, why, state FROM actions WHERE action = 'requeue' AND result LIKE '됨%' ORDER BY time, k;")
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range rq {
+		name, prev := testName(cell(a, "state")+"\n"+cell(a, "why")), ""
+		for _, m := range ms { // 그 레인의 그 앞 마지막 반송(시각 차례라 뒤가 이긴다)
+			if m["result"] == "돌려보냄" && m["lane"] == a["target"] && cell(m, "at") <= cell(a, "time") {
+				prev = testName(cell(m, "why"))
+			}
+		}
+		name = cmpOr(name, prev)
+		title := "흔들리는 시험 " + name
+		if name == "" {
+			name, title = "(시험 모름)", "거짓 실패로 다시 낸 반송(시험 이름 없음)"
+		}
+		out = append(out, sighting{source: "flaky", sig: name, title: title,
+			evidence: fmt.Sprintf("hc-fill requeue %s %s — %s", cell(a, "target"), cell(a, "time"), cell(a, "why")),
+			obs:      "requeue:" + cell(a, "k"), at: unix(cell(a, "time"))})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at < out[j].at })
+	return out, nil
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// unix: 기록 시각 글(RFC3339) → 초, 못 읽으면 0
+func unix(s string) int64 { return lineTime(s, 0) }
+
+// adviseRepeat: 하루(이 기계 날짜)에 같은 손댈 것이 이만큼 알려지면 되풀이 결함 — 같은 항목은 떠 있는 동안 한 번만 알리고 advise_flap 안의
+// 깜빡임도 거르니, 하루 세 번은 풀렸다가 다시 생기기를 두 번 넘게 한 것이다(한 번 되풀이는 고친 뒤 새로 생긴 것일 수 있다)
+const adviseRepeat = 3
+
+var digitsRe = regexp.MustCompile(`[0-9]+`)
+
+// adviseSig: advise 사건 글 「손댈 것: <무엇> — <근거>[ · 조치함 …][ 외 n…]」의 <무엇>, 수는 n으로(「12분째」·「5커밋」이 달라도 같은 항목)
+func adviseSig(msg string) string {
+	s := strings.TrimPrefix(msg, "손댈 것: ")
+	for _, cut := range []string{" — ", " · 조치함", " 외 "} {
+		s, _, _ = strings.Cut(s, cut)
+	}
+	return digitsRe.ReplaceAllString(strings.TrimSpace(s), "n")
+}
+
+// noticeSightings: (c) 되풀이 알림 — advise 사건 같은 항목 하루 adviseRepeat번 이상(그날 한 봄), 운영 에이전트 「사람이 정한다」 사건마다 한 봄.
+// 같은 사건이 여러 기계 기록에서 와도(모은 기계가 열쇠에 든다) 시각·글이 같으면 하나로
+func noticeSightings(db string) ([]sighting, error) {
+	rs, err := defectRead(db, "SELECT DISTINCT time, lane, msg FROM events WHERE lane IN ('"+events.OpsAdvise+"','"+events.OpsAgent+"') ORDER BY time;")
+	if err != nil {
+		return nil, err
+	}
+	type day struct{ sig, day string }
+	n, last := map[day]int{}, map[day]map[string]any{}
+	var order []day
+	var out []sighting
+	for _, r := range rs {
+		msg, t := cell(r, "msg"), cell(r, "time")
+		switch {
+		case r["lane"] == events.OpsAdvise && strings.HasPrefix(msg, "손댈 것: "):
+			d := day{adviseSig(msg), time.Unix(unix(t), 0).Format("2006-01-02")}
+			if n[d] == 0 {
+				order = append(order, d)
+			}
+			n[d]++
+			last[d] = r
+		case r["lane"] == events.OpsAgent && strings.HasPrefix(msg, "사람이 정한다:"):
+			s := strings.TrimSpace(strings.TrimPrefix(msg, "사람이 정한다:"))
+			s, _, _ = strings.Cut(s, " — ")
+			sig := digitsRe.ReplaceAllString(s, "n")
+			out = append(out, sighting{source: "notice", sig: "agent: " + sig, tool: "hc-fill agent", title: "운영 에이전트가 사람에게 넘김: " + s,
+				evidence: t + " " + msg, obs: keyOf(t, msg), at: unix(t)})
+		}
+	}
+	for _, d := range order {
+		if n[d] < adviseRepeat {
+			continue
+		}
+		r := last[d]
+		out = append(out, sighting{source: "notice", sig: "advise: " + d.sig, tool: "hc-fill advise", title: "손댈 것이 되풀이됨: " + d.sig,
+			evidence: fmt.Sprintf("%s 하루 %d번 — 마지막 %s %s", d.day, n[d], cell(r, "time"), cell(r, "msg")), obs: d.day, at: unix(cell(r, "time"))})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at < out[j].at })
+	return out, nil
+}
+
+// scNameRe: 자가 점검 요청 이름 「ht-<서명 6자>-<도구>」
+var scNameRe = regexp.MustCompile(`^ht-([0-9a-f]{6})-([A-Za-z0-9._-]+)$`)
+
+// scReq: 자가 점검 요청 기록 자리(집 아래 — 루프 기계)
+const scReq = ".local/state/ht-selfcheck/req.tsv"
+
+// selfcheckSightings: (a) req.tsv 줄마다 한 봄. 칸은 「요청 이름 · 서명 · 해시 · 요청 시각 · 상태 · 결과 시각」(개인 저장소 ht-selfcheck 문서가 정본 —
+// 2026-12-03 지휘 확인). 「요청함」 기록만 하고 착지는 잇지 않는다(착지 잇기는 장부가 스스로 낸 요청 이름으로만 — defects.go landedAt).
+// 요청 이름이나 요청 시각(RFC3339·유닉스 초)을 못 읽은 줄은 「못 읽음」 한 뿌리(그 줄 꼴에 이 읽기를 맞춘다)
+func selfcheckSightings(host, body string, now int64) []sighting {
+	var out []sighting
+	for _, l := range completeLines([]byte(body)) {
+		if strings.HasPrefix(l, "#") {
+			continue
+		}
+		c := strings.Split(l, "\t")
+		var g []string
+		at := int64(0)
+		if len(c) >= 4 {
+			g = scNameRe.FindStringSubmatch(strings.TrimSpace(c[0]))
+			if at = unix(strings.TrimSpace(c[3])); at == 0 {
+				at, _ = strconv.ParseInt(strings.TrimSpace(c[3]), 10, 64)
+			}
+		}
+		ev := host + ":~/" + scReq + " — " + l
+		if g == nil || at <= 0 {
+			out = append(out, sighting{source: "selfcheck", sig: "(req.tsv 줄 못 읽음)", tool: "cmd/hc-history/defects_src.go",
+				title: "자가 점검 req.tsv 줄을 못 읽음 — 줄 꼴과 selfcheckSightings를 맞춘다", evidence: ev, obs: keyOf(l), at: now})
+			continue
+		}
+		title := "자가 점검 요청 " + g[0]
+		if len(c) > 4 && strings.TrimSpace(c[4]) != "" {
+			title += " (" + strings.TrimSpace(c[4]) + ")"
+		}
+		// 봄 = 요청 하나(이름 + 요청 시각) — 상태·결과 시각 칸은 요청이 나아가며 바뀌어도 같은 봄이다
+		out = append(out, sighting{source: "selfcheck", sig: g[1], tool: g[2], title: title, evidence: ev,
+			obs: keyOf(g[0], strings.TrimSpace(c[3])), at: at, requested: true})
+	}
+	return out
+}
+
+// readerOf: 그 기계의 파일 읽기(이 기계면 파일, 아니면 hc exec)
+func readerOf(m string) reader {
+	if m == machineName() {
+		return localReader{}
+	}
+	return remoteReader{m}
+}
+
+// auditCand: 읽을 감사 보고서 — 장부 시작(baselineObs) 뒤에 착지한 레인의 마지막 차수, 아직 읽음 표식이 없는 것(그 앞 착지는 읽지도 않는다)
+const auditCand = `WITH last AS (SELECT lane, max(CAST(round AS INTEGER)) AS r FROM audits WHERE lane NOT IN ('','-') GROUP BY lane),
+land AS (SELECT lane, min(landed_at) AS t FROM provenance GROUP BY lane)
+SELECT a.aid AS aid, a.lane AS lane, CAST(a.round AS INTEGER) AS round, max(a.machine) AS machine, CAST(strftime('%s', land.t) AS INTEGER) AS at
+FROM audits a JOIN last ON last.lane = a.lane AND CAST(a.round AS INTEGER) = last.r JOIN land ON land.lane = a.lane
+WHERE NOT EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = '' AND o.obs = 'report:' || a.aid)
+  AND CAST(strftime('%s', land.t) AS INTEGER) >= coalesce((SELECT at FROM defect_obs WHERE k = '' AND obs = '` + baselineObs + `'), 0)
+GROUP BY a.aid ORDER BY at, a.aid;`
+
+var idRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// auditReports: 읽을 보고서들 — 이 기계 reports/에 있으면 그것, 없으면 감사 기계에서(hc exec). 없는 보고서·없어진 기계(hc machine_unknown)는
+// 표식만(다시 안 찾음), 닿지 않은 기계는 표식 없이 다음에 — 한 번 실패한 기계의 나머지 보고서는 이번 scan에서 건너뛴다(자는 기계마다 hc exec
+// 상한을 보고서 수만큼 기다리지 않게 — 감사 atpfs98 L-1)
+func auditReports(db string, out io.Writer) ([]report, []string, int, error) {
+	cs, err := defectRead(db, auditCand)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var reps []report
+	var marks []string
+	down := map[string]bool{}
+	for _, c := range cs {
+		aid, mach := cell(c, "aid"), cell(c, "machine")
+		if !idRe.MatchString(aid) || down[mach] {
+			continue
+		}
+		rel := "reports/audit-" + aid + ".md"
+		body, err := os.ReadFile(fillData() + "/" + rel)
+		if errors.Is(err, os.ErrNotExist) {
+			body, err = nil, nil
+		}
+		if body == nil && err == nil && idRe.MatchString(mach) && mach != machineName() {
+			body, err = readerOf(mach).read(".local/share/hc-fill/" + rel)
+		}
+		var xe *hcjson.ExecError
+		lost := false
+		switch {
+		case errors.As(err, &xe) && xe.Kind == "machine_unknown": // 이 기계 hc가 모르는 기계 — 표식(다시 안 찾음) + 장부에 「못 읽음」 한 뿌리
+			fmt.Fprintf(out, "감사 보고서 %s(%s): 이 기계 hc가 모르는 기계 — 다시 찾지 않음\n", aid, mach)
+			body, err, lost = nil, nil, true
+		case err != nil:
+			down[mach] = true
+			fmt.Fprintf(out, "감사 보고서 %s(%s): 못 읽음 — 그 기계는 다음 scan에 다시 (%v)\n", aid, mach, err)
+			continue
+		}
+		marks = append(marks, "report:"+aid)
+		if body != nil || lost {
+			reps = append(reps, report{aid: aid, lane: cell(c, "lane"), machine: mach, round: num(c, "round"), at: int64(num(c, "at")),
+				text: string(body), lost: lost})
+		}
+	}
+	return reps, marks, len(down), nil
+}
+
+// selfcheckHostKey: 자가 점검 루프 기계 설정 키(개인 설정 config) — 없으면 출처 (a)를 건너뛴다
+const selfcheckHostKey = "selfcheck.host"
+
+// defectScan: 출처 다섯 가운데 (a)~(d)를 모아 장부에 넣고 착지·닫힘을 판정한다. 못 읽은 출처는 한 줄 알리고 나머지는 넣는다(종료 1)
+func defectScan(a []string, out, errw io.Writer) int {
+	if len(a) > 0 {
+		return argErr(errw, "defect scan: 인자를 받지 않는다: %q", a[0])
+	}
+	db, err := needDB()
+	if err != nil {
+		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
+		return 1
+	}
+	now := time.Now().Unix()
+	if err := storeMarks(db, nil, []string{baselineObs}, now); err != nil { // 장부 표·장부 시작 표식(처음 한 번만 남는다)을 먼저 — 판정도 한 번
+		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
+		return 1
+	}
+	bad := 0
+	var all []sighting
+	var marks []string
+	take := func(what string, ss []sighting, err error) {
+		if err != nil {
+			bad++
+			fmt.Fprintf(out, "%s: 못 읽음 — %v\n", what, err)
+			return
+		}
+		fmt.Fprintf(out, "%s: 본 것 %d\n", what, len(ss))
+		all = append(all, ss...)
+	}
+	host, set, err := toolcfg.Get(toolcfg.Dir(), selfcheckHostKey)
+	switch {
+	case err != nil:
+		take("자가 점검", nil, err)
+	case !set || host == "":
+		fmt.Fprintf(out, "자가 점검: 건너뜀(설정 %s 없음)\n", selfcheckHostKey)
+	case !idRe.MatchString(host):
+		take("자가 점검", nil, fmt.Errorf("설정 %s 값이 기계 이름 꼴이 아니다: %q", selfcheckHostKey, host))
+	default:
+		body, err := readerOf(host).read(scReq)
+		take("자가 점검", selfcheckSightings(host, string(body), now), err)
+	}
+	reps, m, nDown, err := auditReports(db, out)
+	marks = m
+	landed := map[string]bool{}
+	for _, r := range reps {
+		landed[r.lane] = true
+	}
+	take("감사 지적", auditSightings(reps, landed), err)
+	if nDown > 0 { // 읽은 것은 넣고, 닿지 않은 기계가 있었다는 것은 종료 1로
+		bad++
+	}
+	ns, err := noticeSightings(db)
+	take("되풀이 알림", ns, err)
+	fs, err := flakySightings(db)
+	take("흔들리는 시험", fs, err)
+	if err := storeMarks(db, all, marks, now); err != nil {
+		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
+		return 1
+	}
+	if bad > 0 {
+		fmt.Fprintf(errw, "%s defect scan: 출처 %d곳을 못 읽었다 — 나머지는 넣었다(다시 불러도 같은 봄은 늘지 않는다)\n", me, bad)
+		return 1
+	}
+	return 0
+}
