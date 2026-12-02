@@ -256,6 +256,9 @@ var Defs = []Def{
 	{Name: "sweep_leak_procs", Tool: "hc-sweep", Default: "-", List: true, Unit: "프로세스", Remote: true, Desc: "메모리 새는 보조 프로세스 — 이름(ps comm 끝 마디, 글자 그대로)이 같고 이 사용자 것인 프로세스 하나가 sweep_leak_gb를 넘고 이 기계에 도는 검증이 0이면 그 pid에 SIGTERM(쉼표, - = 끔 — 기계 줄 sweep_leak_procs@<기계>가 앞선다)"},
 	{Name: "sweep_leak_procs@", Per: "기계", Tool: "hc-sweep", List: true, Unit: "프로세스", Remote: true, Desc: "그 기계에서 끌 새는 보조 프로세스 이름(공통 sweep_leak_procs를 덮음, -면 그 기계만 끔)"},
 	{Name: "sweep_leak_gb", Tool: "hc-sweep", Default: "8", Frac: true, Max: 1024, Unit: "GB", Remote: true, Desc: "sweep_leak_procs 프로세스 하나의 메모리 문턱(소수 가능 — macOS top MEM·리눅스 VmRSS+VmSwap)"},
+	// 작업 이력 DB(2026-12-03 ht-history-core, docs/hc-history/README.md). 기본 90일: 원본 줄은 정리된 표가 못 담은 것을 되짚는 데만 쓰고,
+	// 석 달이면 지난 감사 두세 바퀴(보통 한 달 안)를 덮으며 크기는 어림 1년 200MB 아래(설계 「지우지 않는다」)
+	{Name: "history_raw_days", Tool: "hc-history", Default: "90", Min: 1, Max: 3650, Unit: "일", Desc: "작업 이력 DB의 원본 줄(raw 표)을 이만큼 지나면 ingest 끝에 지움 — 정리된 표(사건·착지·감사·조치·오류·배포·닫음)는 안 지움"},
 }
 
 // Find: 표에서 이름으로. 묶음 손잡이(「접두@값」)는 Name을 그 저장 이름으로 바꾼 사본을 돌려준다

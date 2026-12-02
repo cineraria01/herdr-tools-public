@@ -1,0 +1,1 @@
+hc-history backup            DB 옆에 <DB>.<YYYYMMDD>.bak 사본을 하루 한 번(sqlite3 .backup), 사본은 가장 새것 7개만

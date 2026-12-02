@@ -1,0 +1,5 @@
+hc-history ask '<SQL>' [--json]
+                             읽기 질문(sqlite3 -readonly -safe). SELECT·WITH·VALUES·EXPLAIN만 — 쓰기·설정 문은 거절(종료 2, DB 그대로)
+hc-history ask --q <이름> [--json]
+                             이름 붙인 질문: bounce-why(반송 까닭 순위) · held(기계별 정리 막힘) · land-time(프로젝트별 착지 시간) ·
+                             ops-kind(오류 종류별 수) · lands-day(날짜별 착지·반송)

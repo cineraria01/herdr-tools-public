@@ -1,0 +1,4 @@
+사용법: hc-history <명령> …   (작업 이력 DB — docs/hc-history/README.md, 표 꼴 docs/hc-history/schema.md)
+  DB는 SQLite 한 파일: 설정 키 history.db, 없으면 ${XDG_DATA_HOME:-~/.local/share}/hc-history/history.db. 시스템 sqlite3를 부른다(없으면 종료 2).
+  --version · --help
+

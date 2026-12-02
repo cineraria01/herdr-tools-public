@@ -68,6 +68,9 @@ lane.notify        yes
 # hc-lane gc: 지우지 않을 가지 이름 무늬(빈칸으로 나눈 glob, 로컬·원격 refs/heads 모두. 없으면 남길 목록 없음)
 gc.keep_branches   archive/* release-*
 
+# hc-history: 작업 이력 DB 파일(~/는 집. 없으면 ${XDG_DATA_HOME:-~/.local/share}/hc-history/history.db)
+history.db         ~/.local/share/hc-history/history.db
+
 # worker-mac-check·setup: $HOME 기준 경로들
 worker.repo        src/example-app work/example-app
 worker.trust       src src/example-app
