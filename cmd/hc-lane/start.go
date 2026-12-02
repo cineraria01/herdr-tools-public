@@ -49,6 +49,9 @@ func startPoll(a string) (spoll, string) {
 	if t.HasName && t.Name != name {
 		return spUnknown, "" // 그 주소가 다른 터미널이다
 	}
+	if t.Created > 0 { // 실행 기록(runs.go)의 created_ms — 따로 조회하지 않고 이 조회에서(시작 확인의 조회 수·마감 계약 그대로)
+		runBorn = strconv.FormatInt(t.Created, 10)
+	}
 	if t.State == "finished" {
 		return spFinished, ""
 	}

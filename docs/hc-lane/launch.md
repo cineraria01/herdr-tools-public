@@ -84,3 +84,15 @@ hc-lane fetch --on <기계> --repo <그 기계 저장소> [<참조…>]         
 - `fetch`: 맨 `ssh`나 hc 코어 환경에는 git 자격 도우미 PATH가 없어 「could not read Username」이 난다.
   `--on`이면 `hc exec`로 그 기계 zsh 로그인 셸(`~/.zprofile`)에 `~/.zshrc`까지 읽고 `git fetch origin [<참조…>]`(설정 단계와 같은 셸).
   참조는 하나라도 `-`로 시작하면 거절한다(git 옵션 주입).
+
+## 실행 기록 (runs.tsv)
+
+- 2026-12-03 ht-history-runs(작업 이력 DB의 ③): 레인 터미널이 닫히면 「어느 기계·어느 모델로 돌았나」와 그 실행의 대화 기록 위치가 남지 않았다.
+- 띄움이 성공하면(hc run이 주소를 돌려주면 — 시작 확인이 실패해도 터미널은 있으니 적는다) 부른 기계의 `<상태 폴더>/hc-lane/runs.tsv`에 한 줄을 덧붙인다(`internal/atomic` Append).
+- 쓰기 레인·`--read`·감사(hc-fill이 `--read`로 띄우는 `audit-<ID>`)·`--revive`·`--resume` 모두 같은 한 곳(`cmd/hc-lane/runs.go` `recordRun`)이다. hc run이 실패하면 줄이 없다. `--dry-run`도 없다.
+- 칸(13, 탭): `시각(UTC …Z) 실행 기계 터미널 주소 created_ms 레인 종류 주인 지휘 저장소 작업 폴더 모델 추론 지시문 사본 대화 기록 폴더`.
+  - 실행 기계는 `--on` 그 기계, 아니면 이 기계(`HC_LANE_MACHINE`, 없으면 hostname 첫 마디). created_ms는 시작 확인의 `hc get`이 본 값이다 — 따로 조회하지 않는다(시작 확인의 「마감 뒤 새 조회 없음」 계약 그대로, `tests/hclane` s21a2). 시작 확인을 끄면(`--start-wait 0`)·못 보면 `-`.
+  - 종류는 `작업`·`읽기`·`감사`.
+  - 모델·추론은 실행 인자에서 `--model`·`--effort`의 값만 꼴(`영숫자 . _ : / [ ] -`, 80자 안)을 보고 적는다 — 셸 글 한 칸 안의 낱말(실행 틀 `zsh -c '… --model X …'`)도 본다. 없거나 꼴이 아니면 `-`. **전체 인자는 남기지 않는다**(비밀이 섞일 수 있다).
+  - 대화 기록 폴더는 `~/.claude/projects/<작업 폴더 이름>/`(작업 폴더의 영숫자 밖 글자마다 `-` — `--revive`가 대화를 찾는 `claudeProj`와 같은 규칙). 본문은 옮기지 않고, 그 실행의 파일은 시작 시각 근처의 것이다.
+- [hc-lane logs](logs.md)가 이 파일의 새 줄을 모아 [hc-history](../hc-history/schema.md)의 `runs` 표로 넣는다. 시험: `cmd/hc-lane/runs_test.go`.

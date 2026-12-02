@@ -18,7 +18,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 ## 쌓기 (ingest)
 
 - `hc-history ingest`는 표준 입력의 `hc-lane logs` 출력(`기계<TAB>파일<TAB>줄` — [hc-lane logs](../hc-lane/logs.md) 「출력과 종료」)을 넣는다.
-- 파일 칸으로 표를 고른다: 사건 → events, 병합기 일지 → merges, 운영 기록 → ops, 쓸기 기록 → closes, 대기열 감시 기록의 PR 줄 → prs, 병합기 로그 실패 줄 → ops.
+- 파일 칸으로 표를 고른다: 사건 → events, 병합기 일지 → merges, 운영 기록 → ops, 쓸기 기록 → closes, 대기열 감시 기록의 PR 줄 → prs, 병합기 로그 실패 줄 → ops, 실행 기록 `runs.tsv` → runs([실행 기록](../hc-lane/launch.md#실행-기록-runstsv)).
 - 모든 줄(모르는 파일 포함)은 원본 그대로 raw에도 들어간다.
 - `(잘림 — 앞 n바이트 건너뜀)` 줄은 빠진 구간(gaps) 한 줄이 된다 — 그 뒤 같은 기계·파일의 첫 줄을 함께 적어 같은 입력이면 같은 줄이다.
 - `hc-history ingest --state`는 이 기계의 상태 표에서 바뀐 줄만 넣는다: 대기열 `queue.tsv`·감사 `audit.tsv`·착지 장부 `landed.tsv`(hc-fill 자료 폴더), 운영 일지 `journal.jsonl`(넘긴 옛 파일까지), 배포 기록 `deploy.tsv`(herdr-sync 상태 폴더), 레인 기록 `lanes.tsv`(hc-lane 상태 폴더).
@@ -56,10 +56,11 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 ## 누가 (who)
 
 - `hc-history who <sha 앞 7자 이상|레인>`은 보기 `provenance`의 그 착지마다 한 덩이를 낸다.
-- 칸: 지휘, 작업 기계(터미널), 감사 차수·마지막 판정·높음/중간/낮음·기계, 병합기·검증 길(미리 검증/직접 검증)·검증 기계·까닭, 반송 수와 까닭, PR, 착지 시각·기계, 배포.
+- 칸: 지휘, 작업 기계(터미널), 작업 실행(기계·모델·추론·대화 기록 폴더·시작 시각 — runs 표, 착지 시각까지, 없으면 `실행 기록 없음`), 감사 차수·마지막 판정·높음/중간/낮음·기계, 병합기·검증 길(미리 검증/직접 검증)·검증 기계·까닭, 반송 수와 까닭, PR, 착지 시각·기계, 배포.
 - 빈 칸은 `없음`, 감사가 없는 착지는 `!! 감사 없음 !!`이다.
 - 착지 기록이 없으면 `착지 기록 없음`과 종료 1, 꼴이 아닌 인자는 종료 2다.
-- `--json`은 provenance 칸 그대로다.
+- 감사 실행은 그 레인 감사 줄(`audit-<ID>`)의 실행마다 `감사 실행   <차수>차 <기계> <모델>·<추론> · 대화 기록: …` 한 줄이다.
+- `--json`은 provenance 칸 그대로에 그 착지의 실행 목록 `runs`(sha·role·machine·model·effort·transcript·at·round)를 더한다.
 - 인자는 꼴(16진 sha·레인 이름 글자)을 본 뒤에만 질문 글에 든다.
 
 ## 묻기 (ask)

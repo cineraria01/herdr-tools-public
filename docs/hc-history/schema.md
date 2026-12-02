@@ -22,6 +22,7 @@
 - 그래서 상태 표의 지금 판은 그 이름(대기열 `name`·감사 `aid`)에서 `seen`이 가장 큰 줄이다.
 - 같은 기계의 같은 줄은 어느 길(logs·backfill)로 와도 한 열쇠다 — 파일 칸을 logs와 같은 글자로 적는 까닭이다(backfill의 `ops.tsv.1`도 `ops.tsv` 칸).
 - 같은 줄이 다른 기계에서 오면 두 줄이다(모은 기계가 열쇠에 든다).
+- 하나 다른 것: `runs`의 열쇠는 sha256(`runs` · 실행 기계 · 주소 · created_ms)이다 — 실행 하나가 한 줄(어느 기계가 모아 와도). created_ms를 모르는(`-`) 줄만 위 규칙(모은 기계 · 원본 줄)이다.
 - 그래서 시각이 없는 줄(쓸기 기록의 「남김: …」, 로그의 같은 FAIL 줄)은 일어난 수가 아니라 다른 글의 수만 남는다 — `closes`·로그 실패 줄을 세는 질문(`held`)은 「다른 줄 수」다.
 
 ## 표
@@ -39,7 +40,7 @@
 | `ops` | 운영 기록 `ops.tsv` 8칸(`internal/oplog`, [운영 기록](../go/oplog.md)) | `at tool sub pid kind code cwd msg`. 병합기·착지 로그 실패 줄도 여기: `tool`=`merger-logs`·`land-logs`, `sub`=로그 이름, `kind`=`FAIL`·`panic`, `msg`=그 줄 |
 | `closes` | 쓸기 기록 `hc-sweep.log`(`cmd/hc-sweep` terminals.go 「<결과>: <줄>」) | `kind msg` — `kind`는 `닫힘`·`남김`·`실패`(줄 머리) 또는 `쥔 프로세스`(그 글이 든 줄), 그 밖의 줄은 raw에만 |
 | `prs` | 대기열 감시 기록 hc-fill `watch.log`의 PR 줄(`cmd/hc-fill` pr.go·pr2.go·prland.go) | `num act lane msg` — `act`는 `열음`·`닫음`·`착지` |
-| `runs` | 실행 기록 — **이 레인은 표만**, 채우기는 ht-history-runs | `at machine addr lane role model effort cwd transcript`. `role`은 `작업`·`감사`·`읽기`, `model`·`effort`는 실행 인자의 값만(전체 인자는 비밀이 섞일 수 있어 안 남김), `transcript`는 대화 기록 경로만 |
+| `runs` | 실행 기록 `runs.tsv` 13칸(`cmd/hc-lane` runs.go `runCols`, [실행 기록](../hc-lane/launch.md#실행-기록-runstsv)) | `at machine addr lane role model effort cwd transcript`. `machine`은 실행 기계, `role`은 `작업`·`감사`·`읽기`, `model`·`effort`는 실행 인자의 값만(전체 인자는 비밀이 섞일 수 있어 안 남김, 없으면 `-`), `transcript`는 `<실행 기계>:~/.claude/projects/<작업 폴더 이름>/`(경로만 — 그 실행의 파일은 `at` 근처). 원본의 created_ms·지휘·저장소·지시문 사본 칸은 raw에만 |
 | `gaps` | hc-lane logs의 `(잘림 — 앞 n바이트 건너뜀)` 줄 | `file skipped next` — `next`는 그 뒤 같은 기계·파일의 첫 줄(없으면 빈 값) |
 | `raw` | hc-lane logs의 모든 줄(모르는 파일·상태 줄 포함), 꼴이 아닌 줄은 `src` `-`·`file` `(꼴 아님)` | `file line at`(정수 — 줄 머리 시각, 못 읽으면 넣은 때). 손잡이 `history_raw_days`(기본 90일)를 넘으면 지움 |
 

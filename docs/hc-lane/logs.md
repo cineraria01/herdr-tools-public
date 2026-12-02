@@ -18,7 +18,7 @@ hc-lane logs [--all | --on <기계>…] [--max <바이트>]
 
 ## 받는 파일 (집 아래)
 
-- 새 바이트만: `.local/state/herdr-tools/ops.tsv`(운영 기록 — 없으면 빈 것), `.local/state/hc-lane/{events.tsv,merger-journal.tsv,watch.log}`, `Library/Logs/hc-sweep.log`, `.local/state/hc-fill/watch.log`, `.local/share/hc-fill/{gc.log,overlap-warn.log}`, `.local/state/herdr-balance/watch.log`.
+- 새 바이트만: `.local/state/herdr-tools/ops.tsv`(운영 기록 — 없으면 빈 것), `.local/state/hc-lane/{events.tsv,merger-journal.tsv,runs.tsv,watch.log}`(`runs.tsv`는 [실행 기록](launch.md#실행-기록-runstsv)), `Library/Logs/hc-sweep.log`, `.local/state/hc-fill/watch.log`, `.local/share/hc-fill/{gc.log,overlap-warn.log}`, `.local/state/herdr-balance/watch.log`.
 - 병합기 로그 `.local/state/hc-lane/merger-logs/`: mtime이 지난번 본 가장 늦은 것보다 늦은 파일에서 `--- FAIL`·`FAIL<TAB>`·`panic:` 줄만.
 - 상태(macOS만): launchd 작업 가운데 이름에 `herdr`·`.hc-`가 든 것마다 마지막 종료 코드와 실행 파일이 있나(`program`과 인자 가운데 `/bin/`이 든 절대 경로 낱말, `$HOME/`은 풀어서).
 - 상태(모든 기계): `.local/state/herdr-sync/bak` 크기(KB), 없으면 「없음」.

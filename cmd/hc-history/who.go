@@ -64,6 +64,12 @@ func whoCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 			return 1
 		}
 	}
+	if len(rows) > 0 {
+		if err := attachRuns(db, where, rows); err != nil {
+			fmt.Fprintf(errw, "%s who: %v\n", me, err)
+			return 1
+		}
+	}
 	if asJSON {
 		b, err := json.MarshalIndent(rows, "", "  ")
 		if err != nil {
@@ -87,6 +93,56 @@ func whoCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 		fmt.Fprint(out, whoText(r))
 	}
 	return 0
+}
+
+// runsQ: 그 착지들(provenance where)의 실행 기록 — 작업은 같은 레인의 「작업」, 감사는 그 레인 감사 차수의 감사 줄 audit-<ID>, 모두 착지 시각까지
+// (같은 이름을 착지 뒤 다시 쓴 실행은 안 붙는다). round는 그 감사 차수
+const runsQ = `SELECT p.sha AS sha, r.role AS role, r.machine AS machine, r.model AS model, r.effort AS effort, r.transcript AS transcript, r.at AS at,
+  coalesce((SELECT a.round FROM audits a WHERE 'audit-' || a.aid = r.lane ORDER BY a.seen DESC LIMIT 1), '') AS round
+FROM (SELECT sha, lane, landed_at FROM provenance WHERE %s) p
+JOIN runs r ON r.at <= p.landed_at AND ((r.lane = p.lane AND r.role = '작업')
+  OR (r.role = '감사' AND r.lane IN (SELECT 'audit-' || a.aid FROM audits a WHERE a.lane = p.lane)))
+ORDER BY r.at, r.machine;`
+
+// attachRuns: 착지 줄마다 칸 runs(실행 기록 목록)를 붙인다 — 글 덩이·--json이 같이 쓴다
+func attachRuns(db, where string, rows []map[string]any) error {
+	o, err := sqlRun([]string{"-readonly", "-json"}, db, []string{fmt.Sprintf(runsQ, where)}, nil)
+	if err != nil {
+		return err
+	}
+	var runs []map[string]any
+	if s := strings.TrimSpace(string(o)); s != "" {
+		if err := json.Unmarshal([]byte(s), &runs); err != nil {
+			return fmt.Errorf("sqlite3 출력을 못 읽음(실행 기록): %w", err)
+		}
+	}
+	for _, r := range rows {
+		l := []map[string]any{}
+		for _, x := range runs {
+			if x["sha"] == r["sha"] {
+				l = append(l, x)
+			}
+		}
+		r["runs"] = l
+	}
+	return nil
+}
+
+// runText: 실행 한 줄 — 「<기계> <모델>·<추론> · 대화 기록: <기계>:<폴더> (시작 <시각> 근처)」
+func runText(x map[string]any) string {
+	return fmt.Sprintf("%s %s·%s · 대화 기록: %s (시작 %s 근처)", cell(x, "machine"), cell(x, "model"), cell(x, "effort"), cell(x, "transcript"), cell(x, "at"))
+}
+
+// runsOf: 그 착지의 실행 가운데 종류가 role인 것
+func runsOf(r map[string]any, role string) []map[string]any {
+	l, _ := r["runs"].([]map[string]any)
+	var out []map[string]any
+	for _, x := range l {
+		if x["role"] == role {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // cell: 칸 값 글(null·빈 값·「-」은 「없음」)
@@ -123,6 +179,13 @@ func whoText(r map[string]any) string {
 	fmt.Fprintf(&b, "%s  %s  (프로젝트 %s)\n", sha, cell(r, "lane"), cell(r, "project"))
 	fmt.Fprintf(&b, "  지휘        %s\n", cell(r, "owner"))
 	fmt.Fprintf(&b, "  작업 기계   %s (터미널 %s)\n", cell(r, "work_machine"), cell(r, "work_term"))
+	works := runsOf(r, "작업")
+	if len(works) == 0 {
+		b.WriteString("  작업 실행   실행 기록 없음\n")
+	}
+	for _, x := range works {
+		fmt.Fprintf(&b, "  작업 실행   %s\n", runText(x))
+	}
 	if num(r, "audit_rounds") == 0 {
 		b.WriteString("  감사        !! 감사 없음 !!\n")
 	} else {
@@ -131,6 +194,9 @@ func whoText(r map[string]any) string {
 			hml = fmt.Sprintf("높음 %s · 중간 %s · 낮음 %s", h[0], h[1], h[2])
 		}
 		fmt.Fprintf(&b, "  감사        %d차 · 마지막 판정 %s · %s · 기계 %s\n", num(r, "audit_rounds"), cell(r, "audit_verdict"), hml, cell(r, "audit_machine"))
+	}
+	for _, x := range runsOf(r, "감사") {
+		fmt.Fprintf(&b, "  감사 실행   %s차 %s\n", cell(x, "round"), runText(x))
 	}
 	if cell(r, "merge_queue") == "없음" {
 		b.WriteString("  병합        병합기 일지 없음(직접 착지이거나 그 일지를 안 쌓았다)\n")

@@ -62,6 +62,7 @@ func split(line string, n, want int) []string {
 var logTable = map[string]string{
 	".local/state/hc-lane/events.tsv":         "events",
 	".local/state/hc-lane/merger-journal.tsv": "merges",
+	".local/state/hc-lane/runs.tsv":           "runs",
 	".local/state/herdr-tools/ops.tsv":        "ops",
 	"Library/Logs/hc-sweep.log":               "closes",
 	".local/state/hc-fill/watch.log":          "prs",
@@ -109,8 +110,27 @@ func lineRows(src, file, line string) []row {
 		if g := prRe.FindStringSubmatch(line); g != nil {
 			return []row{mk("prs", src, line, []string{g[1], g[2], g[3], line})}
 		}
+	case "runs":
+		if r, ok := runRow(src, line); ok {
+			return []row{r}
+		}
 	}
 	return nil
+}
+
+// runRow: 실행 기록 runs.tsv 13칸(cmd/hc-lane runs.go runCols: at machine addr created_ms lane role owner repo cwd model effort brief
+// transcript) → runs 표. transcript는 「<실행 기계>:<대화 기록 폴더>」. 열쇠는 실행 기계·주소·created_ms(그 실행 하나 — 어느 기계가 모아 와도
+// 한 줄), created_ms를 모르면(-) 줄 글자 그대로. 지휘·저장소·지시문 사본 칸은 raw에만
+func runRow(src, line string) (row, bool) {
+	c := split(line, 13, 13)
+	if c == nil {
+		return row{}, false
+	}
+	r := mk("runs", src, line, []string{c[0], c[1], c[2], c[4], c[5], c[9], c[10], c[8], c[1] + ":" + c[12]})
+	if c[3] != "" && strings.Trim(c[3], "0123456789") == "" {
+		r.k = keyOf("runs", c[1], c[2], c[3])
+	}
+	return r, true
 }
 
 func eventRow(src, line string) (row, bool) {

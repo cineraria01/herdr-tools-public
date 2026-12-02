@@ -124,6 +124,9 @@ func launchMain(args []string) int {
 		if code, ok = launchRun(nn, envs, rest, wfrom, tid, fill); !ok {
 			return code // 임대를 못 잡아 띄우지 않았다(1·11)
 		}
+		if addr != "" { // 띄웠다(시작 확인이 실패해도 터미널은 있다) — 실행 기록 한 줄(runs.go). hc run 실패는 launchHC가 여기 오기 전에 끝낸다
+			recordRun(rest)
+		}
 	}
 	launchSummary()
 	return code

@@ -25,6 +25,7 @@ var lgFiles = []string{
 	".local/state/herdr-tools/ops.tsv",
 	".local/state/hc-lane/events.tsv",
 	".local/state/hc-lane/merger-journal.tsv",
+	".local/state/hc-lane/runs.tsv", // 실행 기록(runs.go) — hc-history runs 표로
 	".local/state/hc-lane/watch.log",
 	"Library/Logs/hc-sweep.log",
 	".local/state/hc-fill/watch.log",
