@@ -1,5 +1,6 @@
        hc-lane events [--all | --on <기계>…] [--since <시각|30m·2h·1d>] [--lane <레인>…] [--kind ops|lane] [--explain]
   events        이 기계(와 --all이면 hc machine ls의 연결된 기계마다 hc exec --on 한 번)의 events.tsv를 시각 순으로.
+                --since 시각은 UTC로 비교 — 시간대 붙은 시각(+09:00)은 UTC로 바꿔 읽고, 시간대 없는 시각·날짜만은 UTC, 못 읽는 꼴은 종료 2
                 원격 줄의 기계·터미널은 hc 이름(<기계>/<t…>)으로 바꿔 찍는다. 읽지 못한 기계는 「모름 <기계>」 한 줄
                 sh를 띄울 수 없는 기계(예: Windows)는 레인 기록이 없는 것으로 보고 건너뛴다(events·wait·watch 모두)
                 --lane <레인>(여럿이면 되풀이)이면 그 레인 이름(넷째 칸)의 사건만(events·wait — 「모름」 줄은 그대로)
