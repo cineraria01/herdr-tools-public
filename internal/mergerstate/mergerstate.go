@@ -127,6 +127,8 @@ type Hist struct {
 	Last      int64    `json:"last,omitempty"`
 	Old       int      `json:"old,omitempty"` // 클론 칸이 없는 옛 줄 가운데 누구 것인지 몰라 뺀 수(Mine)
 	Err       string   `json:"err,omitempty"`
+	// SpecMiss: 맨 끝 착지부터 이어진 「추측 실패 → 직접 통과」(specmiss.go). 옛 판 hc-merger의 요약에는 없다(nil — 읽는 쪽은 모름)
+	SpecMiss *SpecMiss `json:"spec_miss,omitempty"`
 }
 
 // Run: 착지 한 번의 걸린 시간(초)과 묶음 크기

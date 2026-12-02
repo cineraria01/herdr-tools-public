@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 // Schema: 꼴 판. 칸 뜻이 바뀌면 올린다
@@ -203,16 +205,8 @@ type MergeLine struct {
 	Why    string `json:"why"`
 	// 병합기 기록의 fails: 레인 → 지금 줄에 선 그 제출이 든 묶음이 실패한 바퀴 수(1 이상만, 기록 모름이면 빈 값) — 「거둘 수 있음」 재료
 	Fails map[string]int `json:"fails"`
-}
-
-// MergeWait: 병합기가 기다리는 대상 — 기계·주소(병합기가 못 찾았으면 빈 값)·역할(병합기가 쓴 글)·띄운 나이, 살아 있나(live·gone·?
-// — 이번 hc ls에서 그 주소, 못 읽으면 ?)
-type MergeWait struct {
-	Machine string `json:"machine"`
-	Addr    string `json:"addr"`
-	Role    string `json:"role"`
-	AgeS    *int   `json:"age_s"`
-	Live    string `json:"live"`
+	// 병합기 일지 요약의 spec_miss: 맨 끝 착지부터 이어진 「추측 실패 → 직접 통과」(기록·요약 모름·옛 판 병합기면 nil) — merge-spec-miss 재료
+	SpecMiss *mergerstate.SpecMiss `json:"spec_miss"`
 }
 
 // Deploy: Version 빈 글 = 모름(json null)
@@ -272,6 +266,7 @@ type Thresholds struct {
 	WaitMin        int     // 감사 자리 없음·병합 줄 안 움직임이 이만큼(분) 넘으면(손잡이 advise_wait)
 	SlowMin        int     // 병합기의 지금 착지가 이만큼(분) 넘으면 병합 줄이 느림(손잡이 advise_merge_slow)
 	PinMin         int     // --only로 묶인 기계가 모두 상한이라 이만큼(분) 못 뜬 대기 줄(손잡이 advise_pinned, 0이면 끔)
+	SpecMiss       int     // 한 프로젝트의 최근 착지가 이만큼 연달아 「추측 실패 → 직접 통과」(손잡이 advise_spec_miss, 0이면 끔)
 	Age            AgeTh   // 오래 선 것 단계 문턱(advise_age.go, 손잡이 age_*) — 모두 0이면 지금과 같은 출력
 }
 

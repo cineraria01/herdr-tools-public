@@ -171,9 +171,7 @@ func (m *M) specDecide() (specDecision, string) {
 	if over && stall != "" {
 		m.vw.why += "·" + stall // 상한에서 직접 검증한 까닭(갱신 없음·터미널 없음·못 읽음)
 	}
-	if m.sided {
-		m.vw.why = "옆으로 뺌"
-	}
+	m.missNote(c, st) // 옆으로 뺌 · 추측 실패면 그 첫 실패 시험을 일지에 한 번(why.go — ht-spec-miss-alert)
 	m.wmach = ""
 	switch {
 	case d == specWaitFront:

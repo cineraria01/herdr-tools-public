@@ -7,7 +7,17 @@ import (
 	"sort"
 )
 
-// WithdrawFails: 같은 제출이 든 묶음이 이만큼 실패하면 「거둘 수 있음」(두 번 넘게 — ht-merger-withdraw)
+// MergeWait: 병합기가 기다리는 대상 — 기계·주소(병합기가 못 찾았으면 빈 값)·역할(병합기가 쓴 글)·띄운 나이, 살아 있나(live·gone·?
+// — 이번 hc ls에서 그 주소, 못 읽으면 ?)
+type MergeWait struct {
+	Machine string `json:"machine"`
+	Addr    string `json:"addr"`
+	Role    string `json:"role"`
+	AgeS    *int   `json:"age_s"`
+	Live    string `json:"live"`
+}
+
+// WithdrawFails:같은 제출이 든 묶음이 이만큼 실패하면 「거둘 수 있음」(두 번 넘게 — ht-merger-withdraw)
 const WithdrawFails = 3
 
 // mergeLineItems: 살아 있는 병합기의 줄이 찬 병합 줄 항목 — 안 움직임·느림, 그리고 제출마다 거둘 수 있음

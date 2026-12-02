@@ -29,7 +29,7 @@ func stateMergeHist(terms []hcjson.Terminal, termsOK bool) func(g *opsstate.Merg
 			return
 		}
 		g.Lands, g.Skipped, g.Delegated = ptrI(h.Lands), ptrI(h.Skipped), ptrI(h.Delegated)
-		g.RecentVerifyS = h.VerifyS
+		g.RecentVerifyS, g.SpecMiss = h.VerifyS, h.SpecMiss // spec_miss: 옛 판 hc-merger 요약엔 없다(nil — merge-spec-miss 안 냄)
 		if h.Lands > 0 {
 			g.SkipRatio = ptrF(float64(h.Skipped) / float64(h.Lands))
 		}

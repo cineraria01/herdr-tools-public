@@ -371,6 +371,9 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				add(it)
 			}
 		}
+		if it, ok := specMissItem(m, th); ok { // 미리 검증만 계속 짐 — 줄이 비어도(specmiss.go)
+			add(it)
+		}
 		for i := from; i < len(o); i++ { // 병합 줄 항목은 그 프로젝트 대표에게 가게(hc-fill이 사건 저장소 칸으로)
 			o[i].Project = m.Project
 		}

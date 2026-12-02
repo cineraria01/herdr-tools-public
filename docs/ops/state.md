@@ -201,6 +201,7 @@
 | `merge[].land_on` | 단계가 워커 착지(`land-on`)면 그 워커, 아니면 빈 값 |
 | `merge[].why` | 모르는 칸의 까닭 |
 | `merge[].fails` | 레인 → 지금 줄에 선 그 제출이 든 묶음이 실패한 바퀴 수(병합기 기록 `fails`, 1 이상만). 기록 모름이면 null. 3 이상이면 advise 「거둘 수 있음」(`withdraw`) |
+| `merge[].spec_miss` | 병합기 일지 요약의 맨 끝 착지부터 이어진 「추측 실패 → 직접 통과」 — `run`(이어진 착지 수)·`lanes`·`tests`(최근 5번의 레인·첫 실패 시험, 이른 차례). 기록·요약 모름·옛 판 병합기면 null. `run`이 `advise_spec_miss` 이상이면 advise 「미리 검증만 계속 짐」(`merge-spec-miss`, [병합기 상태 한 장](../hc-lane/merger-state.md)) |
 | `deploy` | 배포(기계마다) |
 | `deploy[].machine` | 기계 |
 | `deploy[].version` | 깔린 판 |

@@ -101,6 +101,9 @@ var Defs = []Def{
 	{Name: "advise_wait", Tool: "hc-fill", Default: "15", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "감사 자리 없음·병합 줄 안 움직임(가장 오래된 제출 뒤 병합기 일지 줄 없음)이 이만큼 넘으면 손댈 것(0이면 끔). hc-lane watch는 병합기 「맨 앞 못 맡김」·충돌 반송을 이만큼 보류한다(그 사이 풀리면 안 보냄)"},
 	{Name: "advise_merge_slow", Tool: "hc-fill", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "병합기의 지금 착지가 이만큼 넘으면 병합 줄이 느림(0이면 끔)"},
 	{Name: "advise_pinned", Tool: "hc-fill", Default: "10", Min: 0, Max: 1440, Unit: "분", Desc: "--only로 묶인 기계가 모두 상한·멈춤이라 이만큼 못 뜬 대기 줄이 있고 다른 기계에 빈 자리가 있으면 주인 지휘에 손댈 것(0이면 끔)"},
+	// 미리 검증만 계속 짐(2026-12-02 ht-spec-miss-alert). 기본 3: 한두 번은 시험 흔들림·검증 기계 부하로도 나지만 세 번 연달아면 착지
+	// 검증과 다른 것을 재는 표시이고, 착지 세 번(직접 검증 10~25분씩) 안에 알려 46건·9시간을 놓친 일을 되풀이하지 않는다
+	{Name: "advise_spec_miss", Tool: "hc-fill", Default: "3", Min: 0, Max: 100, Unit: "번", Desc: "한 프로젝트의 최근 착지가 이만큼 연달아 추측 실패 → 직접 검증 통과면 그 프로젝트 대표에 손댈 것(추측 통과·직접 검증 실패 한 번이면 풀림, 0이면 끔)"},
 	// 오래 선 것(2026-11-30 ht-wait-age-escalate, docs/ops/advise.md 「오래 선 것」 — 사용자 「지금 처럼 이렇게 오래 된것이 있거나 하면
 	// 안내해줘야 하는거 아닐까?」 → 「알림 + 겹침 줄이기 (추천)」). 기본은 최근 7일 분포(1단계 ≈ p75, 올린 단계 ≈ p90). 모두 0이면 지금과 같다
 	{Name: "age_overlap1", Tool: "hc-fill", Default: "45", Min: 0, Max: 10080, Unit: "분", Desc: "겹침만으로 선 대기 줄 1단계 — 이 까닭으로 이만큼이면 주인 지휘에 손댈 것(켜면 idle 대신 이것, 0이면 그 단계 끔)"},

@@ -8,6 +8,7 @@ package main
 // 트리가 다르다」 → 기준 움직임, 그 밖 → 모름). 요약은 hc-lane merger --why [N].
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -91,6 +92,35 @@ func frontWhy(st []specStep, rows []specRow, over, disp bool) string {
 	return "추측 없음"
 }
 
+// missNote: 검증 길 까닭이 맨 앞 추측 실패(내장 착지 길 「추측 실패」·착지 스크립트 길 「옆으로 뺌」 — 두 길 모두 여기서 정한다)면 그
+// 추측의 실패 기록(spec-fail 참조)에서 첫 실패 시험을 읽어 일지 「추측 실패 기록」 줄로 맨 앞 구성원마다 한 번(추측 아이디마다 —
+// <일지 폴더>/missnote). 일지 요약의 SpecMiss가 착지 줄과 큐 이름으로 잇는다(mergerstate.SpecMissOf — advise merge-spec-miss)
+func (m *M) missNote(c *specCtx, st []specStep) {
+	if m.sided {
+		m.vw.why = "옆으로 뺌"
+	}
+	if m.vw.why != "추측 실패" && m.vw.why != "옆으로 뺌" || len(st) == 0 || len(m.b) == 0 {
+		return
+	}
+	r := st[0].row
+	if r == nil || r.commit == "" || r.state != specFail {
+		return
+	}
+	p := m.mj + "/missnote"
+	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) == r.id {
+		return
+	}
+	mach, test := r.machine, ""
+	if kv, t, ok := m.specFailRec(c, r.id); ok { // 못 읽으면 「첫 실패 모름」 — 그래도 적는다(이 착지가 추측 실패였다는 것은 안다)
+		mach, test = cmp.Or(kv["machine"], mach), flat(t)
+	}
+	now := time.Now().Unix()
+	m.jmembers(m.b, mergerstate.SpecMissTag, mergerstate.SpecMissLine(first8(r.id), mach, test), "", now, now)
+	if err := writeVia(p, r.id+"\n"); err != nil {
+		fmt.Fprintf(os.Stderr, "hc-lane merger: 추측 실패 기록 표식을 적지 못했다(다음 바퀴에 일지 줄이 또 나온다): %v\n", err)
+	}
+}
+
 // lostWhy: 모름인 추측의 까닭 「추측 <시간 넘김|안 뜸|못 띄움|준비 실패>」, 모르면 「모름」
 func lostWhy(r *specRow) string {
 	if r.lost == "" {
@@ -167,7 +197,7 @@ func histOf(ls []string, n int) *mergerstate.Hist {
 		runs = runs[len(runs)-mergerstate.RunsKeep:]
 	}
 	h := &mergerstate.Hist{N: n, Why: whySummary(ls, n) + landOnSum(ls, n), Lands: f.Lands, Skipped: f.Skipped, Delegated: f.Delegated,
-		VerifyS: f.VerifyS, Runs: runs, RunEnd: end}
+		VerifyS: f.VerifyS, Runs: runs, RunEnd: end, SpecMiss: mergerstate.SpecMissOf(ls)}
 	if len(ls) > 0 {
 		h.Last = mergerstate.LineAt(ls[len(ls)-1])
 	}

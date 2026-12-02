@@ -104,7 +104,7 @@ func stateThresholds() opsstate.Thresholds {
 	return opsstate.Thresholds{StageMin: knobInt("state_stage"),
 		SkewHi: float64(knobInt("state_hot")) / 100, SkewLo: float64(knobInt("state_cool")) / 100,
 		IdleMin: knobInt("idle"), WaitMin: knobInt("advise_wait"), SlowMin: knobInt("advise_merge_slow"),
-		PinMin: knobInt("advise_pinned"),
+		PinMin: knobInt("advise_pinned"), SpecMiss: knobInt("advise_spec_miss"),
 		Age: opsstate.AgeTh{Overlap1: knobInt("age_overlap1"), Overlap2: knobInt("age_overlap2"), Early: knobInt("age_early"),
 			Seat: knobInt("age_seat"), Merge1: knobInt("age_merge1"), Merge2: knobInt("age_merge2"),
 			Blocked2: knobInt("age_blocked2"), Blocked3: knobInt("age_blocked3"), Done: adviseDoneMin(), BgLeft: knobInt("age_bg_left")}}
