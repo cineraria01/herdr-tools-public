@@ -377,13 +377,13 @@ func onlandOnce(name string, rs []Row) {
 		// 종료 75 = 일시 실패(예: 다른 herdr-sync가 잠금을 쥠 — 손 배포와 겹침): 손잡이 onland_retry_wait 상한 안에서 틈마다 다시 돌려
 		// 75가 아닌 결과를 본다(잠금이 풀리면 명령이 스스로 「할 것」을 다시 본다). 상한까지 75면 지금처럼 막힘(deploy-hold-landtime)
 		end := time.Now().Add(time.Duration(knobInt("onland_retry_wait")) * onlandRetryUnit)
+		// 누가 — 일지·herdr-sync 배포 기록의 부른 곳(빈칸 없이 한 낱말: 배포 기록 칸이 빈칸 나눔). 줄 안의 hc exec에도 싣는다(onlandBy)
+		by := []string{journal.ByEnv + "=hc-fill:착지뒤:" + name, "HERDR_SYNC_BY=hc-fill:착지뒤:" + name}
 		for try := 1; ; try++ {
-			c := exec.Command("sh", "-c", cmdline)
+			c := exec.Command("sh", "-c", onlandBy(cmdline, by))
 			c.Dir = repo
 			c.Stdout, c.Stderr = out, out
-			c.Env = append(os.Environ(), "HC_ONLAND_NAME="+name, "HC_ONLAND_LANES="+strings.Join(lanes, ","), "HC_ONLAND_SHA="+sha,
-				// 누가 — 일지·herdr-sync 배포 기록의 부른 곳(빈칸 없이 한 낱말: 배포 기록 칸이 빈칸 나눔)
-				journal.ByEnv+"=hc-fill:착지뒤:"+name, "HERDR_SYNC_BY=hc-fill:착지뒤:"+name)
+			c.Env = append(append(os.Environ(), "HC_ONLAND_NAME="+name, "HC_ONLAND_LANES="+strings.Join(lanes, ","), "HC_ONLAND_SHA="+sha), by...)
 			rc = proc.WaitMax(c, onlandDir()+"/"+name+".child", onlandMax) // 명령 무리를 자식 기록에(다음 실행기가 본다)
 			fmt.Fprintf(out, "--- 종료 %d\n", rc)
 			if tries = try; rc != 75 || !time.Now().Add(onlandRetryPoll).Before(end) {
@@ -451,6 +451,20 @@ func onlandOnce(name string, rs []Row) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hc-fill: 착지 뒤 %s 실패 열쇠 기록(%s): %v\n", name, fail, err)
 	}
+}
+
+// onlandHcExec: 착지 뒤 명령 줄 안의 `hc exec` 낱말 둘(줄 머리이거나 빈칸·; & | ( 뒤)
+var onlandHcExec = regexp.MustCompile(`(^|[\s;&|(])hc\s+exec(\s)`)
+
+// onlandBy <명령 줄> <누가 K=V…>: 줄 안의 hc exec마다 바로 뒤에 --env K=V를 끼운 줄. hc exec는 부른 쪽 환경을 넘기지 않아(--env만) 제어
+// 기계가 `hc exec --on <지휘 기계> -- herdr-sync`로 부른 배포가 그 기계 일지에 「사람」으로 적혔다(ht-backlog-fill-1203 ⑧, 2026-12-01 13:32).
+// 값은 hc-fill이 짓는 한 낱말(이름은 okname)이라 따옴표가 필요 없다
+func onlandBy(cmdline string, by []string) string {
+	env := ""
+	for _, kv := range by {
+		env += " --env " + kv
+	}
+	return onlandHcExec.ReplaceAllString(cmdline, "${1}hc exec"+env+"${2}")
 }
 
 // onlandWhy: 실패 까닭 — 「충돌·실패·다름」이 든 첫 줄(여럿이면 「외 n」), 없으면 끝 줄(onlandTail). herdr-sync는 마지막 기계 줄

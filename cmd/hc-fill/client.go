@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/journal"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/toolcfg"
 	"herdr-tools/internal/tri"
@@ -220,16 +221,16 @@ func ctlExec(args []string, in []byte) hcjson.Exec {
 	if in != nil {
 		a = append(a, "-i")
 	}
-	if t := os.Getenv("HC_TERMINAL_ID"); t != "" {
-		if !strings.Contains(t, "/") {
-			t = carryAt + "/" + t
-		}
-		a = append(a, "--env", "HC_TERMINAL_ID="+t)
+	// 누가(일지·손잡이·주인 — HC_TERMINAL_ID·HERDR_TOOLS_BY)와 레인·운영 에이전트가 부른 것인지(HC_LANE·HC_FILL_AGENT_RUN — withdraw·
+	// agentGate가 본다)는 늘 싣는다, 없으면 빈 값으로. hc exec는 부른 쪽 환경을 넘기지 않고 받는 코어가 뜰 때의 환경을 물려주어, 그 코어를
+	// 어느 지휘 터미널 안에서 띄웠으면 그 옛 주소가 누가로 적혔다(ht-backlog-fill-1203 ⑨ — 12-02 rm의 누가가 11-19에 끝난 지휘)
+	t := os.Getenv("HC_TERMINAL_ID")
+	if t != "" && !strings.Contains(t, "/") {
+		t = carryAt + "/" + t
 	}
-	for _, k := range []string{"HC_LANE", oaEnvRun} { // 레인·운영 에이전트가 부른 것인지(withdraw·agentGate가 본다)
-		if v := os.Getenv(k); v != "" {
-			a = append(a, "--env", k+"="+v)
-		}
+	a = append(a, "--env", "HC_TERMINAL_ID="+t)
+	for _, k := range []string{journal.ByEnv, "HC_LANE", oaEnvRun} {
+		a = append(a, "--env", k+"="+os.Getenv(k))
 	}
 	// 제어 기계 hc 코어의 PATH에 ~/.local/bin(도구 자리)이 없을 수 있다
 	a = append(append(a, "--", "sh", "-c", `PATH="$HOME/.local/bin:$PATH" exec hc-fill "$@"`, "hc-fill"), args...)

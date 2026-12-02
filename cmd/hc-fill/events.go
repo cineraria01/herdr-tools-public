@@ -108,17 +108,26 @@ func evSortU(xs []string) []string {
 }
 
 // ev_tick: 바퀴에 한 번 레인 사건을 읽어 EV에 두고, 마지막 보고 last.tsv를 쓴다(dry-run은 안 씀).
-// up 줄의 기계·쓰기 소유 실행 기록(OREC)의 기계·병합기 기계를 hc-lane events --on 하나로 묶어 읽는다
+// up 줄의 기계·대기 줄 남김(상태 안 잡힘으로 남긴 터미널)의 기계·쓰기 소유 실행 기록(OREC)의 기계·병합기 기계를 hc-lane events --on 하나로
+// 묶어 읽는다. 남김 기계: 사라진 남김을 거둘지는 그 주소의 보고로 정한다(stuck.go) — 그 기계에 다른 up 줄이 없으면 사건을 안 읽어 보고가
+// 있어도 「없음」으로 보고 끝난 일을 다시 띄웠다(감사 atpfrto 중간 1)
 func evTick() {
 	var eups []Row
 	var projs []string
+	var eoms []string
 	for _, r := range qRows() {
 		if r.F(qState) == "up" {
 			eups = append(eups, Row{r.F(qName), r.F(qMach), r.F(qAddr), r.F(qRID)})
 			projs = append(projs, r.F(qProj))
 		}
+		if r.F(qState) == "wait" {
+			for _, e := range words(r.F(qStuck)) {
+				if m, _, ok := strings.Cut(e, "="); ok {
+					eoms = append(eoms, m)
+				}
+			}
+		}
 	}
-	var eoms []string
 	for _, r := range OREC {
 		eoms = append(eoms, r.F(owMach))
 		projs = append(projs, r.F(owProj))

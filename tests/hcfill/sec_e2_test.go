@@ -458,7 +458,9 @@ func secE2(k *K) {
 	k.runE([]string{"HC_FILL_CRASH_AT=after-put"}, "run")
 	QA := k.aidof("q1")
 	k.runE([]string{"HC_FAKE_NOSTATUS=box-1/audit-" + QA}, "run")
-	k.run("run")
+	// 남긴 감사 터미널은 그대로 떠 있다(목록에 있음 — 없어지면 남김을 거두고 다시 띄운다, ht-backlog-fill-1203 ③)
+	k.lj("box-1/q1:claude-code:q1:done:"+k.W+"/app.wt/q1", "box-1/audit-"+QA+":claude-code:audit-"+QA+":idle:"+k.W+"/app.wt/q1")
+	k.runE([]string{"HC_FAKE_NOSTATUS=box-1/audit-" + QA}, "run")
 	k.check("stuck 감사 줄(그 레인 기계에 못 뜸): 감사는 대기로, 감사 기다리는 레인은 쉬므로 안 셈",
 		k.where("audit-"+QA) == "wait - -" && strings.Contains(k.out, "자리 box-1 box-1/q1 q1: done, 쉼 → 안 셈"), read(k.Q))
 	k.check("자동 감사는 어떤 터미널도 끄지 않음(hc kill 없음)", !hasE(k.T+"/hc.log", "^kill"))

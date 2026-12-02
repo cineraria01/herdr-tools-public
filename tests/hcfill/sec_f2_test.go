@@ -371,7 +371,10 @@ func secF2k(k *K) {
 	k.check("겹침 block(2차 높음 1): 다음 바퀴에 그 기계가 끊겨도 남긴(stuck) 터미널의 예약 유지", k.fWait("o2") && strings.Contains(k.out, "o1 @box-1 연결 안 됨"))
 	k.mj(all...)
 	k.run("run")
-	k.check("겹침 block(2차 높음 1): 다시 연결되고 그 주소에 터미널이 없으면(종료 확인) 풀려 뜸", k.up("o2"))
+	// 그 주소에 터미널이 없으면(종료 확인) 남김을 거두고 o1이 그 기계에 다시 뜬다 — o2는 새 o1과 겹쳐 대기(ht-backlog-fill-1203 ③: 전에는
+	// 남김이 영영 남아 o1은 못 뜨고 o2가 대신 떴다)
+	k.check("겹침 block(2차 높음 1): 다시 연결되고 그 주소에 터미널이 없으면(종료 확인) 남김을 거두고 o1이 다시 뜸, o2는 o1과 겹쳐 대기",
+		k.up("o1") && k.fWait("o2") && strings.Contains(k.out, "남김 거둠 o1: box-1=") && strings.Contains(k.out, "겹침 대기 o2: o1 (bin/tool)"), k.out)
 	k.fOfresh("block")
 	k.fOadd("c", "파일: bin/tool", "--after", "b", "--only", "slow")
 	k.run("run")

@@ -36,7 +36,8 @@
 - `add`·`edit`·`note`·`status`·`state`·`advise`·`knob`·`journal`·`merger`·`ls` 등은 같은 인자로 제어 기계에서 돈다. 표준 출력·표준 오류·종료 코드는 제어 기계에서 친 것 그대로다.
   - 길: `hc exec --json --timeout 600 --on <local> [-i] --env HC_TERMINAL_ID=<이 기계>/<ID> -- sh -c 'PATH="$HOME/.local/bin:$PATH" exec hc-fill "$@"'`. 새 상주 프로그램·새 프로토콜은 없다.
   - 주인 지휘는 `<이 기계>/<터미널>` 꼴로 적힌다(터미널 ID는 기계마다 따로라서). `add --coord tN`·`status --owner tN`도 같은 꼴로 바뀐다.
-  - 넘기는 환경은 `HC_FILL_FWD`(보낸 기계 — [판정](#판정))·`HC_TERMINAL_ID`·`HC_LANE`·`HC_FILL_AGENT_RUN`뿐이다. 나머지는 제어 기계 hc 코어의 환경이다.
+  - 넘기는 환경은 `HC_FILL_FWD`(보낸 기계 — [판정](#판정))·`HC_TERMINAL_ID`·`HERDR_TOOLS_BY`·`HC_LANE`·`HC_FILL_AGENT_RUN`뿐이다. 나머지는 제어 기계 hc 코어의 환경이다.
+    `HC_FILL_FWD` 밖의 넷(누가 `HC_TERMINAL_ID`·`HERDR_TOOLS_BY`, 레인·운영 에이전트 표식 `HC_LANE`·`HC_FILL_AGENT_RUN`)은 부른 쪽에 없어도 빈 값으로 싣는다 — hc exec는 받는 코어가 뜰 때의 환경을 물려주어, 그 코어를 어느 지휘 터미널 안에서 띄웠으면 그 옛 주소가 일지·손잡이의 누가로 적혔다(2026-12-03 ht-backlog-fill-1203 — 12-02 `rm`의 누가가 11-19에 끝난 지휘). 누가는 설정 `coord`를 읽지 않는다.
   - 잠금을 기다리는 명령(`edit`·`add --then`·`revive`)의 기다림 기본은 540초로, 넘김 상한 600초보다 짧다. 그래서 긴 바퀴를 기다리다 끊기면 「결과 모름」 124가 아니라 「다시 부른다」 75로 끝난다(`HC_FILL_THEN_WAIT`로 바꾼다).
 - 지시문(`add --brief`·`--then`·`edit --brief`)은 이 기계에서 읽는다. [.qa 자료 싣기](../hc-fill/carry.md)의 경로 바꿔 쓰기·경고·상한 거절도 이 기계 저장소(`repo <프로젝트> <이 기계>` 줄)로 하고, 지시문과 실을 자료를 tar 한 묶음(상한 7,340,032바이트)으로 `-i`에 실어 보낸다.
   - 제어 기계는 속 명령 `_in`이 묶음을 데이터 폴더 `inbound/`에 풀고 그 자리에서 `add`·`edit`를 돈다. `.qa` 자료는 `carry/<레인>/.qa/`로 옮겨, 띄울 때 저장소보다 먼저 본다. 클라이언트 저장소를 치워도 레인에 실린다.

@@ -255,29 +255,14 @@ func stuckAlive(sa string) bool {
 // waitRow: 대기열 줄 하나(셸 판 run 고리 본문)
 func waitRow(r Row) {
 	name, prj, brief, after, only, state := r.F(qName), r.F(qProj), r.F(qBrief), r.F(qAfter), r.F(qOnly), r.F(qState)
-	a0, reply, owner, em, ak, ovk, rid := r.F(qAddr), r.F(qReply), r.F(qOwner), rowMode(r), r.F(qAudit), r.F(qOverlap), r.F(qRID)
+	reply, owner, em, ak, ovk, rid := r.F(qReply), r.F(qOwner), rowMode(r), r.F(qAudit), r.F(qOverlap), r.F(qRID)
 	RID, proj, stuck = rid, prj, r.F(qStuck)
 	defer relaunchClear() // 이 줄에 채운 출처·절·쌓음 환경을 어느 반환 길에서도 다음 줄에 넘기지 않는다(relaunch.go)
-	// 상태가 안 잡혀 남긴 터미널이 살아났으면 같은 레인이 둘 돈다: 알리고 그 레인은 더 띄우지 않는다(지휘가 정리)
-	dupr := false
+	// 상태가 안 잡혀 남긴 터미널이 살아났으면 같은 레인이 둘 돈다: 알리고 그 레인은 더 띄우지 않는다(지휘가 정리). 사라진 남김은 거둔다(stuck.go)
+	dupr, sok := false, true
 	if stuck != "-" {
-		for _, sa := range words(stuck) {
-			_, sa, _ = strings.Cut(sa, "=")
-			found := false
-			for _, t := range TERMS {
-				if t.Addr == sa {
-					found = true
-				}
-			}
-			if !found || !stuckAlive(sa) {
-				continue
-			}
-			w := ""
-			if state != "wait" {
-				w = " 지금 떠 있는 " + a0 + " 와 같은 레인이 둘 돈다."
-			}
-			say("중복 위험 %s %s: 상태가 안 잡혀 남긴 터미널이 살아났다.%s 지휘가 하나를 정리한다", name, sa, w)
-			dupr = true
+		if stuck, dupr, sok = stuckSweep(r); !sok {
+			return
 		}
 	}
 	if state != "wait" {

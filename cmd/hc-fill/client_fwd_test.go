@@ -17,7 +17,7 @@ case "$1 $2" in
 "ls --json") echo '{"terminals":[]}'; exit 0;;
 esac
 [ "$1" = exec ] || exit 1
-echo "$FAKE_ME $*" | cut -c1-200 >>"$FAKE_T/hc.log"
+echo "$FAKE_ME $*" | cut -c1-400 >>"$FAKE_T/hc.log"
 [ "$(wc -l <"$FAKE_T/hc.log")" -le 12 ] || { echo '{"error":{"kind":"x","message":"DEPTH-CAP"}}' >&2; exit 4; }
 js=; to=
 while [ "$1" != -- ]; do case $1 in --on) to=$2; shift;; --json) js=1;; --env) export "$2"; shift;; esac; shift; done; shift

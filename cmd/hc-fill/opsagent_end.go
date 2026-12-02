@@ -16,7 +16,9 @@ import (
 const oaEndKeyPre = "hf:agent:end:"
 
 // oaEndReport <실행> <글>: 그 실행이 맡은 항목의 주인마다 「끝」 사건 한 건(--to). 주인 없는 항목·사라진 주인의 항목이 있거나 맡은 항목이
-// 없으면 --to 없이 한 건 더(watch가 대표를 고른다). 하나라도 못 보냈으면 거짓
+// 없으면 --to 없이 한 건 더 — 그 항목들의 프로젝트가 하나면 13칸 저장소를 실어 watch가 그 프로젝트 대표(alert_coord@<프로젝트>)를, 모르거나
+// 여럿이면 전역 대표를 고른다(손댈 것 대표 사건 adviseToReps와 같은 길 — ht-backlog-fill-1203 ②: 저장소 칸이 없어 늘 전역 대표에게 갔다).
+// 하나라도 못 보냈으면 거짓
 func oaEndReport(r *oaRun, msg string) bool {
 	var its []opsstate.Item
 	for _, k := range r.Keys {
@@ -25,14 +27,29 @@ func oaEndReport(r *oaRun, msg string) bool {
 		its = append(its, opsstate.Item{Key: k, Kind: kind})
 	}
 	owners, _, rest := adviseRoute(its)
-	if len(rest) > 0 || len(owners) == 0 {
-		owners = append(owners, "")
-	}
 	ok := true
 	for _, o := range owners {
-		if hcLaneReport("중간", msg, "hc-fill-agent", o, oaEndKeyPre+keyTail(r.ID)+":"+keyTail(dash(o))) != 0 {
+		if hcLaneReport("중간", msg, "hc-fill-agent", o, oaEndKeyPre+keyTail(r.ID)+":"+keyTail(o)) != 0 {
+			ok = false
+		}
+	}
+	if len(rest) > 0 || len(owners) == 0 {
+		if _, rc := hcLaneReportRepo("중간", msg, "hc-fill-agent", "", oaEndKeyPre+keyTail(r.ID)+":-", projRepoID(oaOneProject(rest))); rc != 0 {
 			ok = false
 		}
 	}
 	return ok
+}
+
+// oaOneProject <항목>: 항목들의 프로젝트(oaProject)가 모두 같은 하나면 그것, 모르는 항목이 섞였거나 여럿·없으면 빈 값
+func oaOneProject(its []opsstate.Item) string {
+	p := ""
+	for _, it := range its {
+		q := oaProject(it)
+		if q == "" || p != "" && q != p {
+			return ""
+		}
+		p = q
+	}
+	return p
 }
