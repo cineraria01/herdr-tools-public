@@ -158,6 +158,9 @@ func (m *M) stPhase(phase, why string, waits []mergerstate.Wait, adv bool, probe
 					if r.Waits[i].At == 0 {
 						r.Waits[i].At = w.At
 					}
+					if probed == nil { // 이번에 안 잼 — 앞에 잰 검증 자리 대기를 잇는다(잰 바퀴는 그 값 — 빈 값이면 대기 끝)
+						r.Waits[i].Hold = w.Hold
+					}
 				}
 			}
 		}
@@ -238,7 +241,8 @@ func (m *M) stEnd(rc int) {
 }
 
 // stSpecWait: 맨 앞 추측 검증을 기다리는 바퀴(round — specWaitNote 다음). 기다리는 일꾼(추측·몫 i/K·마무리)과, probeEvery마다 그
-// 일꾼들을 재어 주소·진행·부하 대기를 적는다. 일꾼이 부하가 기준 아래로 내려가길 기다리면 단계 load-wait(정상 대기 — 까닭에 기계·부하·기준)
+// 일꾼들을 재어 주소·진행·검증 자리 대기를 적는다. 일꾼이 그 기계의 도는 검증이 끝나길 기다리면 단계 load-wait(정상 대기 — 까닭에 일꾼이
+// 쓴 줄, 그 일꾼 Wait.Hold에 머리 「검증 자리 대기(레인 검증 n)」 — verifierpick.go busyHold)
 func (m *M) stSpecWait() {
 	r := m.wrow
 	labs := make([]string, len(m.b))
@@ -293,8 +297,9 @@ func (m *M) stSpecWait() {
 			pr := m.probeAt("spec", x.mach, x.term, x.key)
 			ws[i].Addr = pr.addr
 			adv = adv || pr.fresh
-			if pr.wait != "" {
-				phase, why = mergerstate.LoadWait, "추측 검증 "+pr.wait+" — "+lanes
+			if pr.wait != "" { // 일꾼이 검증 자리를 기다림 — 머리(busyHold)는 그 일꾼의 Hold로(hc-fill 레인 줄 덧말)
+				phase, why = mergerstate.LoadWait, "추측 일꾼 "+pr.wait+" — "+lanes
+				ws[i].Hold, _, _ = strings.Cut(pr.wait, holdSep)
 			}
 			inner = cmpOr(inner, pr.inner) // 검증 스크립트가 알린 안쪽 단계(HERDR_LAND_PHASE — 첫 몫의 것)
 		}

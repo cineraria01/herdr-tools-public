@@ -167,7 +167,7 @@ func (m *M) specDecide() (specDecision, string) {
 		m.shardStep(c, st, busy, now) // 나눔 중인 맨 앞 — 몫이 다 끝났거나 상한이면 마무리(specshards.go)
 	}
 	d, over, stall := m.frontOver(c, st, specFront(st), busy, now, disp) // 맨 앞 기다림 상한(specfront.go)
-	m.vw.why = frontWhy(st, c.rows, over, disp)
+	m.vw.why = m.frontWhyTally(frontWhy(st, c.rows, over, disp))
 	if over && stall != "" {
 		m.vw.why += "·" + stall // 상한에서 직접 검증한 까닭(갱신 없음·터미널 없음·못 읽음)
 	}

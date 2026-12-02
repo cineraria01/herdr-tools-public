@@ -67,6 +67,19 @@ func subAt(e entry) (int64, bool) {
 	return s, err == nil
 }
 
+// whyNoIdle: 직접 검증 까닭 「맡길 한가한 기계 없음」. 일지에는 「<이것>: <갈래별 수>」로 적고(frontWhyTally) 요약은 「: 」 앞으로 묶는다
+const whyNoIdle = "맡길 한가한 기계 없음"
+
+// frontWhyTally <frontWhy의 까닭>: 맡길 한가한 기계가 없었으면 이 바퀴 후보의 갈래별 수를 붙인다(verifierpick.go pickTally — 이 바퀴
+// 맥락은 landFirst가 남긴 m.pc·m.pbusy). 한 낱말이 못 잼·격리·하나만 검증 중을 가렸다(ht-merge-time-words — 조사 S-6). 까닭 글에는 괄호를
+// 넣지 않는다(whySummary가 첫 「)」에서 자른다)
+func (m *M) frontWhyTally(why string) string {
+	if why != whyNoIdle || m.pc == nil {
+		return why
+	}
+	return why + ": " + m.pickTally(m.pc, m.pbusy, nil, "", nil)
+}
+
 // frontWhy: 맨 앞 무리를 병합기가 직접 검증하는(손잡이 front_local 0이면 기다리는) 까닭. rows = 이번 바퀴에 읽은 추측 전부(옛 기준의 같은
 // 무리를 찾는다), over = 맨 앞 기다림 상한을 넘김, disp = 맨 앞도 검증 기계에 맡김(merger-verify-dispatch — 그러면 줄이 없다는 것은 빈
 // 검증 기계가 없었다는 뜻이다)
@@ -79,7 +92,7 @@ func frontWhy(st []specStep, rows []specRow, over, disp bool) string {
 	}
 	f := st[0]
 	if f.row == nil && disp || f.row != nil && f.row.state == specBusyX {
-		return "맡길 한가한 기계 없음" // 한가한 검증 기계가 없었거나, 맡긴 기계들이 바빠 다시 고를 기계가 없음(verifierpick.go)
+		return whyNoIdle // 한가한 검증 기계가 없었거나, 맡긴 기계들이 바빠 다시 고를 기계가 없음(verifierpick.go)
 	}
 	// 「모름」을 까닭별로(ht-spec-overrun — 한 저장소의 직접 검증 15번 가운데 7번이 까닭 모름이었다). 까닭 글에 괄호를 넣지 않는다(whySummary가
 	// 첫 「)」에서 자른다)
@@ -215,11 +228,28 @@ func histOf(ls []string, n int) *mergerstate.Hist {
 		runs = runs[len(runs)-mergerstate.RunsKeep:]
 	}
 	h := &mergerstate.Hist{N: n, Why: whySummary(ls, n) + landOnSum(ls, n), Lands: f.Lands, Skipped: f.Skipped, Delegated: f.Delegated,
-		VerifyS: f.VerifyS, Runs: runs, RunEnd: end, SpecMiss: mergerstate.SpecMissOf(ls)}
+		VerifyS: f.VerifyS, Runs: runs, RunEnd: end, LandAt: landAt(ls), SpecMiss: mergerstate.SpecMissOf(ls)}
 	if len(ls) > 0 {
 		h.Last = mergerstate.LineAt(ls[len(ls)-1])
 	}
 	return h
+}
+
+// landAt <일지 줄>: 마지막 착지의 끝(유닉스 초, 없으면 0) — 돌려보냄·「이미 … 에 있음」 정리는 뺀다(mergerstate.Runs와 같은 셈). hc-fill
+// status 병합기 줄이 「마지막 직접 검증 착지」 옆에 함께 보인다(ht-merge-time-words — 조사 S-5: 미리 검증 그대로 착지가 20번 이어져도 그 칸만
+// 보여 마지막 착지가 40시간 전으로 읽혔다)
+func landAt(ls []string) int64 {
+	var last int64
+	for _, l := range ls {
+		c := strings.Split(l, "\t")
+		if len(c) < 12 || c[9] != "착지" || strings.Contains(c[11], "이미 ") && strings.Contains(c[11], " 에 있음") {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, c[8]); err == nil {
+			last = max(last, t.Unix())
+		}
+	}
+	return last
 }
 
 // histFor <기록 폴더(실제 경로)> <클론> <N> <alone>: 이 기계 일지에서 그 병합기가 적은 줄(mergerstate.Mine — 클론 칸 없는 옛 줄은 후보
@@ -400,6 +430,7 @@ func whySummary(lines []string, n int) string {
 			continue
 		}
 		r, _, _ = strings.Cut(r, ")")
+		r, _, _ = strings.Cut(r, ": ") // 까닭 뒤 덧말(맡길 한가한 기계 없음의 갈래별 수 — frontWhyTally)은 묶음 열쇠가 아니다
 		if direct[r] == 0 {
 			order = append(order, r)
 		}

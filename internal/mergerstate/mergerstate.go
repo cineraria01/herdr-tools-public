@@ -66,13 +66,16 @@ const (
 )
 
 // Wait: 기다리는 대상 하나 — 기계, 터미널 주소(못 찾았으면 빈 값), 역할(사람이 읽는 글), 띄운 시각.
-// Name: 띄울 때 준 터미널 이름(Rec.Agents만 — 읽는 쪽이 주소와 함께 맞춘다, 이름 꼴은 몰라도 된다)
+// Name: 띄울 때 준 터미널 이름(Rec.Agents만 — 읽는 쪽이 주소와 함께 맞춘다, 이름 꼴은 몰라도 된다).
+// Hold: 그 일꾼이 검증을 시작하기 전에 기다리는 것 한 마디(「검증 자리 대기(레인 검증 n)」 — 일꾼이 쓴 대기 줄의 머리, 단계 load-wait).
+// 빈 값이면 검증 중이거나 모름(옛 판 병합기 — ht-merge-time-words, 2026-12-03)
 type Wait struct {
 	Machine string `json:"machine"`
 	Addr    string `json:"addr"`
 	Name    string `json:"name,omitempty"`
 	Role    string `json:"role"`
 	At      int64  `json:"at"`
+	Hold    string `json:"hold,omitempty"`
 }
 
 // Inner: 착지 안쪽 단계 — 착지 스크립트가 HERDR_LAND_PHASE 파일에 쓴 한 줄, 병합기가 그 줄을 처음 본 때
@@ -98,7 +101,7 @@ type Rec struct {
 	Queue    []string `json:"queue"`
 	Waits    []Wait   `json:"waits"`
 	Inner    *Inner   `json:"inner,omitempty"`
-	LandOn   string   `json:"land_on"`              // 마지막 착지 실행 결정 「<기계>(<까닭>)」(이력)
+	LandOn   string   `json:"land_on"`              // 마지막 직접 검증 착지의 기계 결정 「<기계>(<까닭>)」(이력 — 미리 검증한 판 그대로 착지는 안 바꾼다)
 	LandOnAt int64    `json:"land_on_at,omitempty"` // 그 결정을 한 때(옛 기록엔 없다 — 0)
 	// Agents: 병합기가 띄워 지금 맡긴 에이전트(충돌 풀이·풀이 감사 — 주소·이름) — hc-fill 자리 셈이 대기열 쪽 도구가 띄운 것으로 센다
 	// (ht-seat-working-only). 옛 기록에는 없다(빈 목록)
@@ -124,6 +127,7 @@ type Hist struct {
 	VerifyS   *float64 `json:"verify_s,omitempty"`
 	Runs      []Run    `json:"runs,omitempty"`
 	RunEnd    int64    `json:"run_end,omitempty"`
+	LandAt    int64    `json:"land_at,omitempty"` // 마지막 착지(돌려보냄·「이미 … 에 있음」 정리 뺌)의 끝 — 0은 착지 없음·옛 판(ht-merge-time-words)
 	Last      int64    `json:"last,omitempty"`
 	Old       int      `json:"old,omitempty"` // 클론 칸이 없는 옛 줄 가운데 누구 것인지 몰라 뺀 수(Mine)
 	Err       string   `json:"err,omitempty"`

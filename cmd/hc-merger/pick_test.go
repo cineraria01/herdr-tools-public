@@ -172,12 +172,12 @@ func TestPickAllVerifyingGoesMerger(t *testing.T) {
 				t.Fatalf("착지: 실행 %v 일지 %q", runs(), l)
 			}
 			if local == "1" {
-				if len(runs()) != 0 || !strings.HasPrefix(l[0], "box(병합기 기계 · 모두 검증 중(v1 검증 중 · v2 검증 중)") || strings.Contains(strings.Join(s.evs(), "\n"), "hc-merger-land-local:") {
+				if len(runs()) != 0 || !strings.HasPrefix(l[0], "box(병합기 기계 · 모두 검증 중 — 검증 중 2(v1 검증 중 · v2 검증 중)") || strings.Contains(strings.Join(s.evs(), "\n"), "hc-merger-land-local:") {
 					t.Fatalf("병합기 기계에서(사건 없음): 실행 %v 일지 %q 사건 %v", runs(), l, s.evs())
 				}
 				return
 			}
-			if r := runs(); len(r) != 1 || r[0] != "v2" || !strings.HasPrefix(l[0], "v2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.50") {
+			if r := runs(); len(r) != 1 || r[0] != "v2" || !strings.HasPrefix(l[0], "v2(모두 검증 중 — 검증 중 2 — 가장 덜 바쁨 · 코어당 부하 0.50") {
 				t.Fatalf("front_local 0 — 가장 덜 바쁜 v2: 실행 %v 일지 %q", r, l)
 			}
 		})

@@ -8,7 +8,7 @@ import (
 )
 
 // MergeWait: 병합기가 기다리는 대상 — 기계·주소(병합기가 못 찾았으면 빈 값)·역할(병합기가 쓴 글)·띄운 나이, 살아 있나(live·gone·?
-// — 이번 hc ls에서 그 주소, 못 읽으면 ?)
+// — 이번 hc ls에서 그 주소, 못 읽었거나 주소가 빈 값(병합기가 아직 못 적음 — 다시 맡긴 직후)이면 ?)
 type MergeWait struct {
 	Machine string `json:"machine"`
 	Addr    string `json:"addr"`
@@ -19,6 +19,10 @@ type MergeWait struct {
 
 // WithdrawFails:같은 제출이 든 묶음이 이만큼 실패하면 「거둘 수 있음」(두 번 넘게 — ht-merger-withdraw)
 const WithdrawFails = 3
+
+// MergeRecStaleS: 병합기 기록이 이만큼(초 — run 바퀴 두 번쯤) 묵으면 그 나이를 글에 붙인다(멈춤 근거·hc-fill 레인 줄 덧말·status 병합기 줄 —
+// ht-merge-time-words: 묵은 기록의 「n분째」를 지금 시계로 늘려 보였다)
+const MergeRecStaleS = 120
 
 // mergeLineItems: 살아 있는 병합기의 줄이 찬 병합 줄 항목 — 안 움직임·느림, 그리고 제출마다 거둘 수 있음
 func mergeLineItems(m MergeLine, th Thresholds) []Item {
@@ -117,7 +121,7 @@ func mergeStall(m MergeLine, th Thresholds) (Item, bool) {
 	default:
 		ev += " · 병합기 마지막 진행 " + age(m.LastRoundAgeS) + " 전"
 	}
-	if m.RecAgeS != nil && *m.RecAgeS >= 120 {
+	if m.RecAgeS != nil && *m.RecAgeS >= MergeRecStaleS {
 		ev += " · 병합기 기록 " + age(m.RecAgeS) + " 전"
 	}
 	return Item{Key: "merge-stall:" + m.Project, Kind: "merge-stall", What: "병합 줄이 안 움직임: " + m.Project,

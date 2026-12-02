@@ -193,15 +193,17 @@ func (m *M) landChoose() landChoice {
 			}
 		}
 	}
+	// 갈래별 수(ht-merge-time-words — 조사 S-6: 하나만 검증 중이고 나머지가 못 잼·격리여도 「모두 검증 중」 한 낱말이었다)
+	tally := m.pickTally(c, busy, skip, "죽음", func(mach string) bool { return mode != "list" || in[mach] })
 	switch {
 	case !verifying && in[m.mme]:
 		return landChoice{why: localTag + "손잡이 목록 — 닿는 워커 없음" + narrow}
 	case !verifying:
 		return landChoice{why: localTag + "닿는 워커 없음(" + strings.Join(notes, " · ") + ")" + narrow, ev: true}
 	case least.Machine == "" || m.frontLocal() && m.localNoCmd() == "":
-		return landChoice{why: localTag + "모두 검증 중(" + strings.Join(notes, " · ") + ")" + narrow}
+		return landChoice{why: localTag + "모두 검증 중 — " + tally + "(" + strings.Join(notes, " · ") + ")" + narrow}
 	}
-	return landChoice{v: least, why: fmt.Sprintf("모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 %.2f", c.perCore[least.Machine]) + narrow}
+	return landChoice{v: least, why: fmt.Sprintf("모두 검증 중 — %s — 가장 덜 바쁨 · 코어당 부하 %.2f", tally, c.perCore[least.Machine]) + narrow}
 }
 
 // landNarrow: 손잡이 목록(사람이 덮어씀)일 때 까닭 칸 끝에 붙일 알림 — 「 · 손잡이 목록 merger_land_on」, 목록의 기계가 병합기 기계이거나
@@ -325,7 +327,8 @@ func (m *M) landExec() int {
 	}
 	fmt.Printf("hc-lane merger: 착지 실행 — %s(%s)\n", mach, why)
 	m.jround(jLandOn, mach+"("+why+")", "")
-	// 상태 한 장의 마지막 착지 실행 결정(staterec.go) — 까닭은 고른 때의 값이라 「<시각> 고를 때」를 붙인다(착지가 수십 분 이어져도 지금 일로 안 읽게)
+	// 상태 한 장의 마지막 직접 검증 착지의 기계 결정(staterec.go — 미리 검증한 판 그대로 착지는 위에서 돌아가 이 칸을 안 바꾼다) — 까닭은 고른
+	// 때의 값이라 「<시각> 고를 때」를 붙인다(착지가 수십 분 이어져도 지금 일로 안 읽게)
 	m.stLandOn(mach + "(" + time.Now().Format("15:04") + " 고를 때 " + why + ")")
 	if ev {
 		m.landEvent(why)

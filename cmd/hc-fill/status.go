@@ -27,7 +27,7 @@ type stIn struct {
 	Aud   string   // 자동 감사 비고(anote), 감사 대상이 아니면 빈 값
 	Pos   int      // 병합기 줄 차례(1부터 — mqOrder) · 0 줄에 없음 · -1 줄을 못 읽음
 	BySub bool     // 그 차례가 병합기 기록 없이 제출 순(「· 제출 순」을 붙인다)
-	Batch string   // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> n분째」), 아니면 빈 값
+	Batch string   // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> k분째 · 맨 앞 n분째」 등), 아니면 빈 값
 	Pin   string   // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
 	Ovl   string   // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
 	Bg    bool     // 살아 있는 배경 셸을 기다림(hangBgWait)

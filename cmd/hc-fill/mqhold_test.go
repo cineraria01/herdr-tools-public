@@ -15,7 +15,7 @@ func TestMqBatchHolds(t *testing.T) {
 	if o["ln-b"] != "착지 미룸 — 병합 쪽 풀이 중인 ln-x의 충돌 파일(c.txt)을 고친다 · 그 풀이가 끝나면 차례대로" {
 		t.Errorf("미룬 레인 덧말: %q", o["ln-b"])
 	}
-	if o["ln-a"] != "묶음 검증 중 w1 1분째" {
+	if o["ln-a"] != "묶음 검증 중 w1 1분째 · 맨 앞 1분째" {
 		t.Errorf("도는 묶음 덧말이 앞선다: %q", o["ln-a"])
 	}
 	if !mqHeld(x, "ln-b") || mqHeld(x, "ln-c") {

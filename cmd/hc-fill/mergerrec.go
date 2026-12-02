@@ -141,7 +141,7 @@ func stateRec(g *opsstate.MergeLine, x maRow, terms []hcjson.Terminal, termsOK b
 	}
 	for _, w := range r.Waits {
 		a, lv := recAddr(w.Addr, r.Machine), "?"
-		if termsOK {
+		if termsOK && a != "" { // 빈 주소 = 병합기가 아직 못 적음(다시 맡긴 직후) — 없음(gone)이 아니라 모름(ht-merge-time-words — 조사 S-6)
 			lv = "gone"
 			if live[a] {
 				lv = "live"
@@ -160,9 +160,12 @@ func stateRec(g *opsstate.MergeLine, x maRow, terms []hcjson.Terminal, termsOK b
 	}
 }
 
-// mqBatch <병합기 살아 있음 줄> <지금>: 병합기가 지금 도는 묶음의 구성원 → 단계 덧말 — 추측 검증을 기다리는 묶음은 「묶음 검증 중
-// <기계,…> n분째」, 착지 중인 맨 앞 레인은 「착지 중 n분째[ — <안쪽 단계> m분째]」, 병합 쪽 풀이 때문에 착지를 미룬 레인은 기록 holds의
-// 까닭 한 줄(「착지 미룸 — …」 — 병합기를 기다리는 것이라 멈춤이 아니다). 기록이 없으면 nil(차례만 보인다)
+// mqBatch <병합기 살아 있음 줄> <지금>: 병합기가 지금 도는 묶음의 구성원 → 단계 덧말. 추측 검증을 기다리는 묶음은 「묶음 검증 중
+// <기계,…> k분째 · 맨 앞 n분째」(k = 그 기계 검증을 띄운 때부터 — 기록 Wait.At, n = 맨 앞이 된 때부터 — 다른 기계에 다시 맡기면 k만 0부터),
+// 일꾼이 그 기계의 도는 검증이 끝나길 기다리면 「묶음 검증 자리 대기(레인 검증 n) <기계> k분째 · …」(Wait.Hold — 옛 「— 부하 대기」),
+// 맡길 기계를 기다리면(기다리는 일꾼 없음) 「묶음 검증 자리 기다림 · 맨 앞 n분째」. 착지 중인 맨 앞 레인은 「착지 중 n분째[ — <안쪽 단계>
+// m분째]」, 병합 쪽 풀이 때문에 착지를 미룬 레인은 기록 holds의 까닭 한 줄(「착지 미룸 — …」 — 멈춤이 아니다). 기록이 MergeRecStaleS 넘게
+// 묵었으면 끝에 「 (기록 n분 전)」(지금 시계로 늘린 나이라서). 기록이 없으면 nil(차례만 보인다) — ht-merge-time-words(조사 S-5·S-6)
 // ponytail: 착지는 맨 앞 레인만 — 묶음 착지의 뒤 구성원은 차례만 보인다
 func mqBatch(x maRow, now time.Time) map[string]string {
 	r, ok := maRecOf(x)
@@ -174,31 +177,59 @@ func mqBatch(x maRow, now time.Time) map[string]string {
 	if r.Inner != nil && r.Inner.Line != "" {
 		inner = fmt.Sprintf(" — %s %d분째", r.Inner.Line, mins(r.Inner.At))
 	}
+	stale := ""
+	if age := now.Unix() - r.At; r.At > 0 && age >= opsstate.MergeRecStaleS {
+		stale = fmt.Sprintf(" (기록 %d분 전)", age/60)
+	}
 	o := map[string]string{}
 	switch {
 	case r.Phase == mergerstate.SpecWait || r.Phase == mergerstate.LoadWait:
-		var ms []string
-		for _, w := range r.Waits {
-			if !has(ms, w.Machine) {
-				ms = append(ms, w.Machine)
-			}
-		}
-		s := fmt.Sprintf("묶음 검증 중 %s %d분째", cmp.Or(strings.Join(ms, ","), "-"), mins(r.Since))
-		if r.Phase == mergerstate.LoadWait {
-			s += " — 부하 대기" // 까닭(기계·부하·기준)은 state·status 병합기 줄의 단계 글
-		}
+		s := mqVerifyWords(r, mins)
 		for _, l := range r.Members {
-			o[l] = s + inner
+			o[l] = s + inner + stale
 		}
 	case r.Landing() && len(r.Members) > 0:
-		o[r.Members[0]] = fmt.Sprintf("착지 중 %d분째", mins(r.Since)) + inner
+		o[r.Members[0]] = fmt.Sprintf("착지 중 %d분째", mins(r.Since)) + inner + stale
 	}
 	for l, w := range r.Holds { // 병합 쪽 풀이 중인 제출의 충돌 파일을 고쳐 착지를 미룬 제출 — 까닭 한 줄(ht-merger-resolve-hold)
 		if o[l] == "" {
-			o[l] = w
+			o[l] = w + stale
 		}
 	}
 	return o
+}
+
+// mqVerifyWords: 추측 검증을 기다리는 묶음의 덧말(mqBatch) — 무엇(검증 중·검증 자리 대기(…)·검증 자리 기다림) · 기계 · 그 검증의 나이 ·
+// 맨 앞 나이. 검증의 나이는 기다리는 일꾼 가운데 가장 먼저 띄운 것(나눔 몫은 함께 띄운다), 띄운 때를 모르면(옛 기록) 나이 없이
+func mqVerifyWords(r mergerstate.Rec, mins func(int64) int64) string {
+	front := fmt.Sprintf("맨 앞 %d분째", mins(r.Since))
+	if len(r.Waits) == 0 {
+		return "묶음 검증 자리 기다림 · " + front
+	}
+	var ms []string
+	var at int64
+	hold := ""
+	for _, w := range r.Waits {
+		if !has(ms, w.Machine) {
+			ms = append(ms, w.Machine)
+		}
+		if w.At > 0 && (at == 0 || w.At < at) {
+			at = w.At
+		}
+		hold = cmp.Or(hold, w.Hold)
+	}
+	what := "검증 중"
+	switch {
+	case hold != "":
+		what = hold
+	case r.Phase == mergerstate.LoadWait:
+		what = "검증 자리 대기" // 옛 판 병합기(Hold 없음)
+	}
+	s := "묶음 " + what + " " + strings.Join(ms, ",")
+	if at > 0 {
+		s += fmt.Sprintf(" %d분째", mins(at))
+	}
+	return s + " · " + front
 }
 
 // mqHeld: 그 레인이 병합 쪽 풀이 때문에 착지를 미룬 제출인가(기록 holds — mqBatch 덧말이 도는 묶음이 아니다)
@@ -209,7 +240,9 @@ func mqHeld(x maRow, lane string) bool {
 }
 
 // maRecLine: status 병합기 줄 끝 — 기록의 단계·마지막 진행·병합기 차례, 착지 실행(지금 워커 착지면 「<기계> <나이>째(<까닭>)」, 아니면
-// 「마지막 착지 실행[ <나이> 전]: <결정>」). 기록을 못 읽었으면 그 까닭
+// 「마지막 직접 검증 착지[ <나이> 전]: <결정>[ · 마지막 착지 <나이> 전]」 — 그 결정은 직접 검증 착지만 바꾸므로 미리 검증 그대로 착지가
+// 이어지면 수십 시간 전이다, 그래서 일지 요약의 마지막 착지를 함께(ht-merge-time-words — 조사 S-5). 기록이 MergeRecStaleS 넘게 묵었으면 끝에
+// 「 (기록 n분 전)」. 기록을 못 읽었으면 그 까닭
 func maRecLine(x maRow, now int64) string {
 	r, ok := maRecOf(x)
 	if !ok {
@@ -227,9 +260,20 @@ func maRecLine(x maRow, now int64) string {
 		w := r.Waits[0].Machine
 		l += " · 착지 실행: " + w + " " + stDur(now-r.Since) + "째" + strings.TrimPrefix(r.LandOn, w)
 	case r.LandOn != "" && r.LandOnAt > 0:
-		l += " · 마지막 착지 실행 " + stDur(now-r.LandOnAt) + " 전: " + r.LandOn
+		l += " · 마지막 직접 검증 착지 " + stDur(now-r.LandOnAt) + " 전: " + r.LandOn + maLandAt(r, now)
 	case r.LandOn != "": // 옛 판 병합기의 기록 — 결정의 때가 없다
-		l += " · 마지막 착지 실행: " + r.LandOn
+		l += " · 마지막 직접 검증 착지: " + r.LandOn + maLandAt(r, now)
+	}
+	if r.At > 0 && now-r.At >= opsstate.MergeRecStaleS {
+		l += " (기록 " + stDur(now-r.At) + " 전)"
 	}
 	return l
+}
+
+// maLandAt: 일지 요약의 마지막 착지 「 · 마지막 착지 <나이> 전」 — 요약이 없거나(옛 판 hc-merger·못 읽음) 착지가 없으면 빈 값
+func maLandAt(r mergerstate.Rec, now int64) string {
+	if r.Hist == nil || r.Hist.LandAt <= 0 {
+		return ""
+	}
+	return " · 마지막 착지 " + stDur(now-r.Hist.LandAt) + " 전"
 }

@@ -346,7 +346,7 @@ func (m *M) specBusyRedo(c *specCtx, r *specRow, busy map[string]bool, lanes str
 		note = first // 한 번 더 확인 중이던 추측이면 첫 실패 메모를 이어 준다
 	}
 	if !m.specRedo(c, r, busy, skip, "", note, lanes, now) {
-		fmt.Printf("hc-lane merger: 맨 앞 %s 가 %s 에서 바쁨 — 맡길 한가한 기계 없음\n", lanes, from)
+		fmt.Printf("hc-lane merger: 맨 앞 %s 가 %s 에서 바쁨 — 맡길 한가한 기계 없음: %s\n", lanes, from, m.pickTally(c, busy, skip, "바쁨 냄", nil))
 		return false
 	}
 	fmt.Printf("hc-lane merger: 맨 앞 %s 가 %s 에서 바쁨 — %s 로 다시 고름\n", lanes, from, r.machine)
@@ -354,10 +354,70 @@ func (m *M) specBusyRedo(c *specCtx, r *specRow, busy map[string]bool, lanes str
 	return true
 }
 
+// pickTally: 맡길 기계가 없을 때 후보(검증 기계 목록 — 병합기 기계·keep이 거짓인 기계 뺌)의 갈래별 수 「검증 중 n · 모름 n · 격리 n ·
+// <skipWord> n · 검증 0 n」(0인 갈래는 안 적음, 후보가 없으면 「후보 0」). 검증 중 = 잰 값이 검증 중·병합 검증 자리이거나 이 바퀴에 맡긴(추측이
+// 도는 — 그래서 재지 않은) 기계, 모름 = 못 잼, 격리 = cordon, skipWord = skip(이 제출에 바쁨을 냄·착지의 죽은 기계), 검증 0 = 잰 값은 검증 0인데
+// 고르지 않은 기계. 「모두 검증 중」·「맡길 한가한 기계 없음」 한 낱말이 못 잼·격리·하나만 검증 중을 가렸다(ht-merge-time-words — 조사 S-6)
+func (m *M) pickTally(c *specCtx, busy, skip map[string]bool, skipWord string, keep func(string) bool) string {
+	words := []string{"검증 중", "모름", "격리", skipWord, "검증 0"}
+	n := make([]int, len(words))
+	for _, v := range c.vers {
+		mach := v.Machine
+		if mach == m.mme || keep != nil && !keep(mach) {
+			continue
+		}
+		st, probed := c.idle[mach]
+		switch {
+		case skip[mach]:
+			n[3]++
+		case cordoned(mach):
+			n[2]++
+		case busy[mach] || !probed: // 재는 바퀴는 병합기 기계·맡김·격리만 안 잰다(idleProbeAll)
+			n[0]++
+		case st == idUnknown:
+			n[1]++
+		case st == idBusy || st == idGate:
+			n[0]++
+		default:
+			n[4]++
+		}
+	}
+	var o []string
+	for i, w := range words {
+		if n[i] > 0 {
+			o = append(o, fmt.Sprintf("%s %d", w, n[i]))
+		}
+	}
+	if len(o) == 0 {
+		return "후보 0"
+	}
+	return strings.Join(o, " · ")
+}
+
+// holdSep: 일꾼 대기 줄의 머리(검증 자리 대기(…))와 잰 값 사이 — 병합기가 머리만 기록 Wait.Hold로 옮긴다(staterec.go)
+const holdSep = " — "
+
+// busyHold <잰 값> <ok> <gate>: 일꾼이 검증 전에 기다리는 것 한 마디 — 「검증 자리 대기(레인 검증 n[ · 병합 검증 m])」(병합 검증 자리를 받은
+// 일꾼은 다른 병합 검증만 기다린다 — 「(병합 검증 m)」, gates 칸을 모르면 「(검증 n)」, 못 재면 「(못 잼)」). 옛 글 「부하 대기」는 기다리는
+// 것이 부하가 아니라 도는 검증 0인데 부하로 읽혔다(ht-merge-time-words — 조사 S-6)
+func busyHold(i idleInfo, ok, gate bool) string {
+	switch {
+	case !ok:
+		return "검증 자리 대기(못 잼)"
+	case !i.gatesKnown:
+		return fmt.Sprintf("검증 자리 대기(검증 %d)", i.verifies)
+	case gate:
+		return fmt.Sprintf("검증 자리 대기(병합 검증 %d)", i.gates)
+	case i.gates > 0:
+		return fmt.Sprintf("검증 자리 대기(레인 검증 %d · 병합 검증 %d)", i.verifies-i.gates, i.gates)
+	}
+	return fmt.Sprintf("검증 자리 대기(레인 검증 %d)", i.verifies)
+}
+
 // specBusyWait: 일꾼 — 검증 전에 이 기계에 도는 검증이 0이 되길(병합 검증 자리를 받은 일꾼은 도는 병합 검증이 0이 되길)
 // HC_LANE_SPEC_BUSY_WAIT초(병합기 손잡이 busy_wait가 넘긴 값, 기본 30)까지 본다 — 부하로는 물러나지 않는다(고르기 기준 하나 — specPick.
 // 11-30 18:02 방금 끈 추측의 남은 1분 부하로 검증 0인 기계가 30초 만에 바쁨). 되면 ""(로그에 기다린 초 한 줄), 끝내 안 되거나 못 재면
-// 기다린 것 한 줄(「바쁨」 결과의 본문). 기다리는 동안 waitf에 「부하 대기 — <기계> <잰 값> · 도는 검증 0을 기다림」 한 줄을 잴 때마다
+// 기다린 것 한 줄(「바쁨」 결과의 본문). 기다리는 동안 waitf에 「<busyHold> — <기계> <잰 값>」 한 줄을 잴 때마다
 // 덮어쓰고 끝나면 지운다(ht-merger-state-record — 병합기가 진행을 잴 때 이 줄을 읽어 기록 단계 load-wait로 — staterec.go)
 func specBusyWait(lf *os.File, waitf string) string {
 	max := intSetting("HC_LANE_SPEC_BUSY_WAIT", os.Getenv("HC_LANE_SPEC_BUSY_WAIT"), 30, 0)
@@ -367,8 +427,8 @@ func specBusyWait(lf *os.File, waitf string) string {
 	for {
 		i, ok := idleProbe()
 		waited := int(time.Since(t0).Seconds())
-		if err := os.WriteFile(waitf, []byte(fmt.Sprintf("부하 대기 — %s %s · 도는 검증 0을 기다림\n", machine(), i)), 0o666); err != nil {
-			fmt.Fprintf(lf, "hc-lane merger: 부하 대기 표시를 쓰지 못했다: %v\n", err)
+		if err := os.WriteFile(waitf, []byte(busyHold(i, ok, gate)+holdSep+machine()+" "+i.String()+"\n"), 0o666); err != nil {
+			fmt.Fprintf(lf, "hc-lane merger: 검증 자리 대기 표시를 쓰지 못했다: %v\n", err)
 		}
 		if ok && (i.free() || gate && i.gateFree()) {
 			what := ""

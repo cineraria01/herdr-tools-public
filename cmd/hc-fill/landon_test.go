@@ -33,7 +33,7 @@ func TestMergerLineLandOn(t *testing.T) {
 	TERMS = []Term{{M: "m", Addr: "m/t1", Agent: "zsh", Name: "merger-app", Status: "-", Cwd: "/c/app"}}
 	mergerTick()
 	mergerAliveTick()
-	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 착지 실행: w2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.90)") {
+	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 직접 검증 착지: w2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.90)") {
 		t.Fatalf("이 기계 병합기: %q", l)
 	}
 	// 다른 기계 병합기 — 같은 명령으로 그 기계에서 읽는다(hc exec --on m2)
@@ -42,7 +42,7 @@ func TestMergerLineLandOn(t *testing.T) {
 	MQP, MQS, MQBAD, maSnap = "", nil, "", mqSnap{}
 	mergerTick()
 	mergerAliveTick()
-	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 착지 실행: w2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.90)") {
+	if l := maLines(); len(l) != 1 || !strings.HasSuffix(l[0], " · 마지막 직접 검증 착지: w2(모두 검증 중 — 가장 덜 바쁨 · 코어당 부하 0.90)") {
 		t.Fatalf("다른 기계 병합기: %q", l)
 	}
 	if b, _ := os.ReadFile(DATA + "/hc.log"); !strings.Contains(string(b), "exec --on m2 -- sh") {

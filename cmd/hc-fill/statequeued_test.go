@@ -73,7 +73,7 @@ func TestStateSubmittedQueued(t *testing.T) {
 
 	// ① 큐에 있고 도는 추측 묶음의 구성원 → 차례·묶음 검증 중, lane-long 없음
 	sqMA(t, "alive", "2", "ln-x,lane-a", rec, "-")
-	if st, q, long := sqLane(t); st != "제출됨(병합기 줄 2번째 · 묶음 검증 중 w 12분째)" || !q || long {
+	if st, q, long := sqLane(t); st != "제출됨(병합기 줄 2번째 · 묶음 검증 중 w · 맨 앞 12분째)" || !q || long { // 띄운 때(at) 0 — 나이 없이
 		t.Errorf("① 묶음 구성원: %q queued=%v long=%v", st, q, long)
 	}
 	// 큐에만 있음(묶음 아님 — 병합기가 쉼) → 차례, lane-long 없음

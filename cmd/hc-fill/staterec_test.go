@@ -142,7 +142,8 @@ func TestStateRecLoadWait(t *testing.T) {
 		g.LastRoundAgeS == nil || *g.LastRoundAgeS > 60 {
 		t.Errorf("부하 대기: %v %q %+v", stall, ev, g)
 	}
-	if st, _, _ := sqLane(t); !strings.Contains(st, "묶음 검증 중 box-1 28분째 — 부하 대기") {
+	// 덧말은 「검증 자리 대기」(옛 「— 부하 대기」 — 기다리는 것은 도는 검증 0, ht-merge-time-words). 이 기록은 Hold 없는 옛 판 꼴
+	if st, _, _ := sqLane(t); !strings.Contains(st, "묶음 검증 자리 대기 box-1 28분째 · 맨 앞 28분째") || strings.Contains(st, "부하 대기") {
 		t.Errorf("부하 대기 status 덧말: %q", st)
 	}
 }

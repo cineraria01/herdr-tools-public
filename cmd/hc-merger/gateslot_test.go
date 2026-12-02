@@ -137,7 +137,8 @@ func TestGateSlotTakenNotChosen(t *testing.T) {
 	if got := strings.Join(s2.lines(s2.landlog), " "); got != "verify|a" || len(s2.dispatched()) != 0 {
 		t.Fatalf("④ 자리가 다 찼으면 직접 검증: 착지 %q 띄움 %v", got, s2.dispatched())
 	}
-	if l := jrows(t, "착지"); len(l) == 0 || !strings.Contains(l[len(l)-1][11], "직접 검증(맡길 한가한 기계 없음)") {
+	// 까닭 뒤에 그 바퀴 후보의 갈래별 수(ht-merge-time-words) — 둘 다 검증 중
+	if l := jrows(t, "착지"); len(l) == 0 || !strings.Contains(l[len(l)-1][11], "직접 검증(맡길 한가한 기계 없음: 검증 중 2)") {
 		t.Fatalf("④ 정말 자리가 없을 때만 「맡길 한가한 기계 없음」:\n%s", jdump())
 	}
 }

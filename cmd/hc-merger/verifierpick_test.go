@@ -125,7 +125,7 @@ func TestPickAllBusyVerifiesLocally(t *testing.T) {
 	if got := strings.Join(s.lines(s.landlog), " "); got != "verify|a" || len(s.dispatched()) != 0 || !s.onMain("a.txt") {
 		t.Fatalf("② 맡기지 않고 직접 검증 한 번: 착지 %q 띄움 %v", got, s.dispatched())
 	}
-	if l := jrows(t, "착지"); len(l) != 1 || !strings.Contains(l[0][11], "직접 검증(맡길 한가한 기계 없음)") {
+	if l := jrows(t, "착지"); len(l) != 1 || !strings.Contains(l[0][11], "직접 검증(맡길 한가한 기계 없음: 검증 중 2)") { // 갈래별 수(ht-merge-time-words)
 		t.Fatalf("⑦ 착지 줄 까닭 「맡길 한가한 기계 없음」:\n%s", jdump())
 	}
 }
