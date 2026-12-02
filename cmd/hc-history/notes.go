@@ -2,7 +2,7 @@ package main
 
 // notes [--dry-run]: 착지한 커밋마다 「누가 작업·감사·병합했나」를 git notes(refs/notes/hc)로 붙여 origin에 올린다(2026-12-03 ht-history-notes —
 // 사용자 「사건 DB + 커밋 꼬리말 (추천)」, 꼬리말 대신 노트: 커밋을 안 바꾸니 착지 검사·PR 거울·감사받은 판과 어긋나지 않는다).
-// 노트 글은 보기 provenance(+ 실행 기록 runs의 모델·추론)에서 만들고, 붙이는 곳은 그 프로젝트의 이 기계 저장소(대기열 설정의 repo 줄 —
+// 노트 글은 보기 provenance(+ 실행 기록 runs의 모델·추론)에서 만들고(커밋 하나에 노트 하나 — 그 커밋으로 착지한 레인 전부, notesshare.go), 붙이는 곳은 그 프로젝트의 이 기계 저장소(대기열 설정의 repo 줄 —
 // toolcfg.RepoLine). 어디까지 붙였나는 DB 표 notes 한 곳이다.
 // 노트는 원격에 없는 이 기계 전용 참조 refs/notes/hc-local에만 쓰고 push origin refs/notes/hc-local:refs/notes/hc로 올린다 — 같은 저장소의
 // 다른 fetch(노트 받기 설정 +refs/notes/*:refs/notes/*)는 원격에 있는 이름만 쓰니 hc-local을 덮지 못한다(감사 atpflc3 M-1 — 같은 문제의
@@ -11,12 +11,12 @@ package main
 // 커밋 받기의 원격 추적 참조(가지만 받는 명시 refspec, --refmap=), origin의 refs/notes/hc뿐이다. 보는 법은 docs/hc-history/notes.md
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,9 +27,11 @@ import (
 	"herdr-tools/internal/toolcfg"
 )
 
-// notesDDL: 어디까지 붙였나 — full(40자) 한 줄. state: noted(이 기계 저장소에 노트 있음, 올리기 남음)·pushed(올림)·differ(다른 노트가 이미 있어
-// 덮지 않음 — 다시 보지 않는다). 커밋을 못 찾거나 붙이기가 실패한 착지는 줄이 없어 다음 부름에 다시 본다
-const notesDDL = `CREATE TABLE IF NOT EXISTS notes(full TEXT PRIMARY KEY, project TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL);`
+// notesDDL: 어디까지 붙였나 — 커밋 하나에 한 줄(full = 전체 sha, norepo만 사건의 sha). state: noted(이 기계 저장소에 노트 있음, 올리기 남음)·
+// pushed(올림)·differ(남의 다른 노트가 있어 덮지 않음)·norepo(이 기계 저장소를 모름). lanes: 그 판정이 본 레인(쉼표) — noted·pushed 커밋에
+// lanes에 없는 착지가 생기면 그 커밋을 다시 본다(감사 atpfr50 M-1, 이 칸 전 판의 표는 notesLanes가 칸을 더한다). differ·norepo는 부를 때마다
+// 조용히 다시 본다 — 세고 알리는 것은 그 상태로 처음 들 때만(notesshare.go). 커밋을 못 찾거나 붙이기가 실패한 착지는 줄이 없어 다음 부름에 다시 본다
+const notesDDL = `CREATE TABLE IF NOT EXISTS notes(full TEXT PRIMARY KEY, project TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL, lanes TEXT NOT NULL DEFAULT '');`
 
 const (
 	noteNoted  = "noted"
@@ -40,18 +42,18 @@ const (
 	localOpt   = "--ref=hc-local"
 )
 
-// notesSelect: 노트에 쓰는 칸. sha는 사건이 적은 글자 그대로(직접 착지는 8자)라 notes.full과 앞자리로 맞춘다
-const notesSelect = `SELECT p.sha, p.lane, p.landed_at, p.project, p.owner, p.work_machine, p.audit_rounds, p.audit_verdict, p.audit_hml,
+// notesSelect: 노트에 쓰는 칸(FROM 앞까지 — prev는 notesWork가 잇는다). sha는 사건이 적은 글자 그대로(직접 착지는 8자)라 notes.full과
+// 앞자리로 맞춘다. repo는 사건의 저장소 칸(프로젝트가 빈 착지에 쓴다)
+const notesSelect = `SELECT p.sha, p.lane, p.landed_at, p.project, p.repo, p.owner, p.work_machine, p.audit_rounds, p.audit_verdict, p.audit_hml,
   p.merger_machine, p.verify_path, p.verify_machine, p.bounces, p.bounce_why, p.prs,
   (SELECT r.model FROM runs r WHERE r.lane=p.lane AND r.role='작업' AND r.model<>'' ORDER BY r.at DESC, r.rowid DESC LIMIT 1) AS model,
-  (SELECT r.effort FROM runs r WHERE r.lane=p.lane AND r.role='작업' AND r.effort<>'' ORDER BY r.at DESC, r.rowid DESC LIMIT 1) AS effort
-FROM provenance p`
+  (SELECT r.effort FROM runs r WHERE r.lane=p.lane AND r.role='작업' AND r.effort<>'' ORDER BY r.at DESC, r.rowid DESC LIMIT 1) AS effort`
 
-type noteCount struct{ added, same, differ, nocommit, norepo, wait, failed, lost, pushed, pushFail int }
+type noteCount struct{ added, replaced, same, differ, nocommit, norepo, wait, failed, lost, pushed, pushFail int }
 
 func (c noteCount) String() string {
-	return fmt.Sprintf("노트: 붙임 %d · 같아서 건너뜀 %d · 달라서 남김 %d · 커밋 없음 %d · 저장소 모름 %d · 상태 기다림 %d · 붙이기 실패 %d · "+
-		"사라져 다시 %d · 올림 %d · 올리기 실패 %d", c.added, c.same, c.differ, c.nocommit, c.norepo, c.wait, c.failed, c.lost, c.pushed, c.pushFail)
+	return fmt.Sprintf("노트: 붙임 %d · 바꿔 붙임 %d · 같아서 건너뜀 %d · 달라서 남김 %d · 커밋 없음 %d · 저장소 모름 %d · 상태 기다림 %d · 붙이기 실패 %d · "+
+		"사라져 다시 %d · 올림 %d · 올리기 실패 %d", c.added, c.replaced, c.same, c.differ, c.nocommit, c.norepo, c.wait, c.failed, c.lost, c.pushed, c.pushFail)
 }
 
 // notesCmd: 종료 0 됨(경고가 있어도 — 못 한 것은 다음 부름에) · 1 DB·설정·이 기계 이름을 모름 · 2 인자
@@ -83,13 +85,17 @@ func notesCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 		}
 		have = true
 	}
+	lanes, err := notesLanes(db, have, dry)
+	if err != nil {
+		return fail(err)
+	}
 	var c noteCount
 	if have {
 		if err := reconcileNoted(db, here, &c, out, dry); err != nil {
 			return fail(err)
 		}
 	}
-	todo, pend, wait, seen, err := notesWork(db, have)
+	todo, pend, wait, seen, err := notesWork(db, here, have, lanes)
 	if err != nil {
 		return fail(err)
 	}
@@ -114,13 +120,21 @@ func notesCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 			return fail(err)
 		}
 		if repo == "" {
-			c.norepo += len(rows)
-			fmt.Fprintf(out, "저장소 모름 — 프로젝트 %q의 이 기계(%s) repo 줄이 없다: 착지 %d개 다음 부름에\n", p, here, len(rows))
+			marks := noRepo(p, here, rows, &c, out)
+			if !dry {
+				if err := notesMark(db, p, marks); err != nil {
+					return fail(err)
+				}
+			}
 			continue
 		}
 		if dry {
 			for _, r := range rows {
-				fmt.Fprintf(out, "붙일 것 %s %s %s → %s\n", short(str(r, "sha")), str(r, "lane"), p, repo)
+				what := "붙일 것"
+				if pv := str(r, "prev"); pv != "" {
+					what = "다시 볼 것(" + pv + ")"
+				}
+				fmt.Fprintf(out, "%s %s %s %s → %s\n", what, short(str(r, "sha")), str(r, "lane"), p, repo)
 			}
 			if pend[p] {
 				fmt.Fprintf(out, "올릴 것 %s → %s\n", p, repo)
@@ -200,13 +214,22 @@ func notesTable(db string) (bool, error) {
 	return strings.TrimSpace(string(o)) == "1", nil
 }
 
-// notesWork: 노트를 아직 안 붙인 착지(프로젝트별), 올리기가 남은 프로젝트, 상태 표를 기다리는 착지.
-// 프로젝트·감사는 ingest --state(상태 표)로, 착지는 ingest(로그)로 따로 들어온다 — 마지막 상태 쌓기(대기열 seen의 가장 큰 값 — 쌓을 때마다
-// 지금 판의 seen이 새로 된다)가 착지 시각보다 앞이면 감사 전 판일 수 있어 기다린다(감사 atpfj2p M-2: 감사 전 판으로 Audit: none을 박았다)
-func notesWork(db string, have bool) (todo map[string][]map[string]any, pend map[string]bool, wait []map[string]any, seen int64, err error) {
-	q := notesSelect
+// notesWork: 볼 커밋의 착지(프로젝트별, prev = 그 커밋의 표 상태), 올리기가 남은 프로젝트, 상태 표를 기다리는 착지.
+// 커밋(sha 앞 8자)마다 모아 판정한다 — 착지 하나라도 「덮임」(그 커밋이 noted·pushed이고 lanes에 그 레인이 있음)이 아니면 그 커밋의 착지 전부를
+// 고른다(늦게 든 레인도 묶음에 든다 — 감사 atpfr50 M-1). 프로젝트·감사는 ingest --state(상태 표)로, 착지는 ingest(로그)로 따로 들어온다 —
+// 마지막 상태 쌓기(대기열 seen의 가장 큰 값 — 쌓을 때마다 지금 판의 seen이 새로 된다)가 착지 시각보다 앞이면 감사 전 판일 수 있어 기다린다
+// (감사 atpfj2p M-2: 감사 전 판으로 Audit: none을 박았다). 한 커밋의 착지 하나라도 기다리면 그 커밋이 다 기다린다 — 반쪽만 붙이지 않는다.
+// 프로젝트는 커밋마다 하나(같은 커밋 = 같은 저장소 — groupProject)
+func notesWork(db, here string, have, lanes bool) (todo map[string][]map[string]any, pend map[string]bool, wait []map[string]any, seen int64, err error) {
+	q := notesSelect + ", '' AS prev, 0 AS covered FROM provenance p"
 	if have {
-		q += " WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.full LIKE p.sha || '%')"
+		m := "(n.full LIKE p.sha || '%' OR p.sha LIKE n.full || '%')"
+		cov := "0" // 담은 레인 칸이 없는 옛 표(--dry-run) — 다 다시 본다
+		if lanes {
+			cov = fmt.Sprintf("EXISTS (SELECT 1 FROM notes n WHERE %s AND n.state IN ('%s','%s') AND instr(',' || n.lanes || ',', ',' || p.lane || ',') > 0)",
+				m, noteNoted, notePushed)
+		}
+		q = fmt.Sprintf("%s, (SELECT n.state FROM notes n WHERE %s ORDER BY n.state LIMIT 1) AS prev, %s AS covered FROM provenance p", notesSelect, m, cov)
 	}
 	rows, err := sqlJSON(db, q+" ORDER BY p.landed_at, p.sha;")
 	if err != nil {
@@ -217,13 +240,37 @@ func notesWork(db string, have bool) (todo map[string][]map[string]any, pend map
 		return nil, nil, nil, 0, err
 	}
 	seen = int64(num(st[0], "s"))
-	todo = map[string][]map[string]any{}
+	var order []string
+	commits := map[string][]map[string]any{}
 	for _, r := range rows {
-		if t, ok := parseTime(str(r, "landed_at")); ok && t.Unix() >= seen {
-			wait = append(wait, r)
+		k := short8(str(r, "sha"))
+		if commits[k] == nil {
+			order = append(order, k)
+		}
+		commits[k] = append(commits[k], r)
+	}
+	todo = map[string][]map[string]any{}
+	var byRepo map[string]string
+	for _, k := range order {
+		g := commits[k]
+		if !slices.ContainsFunc(g, func(r map[string]any) bool { return num(r, "covered") == 0 }) {
 			continue
 		}
-		todo[str(r, "project")] = append(todo[str(r, "project")], r)
+		if slices.ContainsFunc(g, func(r map[string]any) bool {
+			t, ok := parseTime(str(r, "landed_at"))
+			return ok && t.Unix() >= seen
+		}) {
+			wait = append(wait, g...)
+			continue
+		}
+		p, err := groupProject(db, here, g, &byRepo)
+		if err != nil {
+			return nil, nil, nil, 0, err
+		}
+		for _, r := range g {
+			r["project"] = p
+		}
+		todo[p] = append(todo[p], g...)
 	}
 	pend = map[string]bool{}
 	if have {
@@ -334,7 +381,11 @@ func notesProjects(todo map[string][]map[string]any, pend map[string]bool) []str
 	return ps
 }
 
-type noteMark struct{ full, state string }
+// noteMark: 커밋 하나의 판정 — 그 판정이 본 레인(lanes)과 함께
+type noteMark struct {
+	full, state string
+	lanes       []string
+}
 
 func hasNoted(ms []noteMark) bool {
 	for _, m := range ms {
@@ -343,52 +394,6 @@ func hasNoted(ms []noteMark) bool {
 		}
 	}
 	return false
-}
-
-// attachAll: 한 저장소의 착지마다 노트를 붙인다. 커밋이 없으면 처음 한 번만 git fetch origin
-func attachAll(repo string, rows []map[string]any, c *noteCount, out io.Writer) []noteMark {
-	var ms []noteMark
-	fetched := false
-	for _, r := range rows {
-		sha := str(r, "sha")
-		full := resolve(repo, sha)
-		if full == "" && !fetched {
-			fetched = true
-			var e bytes.Buffer
-			// 가지만 받는 명시 refspec — 설정된 받기(노트 받기 +refs/notes/hc:refs/notes/hc가 있을 수 있다)를 따르면 방금 붙인 노트를
-			// 원격 값으로 덮는다(감사 atpfj2p M-1)
-			if gitx.Run(repo, nil, &e, "fetch", "-q", "--no-tags", "--refmap=", "origin", "+refs/heads/*:refs/remotes/origin/*") != 0 {
-				fmt.Fprintf(out, "받기 실패 %s: %s\n", repo, oneLine(e.String()))
-			}
-			full = resolve(repo, sha)
-		}
-		if full == "" {
-			c.nocommit++
-			fmt.Fprintf(out, "커밋 없음 %s %s(%s) — 다음 부름에\n", short(sha), str(r, "lane"), repo)
-			continue
-		}
-		body := noteBody(r)
-		if old, rc := gitx.Out(repo, nil, "notes", localOpt, "show", full); rc == 0 {
-			if strings.TrimSpace(old) == body {
-				c.same++
-				ms = append(ms, noteMark{full, noteNoted})
-			} else {
-				c.differ++
-				ms = append(ms, noteMark{full, noteDiffer})
-				warn(out, fmt.Sprintf("노트가 이미 있고 다르다 — 덮지 않음: %s %s(%s)", short(full), str(r, "lane"), repo))
-			}
-			continue
-		}
-		var e bytes.Buffer
-		if gitx.Run(repo, nil, &e, "notes", localOpt, "add", "-m", body, full) != 0 {
-			c.failed++
-			warn(out, fmt.Sprintf("노트 붙이기 실패 %s %s(%s): %s", short(full), str(r, "lane"), repo, oneLine(e.String())))
-			continue
-		}
-		c.added++
-		ms = append(ms, noteMark{full, noteNoted})
-	}
-	return ms
 }
 
 // resolve: 그 저장소에서 커밋 전체 sha(16진 7자 이상만 — 꼴이 아니면 빈 값). 없으면 빈 값
@@ -403,24 +408,33 @@ func resolve(repo, sha string) string {
 	return full
 }
 
-// notesMark: 붙인·건너뛴 것을 표에(값은 rev-parse가 낸 16진·꼴을 본 프로젝트·정한 상태 글·정수뿐)
+// notesMark: 판정을 표에(값은 16진 sha·꼴을 본 프로젝트·꼴을 본 레인 이름·정한 상태 글·정수뿐). 상태나 본 레인이 바뀔 때만 고친다(at = 바꾼 때).
+// 커밋을 찾은 줄은 그 커밋의 앞자리인 norepo 줄(사건 sha 열쇠)을 지운다
 func notesMark(db, p string, ms []noteMark) error {
 	if len(ms) == 0 {
 		return nil
+	}
+	if !laneArgRe.MatchString(p) {
+		p = ""
 	}
 	now := time.Now().Unix()
 	var b strings.Builder
 	b.WriteString("BEGIN;\n")
 	for _, m := range ms {
-		fmt.Fprintf(&b, "INSERT INTO notes(full, project, state, at) VALUES('%s', '%s', '%s', %d) ON CONFLICT(full) DO UPDATE SET state=excluded.state, at=excluded.at;\n",
-			m.full, p, m.state, now)
+		ls := slices.DeleteFunc(slices.Clone(m.lanes), func(l string) bool { return !laneArgRe.MatchString(l) })
+		fmt.Fprintf(&b, "INSERT INTO notes(full, project, state, at, lanes) VALUES('%s', '%s', '%s', %d, '%s') ON CONFLICT(full) DO UPDATE SET "+
+			"state=excluded.state, project=excluded.project, at=excluded.at, lanes=excluded.lanes WHERE notes.state<>excluded.state OR notes.lanes<>excluded.lanes;\n",
+			m.full, p, m.state, now, strings.Join(ls, ","))
+		if m.state != noteNoRepo {
+			fmt.Fprintf(&b, "DELETE FROM notes WHERE state='%s' AND full<>'%s' AND '%s' LIKE full || '%%';\n", noteNoRepo, m.full, m.full)
+		}
 	}
 	b.WriteString("COMMIT;\n")
 	_, err := sqlRun(nil, db, nil, []byte(b.String()))
 	return err
 }
 
-// keepRemote: 합치기에서 원격 쪽을 남긴 커밋 — warn 한 줄씩, 올리기가 남았던 줄은 differ(다시 보지 않는다)
+// keepRemote: 합치기에서 원격 쪽을 남긴 커밋 — warn 한 줄씩, 올리기가 남았던 줄은 differ(다음 부름부터 조용히 다시 본다 — attachOne)
 func keepRemote(db, repo string, lost []string, c *noteCount, out io.Writer) error {
 	if len(lost) == 0 {
 		return nil
@@ -520,5 +534,7 @@ func utcText(s string) string {
 }
 
 func short(s string) string { return s[:min(12, len(s))] }
+
+func short8(s string) string { return s[:min(8, len(s))] }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
