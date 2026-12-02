@@ -31,10 +31,20 @@ type seenAt struct {
 	at time.Time
 }
 
-// round: --watch 한 회차. 맞춘 탭마다 「맞춤 {…}」 한 줄. 오류면 그 회차를 거기서 멈춘다(셸 판과 같다)
-func round(ctx context.Context, remote []string, seen map[string]seenAt) error {
+// reattachTries: 떼다 만 맞춤(pending)의 되붙이기가 같은 까닭으로 이만큼 이어 지면 그 탭은 그만둔다. 2초 회차로 20초 —
+// 창 재시작·연결 끊김 같은 일시 오류는 대개 그 안에 풀리고, 그 뒤 되풀이는 포커스만 옮겼다 돌린다(2026-12-02 2초마다 깜빡임)
+const reattachTries = 10
+
+// retry: 탭의 되붙이기 실패 — 까닭과 이어 진 횟수
+type retry struct {
+	err string
+	n   int
+}
+
+// round: --watch 한 회차. 맞춘 탭마다 「맞춤 {…}」 한 줄. 오류면 그 회차를 거기서 멈춘다(셸 판과 같다).
+// 되붙이기 실패는 여기서 바로 적는다 — 「n번째」를 처음·10번마다(같은 오류 한 번만 적기에 가려 반복이 안 보였다)
+func round(ctx context.Context, remote []string, seen map[string]seenAt, fails map[string]retry) error {
 	now := time.Now
-	var pendErr error
 	ts, err := tabs(ctx)
 	if err != nil {
 		return err
@@ -51,16 +61,34 @@ func round(ctx context.Context, remote []string, seen map[string]seenAt) error {
 		ws := workersOf(t, main.Terminal)
 		if _, err := os.Stat(pendingPath(tid)); err == nil { // 떼다 만 맞춤이 남았다(R-26) — 목록이 같아도 바로 되붙인다
 			delete(seen, tid)
+			f := fails[tid]
+			if f.n >= reattachTries {
+				continue // 그만둠 — 사람이 pending을 지우거나 다른 실행이 맞추면 다시 센다
+			}
 			r, err := balance(ctx, main.Terminal, nil, nil)
-			if err != nil { // 되붙이기가 계속 실패해도(떼인 채 닫힌 worker 등) 다른 탭은 이 회차에 맞춘다 — 오류는 끝에 돌려준다
-				if pendErr == nil {
-					pendErr = err
+			if err != nil { // 되붙이기가 실패해도 다른 탭은 이 회차에 맞춘다
+				if ctx.Err() != nil {
+					return err
+				}
+				if f.err != err.Error() {
+					f = retry{err: err.Error()}
+				}
+				f.n++
+				fails[tid] = f
+				if f.n == 1 || f.n%10 == 0 {
+					fmt.Printf("%s 되붙이기 실패 %s %d번째: %v\n", stamp(), tid, f.n, err)
+				}
+				if f.n == reattachTries {
+					fmt.Printf("%s !! 사람이 볼 것: 탭 %s 되붙이기가 같은 까닭으로 %d번 이어 짐 — 더 시도하지 않음(%s 를 보고 지우면 다시)\n",
+						stamp(), tid, f.n, pendingPath(tid))
 				}
 				continue
 			}
+			delete(fails, tid)
 			fmt.Println(stamp(), "맞춤", pyjson.Dumps(r, false))
 			continue
 		}
+		delete(fails, tid)
 		last, ok := saved(tid)
 		if !ok {
 			if err := save(tid, ws); err != nil { // 처음 보는 탭은 지금 배치를 기준으로 삼는다
@@ -87,7 +115,7 @@ func round(ctx context.Context, remote []string, seen map[string]seenAt) error {
 		}
 		fmt.Println(stamp(), "맞춤", pyjson.Dumps(r, false))
 	}
-	return pendErr
+	return nil
 }
 
 func hasPrefix(s string, ps []string) bool {
@@ -104,7 +132,7 @@ func stamp() string { return time.Now().Format("2006-01-02 15:04:05") }
 // watch: 2초 회차. ctx가 끝나면(TERM·INT) 돌던 herdr-app 호출을 끊고 돌아온다(worker를 떼던 맞춤만은 마치고 — balance)
 func watch(ctx context.Context) {
 	remote := remotePrefixes(ctx)
-	seen := map[string]seenAt{}
+	seen, fails := map[string]seenAt{}, map[string]retry{}
 	lastErr, hadErr := "", false
 	self := selfexec.New("herdr-balance", func(l string) { fmt.Println(stamp(), l) })
 	for {
@@ -114,7 +142,7 @@ func watch(ctx context.Context) {
 			return
 		case <-time.After(2 * time.Second):
 		}
-		err := round(ctx, remote, seen)
+		err := round(ctx, remote, seen, fails)
 		if ctx.Err() != nil {
 			return // 끊은 호출의 오류는 적지 않는다
 		}

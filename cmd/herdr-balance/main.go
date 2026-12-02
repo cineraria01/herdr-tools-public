@@ -21,6 +21,7 @@
 // 그 탭을 맞춘다. 마지막으로 맞춘 목록은 ~/.local/state/herdr-balance/<탭>.json에 남겨 같은 목록이면 다시 하지 않는다.
 // gofix2: worker를 떼기 전에 목표를 <탭>.pending.json(pid·시작 시각)에 적고 저장 뒤 지운다 — 남아 있고 그 실행이 끝났으면 다음 맞춤이
 // 떼인 채 남은 worker를 되붙인다(R-26, 셸 판에는 없음). 원래 탭이 빠진 목록(원격 공간 끊김)으로는 「worker 없음」을 확정하지 않는다(R-07).
+// 붙일 수 없는 worker(다른 기계·없는·끝난 터미널)는 --add면 화면에 손대기 전에 종료 2, 되붙일 목록이면 빼고 맞춘다(remote.go).
 package main
 
 import (
@@ -79,6 +80,9 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		if errors.Is(err, errForeign) {
+			os.Exit(2)
+		}
 		os.Exit(1)
 	}
 	fmt.Println(pyjson.Dumps(r, false))
@@ -134,10 +138,7 @@ func stateDir() string { return filepath.Join(home(), ".local/state/herdr-balanc
 // remotePrefixes: balance.remote — 이 창에서 맞춰 줄 다른 기계 탭 이름 앞부분. 나머지 원격 탭은 건드리지 않는다.
 // launchd PATH에는 ~/.local/bin이 없을 수 있어 거기도 본다. 못 읽거나 설정 파일이 없으면 빈 목록 + 경고 한 줄(키만 없으면 조용히)
 func remotePrefixes(ctx context.Context) []string {
-	cmd, err := exec.LookPath("herdr-tools-config")
-	if err != nil {
-		cmd = filepath.Join(home(), ".local/bin/herdr-tools-config")
-	}
+	cmd := toolPath("herdr-tools-config")
 	out, errs, rc, err := runLim(ctx, 10*time.Second, cmd, "get", "balance.remote", "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "herdr-balance: herdr-tools-config 못 부름(%v) — 원격 탭은 맞추지 않음\n", err)
@@ -424,34 +425,34 @@ func build(group []string, pane any, keep func(string, any, string) (any, error)
 }
 
 func balance(ctx context.Context, main string, add, drop []string) (pyjson.Obj, error) {
-	t, m, err := where(ctx, main)
+	ts, err := tabs(ctx)
 	if err != nil {
 		return nil, err
+	}
+	var shown []string
+	var t *tab
+	var m *term
+	for i := range ts {
+		for j, y := range ts[i].Terminals {
+			shown = append(shown, y.Terminal)
+			if t == nil && y.Terminal == main {
+				t, m = &ts[i], &ts[i].Terminals[j]
+			}
+		}
 	}
 	if t == nil {
 		return nil, fmt.Errorf("%s이(가) 화면의 어느 탭에도 없음", main)
 	}
 	tabID, mainPane := t.ID, m.Pane
+	if f := foreign(add, tabID, main); len(f) > 0 { // 화면에 손대기 전에(pending도 적지 않는다)
+		return nil, fmt.Errorf("herdr-balance: %s: %w", strings.Join(f, " "), errForeign)
+	}
 	// 앞 실행이 떼다 만 worker(화면 어느 탭에도 없는 것 — 떼인 채)는 --add처럼 다시 붙인다(R-26). 드롭한 것은 빼고
 	left, err := leftover(tabID)
 	if err != nil {
 		return nil, err
 	}
 	if len(left) > 0 {
-		ts, err := tabs(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var shown, ids []string
-		for _, x := range ts {
-			ids = append(ids, x.ID)
-			for _, y := range x.Terminals {
-				shown = append(shown, y.Terminal)
-			}
-		}
-		if !contains(ids, tabID) { // 탭이 빠진 목록으로는 「떼인 채」를 확정하지 않는다(R-07)
-			return nil, fmt.Errorf("탭 %s이 목록에서 빠짐 — 떼다 만 worker를 확인하지 못함", tabID)
-		}
 		add = append([]string(nil), add...)
 		for _, w := range left {
 			if !contains(drop, w) && !contains(add, w) && !contains(shown, w) {
@@ -471,6 +472,7 @@ func balance(ctx context.Context, main string, add, drop []string) (pyjson.Obj, 
 			workers = append(workers, a)
 		}
 	}
+	workers = attachable(ctx, tabID, main, workers, shown) // 다시 해도 같은 거절(다른 기계·없음·끝남)은 목표에서 뺀다 — 화면에 손대기 전에
 
 	// 맞춘 뒤 돌아갈 곳: 지금 포커스된 pane의 터미널(pane id는 park/keep 뒤 바뀐다)
 	var st map[string]any
@@ -479,7 +481,7 @@ func balance(ctx context.Context, main string, add, drop []string) (pyjson.Obj, 
 	} else if !obj {
 		return nil, errors.New("herdr-app status 응답이 JSON 객체가 아님")
 	}
-	ts, err := tabs(ctx)
+	ts, err = tabs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -494,8 +496,8 @@ func balance(ctx context.Context, main string, add, drop []string) (pyjson.Obj, 
 
 	// 여기부터 worker를 뗀다 — 신호가 와도 이 맞춤은 마친다(떼인 채 남지 않게. 호출마다 상한·기다림 10초는 그대로).
 	// 그 사이 KILL·기계 재시작이면 떼인 채 남으니 떼기 전에 목표를 적어 두고(pending) 다음 맞춤이 되붙인다(R-26).
-	// ponytail: 떼인 채 닫힌 worker가 목표에 남으면 그 탭 맞춤은 keep 실패로 멈춘다(--watch는 다른 탭은 계속 맞춘다) —
-	// <탭>.pending.json을 지우면 풀림, herdr-app이 떼인 터미널 목록을 주면 그걸로 거른다
+	// 다시 해도 같은 거절(다른 기계·없는·끝난 터미널)은 위 attachable이 이미 뺐다. 그 밖의 까닭으로 keep이 지면 pending이 남아
+	// --watch가 다음 회차에 다시 하고, 같은 까닭이 reattachTries번 이어지면 그 탭은 그만두고 「사람이 볼 것」을 남긴다(watch.go)
 	if err := savePending(tabID, workers); err != nil {
 		return nil, err
 	}
