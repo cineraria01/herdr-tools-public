@@ -301,6 +301,11 @@ const (
 	wsKind  = 3
 	wsSince = 4
 
+	// 완료 뒤 멈춤 stall.tsv 「레인 완료 sha 1단계 알림 초」(donestale.go — ht-stale-done-rows)
+	slLane = 1
+	slSHA  = 2
+	slAt   = 3
+
 	// 기계 닿지 않음 reach.tsv(reachRow 칸 차례)
 	rcMach    = 1
 	rcState   = 2

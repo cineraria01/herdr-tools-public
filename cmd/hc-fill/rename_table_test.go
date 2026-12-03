@@ -42,6 +42,7 @@ var rnNoCols = map[string]string{
 	"pr.tsv":            "레인 프로젝트 저장소 번호 URL 상태 연 때 연 쪽 머리 가지",
 	"rowend-remote.tsv": "프로젝트 초",
 	"stack.tsv":         "레인 줄ID 선행 P 큐 상태 때",
+	"stall.tsv":         "레인 완료 sha 알림 초",
 	"then.tsv":          "레인 줄ID 결과",
 	"tick.tsv":          "바퀴 계측",
 	"turn.tsv":          "레인 줄ID 먼저",

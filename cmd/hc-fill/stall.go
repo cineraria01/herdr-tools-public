@@ -4,6 +4,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,15 +23,7 @@ func stallDone(q Row, ev, sha string) (bool, bool) {
 	if !lalive(q.F(qAddr), q.F(qName)) || strings.Contains(evF(ev, evMsg), "커밋 0") {
 		return true, false
 	}
-	if lcFetch(q.F(qProj), true) != 0 {
-		return true, false // 기본 브랜치를 모름
-	}
-	// 「이 클론에 없음」은 rev-parse 종료 1에 출력이 없을 때만 — 그 밖의 실패·시간 넘김은 모름(알리지 않는다, gofix-fill F12·L5)
-	if o, rc := (Cmd{Name: "git", Args: []string{"-C", FR, "rev-parse", "--verify", "--quiet", sha + "^{commit}"}, Err: errMerge}).Run(); rc != 0 {
-		if rc != 1 || strings.TrimSpace(o) != "" {
-			return true, false
-		}
-	} else if _, rc := run("git", "-C", FR, "merge-base", "--is-ancestor", sha, FB); rc != 1 {
+	if doneInMain(q.F(qProj), sha) != tri.No { // 들었거나 모름(알리지 않는다) — 줄 끝(doneEnd)과 같은 판정(donestale.go)
 		return true, false
 	}
 	return stallMerger(q, ev, sha)
@@ -206,8 +200,9 @@ func laneWaitEnd(r Row) int64 {
 }
 
 // stallTick(Go 판에서 더함 — 받은편지 레인이 「완료 — 감사 기다림」으로 9시간 멈춘 일 뒤): up 줄(감사 줄 빼고)의 그 실행 마지막
-// 사건이 「완료 <sha>」(sha 없음·「-」은 뺀다)이고 그 시각 뒤로 감사·착지·제출 없이 설정 done_stall분(기본 60, 0이면 끔) 지났으면 그 레인 주인 지휘에 한 번(키
-// hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 정상 기다림(laneWait — 상태 한 장 Lane.Wait와 같은 값)이면 알리지 않는다.
+// 사건이 「완료 <sha>」(sha 없음·「-」은 뺀다)이고 그 시각 뒤로 감사·착지·제출 없이 설정 done_stall분(기본 60, 0이면 끔) 지났으면 그 레인 주인 지휘에
+// 한 번(키 hf:<레인>:stall:<완료 sha> — hc-lane이 한 번만 보낸다). 그 줄과 알림 시각을 stall.tsv에 적어(donestale.go) 그대로면 advise가
+// 단계를 올린다(done-stall@2·@3). 끝 칸이 적힌 줄(rowend.go)은 안 본다. 정상 기다림(laneWait — 상태 한 장 Lane.Wait와 같은 값)이면 알리지 않는다.
 // 그 sha 차수가 끝 상태가 아니면(감사 중) 알리지 않는다. 끝난 레인·병합기가 맡은 레인(stallDone)도 알리지 않는다. 시계는 완료와
 // laneWaitEnd 가운데 늦은 것부터(상태 한 장 단계 나이와 같은 시계).
 // dry-run·사건 못 읽음·끊긴 기계는 건너뜀. run 바퀴가 audit_tick 다음에 부른다
@@ -229,9 +224,19 @@ func stallTick() {
 	at := readRows(AT)
 	now := time.Now()
 	mr, bats := maLoad(), map[string]map[string]string{} // 정상 기다림의 병합 줄 — 상태 한 장과 같은 기록(mergerAliveTick이 이 바퀴에 적음)
+	// 지금 멈춘 줄(stallFile — donestale.go). 바퀴마다 다시 써 풀린 줄은 빠진다
+	var stalled []Row
+	defer func() {
+		if err := writeAtomic(stallFile(), rowsText(stalled)); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-fill: 완료 뒤 멈춤 기록: %v\n", err)
+		}
+	}()
 	for _, q := range qRows() {
 		n, m, a := q.F(qName), q.F(qMach), q.F(qAddr)
 		if q.F(qState) != "up" || strings.HasPrefix(q.F(qAudit), "audit=") || n == "" {
+			continue
+		}
+		if _, ended := rowEnd(q); ended { // 끝 칸이 적힌 줄(rowend.go — 완료 sha가 기본 가지에 든 줄 등)은 멈춤이 아니다
 			continue
 		}
 		if m != LOCAL && (!connHas(m) || has(unk, m)) {
@@ -318,5 +323,7 @@ func stallTick() {
 			what = "착지"
 		}
 		aesc(n, own, fmt.Sprintf("%s 완료 뒤 멈춤 — %d분째 %s 없음 (%s, 완료 %s)%s", n, mins, what, a, head(s, 8), tail), "hf:"+n+":stall:"+s)
+		// 올린 단계는 advise 길이(opsstate stallItem — 2단계 주인, 3단계 프로젝트 대표·상황판 맨 위). 시계는 1단계 알림 때(문턱을 넘은 때)부터
+		stalled = append(stalled, Row{n, s, strconv.FormatInt(t0.Unix()+int64(lim)*60, 10)})
 	}
 }

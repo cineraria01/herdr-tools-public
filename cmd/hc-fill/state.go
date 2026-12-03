@@ -185,7 +185,7 @@ func stateCollect(now time.Time) opsstate.State {
 // stateCollectF: stateCollect와 손댈 것 재료(대기 줄마다 까닭·레인 주소·멈춘 기계·상주 판 점검) — 같은 읽기에서
 func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{}, Moving: map[string]string{},
-		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Nudged: nudgeAges(now)}
+		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Nudged: nudgeAges(now), Stalled: stallAges(now)}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
 		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},

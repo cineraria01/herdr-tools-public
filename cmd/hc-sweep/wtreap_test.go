@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/knob"
 )
 
 type wtFix struct {
@@ -20,12 +22,15 @@ type wtFix struct {
 }
 
 // wtSetup: 집 H 아래 메인 저장소 H/work/repo(원격 G/remote.git, main 한 커밋)
-func wtSetup(t *testing.T) *wtFix {
+func wtSetup(t *testing.T) *wtFix { return wtSetupAt(t, "work/repo") }
+
+// wtSetupAt: 집 H 아래 rel 자리의 메인 저장소(실물 꼴 work/app/<저장소>)
+func wtSetupAt(t *testing.T, rel string) *wtFix {
 	G, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &wtFix{t: t, G: G, H: G + "/home", R: G + "/home/work/repo", B: G + "/remote.git", Q: G + "/queue.tsv", K: G + "/keep"}
+	f := &wtFix{t: t, G: G, H: G + "/home", R: G + "/home/" + rel, B: G + "/remote.git", Q: G + "/queue.tsv", K: G + "/keep"}
 	saved := tasksDir
 	tasksDir = G + "/tasks"
 	t.Cleanup(func() { tasksDir = saved })
@@ -201,7 +206,8 @@ func TestWtReapLiveTerminal(t *testing.T) {
 	}
 }
 
-// 대기열 줄·병합 줄·병합 주차·주차 가지·지켜 둠이 각각 있으면 주인 — 안 거둠(임대에 같은 꼴을 더해도). 원격을 못 읽으면 그 바퀴 0개
+// 대기열 줄·병합 줄·병합 주차·지켜 둠이 각각 있으면 주인 — 안 거둠(임대에 같은 꼴을 더해도). 원격을 못 읽으면 그 바퀴 0개.
+// 주차 가지 refs/park/<레인>은 주인이 아니다(ht-wt-reap-silent — TestWtReapParkedRealShape)
 func TestWtReapOwners(t *testing.T) {
 	lease := func(W string) { j2Git(t, W, "push", "-q", "origin", "HEAD:refs/hc-lanes/own") }
 	cases := []struct {
@@ -210,10 +216,8 @@ func TestWtReapOwners(t *testing.T) {
 	}{
 		{"병합 줄", func(f *wtFix, W string) { j2Git(t, W, "push", "-q", "origin", "HEAD:refs/merge-queue/1764700000-own") }},
 		{"병합 주차", func(f *wtFix, W string) { j2Git(t, W, "push", "-q", "origin", "HEAD:refs/merge-parked/1764700000-own") }},
-		{"주차 가지", func(f *wtFix, W string) { j2Git(t, W, "push", "-q", "origin", "HEAD:refs/park/own") }},
 		{"대기열", func(f *wtFix, W string) { os.WriteFile(f.Q, []byte("own\tp\tb\t-\t-\tup\tm1\tt1\t-\t0\n"), 0o644) }},
 		{"지켜 둠", func(f *wtFix, W string) { os.WriteFile(f.K, []byte("own\n"), 0o644) }},
-		{"임대+주차 가지", func(f *wtFix, W string) { lease(W); j2Git(t, W, "push", "-q", "origin", "HEAD:refs/park/own") }},
 		{"임대+대기열", func(f *wtFix, W string) {
 			lease(W)
 			os.WriteFile(f.Q, []byte("own\tp\tb\t-\t-\tup\tm1\tt1\t-\t0\n"), 0o644)
@@ -225,8 +229,8 @@ func TestWtReapOwners(t *testing.T) {
 		f.land(W, false)
 		c.set(f, W)
 		f.old(W)
-		if out := f.reap("on", ""); !isDir(W) || strings.Contains(out, "거둠") || len(f.reports) != 0 {
-			t.Fatalf("%s: 주인이 있는데 거둠·알림:\n%s", c.name, out)
+		if out := f.reap("on", ""); !isDir(W) || strings.Contains(out, "거둠") || len(f.reports) != 0 || !strings.Contains(out, "작업 트리 남김(주인 있음): "+W+" — ") {
+			t.Fatalf("%s: 주인이 있는데 거둠·알림, 또는 남김 줄 없음:\n%s", c.name, out)
 		}
 	}
 	// 대조: 끝난 대기열 줄(19칸 착지)은 주인이 아니다
@@ -312,21 +316,24 @@ func TestWtReapLeaseOnly(t *testing.T) {
 			}
 		}
 	}
-	// 임대 + 기본 가지에 안 듦(레인이 아직 일하는 중일 수 있음) → 조용히 주인
+	// 임대 + 기본 가지에 안 듦(레인이 아직 일하는 중일 수 있음) → 주인(알림 없이 화면에 남김 한 줄)
+	own := func(W, who string) string {
+		return "작업 트리 남김(주인 있음): " + W + " — " + who + "\n작업 트리 거두기: 본 저장소 1 · 나이 넘은 작업 트리 1 · 주인 있음 1"
+	}
 	f := wtSetup(t)
 	W := f.lane("own")
 	j2Git(t, W, "push", "-q", "origin", "HEAD:refs/hc-lanes/own")
 	f.old(W)
-	if out := f.reap("on", ""); !isDir(W) || out != "" || len(f.reports) != 0 {
+	if out := f.reap("on", ""); !isDir(W) || out != own(W, "원격 레인 임대 refs/hc-lanes/own") || len(f.reports) != 0 {
 		t.Fatalf("착지 안 된 임대 레인을 올림:\n%s", out)
 	}
-	// 임대 + 착지 + 살아 있는 터미널 → 터미널이 주인(조용히)
+	// 임대 + 착지 + 살아 있는 터미널 → 터미널이 주인
 	g := wtSetup(t)
 	V := g.lane("own")
 	j2Git(t, V, "push", "-q", "origin", "HEAD:refs/hc-lanes/own")
 	g.land(V, false)
 	g.old(V)
-	if out := g.reap("on", `{"terminals":[{"address":"t1","state":"live","cwd":"`+V+`"}]}`); !isDir(V) || out != "" || len(g.reports) != 0 {
+	if out := g.reap("on", `{"terminals":[{"address":"t1","state":"live","cwd":"`+V+`"}]}`); !isDir(V) || strings.Contains(out, "임대만 남음") || !strings.Contains(out, "작업 트리 남김(주인 있음): "+V) || len(g.reports) != 0 {
 		t.Fatalf("살아 있는 터미널이 있는데 임대만 남음으로 올림:\n%s", out)
 	}
 }
@@ -393,7 +400,7 @@ func TestWtReapDryYoungFailOnce(t *testing.T) {
 		}
 		return g.runner("")(d, env, name, args...)
 	}
-	if out := wtReap(g.env("on"), spy); len(out) != 0 || called != "" {
+	if out := wtReap(g.env("on"), spy); len(out) != 1 || !strings.Contains(out[0], "나이 넘은 작업 트리 0") || called != "" {
 		t.Fatalf("모두 새것인데 hc·원격을 부름:\n%s\n%v", called, out)
 	}
 	h := wtSetup(t)
@@ -424,6 +431,91 @@ func TestWtReapLaneBranchOnly(t *testing.T) {
 	out := f.reap("on", "")
 	if isDir(W) || !wtBranch(t, f.R, "pushed") || !strings.Contains(out, "원격에 듦: lane") || !strings.Contains(out, "가지 pushed 남김(git branch -d 거절") {
 		t.Fatalf("레인 가지에만 든 옛 자리:\n%s", out)
+	}
+}
+
+// ht-wt-reap-silent(2026-12-03 리눅스 워커 실물 — watch인데 줄 0): 리눅스 집 아래 work/app/<저장소>.wt/<이름>, 끝나는 길의 clean이 빠져 원격 주차 가지
+// refs/park/<이름>이 그 HEAD 그대로 남은 옛 자리. 주차 가지는 원격에 둔 일의 주인이지 이 작업 트리의 주인이 아니다(이어 띄우기는 그 참조에서 새 작업
+// 트리를, hc-lane clean은 「주차됨」으로 지운다) — 커밋이 원격에 든 것(park)으로 본다. 손잡이는 개인 설정 knobs.tsv(저장 파일·원격 참조 없는 워커)
+func TestWtReapParkedRealShape(t *testing.T) {
+	oh := home
+	t.Cleanup(func() { home = oh })
+	home = t.TempDir()
+	cd := t.TempDir()
+	t.Setenv("HERDR_TOOLS_CONFIG", cd)
+	if err := os.WriteFile(cd+"/"+knob.ConfName, []byte("sweep_wt_reap\twatch\t# 봄\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := knobVal(knobVals(time.Now()), "sweep_wt_reap"); m != "watch" {
+		t.Fatalf("설정 knobs.tsv의 손잡이를 못 읽음: %q", m)
+	}
+	f := wtSetupAt(t, "work/app/proj")
+	parked := func(n string) string {
+		W := f.lane(n)
+		j2Git(t, W, "push", "-q", "origin", "HEAD:refs/park/"+n)
+		return W
+	}
+	S := parked("moved-cherry") // 다른 기계로 옮겨 착지(cherry) — 깨끗
+	f.land(S, true)
+	P := parked("kept-qa") // .qa 보관물
+	os.MkdirAll(P+"/.qa", 0o755)
+	os.WriteFile(P+"/.qa/note.txt", []byte("x\n"), 0o644)
+	f.old(P)
+	C := parked("parked-only") // 착지 안 됨 — 커밋은 주차 가지에만
+	out := f.reap("watch", "")
+	for _, want := range []string{
+		"작업 트리 거둘 것(봄): " + S + " (moved-cherry ", "원격에 듦: cherry",
+		"작업 트리 못 거둠(봄): " + P + " (kept-qa ", "보관물 .qa 있음",
+		"작업 트리 거둘 것(봄): " + C + " (parked-only ", "원격에 듦: park",
+		"작업 트리 거두기: 본 저장소 1 · 나이 넘은 작업 트리 3 · 주인 있음 0",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("watch에 %q 없음:\n%s", want, out)
+		}
+	}
+	if !isDir(S) || !isDir(P) || !isDir(C) || len(f.reports) != 0 {
+		t.Fatalf("watch가 지웠거나 알림:\n%s", out)
+	}
+	// 켬: 주차 가지에만 든 옛 자리도 거두고 지역 가지는 -D(그 HEAD를 원격 주차 가지가 그대로 쥠 — -d는 「병합 안 됨」으로 거절), 원격 주차 가지는 그대로
+	before := j2Git(t, f.R, "ls-remote", "origin", "refs/park/parked-only")
+	out = f.reap("on", "")
+	if isDir(C) || wtBranch(t, f.R, "parked-only") || !strings.Contains(out, "가지 parked-only 지움(-D)") {
+		t.Fatalf("주차 옛 자리를 안 거둠:\n%s", out)
+	}
+	if after := j2Git(t, f.R, "ls-remote", "origin", "refs/park/parked-only"); after != before || after == "" {
+		t.Fatalf("원격 주차 가지가 바뀜: %q → %q", before, after)
+	}
+	// 주차 가지가 HEAD와 다르고(그 뒤 커밋) 원격 어디에도 없으면 못 거둠 — 알림
+	g := wtSetupAt(t, "work/app/proj")
+	V := g.lane("moved-on")
+	j2Git(t, V, "push", "-q", "origin", "HEAD:refs/park/moved-on")
+	os.WriteFile(V+"/more.txt", []byte("x\n"), 0o644)
+	j2Git(t, V, "add", "more.txt")
+	j2Git(t, V, "commit", "-q", "-m", "more")
+	g.old(V)
+	if out := g.reap("on", ""); !isDir(V) || !strings.Contains(out, "커밋이 원격에 없음") || len(g.reports) != 1 {
+		t.Fatalf("주차 뒤 커밋이 원격에 없는데 거둠·알림 없음:\n%s", out)
+	}
+	// 임대 + 주차 가지(착지 안 됨) — 임대가 그대로 주인(이어 띄운 레인이 다시 쥠): 남김 한 줄, 알림 없음
+	h := wtSetupAt(t, "work/app/proj")
+	U := h.lane("resumed")
+	j2Git(t, U, "push", "-q", "origin", "HEAD:refs/park/resumed", "HEAD:refs/hc-lanes/resumed")
+	h.old(U)
+	if out := h.reap("on", ""); !isDir(U) || len(h.reports) != 0 || !strings.Contains(out, "작업 트리 남김(주인 있음): "+U+" — 원격 레인 임대") {
+		t.Fatalf("임대가 있는데 거둠·알림·남김 줄 없음:\n%s", out)
+	}
+}
+
+// 지시문 3: watch·on인데 볼 것이 없어도 요약 한 줄 — 아무것도 안 보는 상태(줄 0)와 볼 것이 없는 상태를 가른다
+func TestWtReapSummaryWhenNothing(t *testing.T) {
+	f := wtSetupAt(t, "work/app/proj")
+	if out := f.reap("watch", ""); out != "작업 트리 거두기: 본 저장소 0 · 나이 넘은 작업 트리 0 · 주인 있음 0" {
+		t.Fatalf("저장소 없음 요약:\n%s", out)
+	}
+	Y := f.lane("young")
+	os.Chtimes(Y, time.Now(), time.Now())
+	if out := f.reap("on", ""); out != "작업 트리 거두기: 본 저장소 1 · 나이 넘은 작업 트리 0 · 주인 있음 0" {
+		t.Fatalf("새것뿐 요약:\n%s", out)
 	}
 }
 

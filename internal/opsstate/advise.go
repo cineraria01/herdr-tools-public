@@ -54,7 +54,7 @@ type Item struct {
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
 var laneKinds = map[string]bool{"rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
 	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true,
-	"early-wait": true, "seat-wait": true, "merge-wait": true, "lane-bg-left": true}
+	"early-wait": true, "seat-wait": true, "merge-wait": true, "lane-bg-left": true, "done-stall": true}
 
 // Lane: 레인 항목이면 그 레인 이름, 아니면 빈 값
 func (i Item) Lane() string {
@@ -105,6 +105,8 @@ type Facts struct {
 	Moving map[string]string
 	// Nudged: 떠 있는 레인에 마지막으로 nudge한 뒤 초(nudge.tsv — 대기열·지휘 누가 했든, 없으면 칸 없음). 끝났는데 보고 없음의 단계(AgeTh.Done)
 	Nudged map[string]int
+	// Stalled: 완료 뒤 멈춤 1단계 알림(hc-fill stallTick — 주인에게 바로) 뒤 초(stall.tsv, 지금 멈춘 줄만). 그대로면 올린 단계(stallItem)
+	Stalled map[string]int
 }
 
 // Wait: 대기 줄 하나와 기다리는 까닭
@@ -299,7 +301,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			}
 			add(it)
 		}
-		if it, ok := bgLeftItem(l, addr, th.Age); ok { // 끝난 줄 터미널이 배경 실행으로 떠 있음(advise_age.go)
+		if it, ok := laneAgeItem(l, addr, f, th.Age); ok { // 끝난 줄 터미널이 배경 실행으로 떠 있음·완료 뒤 멈춤 알림 뒤에도 그대로(advise_age.go)
 			add(it)
 			continue
 		}

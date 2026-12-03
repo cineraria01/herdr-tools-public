@@ -18,10 +18,11 @@
 | ① | 그 경로나 그 아래를 cwd(띄운 폴더·지금 폴더 `foreground.cwd`)로 쓰는 살아 있는 터미널 | `hc ls`·`hc get` — 분리 작업 트리 정리의 `dirInUse` 그대로(이 기계 터미널만 — 다른 기계 터미널의 cwd는 그 기계 폴더다) |
 | ② | 원격 레인 임대 `refs/hc-lanes/<레인>` | `git ls-remote origin` 한 번 |
 | ③ | 대기열에 그 레인의 끝나지 않은 줄(끝 칸이 착지·반송끝·되돌려줌·끝남이 아닌 줄 — 죽음은 다시 띄우기를 기다림) | 이 기계 `~/.local/share/hc-fill/queue.tsv`(`HC_FILL_DATA`) — hc-lane gc `gcQueueEnded`와 같은 규칙. 대기열은 제어 기계에만 있어, 파일이 없는 기계는 ②④(원격 참조)와 ①로 판정한다 |
-| ④ | 병합 줄 제출 `refs/merge-queue/<초>-<레인>`·병합기 주차 `refs/merge-parked/<초>-<레인>`·주차 가지 `refs/park/<레인>` | 같은 `ls-remote` |
+| ④ | 병합 줄 제출 `refs/merge-queue/<초>-<레인>`·병합기 주차 `refs/merge-parked/<초>-<레인>` | 같은 `ls-remote` |
 | ⑤ | 지켜 둠 표식 `~/.claude-tasks/keep`의 이름 | 터미널 쓸기와 같은 파일 |
 
 - 레인 이름은 폴더 이름·가지·가지 설정 `branch.<가지>.hcLane`(다시 맞춤 레인의 낸 이름) 셋 다 본다.
+- **주차 가지 `refs/park/<레인>`은 주인이 아니다**(2026-12-03 ht-wt-reap-silent — 리눅스 워커의 한 저장소 `.wt` 옛 자리 다섯이 이것으로 「주인 있음」이 되어 watch 줄이 0이었다). 주차 가지는 원격에 둔 일의 주인이지 이 작업 트리의 주인이 아니다 — 이어 띄우기(`--resume`)는 그 참조에서 새 작업 트리를 만들고, `hc-lane clean`은 같은 커밋이면 「주차됨」으로 지운다. 그래서 커밋이 원격에 든 방법(아래 「park」)으로 본다.
 - **임대만 남음**(감사 atpg1jd 중간 1): 임대는 끝나는 길의 정리(hc-lane clean)가 놓는다 — 그 정리가 빠지면 임대도 남아, 임대를 주인으로만 치면 이 그물이 바로 그 경우를 못 잡고 봄 기록에도 안 나온다. 그래서 임대는 다른 주인(①③④⑤)을 다 본 뒤 맨 끝에 보고, 다른 주인 없이 임대만 있고 깨끗하고 HEAD가 기본 가지에 들었으면(아래 base·cherry) 지우지 않고 「못 거둠 — 임대만 남음(끝난 실행?)」으로 올린다. 끝난 실행의 임대인지, 죽어서 다시 띄우기(revive — 작업 트리를 그대로 씀)를 기다리는 레인인지는 대기열이 없는 기계가 가르지 못해 사람이 정한다. 기본 가지에 안 들었으면 임대는 그대로 주인이다(조용히).
 - **모름은 주인 있음이다**: 저장소 찾기·`git worktree list`·나이·status·`hc ls`·지켜 둠·대기열·원격(`ls-remote`·`fetch`) 가운데 하나라도 못 읽으면 그 바퀴는 아무것도 거두지 않고 알리지도 않는다(「작업 트리 거두기: 이번 바퀴 거두지 않음 — <까닭>」 한 줄). 원격이 아예 없는 저장소(`origin` 없음)는 커밋이 원격에 들 수 없어 거둘 것이 없다.
 
@@ -33,15 +34,16 @@
 - HEAD 커밋이 원격에 듦(`wtInRemote`). 먼저 원격 기본 가지를 받아 오고(`git fetch origin <기본>`), 받은 `origin/<기본>`이 방금 `ls-remote`로 읽은 값과 같을 때만 판정한다:
   1. HEAD가 `origin/<기본>`의 조상 → 「base」.
   2. `git cherry origin/<기본> HEAD` 줄이 모두 `-`(같은 변경이 다른 sha로 이미 들어감 — 지휘가 cherry-pick으로 옮겼거나 다른 기계에서 rebase해 착지) → 「cherry」. 12-03 실물: 개인 저장소 가지 하나가 hc-sweep 「작업 트리 정리 실패 — origin/main에 들어가지 않았다」로 남았다.
-  3. HEAD가 원격 레인 가지(`<레인>`·`lane/<레인>`)나 착지 표식 `refs/hc-landed/<레인>/<초>`와 같거나 그 조상(그 커밋이 이 클론에 있을 때) → 「lane」.
+  3. HEAD가 원격 레인 가지(`<레인>`·`lane/<레인>`)나 착지 표식 `refs/hc-landed/<레인>/<초>`와 같거나 그 조상(그 커밋이 이 클론에 있을 때) → 「lane」, 주차 가지 `refs/park/<레인>`이면 → 「park」(참조 이름 차례로 보아 둘 다 맞으면 늘 「lane」).
 - 조회 하나라도 실패하면(merge-base·cherry·fetch·받은 값 다름) 모름 — 그 바퀴는 아무것도 안 한다(시험 `TestWtReapUnknownStops`).
 
 ## 거두기 · 못 거둠
 
-- **거두기**(손잡이 `on`): 지우기 직전 쓰는 터미널(`dirInUse`)·그 폴더를 쥔 프로세스(`internal/holders` — hc-lane clean과 같은 판정)·HEAD가 그대로인지를 다시 본다. 그다음 `git worktree remove <작업 트리>`(강제 없음 — 그사이 변경이 생기면 git이 거절) → 지역 가지가 판정한 HEAD 그대로일 때만 지움: 「base」·「lane」이면 `git branch -d`, 「cherry」면 `git branch -D`(같은 변경이 다른 sha라 -d가 「병합 안 됨」으로 거절한다 — cherry 판정이 모두 `-`일 때만). `-d`가 거절하면(레인 가지에만 든 커밋 — 레인 가지의 upstream은 origin/<기본>) 가지는 남긴다. 원격 가지·참조는 건드리지 않는다.
+- **거두기**(손잡이 `on`): 지우기 직전 쓰는 터미널(`dirInUse`)·그 폴더를 쥔 프로세스(`internal/holders` — hc-lane clean과 같은 판정)·HEAD가 그대로인지를 다시 본다. 그다음 `git worktree remove <작업 트리>`(강제 없음 — 그사이 변경이 생기면 git이 거절) → 지역 가지가 판정한 HEAD 그대로일 때만 지움: 「base」·「lane」이면 `git branch -d`, 「cherry」·「park」면 `git branch -D`(-d가 「병합 안 됨」으로 거절한다 — cherry는 같은 변경이 다른 sha로 기본 가지에 든 것(판정이 모두 `-`일 때만), park는 원격 주차 가지가 그 커밋을 쥔 것으로 hc-lane clean 「주차됨」과 같고, 지역 가지를 지워야 같은 이름 `--resume`이 뜬다). `-d`가 거절하면(레인 가지에만 든 커밋 — 레인 가지의 upstream은 origin/<기본>) 가지는 남긴다. 원격 가지·참조는 건드리지 않는다.
   - 같은 자리에 같은 이름 레인을 다시 띄우는 것은 지역 가지까지 지웠을 때만 된다. 가지가 남은 경우(-d 거절)는 hc-lane이 「로컬 브랜치 … 가 이미 있다」로 거절하니, 그 가지를 사람이 지우거나 다른 `--branch`로 띄운다(거두기 전에도 폴더가 남아 같은 거절이 났다 — 회귀 아님).
   - 기록: closed.log 「작업 트리 거둠(주인 없음)」 한 줄(작업 트리·가지·HEAD·판정 방법·가지 지움 여부)과 화면 한 줄. `git worktree remove`가 실패하면 「작업 트리 거두기 실패」를 같은 작업 트리·HEAD에 한 번만 적는다(바퀴마다 화면 줄은 나옴).
 - **못 거둠**(주인 없는데 변경 있음·커밋이 원격에 없음, 또는 임대만 남음): 지우지 않는다. 운영 사건 [`hc-wt-unreaped`](../ops/events.md)를 그 기계 대표 지휘에게 한 번(키 `hc-wt-unreaped:<기계>:<저장소>:<폴더>:<HEAD 12자>`). 알림이 나간 뒤에만 closed.log에 「작업 트리 못 거둠」을 적고, 그 줄이 있으면 다시 알리지 않는다(알림이 실패하면 다음 바퀴에 같은 키로 다시). 버릴지 살릴지는 사람이 정한다.
+- **화면 줄**(`watch`·`on`, closed.log에는 안 씀): 주인이 있는 작업 트리마다 「작업 트리 남김(주인 있음): <작업 트리> — <주인>」, 바퀴 끝에 「작업 트리 거두기: 본 저장소 n · 나이 넘은 작업 트리 m · 주인 있음 k」 한 줄(볼 것이 없어도 — 아무것도 안 보는 상태와 볼 것이 없는 상태를 가른다, ht-wt-reap-silent). 모름으로 멈춘 바퀴는 「이번 바퀴 거두지 않음」 한 줄뿐이다.
 - 판정을 다 모은 뒤에만 기록·알림·거두기를 한다 — 뒤 작업 트리에서 모름이 나오면 앞 것도 그 바퀴에는 하지 않는다.
 - 나이를 넘긴 작업 트리가 없으면 `hc ls`·`ls-remote`·`fetch`를 부르지 않고, 원격도 나이를 넘긴 작업 트리가 있는 저장소만 읽는다(쓸기는 5분마다 — 기계마다 저장소마다 원격을 부르지 않게).
 
@@ -53,10 +55,11 @@
 | `sweep_wt_reap_age` | 60~43200분 | 360 | 마지막 바뀜이 이만큼 지나야 판정. 기본 360분 = `sweep_r3`(쉬는 터미널을 닫는 가장 긴 문턱) — 그보다 오래 안 바뀐 폴더에 돌아올 세션은 없다 |
 
 - 지우는 일이라 업계의 dry-run 먼저 관례를 따른다: 「봄」으로 하루 기록을 보고 지휘가 「켬」으로 올린다. `hc-sweep --dry-run`은 `on`이어도 `watch`처럼 돌고, 화면에 찍기만 하며 closed.log에 쓰지 않는다(ego 쓸기와 같은 관례). 판정에 필요한 `git fetch origin <기본>`(원격 추적 가지만 바꿈)은 dry-run에서도 한다.
-- 손잡이는 모든 기계의 hc-sweep이 읽는다(제어 기계 저장 파일, 워커는 `sweep.knobs_repo` 원격 참조·손잡이 설정 파일 — [손잡이](../ops/knobs.md)).
-- 켜기: `hc-fill knob set sweep_wt_reap watch --why …` → 하루 뒤 closed.log 「작업 트리 거둘 것(봄)」 줄을 보고 `hc-fill knob set sweep_wt_reap on --why …`.
-- **되돌리기**: `hc-fill knob set sweep_wt_reap off --why …`(또는 손잡이 줄을 지움) — 다음 바퀴부터 판정도 안 한다. 거둔 작업 트리의 커밋은 원격에 있으니 `git worktree add -b <레인> <자리> <HEAD>`로 다시 만든다(HEAD는 closed.log 줄에).
+- 손잡이는 기계마다 그 기계의 hc-sweep이 읽는다([손잡이](../ops/knobs.md) 읽는 차례): 저장 파일(`~/.local/state/herdr-ops/knobs.tsv` — 지휘 맥만) → 없으면 `sweep.knobs_repo`를 둔 기계만 원격 참조 → 개인 설정 `knobs.tsv`(herdr-sync로 모든 기계에 같은 파일) → 기본. `hc-fill knob set`은 지휘 맥 저장 파일(잠깐 값)이라 `sweep.knobs_repo`가 없는 워커에는 닿지 않는다(2026-12-03 리눅스 워커 25분 기록 0줄).
+- 켜기: 개인 설정 `knobs.tsv`에 `sweep_wt_reap  watch  # 까닭` 한 줄(지휘 맥 잠깐 값을 옮기려면 `hc-fill knob save sweep_wt_reap --why …`) → 개인 저장소 커밋 → `herdr-sync`. 하루 뒤 기계마다 closed.log 「작업 트리 거둘 것(봄)」 줄을 보고 같은 줄을 `on`으로.
+- 확인: 그 기계에서 `hc-sweep --dry-run`(원격이면 `hc exec --on <기계> -- hc-sweep --dry-run`)에 「작업 트리 거두기: 본 저장소 …」 요약 줄이 나오면 손잡이가 닿은 것이다(`off`면 단계가 아무 줄도 안 찍는다).
+- **되돌리기**: 개인 설정 `knobs.tsv`의 그 줄을 `off`로(또는 지움) → `herdr-sync` — 다음 바퀴부터 판정도 안 한다. 지휘 맥에 잠깐 값을 둔 적이 있으면 `hc-fill knob set sweep_wt_reap off --why …`도(저장 파일이 설정 파일을 덮는다). 거둔 작업 트리의 커밋은 원격에 있으니 `git worktree add -b <레인> <자리> <HEAD>`로 다시 만든다(HEAD는 closed.log 줄에).
 
 ## 시험
 
-- `cmd/hc-sweep/wtreap_test.go`(임시 저장소·임시 bare 원격·가짜 hc): 옮긴 레인 옛 자리(base·cherry) 거둠 · 새것 판정 안 함 · 변경 있음 안 거둠+알림 한 번(실패면 다음 바퀴 다시) · 원격에 없는 커밋 알림 · 살아 있는 터미널 cwd 아래(띄운 폴더·지금 폴더) · hc ls 실패 · 병합 줄·병합 주차·주차 가지·대기열·지켜 둠(임대가 함께 있어도) · 임대만 남음(base·cherry·hcLane 이름 — 봄 기록·켬 알림 한 번, 기본 가지에 안 들면 조용히 주인, 살아 있는 터미널이 앞섬) · 끝난 대기열 줄은 주인 아님 · 모름 갈래마다 0개(원격·지켜 둠 못 읽음, merge-base·cherry·fetch 실패, fetch 뒤 값 다름, 나이·멈춘 git 작업·status·hcLane 설정·worktree list·저장소 찾기 실패) · watch 안 지움·기록 한 번 · dry-run closed.log 안 씀 · 모두 새것이면 hc·원격 안 부름 · 지우기 실패 기록 한 번 · off 아무 명령도 안 부름 · 레인 가지에만 든 커밋은 가지 남김 · 거둔 뒤 같은 이름 다시 띄우기(원격 가지 그대로).
+- `cmd/hc-sweep/wtreap_test.go`(임시 저장소·임시 bare 원격·가짜 hc): 옮긴 레인 옛 자리(base·cherry) 거둠 · 새것 판정 안 함 · 변경 있음 안 거둠+알림 한 번(실패면 다음 바퀴 다시) · 원격에 없는 커밋 알림 · 살아 있는 터미널 cwd 아래(띄운 폴더·지금 폴더) · hc ls 실패 · 병합 줄·병합 주차·대기열·지켜 둠(임대가 함께 있어도 — 남김 줄) · 임대만 남음(base·cherry·hcLane 이름 — 봄 기록·켬 알림 한 번, 기본 가지에 안 들면 조용히 주인, 살아 있는 터미널이 앞섬) · 끝난 대기열 줄은 주인 아님 · 모름 갈래마다 0개(원격·지켜 둠 못 읽음, merge-base·cherry·fetch 실패, fetch 뒤 값 다름, 나이·멈춘 git 작업·status·hcLane 설정·worktree list·저장소 찾기 실패) · watch 안 지움·기록 한 번 · dry-run closed.log 안 씀 · 모두 새것이면 hc·원격 안 부름 · 지우기 실패 기록 한 번 · off 아무 명령도 안 부름 · 레인 가지에만 든 커밋은 가지 남김 · 거둔 뒤 같은 이름 다시 띄우기(원격 가지 그대로) · 실물 꼴(`TestWtReapParkedRealShape` — 집 아래 `work/app/<저장소>.wt/<이름>`, 개인 설정 `knobs.tsv`의 `watch`, 주차 가지만 남은 옛 자리: cherry 착지는 거둘 것·`.qa`는 못 거둠·주차 가지에만 든 것은 거둘 것이고 켬에서 -D·원격 주차 가지 그대로, 주차 뒤 커밋은 못 거둠, 임대+주차는 임대가 주인) · 볼 것 없음 요약 줄(`TestWtReapSummaryWhenNothing`).

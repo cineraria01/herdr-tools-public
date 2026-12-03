@@ -9,6 +9,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -103,7 +104,8 @@ func fillQueue() string {
 	return filepath.Join(d, "queue.tsv")
 }
 
-// wtReap: 한 바퀴 — 찍을 줄들. 판정을 다 모은 뒤 모름이 하나라도 있으면 아무것도 거두지 않는다
+// wtReap: 한 바퀴 — 찍을 줄들. 판정을 다 모은 뒤 모름이 하나라도 있으면 아무것도 거두지 않는다. 끝에 요약 한 줄(본 저장소·나이 넘은 작업 트리·
+// 주인 있음 수 — ht-wt-reap-silent: 아무것도 안 보는 상태와 볼 것이 없는 상태·주인이 다 쥔 상태를 가른다)
 func wtReap(e wtEnv, r runner) []string {
 	stop := func(why string) []string {
 		return []string{"작업 트리 거두기: 이번 바퀴 거두지 않음 — " + why + "(모름은 주인 있음)"}
@@ -114,6 +116,10 @@ func wtReap(e wtEnv, r runner) []string {
 	}
 	var trees []wtTree
 	var out []string
+	owned := 0
+	sum := func() string {
+		return fmt.Sprintf("작업 트리 거두기: 본 저장소 %d · 나이 넘은 작업 트리 %d · 주인 있음 %d", len(repos), len(trees), owned)
+	}
 	for _, repo := range repos {
 		ts, why := wtTrees(repo, e, r)
 		if why != "" {
@@ -122,7 +128,7 @@ func wtReap(e wtEnv, r runner) []string {
 		trees = append(trees, ts...)
 	}
 	if len(trees) == 0 { // 나이를 넘긴 작업 트리가 없으면 hc·원격을 부르지 않는다
-		return nil
+		return []string{sum()}
 	}
 	w, why := wtWorldOf(e)
 	if why != "" {
@@ -154,6 +160,9 @@ func wtReap(e wtEnv, r runner) []string {
 			return stop(t.top + " " + why)
 		case owner == "": // 거둘 것(how) 또는 못 거둠(why — 변경 있음·커밋이 원격에 없음·임대만 남음, 사람 결정)
 			acts = append(acts, act{t, how, why})
+		default: // 화면에만(터미널 쓸기의 「남김:」 줄처럼) — 주인이 쥔 까닭이 보이게
+			owned++
+			out = append(out, "작업 트리 남김(주인 있음): "+t.top+" — "+owner)
 		}
 	}
 	for _, a := range acts {
@@ -163,7 +172,7 @@ func wtReap(e wtEnv, r runner) []string {
 			out = append(out, wtReapOne(e, a.t, a.how, r))
 		}
 	}
-	return out
+	return append(out, sum())
 }
 
 // wtRepos: 집 아래 <저장소><접미사> 폴더가 있는 메인 저장소들(실제 경로, 중복 없이)
@@ -349,8 +358,10 @@ func wtRemote(repo string, trees []wtTree, r runner) (*wtRepo, string) {
 }
 
 // wtOwner: 작업 트리 t의 주인 — 하나라도 있으면 까닭 한 줄, 없으면 "". 판정은 이 한 곳(설계 「주인 다섯」):
-// ⑤ 지켜 둠 ③ 대기열의 끝나지 않은 줄 ② 원격 임대 refs/hc-lanes/<레인> ④ 병합 줄 제출 refs/merge-queue/<초>-<레인>·주차 refs/merge-parked/<초>-<레인>·
-// refs/park/<레인> ① 그 경로나 그 아래를 cwd(띄운 폴더·지금 폴더)로 쓰는 살아 있는 터미널(dirInUse — 모름도 주인). 레인 이름은 폴더·가지·hcLane 셋 다 본다.
+// ⑤ 지켜 둠 ③ 대기열의 끝나지 않은 줄 ② 원격 임대 refs/hc-lanes/<레인> ④ 병합 줄 제출 refs/merge-queue/<초>-<레인>·병합기 주차 refs/merge-parked/<초>-<레인>
+// ① 그 경로나 그 아래를 cwd(띄운 폴더·지금 폴더)로 쓰는 살아 있는 터미널(dirInUse — 모름도 주인). 레인 이름은 폴더·가지·hcLane 셋 다 본다.
+// 주차 가지 refs/park/<레인>은 주인이 아니다(ht-wt-reap-silent — 리눅스 워커 실물 다섯이 이것으로 줄 0): 원격에 둔 일의 주인이지 이 작업 트리의 주인이 아니다.
+// 이어 띄우기(--resume)는 그 참조에서 새 작업 트리를 만들고 hc-lane clean은 「주차됨」으로 지운다 — 커밋이 원격에 든 것(wtInRemote 「park」)으로 본다.
 // 임대는 맨 끝에 본다 — leaseOnly면 다른 주인 없이 임대만 있다(끝나는 길의 정리가 빠지면 임대도 남는다: 감사 atpg1jd 중간 1, wtJudge가 사람에게 올린다)
 func wtOwner(t wtTree, x *wtRepo, w wtWorld, r runner) (owner string, leaseOnly bool) {
 	for _, n := range t.names {
@@ -359,8 +370,6 @@ func wtOwner(t wtTree, x *wtRepo, w wtWorld, r runner) (owner string, leaseOnly 
 			return "지켜 둠(~/.claude-tasks/keep " + n + ")", false
 		case w.open[n]:
 			return "대기열에 끝나지 않은 줄 " + n, false
-		case x.refs["refs/park/"+n] != "":
-			return "주차 가지 refs/park/" + n, false
 		}
 		for rf := range x.refs {
 			for _, pre := range []string{"refs/merge-queue/", "refs/merge-parked/"} {
@@ -416,7 +425,7 @@ func wtJudge(t wtTree, x *wtRepo, w wtWorld, r runner) (owner, how, why string) 
 
 // wtInRemote: HEAD가 원격에 들었나(설계 「원격에 든 커밋」) — sha가 원격 기본 가지에 들면 「base」, 같은 변경이 다른 sha로 기본 가지에
 // 들었으면(git cherry 줄이 모두 「-」 — 지휘가 cherry-pick으로 옮김·다른 기계에서 rebase해 착지) 「cherry」, 레인 가지(<레인>·lane/<레인>)·
-// 착지 표식 refs/hc-landed/<레인>/<초>에 들면 「lane」, 아니면 "". 조회 실패는 모름
+// 착지 표식 refs/hc-landed/<레인>/<초>에 들면 「lane」, 주차 가지 refs/park/<레인>에 들면 「park」, 아니면 "". 조회 실패는 모름
 func wtInRemote(t wtTree, x *wtRepo, r runner) (how string, known bool) {
 	anc := func(tip string) (bool, bool) {
 		res := hcGit(r, t.top, 30, "merge-base", "--is-ancestor", t.head, tip)
@@ -435,16 +444,22 @@ func wtInRemote(t wtTree, x *wtRepo, r runner) (how string, known bool) {
 	if ls := strings.Split(strings.TrimSpace(c.out), "\n"); ls[0] != "" && !slices.ContainsFunc(ls, func(l string) bool { return !strings.HasPrefix(l, "- ") }) {
 		return "cherry", true
 	}
-	for rf, sha := range x.refs {
-		lane := false
+	for _, rf := range slices.Sorted(maps.Keys(x.refs)) { // 차례를 고정 — 레인 가지와 주차 가지가 함께 맞으면 늘 같은 판정(가지 지우기 -d·-D가 갈린다)
+		sha, kind := x.refs[rf], ""
 		for _, n := range t.names {
-			lane = lane || rf == "refs/heads/"+n || rf == "refs/heads/lane/"+n || strings.HasPrefix(rf, "refs/hc-landed/"+n+"/")
+			switch {
+			case kind != "":
+			case rf == "refs/park/"+n:
+				kind = "park"
+			case rf == "refs/heads/"+n || rf == "refs/heads/lane/"+n || strings.HasPrefix(rf, "refs/hc-landed/"+n+"/"):
+				kind = "lane"
+			}
 		}
-		if !lane {
+		if kind == "" {
 			continue
 		}
 		if sha == t.head {
-			return "lane", true
+			return kind, true
 		}
 		if c := hcGit(r, t.top, 20, "cat-file", "-e", sha+"^{commit}"); c.err != nil || c.rc != 0 {
 			continue // 그 커밋이 이 클론에 없음 — 그 참조로는 판정하지 않는다(아래 cherry가 본다)
@@ -452,7 +467,7 @@ func wtInRemote(t wtTree, x *wtRepo, r runner) (how string, known bool) {
 		if in, ok := anc(sha); !ok {
 			return "", false
 		} else if in {
-			return "lane", true
+			return kind, true
 		}
 	}
 	return "", true
@@ -484,9 +499,9 @@ func wtReapOne(e wtEnv, t wtTree, how string, r runner) string {
 	br := ""
 	if t.branch != "" {
 		flag := "-d"
-		if how == "cherry" {
-			flag = "-D" // 같은 변경이 다른 sha로 들어가 -d가 「병합 안 됨」으로 거절한다 — cherry 판정이 모두 「-」일 때만
-		}
+		if how == "cherry" || how == "park" {
+			flag = "-D" // -d가 「병합 안 됨」으로 거절한다 — cherry는 같은 변경이 다른 sha로 기본 가지에(줄이 모두 「-」일 때만), park는 원격 주차 가지가
+		} // 그 커밋을 쥠(hc-lane clean 「주차됨」과 같다 — 지역 가지를 지워야 같은 이름 --resume이 뜬다)
 		switch v := hcGit(r, t.repo, 20, "rev-parse", "-q", "--verify", "refs/heads/"+t.branch); {
 		case v.err != nil || v.rc != 0 || strings.TrimSpace(v.out) != t.head:
 			br = " · 가지 " + t.branch + " 남김(그사이 바뀌었거나 모름)"

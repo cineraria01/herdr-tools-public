@@ -35,6 +35,38 @@ func bgLeftItem(l Lane, addr string, a AgeTh) (Item, bool) {
 	return it, true
 }
 
+// laneAgeItem: 레인 하나의 나이 항목 — 끝난 줄 터미널이 배경 실행으로 떠 있음(bgLeftItem), 아니면 완료 뒤 멈춤 올린 단계(stallItem).
+// 있으면 그 레인의 다른 항목(같은 단계 오래 등)은 내지 않는다
+func laneAgeItem(l Lane, addr string, f Facts, a AgeTh) (Item, bool) {
+	if it, ok := bgLeftItem(l, addr, a); ok {
+		return it, true
+	}
+	return stallItem(l, addr, f.Stalled, a)
+}
+
+// stallItem <레인> <주소> <완료 뒤 멈춤 알림 뒤 초> <문턱>: 완료 뒤 멈춤(1단계는 hc-fill stallTick이 주인에게 바로 — 열쇠
+// hf:<레인>:stall:<sha>) 알림을 받고도 그대로 — 막힘 받고도 안 풀림과 같은 문턱: age_blocked2분 2단계 주인에게 다시, age_blocked3분
+// 3단계 프로젝트 대표·상황판 맨 위(2026-12-03 ht-stale-done-rows — 주인이 12일 반응하지 않은 완료 줄에 알림이 한 번뿐이었다)
+func stallItem(l Lane, addr string, stalled map[string]int, a AgeTh) (Item, bool) {
+	s, ok := stalled[l.Name]
+	if !ok {
+		return Item{}, false
+	}
+	st := ageStage(&s, 0, a.Blocked2, a.Blocked3)
+	if st == 0 {
+		return Item{}, false
+	}
+	it := Item{Kind: "done-stall", What: "완료 뒤 멈춤(감사·착지 없음)이 안 풀림: " + l.Name,
+		Evidence: fmt.Sprintf("%s · 첫 알림 뒤 %s · 기계 %s", l.Stage, age(&s), or(l.Machine, "-")),
+		Cost:     "감사·착지가 시작되지 않아 그 레인과 그 뒤 선행 사슬이 선다", Sure: SureJudge, Project: l.Project}
+	if addr == "" {
+		it.Sure, it.Evidence = SureHuman, it.Evidence+" · 터미널 주소 모름"
+	} else {
+		it.Next = []string{"hc read " + addr}
+	}
+	return staged(it, l.Name, st, 3, &s), true
+}
+
 // QueueAct: 대기열이 스스로 처리하는 항목 — 끝났는데 보고 없음 1단계(hc-fill이 nudge 한 번, 지휘·운영 에이전트에 안 감)
 func (i Item) QueueAct() bool { return i.Kind == "lane-done" && i.Stage == 1 }
 

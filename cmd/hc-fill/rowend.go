@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/events"
+	"herdr-tools/internal/tri"
 )
 
 // 끝 종류(19칸). 죽음만 「더 할 일 없음」이 아니다 — 실행이 끝났을 뿐 줄은 지휘의 hc-fill revive를 기다린다
@@ -116,6 +117,8 @@ type endFacts struct {
 	Marks  map[string]map[string]stMark   // 프로젝트 → 착지 표식(원격을 읽은 프로젝트만)
 	Failed map[string]map[string]int64    // 프로젝트 → 반송 참조(원격을 읽은 프로젝트만)
 	Bnc    func(r Row) bool               // git을 부를 수 있는 반송 판정(bnGit)을 이 바퀴에 해도 되나 — 아니면 그 줄은 모름(nil = 모두 함)
+	InMain func(p, sha string) tri.State  // 완료 sha가 기본 가지에 들었나(doneInMain, nil = 모름) — 완료로 멈춘 줄(doneEnd)
+	Quiet  func(r Row) bool               // 터미널 끝남 확정·임대 없음(doneQuiet, nil = 아님) — 커밋 없는 완료 줄(doneEnd)
 }
 
 // rowEndJudge <줄> <재료>: 줄이 끝났나 — 끝을 정하는 유일한 함수. 모르면 끝 아님(적지 않는다). 대기 줄은 늘 끝 아님
@@ -168,6 +171,13 @@ func rowEndJudge(r Row, f endFacts) (rowEndV, bool) {
 	}
 	if b, ok := bnLast(f.BnL, name, since); ok && b.open() { // 장부의 반송이 아직 열림(맡김·띄움 대기·고치는 중·다시 냄 — bounce_state.go)
 		return rowEndV{}, false
+	}
+	// 「완료」로 멈춘 줄 — 완료 sha가 이미 기본 가지에 듦·커밋 없는 완료 뒤 터미널·임대 없음(donestale.go). 끝 칸이 이미 있는 줄은 git을
+	// 부르지 않는다(rowEndTick — 사건으로만 착지로 고친다)
+	if _, had := rowEnd(r); mine && !had {
+		if e, ok := doneEnd(r, last, live, f); ok {
+			return e, true
+		}
 	}
 	// 정리됨 사건이 없던 옛 꼴(11-18 13칸 줄): 레인이 손으로 지우고 마지막 보고를 「정리 끝 — 워크트리·브랜치 지움」으로 남겼다 — 같은 끝
 	if pos == 0 && mine && (last.F(lsState) == "정리됨" || strings.HasPrefix(last.F(lsMsg), "정리 끝")) {
@@ -304,6 +314,7 @@ func rowEndTick() {
 		bnc[r.F(qName)+"\x00"+r.F(qRID)] = true
 	}
 	f.Bnc = func(r Row) bool { return bnc[r.F(qName)+"\x00"+r.F(qRID)] }
+	f.InMain, f.Quiet = doneInMain, doneQuiet
 
 	type judged struct {
 		e    rowEndV
@@ -323,6 +334,7 @@ func rowEndTick() {
 		return
 	}
 	n := 0
+	var out []Row // 바깥 길 착지로 닫은 줄(쓴 뒤 사건 한 줄씩 — donestale.go doneOutReport)
 	if rc := withQ(func() {
 		rs := qRowsW()
 		for i, r := range rs {
@@ -333,11 +345,14 @@ func rowEndTick() {
 			}
 			rs[i] = rowEndSet(r, e)
 			n++
+			if outLanded(e) {
+				out = append(out, rs[i])
+			}
 		}
 		if n > 0 {
 			if err := writeAtomic(Q, rowsText(rs)); err != nil {
 				fmt.Fprintf(os.Stderr, "hc-fill: 줄 끝: %v\n", err)
-				n = 0
+				n, out = 0, nil
 			}
 		}
 	}); rc != 0 {
@@ -346,6 +361,10 @@ func rowEndTick() {
 	}
 	if n > 0 {
 		say("줄 끝 %d줄 적음", n)
+	}
+	for _, r := range out {
+		e, _ := rowEnd(r)
+		doneOutReport(r, e)
 	}
 }
 
