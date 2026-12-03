@@ -127,9 +127,8 @@ func trustRow(item string, v int, ver string) pRow {
 		ver = "claude " + ver
 	}
 	switch v {
-	case trustq.Repo:
-		return pRow{item, pBad, "실물 점검 실패 — 폴더 믿음 창(" + ver + "): 믿지 않은 저장소의 작업 트리에서 첫 화면이 「저장소 전체를 믿겠냐」 창 — " +
-			"무인 에이전트가 사람 없이 멈춘다(도구는 고르지 않고 운영 사건 hc-trust-repo로 사람 할 일을 알린다)"}
+	case trustq.Repo: // 도구가 알아보는 창 — 무인 에이전트 감시가 같은 판정으로 사람 할 일(hc-trust-repo)을 알린다(ht-trust-probe-pass)
+		return pRow{item, pOK, pKnown + "저장소 믿음(" + ver + ")"}
 	case trustq.Odd:
 		return pRow{item, pBad, "실물 점검 실패 — 폴더 믿음 창(" + ver + "): 믿음 창 같은데 글자가 다르다 — 도구가 못 알아본다"}
 	case trustq.Keys:

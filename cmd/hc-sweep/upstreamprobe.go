@@ -30,6 +30,9 @@ const (
 	pRef = "참고"
 )
 
+// pKnown: 맞음 줄 가운데 도구가 알아보는 창을 본 것의 자세히 머리(trustRow) — 통과여도 probeApply가 운영 기록에 한 번 남긴다
+const pKnown = "통과 — 알려진 창: "
+
 // 시간(시험이 줄인다): 전체 상한, 한 장면 기다림, 살피는 간격, 배경 셸 길이(초)
 var (
 	probeTotal = 15 * time.Minute
@@ -375,6 +378,11 @@ func probeApply(machine, path string, before []string, id, verdict string, rows 
 			b.State = upstream.Trusted
 			if !b.HasTold("up") {
 				msg := fmt.Sprintf("실물 점검 통과(%s): %s — 이 판의 터미널 닫기는 평소대로", machine, id)
+				for _, r := range rows { // 알려진 창은 통과여도 그 판의 사실로 — 새 열쇠를 만들면 감시가 「운영 알림」으로 올린다(cmd/hc-lane gate)
+					if k, ok := strings.CutPrefix(r.detail, pKnown); ok && r.res == pOK {
+						msg += " — 이 판은 새 저장소에서 믿음 창을 띄움(" + k + " — 무인 에이전트가 걸리면 hc-trust-repo로 사람 할 일)"
+					}
+				}
 				if report("중간", msg, key+":up") {
 					b.Told = append(b.Told, "up")
 				}

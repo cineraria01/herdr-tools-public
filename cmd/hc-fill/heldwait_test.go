@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -67,7 +68,8 @@ func (s *stT) cmdOut(f func([]string), args ...string) string {
 const hwPredStage = "감사 통과 — 선행 p2 착지 기다림"
 
 // ① 보류(선행 미착지·선행 줄 대기열에 있음) → 단계 글 「선행 p2 착지 기다림」, 정상 기다림 pred, lane-long 0. 두 번째 실행(같은 바퀴 두 번)도
-// 같은 글·같은 지문, 알림 한 번. ② 선행이 들어간 다음 바퀴 → 지금처럼 제출, 기다림 풀림
+// 같은 글·같은 지문. 지휘 알림은 0번·held 깃발만(ht-held-pred-quiet — 대기열이 저절로 잇는 기다림을 「막힘」으로 냈다).
+// ② 선행이 들어간 다음 바퀴 → 지금처럼 제출, 기다림 풀림
 func TestHeldWaitPred(t *testing.T) {
 	s := hwSetup(t, "idle")
 	s.noSubmit("선행 아직", s.round())
@@ -85,7 +87,7 @@ func TestHeldWaitPred(t *testing.T) {
 	}
 	fp := adviseNow(time.Now()).Fingerprint
 	s.noSubmit("두 번째 실행", s.round())
-	if st2, _, long2 := s.seen(); st2 != st || long2 || adviseNow(time.Now()).Fingerprint != fp || s.alerts() != 1 {
+	if st2, _, long2 := s.seen(); st2 != st || long2 || adviseNow(time.Now()).Fingerprint != fp || s.alerts() != 0 || !inlist("held", arow("a1").F(atFlags)) {
 		t.Fatalf("두 번째 실행: %q long=%v 알림 %d", st2, long2, s.alerts())
 	}
 	// 바퀴 순서 반대: 선행이 기본 가지에 들어갔지만 바퀴가 아직 안 읽음 — 그 사이 거짓 lane-long 없음
@@ -112,7 +114,17 @@ func TestHeldWaitPredGone(t *testing.T) {
 	if _, w, long := s.seen(); w == nil || long {
 		t.Fatalf("바퀴 전(지난 바퀴가 본 값): wait=%+v long=%v", w, long)
 	}
+	if s.alerts() != 0 {
+		t.Fatalf("선행 기다림 바퀴에 알림 %d", s.alerts())
+	}
 	s.noSubmit("선행 사라짐", s.round())
+	if s.alerts() != 1 {
+		t.Fatalf("③ 정상 기다림에서 선행 사라짐으로 바뀐 바퀴에 지휘 알림 한 번: %d\n%s", s.alerts(), s.logged())
+	}
+	s.noSubmit("선행 사라짐 두 번째 바퀴", s.round())
+	if s.alerts() != 1 {
+		t.Fatalf("③ 두 번째 바퀴에 또 알렸다: %d", s.alerts())
+	}
 	if _, _, long := s.seen(); long || flagVal(arow("a1").F(atFlags), "hwe") == "" {
 		t.Fatalf("③ 사라진 바퀴: 정상 기다림 끝(hwe)부터 센다 — long=%v 16칸 %q", long, arow("a1").F(atFlags))
 	}
@@ -211,5 +223,57 @@ func TestHeldWaitJSON(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), `"wait":{"kind":"pred","on":"p2"}`) || strings.Contains(b.String(), `"queued"`) {
 		t.Fatalf("lanes[].wait: %s", b.String())
+	}
+}
+
+// ht-held-pred-quiet 실물(2026-12-03 ht-dtr-report): 쌓아 띄운 레인의 감사 통과, 선행 줄은 병합기가 주차해 대기열에 있음 → 지휘 막힘 0,
+// held 깃발, 단계 글 「선행 … 착지 기다림」. 같은 바퀴 두 번에도 0
+func TestHeldWaitPredStackedQuiet(t *testing.T) {
+	s := hwSetup(t, "idle")
+	o := s.dir + "/origin.git"
+	stGit(t, s.dir, "init", "-q", "--bare", o)
+	stGit(t, s.repo, "remote", "add", "origin", o)
+	stGit(t, s.repo, "push", "-q", "origin", "main", "main:refs/merge-parked/1700000000-p2")
+	q := qrow("w1").Set(qEarly, "stacked")
+	p2 := qrow("p2").Set(qEarly, "parked")
+	wr(t, Q, strings.Join(q, "\t")+"\n"+strings.Join(p2, "\t")+"\n")
+	for i := 1; i <= 2; i++ {
+		s.noSubmit("쌓아 띄운 선행 기다림", s.round())
+		st, w, long := s.seen()
+		if s.alerts() != 0 || strings.Contains(s.logged(), "report 막힘") || !inlist("held", arow("a1").F(atFlags)) || s.hw() != hwPred ||
+			!strings.HasPrefix(st, hwPredStage) || w == nil || long {
+			t.Fatalf("%d바퀴: 알림 %d hw=%q 16칸 %q 단계 %q wait=%+v long=%v\n%s", i, s.alerts(), s.hw(), arow("a1").F(atFlags), st, w, long, s.logged())
+		}
+	}
+}
+
+// 선행 줄이 처음부터 대기열에 없음 → 지금처럼 알림 한 번(두 바퀴에도 한 번). 알림이 실패한 바퀴(hc-lane report 실패)는 held를 내려
+// 다음 바퀴에 다시 낸다 — 정상 기다림에서 넘어온 바퀴(이미 held)도 같다
+func TestHeldWaitGoneAlerts(t *testing.T) {
+	s := hwSetup(t, "idle")
+	wr(t, Q, strings.Join(qrow("w1"), "\t")+"\n") // p2 없음
+	s.round()
+	s.round()
+	if s.alerts() != 1 || s.hw() != hwGone || !inlist("held", arow("a1").F(atFlags)) {
+		t.Fatalf("처음부터 선행 없음: 알림 %d hw=%q 16칸 %q", s.alerts(), s.hw(), arow("a1").F(atFlags))
+	}
+
+	s2 := hwSetup(t, "idle")
+	s2.round() // 선행 기다림 — held, 알림 없음
+	wr(t, Q, strings.Join(qrow("w1"), "\t")+"\n")
+	lane, err := os.ReadFile(s2.dir + "/hc-lane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wr(t, s2.dir+"/hc-lane", strings.Replace(string(lane), "report) exit 0 ;;", "report) exit 1 ;;", 1))
+	s2.round()
+	if s2.alerts() != 1 || inlist("held", arow("a1").F(atFlags)) {
+		t.Fatalf("알림 실패 바퀴: 시도 %d 16칸 %q — held를 내려 다음 바퀴에 다시", s2.alerts(), arow("a1").F(atFlags))
+	}
+	wr(t, s2.dir+"/hc-lane", string(lane))
+	s2.round()
+	s2.round()
+	if s2.alerts() != 2 || !inlist("held", arow("a1").F(atFlags)) {
+		t.Fatalf("다시 낸 바퀴: 시도 %d 16칸 %q", s2.alerts(), arow("a1").F(atFlags))
 	}
 }

@@ -2,14 +2,19 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/trustq"
+	"herdr-tools/internal/upstream"
 )
 
-// ht-trust-dialog: 실물 점검이 아직 믿지 않은 새 임시 git 저장소의 하위 작업 트리에서도 세션을 한 번 띄워 첫 화면을 본다 — Claude Code
-// 2.1.335의 「저장소 전체를 믿겠냐」 창(무인 에이전트가 사람 없이 멈춤)이면 실패(폴더 믿음 창(그 판)), 없으면 지금처럼 통과. 창에 키는
-// 아무것도 보내지 않고, 점검이 만든 임시 저장소는 그 세션을 닫은 뒤 거둔다
+// ht-trust-dialog: 실물 점검이 아직 믿지 않은 새 임시 git 저장소의 하위 작업 트리에서도 세션을 한 번 띄워 첫 화면을 본다. 창에 키는
+// 아무것도 보내지 않고, 점검이 만든 임시 저장소는 그 세션을 닫은 뒤 거둔다.
+// ht-trust-probe-pass: Claude Code 2.1.335부터 새 저장소에서는 늘 「저장소 전체를 믿겠냐」 창이 떠 새 판마다 실패였다 — 도구가 알아보는
+// 창(trustq.Repo — 무인 에이전트 감시와 같은 판정, 사람 할 일로 알린다)은 통과 「알려진 창」, 모르는 창만 실패
 
 // 실측 화면(2026-12-03 리눅스 워커, Claude Code 2.1.335 — 경로만 가짜)
 const trustRepoScr = " Accessing workspace:\n\n /tmp/p/wt\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code)\n\n" +
@@ -48,15 +53,15 @@ func trustFake(c *probeCalls, scr, st string) runner {
 	}
 }
 
-func TestProbeTrustRepoFails(t *testing.T) {
+func TestProbeTrustRepoKnownPasses(t *testing.T) {
 	probeQuick(t)
 	var c probeCalls
 	row, lines := probeTrust(trustFake(&c, trustRepoScr, "blocked"), []string{"agent", "{probe}"}, "2.1.335")
-	if row.item != "폴더 믿음 창" || row.res != pBad || !strings.HasPrefix(row.detail, "실물 점검 실패 — 폴더 믿음 창(claude 2.1.335)") {
-		t.Fatalf("믿음 창이면 실패: %+v", row)
+	if row.item != "폴더 믿음 창" || row.res != pOK || row.detail != "통과 — 알려진 창: 저장소 믿음(claude 2.1.335)" {
+		t.Fatalf("도구가 알아보는 저장소 믿음 창이면 통과: %+v", row)
 	}
-	if probeVerdict([]pRow{{"세션 파일", pOK, ""}, row}) != "fail" {
-		t.Fatal("판정 fail")
+	if probeVerdict([]pRow{{"세션 파일", pOK, ""}, row}) != "pass" {
+		t.Fatal("판정 pass")
 	}
 	got := c.all()
 	if strings.Contains(got, "KEYS") {
@@ -135,5 +140,25 @@ func TestProbeTrustGitFail(t *testing.T) {
 	}, []string{"agent", "{probe}"}, "2.1.335")
 	if row.res != pUnk || strings.Contains(c.all(), "launch") {
 		t.Fatalf("저장소를 못 만들면 못 봄·안 띄움: %+v\n%s", row, c.all())
+	}
+}
+
+// ht-trust-probe-pass: 알려진 창으로 통과해도 운영 기록에 「이 판은 새 저장소에서 믿음 창을 띄움」 — 통과 소식(:up — 감시가 소식으로
+// 읽는 열쇠) 한 줄에 붙어 같은 묶음에 한 번. 창 없이 통과한 묶음엔 없음
+func TestProbeApplyKnownTrust(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "upstream.json")
+	id := "claude-2.1.335_hc-0.1.22"
+	known := []pRow{{"세션 파일", pOK, ""}, trustRow("폴더 믿음 창", trustq.Repo, "2.1.335")}
+	var s sent
+	probeApply("w1", p, nil, id, "pass", known, s.rep(true))
+	probeApply("w1", p, nil, id, "pass", known, s.rep(true))
+	want := "중간|hc-upstream:w1:" + id + ":up|실물 점검 통과(w1): " + id + " — 이 판의 터미널 닫기는 평소대로 — 이 판은 새 저장소에서 믿음 창을 띄움(저장소 믿음(claude 2.1.335) — "
+	if len(s) != 1 || !strings.HasPrefix(s[0], want) || loadUp(t, p).Bundles[id].State != upstream.Trusted {
+		t.Fatalf("알려진 창은 통과 소식 한 줄에 한 번: %v", s)
+	}
+	s = nil
+	probeApply("w1", p, nil, "claude-2.1.336_hc-0.1.22", "pass", []pRow{trustRow("폴더 믿음 창", trustq.None, "2.1.336")}, s.rep(true))
+	if len(s) != 1 || strings.Contains(s[0], "믿음 창을 띄움") {
+		t.Fatalf("창 없으면 그 말 없음: %v", s)
 	}
 }

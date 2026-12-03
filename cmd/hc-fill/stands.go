@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,18 +24,25 @@ var standStates = []string{"완료", "막힘", "주차", "기다림"}
 // No면 셋째 값이 보류가 기다리는 것(hw — 아래 표, aWaitOf가 읽는다).
 //
 // 보류 까닭 → hw(차수 16칸, 바퀴마다 지금 값으로 — aGate). 대기열이 세워 둔 정상 기다림은 hwPred 하나뿐이다(상태 한 장 Lane.Wait —
-// 「같은 단계 오래」를 올리지 않음). 나머지는 사람 판단을 기다려 지금 그것을 보는 항목이 그대로 본다
+// 「같은 단계 오래」를 올리지 않음). 지휘 알림(aHold — 막힘, 키 hf:<ID>:held)은 다른 쪽이 이미 보는 기다림(hwQuiet — pred·lane)에는 내지
+// 않는다. 나머지는 사람 판단을 기다려 지금 그것을 보는 항목이 그대로 본다
 //
-//	까닭                              hw      정상 기다림  보는 항목
-//	선행 미착지, 선행 줄이 대기열에 있음  pred    예           선행 레인의 항목
-//	선행 미착지, 선행 줄이 대기열에 없음  gone    아니오       lane-long(이 레인)
-//	완료 뒤 막힘·주차 보고, 줄이 주차·대기  judge   아니오       단계 글이 막힘·주차(lane-escalated 등)·떠 있지 않은 줄
-//	처리 안 된 사람 리뷰                 review  아니오       lane-long(이 레인)
-//	완료 뒤 레인이 기다림 보고            lane    아니오       단계 글 「기다림: …」(lane-long) — 지휘에 막힘을 내지 않는다
-//	(보류 풀림 — held 깃발이 남은 줄)     none    아니오       지금처럼 「수거 기다림」
+//	까닭                              hw      정상 기다림  지휘 알림  보는 항목
+//	선행 미착지, 선행 줄이 대기열에 있음  pred    예           안 함      선행 레인의 항목(대기열이 선행 착지 뒤 저절로 낸다)
+//	선행 미착지, 선행 줄이 대기열에 없음  gone    아니오       한 번      lane-long(이 레인)
+//	완료 뒤 막힘·주차 보고, 줄이 주차·대기  judge   아니오       한 번      단계 글이 막힘·주차(lane-escalated 등)·떠 있지 않은 줄
+//	처리 안 된 사람 리뷰                 review  아니오       한 번      lane-long(이 레인)
+//	완료 뒤 레인이 기다림 보고            lane    아니오       안 함      단계 글 「기다림: …」(lane-long) — 레인이 낸 기다림 사건
+//	(보류 풀림 — held 깃발이 남은 줄)     none    아니오       —          지금처럼 「수거 기다림」
+//
+// held 깃발(16칸) = 보류를 누가 보고 있음 — 지휘에 알렸거나(그 바퀴 hw가 알림 한 번) 알림 안 함 기다림이었다. 알림 안 함에서 알림 한 번
+// 까닭으로 바뀐 바퀴는 아직 안 알렸으니 그때 한 번 낸다(aGate가 바꾸기 전 hw로 가린다)
 const (
 	hwPred, hwGone, hwJudge, hwReview, hwLane, hwNone = "pred", "gone", "judge", "review", "lane", "none"
 )
+
+// hwQuiet <hw>: 지휘에 알리지 않는 보류인가 — 위 표 「지휘 알림」이 「안 함」인 줄(다른 쪽이 이미 본다). aHold가 이것만 본다
+func hwQuiet(hw string) bool { return hw == hwPred || hw == hwLane }
 
 func auStands() (tri.State, string, string) {
 	saved := EV
@@ -125,14 +133,15 @@ func aGate() (unk, stop bool) {
 	}
 	switch s, why, kind := auStands(); s {
 	case tri.No:
+		said := inlist("held", dash(auAfl)) && !hwQuiet(flagVal(auAfl, "hw")) // 옛 꼴 held만(hw 없음)은 그때 알렸다
 		aHwPut(kind)
-		aHold(why)
+		aHold(why, said)
 		return false, true
 	case tri.Unknown: // hw는 지난 바퀴 값 그대로 — 모름은 올리지도 가리지도 않는다
 		fmt.Println("판정 보류 " + auAn + " → " + auLn + ": 완료가 아직 서 있는지 모른다(" + why + ") — 이 바퀴는 제출·깨우기 없이, 다음 바퀴에")
 		return true, false
 	case tri.Yes:
-		if inlist("held", dash(auAfl)) || flagVal(auAfl, "hw") != "" { // 보류가 풀렸다 — held는 「알렸음」이라 남고 hw만 바꾼다
+		if inlist("held", dash(auAfl)) || flagVal(auAfl, "hw") != "" { // 보류가 풀렸다 — held는 「보류를 누가 봤음」이라 남고 hw만 바꾼다
 			aHwPut(hwNone)
 		}
 	}
@@ -292,7 +301,8 @@ func aWaitNote(kind, pred string) string {
 	return "수거 기다림"
 }
 
-// aHeldEnd: 보류(held)한 차수의 부모 실행이 끝났다(주차한 레인을 닫음 등) — 보류할 때 지휘에 알렸으니 다시 알리지 않고 superseded
+// aHeldEnd: 보류(held)한 차수의 부모 실행이 끝났다(주차한 레인을 닫음 등) — 보류할 때 지휘에 알렸거나 알림 안 함 기다림(hwQuiet — 다른
+// 쪽이 봄)이었으니 알리지 않고 superseded
 func aHeldEnd() bool {
 	if !inlist("held", dash(auAfl)) {
 		return false
@@ -302,23 +312,25 @@ func aHeldEnd() bool {
 	return true
 }
 
-// aHold <까닭>:서 있지 않은 통과 — 판정 파일을 두지 않고(제출·깨우기 없음) 주인 지휘에 한 번(키 hf:<ID>:held, 차수 16칸 held).
-// 끝난 감사 터미널은 지금처럼 닫는다(주차한 레인의 hc-lane clean이 그 터미널에 막히지 않게)
-func aHold(why string) {
-	if !inlist("held", dash(auAfl)) || dry { // 보류 중 바퀴마다 같은 줄을 쌓지 않는다
+// aHold <까닭> <이미 알렸나>: 서 있지 않은 통과 — 판정 파일을 두지 않고(제출·깨우기 없음) 차수 16칸 held. 지휘 알림(키 hf:<ID>:held)은
+// 지금 hw가 알림 안 함(hwQuiet)이 아니고 아직 안 알렸을 때 한 번 — 실패하면 held를 내려 다음 바퀴에 다시. 끝난 감사 터미널은 지금처럼
+// 닫는다(주차한 레인의 hc-lane clean이 그 터미널에 막히지 않게)
+func aHold(why string, said bool) {
+	held := inlist("held", dash(auAfl))
+	if !held || dry { // 보류 중 바퀴마다 같은 줄을 쌓지 않는다
 		fmt.Println("판정 보류 " + auAn + " → " + auLn + ": 완료(" + head(auSha, 8) + ")가 서 있지 않다 — " + why + ". 제출·착지 깨우기 안 함")
 	}
 	if dry {
 		return
 	}
-	if flagVal(auAfl, "hw") == hwLane { // 레인이 스스로 기다림을 알렸다(소식) — 지휘에 막힘(판단 필요)을 또 내지 않는다
-		if !inlist("held", dash(auAfl)) {
+	ok := said || hwQuiet(flagVal(auAfl, "hw")) || aesc(auLn, qown(auLn), fmt.Sprintf("%s 감사 %s번째 통과(%s, %s)를 제출하지 않았다 — %s. 판정은 그 줄에 남는다: 같은 커밋 완료를 다시 보고하거나 선행이 들어가거나 사람 리뷰가 처리되면 다음 바퀴에 이어 낸다",
+		auLn, auRnd, auAn, head(auSha, 8), strings.TrimSuffix(why, ".")), "hf:"+auAid+":held") == 0
+	if ok != held {
+		if ok {
 			auAfl = addFlag(auAfl, "held")
-			aupd(auAid, cv{atFlags, auAfl})
+		} else {
+			auAfl = dash(strings.Join(slices.DeleteFunc(words(auAfl), func(x string) bool { return x == "held" }), ","))
 		}
-	} else if !inlist("held", dash(auAfl)) && aesc(auLn, qown(auLn), fmt.Sprintf("%s 감사 %s번째 통과(%s, %s)를 제출하지 않았다 — %s. 판정은 그 줄에 남는다: 같은 커밋 완료를 다시 보고하거나 선행이 들어가거나 사람 리뷰가 처리되면 다음 바퀴에 이어 낸다",
-		auLn, auRnd, auAn, head(auSha, 8), strings.TrimSuffix(why, ".")), "hf:"+auAid+":held") == 0 {
-		auAfl = addFlag(auAfl, "held")
 		aupd(auAid, cv{atFlags, auAfl})
 	}
 	aCloseDelivered()
