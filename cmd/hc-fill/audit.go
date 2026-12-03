@@ -492,3 +492,14 @@ func auSendTo(addr, msg string, t hcjson.Terminal, found bool, err error) bool {
 	tickCall("hc", []string{"send"})
 	return exec.CommandContext(ctx, "hc", "send", addr, msg).Run() == nil
 }
+
+// auNudgeNoVerdict: 감사 터미널이 판정 사건 없이 쉴 때 첫 바퀴에 한 번 판정 보고를 깨운다(손잡이 audit_noverdict_wake)
+func auNudgeNoVerdict(qa string) {
+	if dry || qa == "" || qa == "-" || conf("audit_noverdict_wake") == "0" || !lalive(qa, auAn) {
+		return
+	}
+	msg := fmt.Sprintf("hc-fill: 감사 판정 사건이 아직 없다 — 보고서를 마쳤으면 지금 바로 hc-lane report 판정 %s \"감사 완료 %s 높음 n·중간 n·낮음 n\" 을 실행하라", auSha, auAid)
+	if auSend(qa, msg) {
+		fmt.Println("감사 판정 깨움 " + auAn + " " + qa)
+	}
+}

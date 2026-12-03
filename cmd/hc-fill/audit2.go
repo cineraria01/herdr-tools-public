@@ -85,6 +85,9 @@ func aQueued() {
 			n := atoi10(auAnv) + 1
 			auAnv = strconv.Itoa(n)
 			aupd(auAid, cv{atNoVerdict, auAnv})
+			if n == 1 && lu == "쉼" {
+				auNudgeNoVerdict(qa)
+			}
 			if n >= 3 {
 				lx := ""
 				for _, e := range EV {

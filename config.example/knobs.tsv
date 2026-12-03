@@ -202,6 +202,8 @@
 # audit_max	2
 # — 판정을 넘긴 감사 터미널 닫기 시도 상한(0이면 끔) (범위 0~100 바퀴)
 # audit_close	5
+# — 감사 터미널이 판정 사건 없이 쉴 때 첫 바퀴에 한 번 hc send로 판정 보고를 깨움(1 켬 · 0 끔) (범위 0|1)
+# audit_noverdict_wake	1
 # — 감사 몫 자리가 이만큼 바퀴 넘게 안 나면 주인 지휘에 막힘 (범위 1~100 바퀴)
 # audit_seat_rounds	5
 # — 낮음 후속 레인 시간당 상한 (범위 0~100 개)
@@ -313,6 +315,15 @@
 # — 풀이·풀이 감사 에이전트가 blocked·error로 이만큼 머물면 운영 사건 한 번(0이면 끔, HC_LANE_MERGER_RESOLVE_STUCK) (범위 0~1440 분)
 # merger_resolve_stuck	3
 # merger_resolve_stuck@<프로젝트>	3
+# — 풀이 중 뒤 제출 착지 미룸 범위 — all(풀이 제출이 고친 파일 전체 — 돌아온 직후 다른 파일 연쇄 충돌 막기) · conflict(충돌 파일만, HC_LANE_MERGER_RESOLVE_HOLD) (범위 all|conflict)
+# merger_resolve_hold	all
+# merger_resolve_hold@<프로젝트>	all
+# — 풀이·풀이 감사 에이전트가 결과 파일 없이 쉼(idle·done)으로 이만큼 머물면 깨운 뒤 조기 포기, 터미널이 사라지면 1분 유예 뒤 조기 포기(0이면 끔 — merger_resolve_max까지 기다림, HC_LANE_MERGER_RESOLVE_IDLE) (범위 0~1440 분)
+# merger_resolve_idle	5
+# merger_resolve_idle@<프로젝트>	5
+# — 병합 쪽 충돌 풀이 뒤 풀이 감사(audit-merge) 실행 — on(감사 통과 뒤 재제출) · off(깨끗한 rebase 확인 뒤 바로 재제출, 뒤 병합 검증이 확인, HC_LANE_MERGER_RESOLVE_AUDIT) (범위 on|off)
+# merger_resolve_audit	on
+# merger_resolve_audit@<프로젝트>	on
 
 ## hc-sweep
 # — R1: 턴 0인 채 띄운 지 이만큼이면 닫음 (범위 1~10080 분)

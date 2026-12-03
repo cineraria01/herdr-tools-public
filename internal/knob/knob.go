@@ -170,6 +170,7 @@ var Defs = []Def{
 	{Name: "reland_wait", Tool: "hc-fill", Default: "30", Min: 0, Max: 1440, Unit: "분", Desc: "다시 맞춤 전에 원래 레인을 기다리는 시간"},
 	{Name: "audit_max", Tool: "hc-fill", Default: "2", Min: 0, Max: 10, Unit: "번", Desc: "감사 지적 뒤 고침 바퀴(넘으면 주인 지휘에 막힘)"},
 	{Name: "audit_close", Tool: "hc-fill", Default: "5", Min: 0, Max: 100, Unit: "바퀴", Desc: "판정을 넘긴 감사 터미널 닫기 시도 상한(0이면 끔)"},
+	{Name: "audit_noverdict_wake", Tool: "hc-fill", Default: "1", Enum: []string{"0", "1"}, Desc: "감사 터미널이 판정 사건 없이 쉴 때 첫 바퀴에 한 번 hc send로 판정 보고를 깨움(1 켬 · 0 끔)"},
 	{Name: "audit_seat_rounds", Tool: "hc-fill", Default: "5", Min: 1, Max: 100, Unit: "바퀴", Desc: "감사 몫 자리가 이만큼 바퀴 넘게 안 나면 주인 지휘에 막힘"},
 	{Name: "lows_hour", Tool: "hc-fill", Default: "3", Min: 0, Max: 100, Unit: "개", Desc: "낮음 후속 레인 시간당 상한"},
 	{Name: "lows_min", Tool: "hc-fill", Default: "1", Min: 1, Max: 100, Unit: "개", Desc: "낮음 후속 레인을 넣을 최소 낮음 수"},
@@ -209,6 +210,9 @@ var Defs = []Def{
 	{Name: "merger_resolve_max", Tool: "hc-merger", Default: "3600", Min: 60, Max: 86400, Unit: "초", Remote: true, Desc: "충돌 풀이·풀이 감사 한 단계의 상한(HC_LANE_MERGER_RESOLVE_MAX)"},
 	{Name: "merger_defer_alarm", Tool: "hc-merger", Default: "10", Min: 1, Max: 1000, Unit: "바퀴", Remote: true, Desc: "같은 까닭의 「다음 바퀴에」가 이만큼 이어지면 막힘 사건 한 번(시작 단계는 늘 기본)"},
 	{Name: "merger_resolve_stuck", Tool: "hc-merger", Default: "3", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "풀이·풀이 감사 에이전트가 blocked·error로 이만큼 머물면 운영 사건 한 번(0이면 끔, HC_LANE_MERGER_RESOLVE_STUCK)"},
+	{Name: "merger_resolve_hold", Tool: "hc-merger", Default: "all", Enum: []string{"all", "conflict"}, Remote: true, Desc: "풀이 중 뒤 제출 착지 미룸 범위 — all(풀이 제출이 고친 파일 전체 — 돌아온 직후 다른 파일 연쇄 충돌 막기) · conflict(충돌 파일만, HC_LANE_MERGER_RESOLVE_HOLD)"},
+	{Name: "merger_resolve_idle", Tool: "hc-merger", Default: "5", Min: 0, Max: 1440, Unit: "분", Remote: true, Desc: "풀이·풀이 감사 에이전트가 결과 파일 없이 쉼(idle·done)으로 이만큼 머물면 깨운 뒤 조기 포기, 터미널이 사라지면 1분 유예 뒤 조기 포기(0이면 끔 — merger_resolve_max까지 기다림, HC_LANE_MERGER_RESOLVE_IDLE)"},
+	{Name: "merger_resolve_audit", Tool: "hc-merger", Default: "on", Enum: []string{"on", "off"}, Remote: true, Desc: "병합 쪽 충돌 풀이 뒤 풀이 감사(audit-merge) 실행 — on(감사 통과 뒤 재제출) · off(깨끗한 rebase 확인 뒤 바로 재제출, 뒤 병합 검증이 확인, HC_LANE_MERGER_RESOLVE_AUDIT)"},
 	// 지휘 알림 묶기(2026-11-24 coord-digest, docs/hc-lane/watch.md) — 지휘 기계의 hc-lane watch가 보낼 때마다 읽는다. 아래 alert_*와 함께 Remote
 	// (2026-11-30 ht-knob-remote-alert): 대기열을 제어 기계로 옮기면 저장 파일이 지휘 기계에 없어, watch는 원격 참조로 읽는다(knob.Local)
 	{Name: "coord_digest", Tool: "hc-lane", Default: "0", Min: 0, Max: 120, Unit: "분", Remote: true, Desc: "지휘에게 가는 묶음 사건(완료·판정·제출·착지…)을 이 주기마다 한 메시지로(0이면 하나씩 — 막힘 등 즉시 사건은 늘 바로)"},

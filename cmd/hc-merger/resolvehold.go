@@ -190,8 +190,18 @@ func (m *M) haveCommit(s string, fetched *bool) bool {
 	return runQ("cat-file", "-e", s+"^{commit}") == 0
 }
 
-// rfiles: 풀이의 충돌 파일 — 3자 합침 충돌, 없거나 못 보면(rebase 중간 커밋만 부딪힘) 그 제출이 고친 파일 전부. 못 보면 nil
+// rfiles: 풀이의 미룸 대상 파일 — 손잡이 merger_resolve_hold가 all(기본)이면 그 제출이 고친 파일 전부(못 보면 3자 합침 충돌 파일),
+// conflict면 3자 합침 충돌 파일(없거나 못 보면 그 제출이 고친 파일 전부). 못 보면 nil
 func (m *M) rfiles(r *rstate) []string {
+	if m.resolveHoldMode() == "all" {
+		if fs, ok := diffNames(r.B, r.s); ok && len(fs) > 0 {
+			return fs
+		}
+		if fs, rc := gitx.MergeConflicts("", r.B, r.s); rc == 1 && len(fs) > 0 {
+			return fs
+		}
+		return nil
+	}
 	if fs, rc := gitx.MergeConflicts("", r.B, r.s); rc == 1 && len(fs) > 0 {
 		return fs
 	}

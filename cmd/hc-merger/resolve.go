@@ -413,6 +413,11 @@ func (m *M) rstep(r *rstate) bool {
 		case over:
 			m.giveUp(r, fmt.Sprintf("풀이 시간 넘김(%d초)", m.resolveMax()))
 			return true
+		default:
+			if why := m.ridleGiveUp(r); why != "" {
+				m.giveUp(r, why)
+				return true
+			}
 		}
 	case "audit":
 		b, _ := os.ReadFile(r.dir + "/audit")
@@ -428,6 +433,18 @@ func (m *M) rstep(r *rstate) bool {
 		}
 		if over {
 			m.giveUp(r, fmt.Sprintf("풀이 감사 시간 넘김(%d초)", m.resolveMax()))
+			return true
+		}
+		if why := m.ridleGiveUp(r); why != "" {
+			m.giveUp(r, why)
+			return true
+		}
+	case "resubmit":
+		if m.resubmit(r) {
+			return true
+		}
+		if over {
+			m.giveUp(r, fmt.Sprintf("풀이 재제출 시간 넘김(%d초)", m.resolveMax()))
 			return true
 		}
 	default:
@@ -473,6 +490,15 @@ func (m *M) rcheck(r *rstate) bool {
 		return false
 	}
 	m.rclose(r.term(), r.addr) // 풀이 에이전트는 끝났다 — 감사가 r.addr를 덮기 전에
+	rclearWatch(r.dir)
+	if m.resolveAuditMode() == "off" {
+		r.R, r.pid, r.auto, r.aid, r.phase, r.t0, r.addr = R, pid, auto, "mr-skip-"+hex.EncodeToString(id[:]), "resubmit", time.Now().Unix(), ""
+		if r.save() != nil {
+			m.giveUp(r, "풀이 상태를 쓰지 못했다")
+			return true
+		}
+		return m.resubmit(r)
+	}
 	r.R, r.pid, r.auto, r.aid, r.phase, r.t0 = R, pid, auto, "mr-"+hex.EncodeToString(id[:]), "audit", time.Now().Unix()
 	removeQuiet(r.dir + "/audit")
 	addr, err := m.rlaunch(r, "audit-merge-"+r.ln, "merger-resolve-audit.md", map[string]string{"{resolved}": R, "{auto_tree}": auto,
@@ -488,23 +514,6 @@ func (m *M) rcheck(r *rstate) bool {
 		return true
 	}
 	fmt.Printf("hc-lane merger: %s 풀림 %s — 풀이 감사 %s\n", r.ln, first8(R), r.aid)
-	return false
-}
-
-// rebasing: 그 작업 트리에 멈춘 rebase가 있나(못 보면 있음으로)
-func (m *M) rebasing(wt string) bool {
-	for _, s := range []string{"rebase-merge", "rebase-apply"} {
-		p, rc := gitx.Out(wt, nil, "rev-parse", "--git-path", s)
-		if rc != 0 {
-			return true
-		}
-		if !filepath.IsAbs(p) {
-			p = wt + "/" + p
-		}
-		if fileExists(p) {
-			return true
-		}
-	}
 	return false
 }
 
@@ -545,26 +554,17 @@ func (m *M) resubmit(r *rstate) bool {
 		}
 	}
 	mt, _ := readMeta(nm, r.R)
-	m.jline(mt, r.name(), r.ln, jResolved, r.R, fmt.Sprintf("풀이 감사 통과(판정 %s, patch-id %s) — 원래 차례에 다시 넣음, 원본 %s 충돌 %s", r.aid, first12(r.pid), first8(r.s), r.files),
-		r.t0, time.Now().Unix(), "1")
+	skip := strings.HasPrefix(r.aid, "mr-skip-")
+	jmsg := fmt.Sprintf("풀이 감사 통과(판정 %s, patch-id %s) — 원래 차례에 다시 넣음, 원본 %s 충돌 %s", r.aid, first12(r.pid), first8(r.s), r.files)
+	emsg := fmt.Sprintf("충돌 — 병합 쪽 풀이 감사 통과(판정 %s): 레인 %s 풀이 %s 를 원래 차례에 다시 넣음(원본 %s)", r.aid, r.ln, first8(r.R), first8(r.s))
+	if skip {
+		jmsg = fmt.Sprintf("풀이 감사 건너뜀(손잡이 merger_resolve_audit=off, 판정 %s, patch-id %s) — 원래 차례에 다시 넣음, 원본 %s 충돌 %s", r.aid, first12(r.pid), first8(r.s), r.files)
+		emsg = fmt.Sprintf("충돌 — 병합 쪽 풀이 완료(감사 건너뜀, 판정 %s): 레인 %s 풀이 %s 를 원래 차례에 다시 넣음(원본 %s)", r.aid, r.ln, first8(r.R), first8(r.s))
+	}
+	m.jline(mt, r.name(), r.ln, jResolved, r.R, jmsg, r.t0, time.Now().Unix(), "1")
 	// 열쇠는 그 풀이(사건 방식이면 막힘 「풀 수 있음」)의 열쇠 + :up — 한 문이 그 막힘을 풀림으로, 이 사건을 소식으로 본다(ht-alert-sources)
-	m.ownerEvent(mt, "중간", "hc-merger-resolve:"+r.s+":up", fmt.Sprintf("충돌 — 병합 쪽 풀이 감사 통과(판정 %s): 레인 %s 풀이 %s 를 원래 차례에 다시 넣음(원본 %s)", r.aid, r.ln, first8(r.R), first8(r.s)))
+	m.ownerEvent(mt, "중간", "hc-merger-resolve:"+r.s+":up", emsg)
 	fmt.Printf("hc-lane merger: %s 풀이 %s 를 큐에 다시 넣음(판정 %s)\n", r.ln, first8(r.R), r.aid)
 	m.rdrop(r)
 	return true
-}
-
-// ownerEvent: 그 제출 주인 지휘에 사건(--name merger, 결과 열쇠) — 못 적어도 경고만
-func (m *M) ownerEvent(mt meta, st, key, msg string) {
-	owner := mt.owner
-	if owner == "" {
-		owner = "*"
-	}
-	args := []string{"report", st, "-", msg, "--name", "merger", "--key", key}
-	if mt.owner != "" {
-		args = append(args, "--to", mt.owner)
-	}
-	if _, rc, e := boundedRun(reportMax, gSelf, []string{"HC_LANE_OWNER=" + owner, "HC_LANE_OWNER_RUN=" + mt.ownerRun}, args...); rc != 0 {
-		fmt.Fprintf(os.Stderr, "hc-lane merger: 풀이 사건을 적지 못했다(종료 %d): %s\n", rc, strings.TrimSpace(e))
-	}
 }

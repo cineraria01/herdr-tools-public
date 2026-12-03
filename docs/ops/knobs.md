@@ -61,7 +61,7 @@
   운영 에이전트([agent](agent.md)): `ops_agent`(끔|판단만|조치, 기본 끔)·`ops_agent_max_hour`(번)·`ops_agent_timeout`(분)·`ops_agent_tries`(번)·`ops_agent_scope`(프로젝트)·`ops_agent_close`(0·1, 기본 1) — 운영 에이전트 실행 안에서는 이 여섯을 바꾸지 못한다.
   하루 한 번 건강 보고([stats 건강](../hc-lane/stats.md)): `health_at`(시 0~23, 대기열 기계 시간대, `-` = 끔, 기본 끔) — 그 시가 된(지났으면 그날 첫) 바퀴에 한 번 운영 사건 `hc-fill-health`.
 - 옮긴 hc-fill 설정 키(knobs-migrate, 2026-11-24 — 기본은 지금 코드 값 그대로): `gc`·`idle_empty`·`reland_wait`(분), `reland_max`·`audit_max`(번),
-  `audit_close`·`audit_seat_rounds`(바퀴), `lows_hour`·`lows_min`(개).
+  `audit_close`·`audit_noverdict_wake`·`audit_seat_rounds`(바퀴), `lows_hour`·`lows_min`(개).
 - 병합기 살아 있음(hc-fill, merger-alive): `merger_dead`·`merger_unknown`(분, 0 끔), `merger_restart`(`0`|`1`).
   옛 표식 파일 `<hc-fill 상태 폴더>/merger_dead`·`merger_unknown`·`merger_restart`는 손잡이가 없을 때 그대로 먹고, `knob ls`에 출처 `설정`으로 보인다.
 - 목록 손잡이 `auto_submit`(프로젝트 이름을 쉼표로, `-` = 끔)과 그 시간 상한 `auto_submit_max`(초) — [자동 감사](../hc-fill/audit.md) 「대기열이 제출」.
@@ -117,7 +117,7 @@
   - 옛 파일을 손잡이 아래에 둔 까닭: 병합기 기계에서 손으로 둔 값은 그 기계 사람의 뜻이지만, 지휘가 공통 손잡이로 바꾼 값이 먹지 않으면 「한 화면에서 조정」이 깨진다. 옛 파일은 손잡이가 없을 때만 먹는다.
   - 환경 변수와 `--tick`은 병합기를 띄울 때의 값이라 손잡이 아래다.
 - 손잡이: `merger_batch`(개 — 묶음 크기), `merger_tick`(초 — 빈 바퀴 쉼), `merger_spec_start`·`merger_spec_timeout`·`merger_front_wait`·`merger_pre_max`(초), `merger_pre_rebuild`(번),
-  `merger_front_dispatch`·`merger_front_local`(`0`|`1`), `merger_culprit`(`parallel`|`serial` — 묶음 실패 뒤 범인 가리기, [병합기 묶음](../hc-lane/merger-batch.md)), `merger_idle_load`(%), `merger_busy_wait`(초), `merger_busy_max`(번), `merger_conflict`(`agent`|`event`|`reject`), `merger_resolve_max`(초), `merger_resolve_stuck`(분 — 풀이 터미널 멈춤 사건 문턱, 0 끔),
+  `merger_front_dispatch`·`merger_front_local`(`0`|`1`), `merger_culprit`(`parallel`|`serial` — 묶음 실패 뒤 범인 가리기, [병합기 묶음](../hc-lane/merger-batch.md)), `merger_idle_load`(%), `merger_busy_wait`(초), `merger_busy_max`(번), `merger_conflict`(`agent`|`event`|`reject`), `merger_resolve_max`(초), `merger_resolve_stuck`(분 — 풀이 터미널 멈춤 사건 문턱, 0 끔), `merger_resolve_hold`(`all`|`conflict` — 풀이 중 뒤 제출 미룸 범위, 기본 `all`), `merger_resolve_idle`(분 — 결과 없이 쉼·종료 조기 해제, 기본 5, 0 끔), `merger_resolve_audit`(`on`|`off` — 풀이 뒤 감사 실행, 기본 `on`),
   `merger_front_freeze`·`merger_aside`(`0`|`1`, 기본 1 — 도는 맨 앞 무리를 그대로 · 착지 스크립트 저장소의 추측 시험 실패를 차례 근거로, [추측 검증 「맨 앞을 흔들지 않기」](../hc-lane/merger-spec-verify.md)),
   `merger_spec_fresh`(분 — 맨 앞 기다림 상한을 넘긴 추측이 이만큼 안에 갱신됐으면 옮기거나 직접 검증하지 않고 더 기다림, 0 끔),
   `merger_land_on`(`auto`|`local`|기계 목록 — 직접 검증 착지를 돌릴 기계, [병합기 「착지 실행 기계」](../hc-lane/merger.md)),

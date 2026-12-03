@@ -46,11 +46,13 @@ func (m *M) rwatch(r *rstate) {
 	t, found, err := hcGet(r.addr, r.addr)
 	if err == nil && (!found || t.State != "live") {
 		m.rsee(r.dir, seenGone)
+		m.rwatchGone(r)
 	}
 	if err != nil || !found || t.State != "live" {
 		return
 	}
 	m.rsee(r.dir, cmpOr(t.Status, seenLive))
+	m.rwatchIdle(r, t)
 	if (t.Status == "" || t.Status == "blocked") && strings.TrimSpace(readS(r.dir+"/trusted")) != r.addr {
 		m.rtrust(r, t)
 	}
