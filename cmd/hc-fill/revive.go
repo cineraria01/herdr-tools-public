@@ -116,6 +116,12 @@ func reviveRow(n, how string) (int, string) {
 			return rvLive, "이미 돎 " + n + ": 터미널 " + a + " 이 살아 있다 — 아무것도 안 함"
 		}
 	}
+	origTerms, shellClosed := TERMS, false
+	defer func() {
+		if shell && !shellClosed {
+			TERMS = origTerms
+		}
+	}()
 	if shell { // 재시동 꼴 ② — 같은 주소에 빈 셸로 되살아남: 아래 검사는 그 셸을 빼고 보고, 닫기는 띄우기 바로 앞(reviveShellClose)
 		var ts []Term
 		for _, t := range TERMS {
@@ -157,6 +163,7 @@ func reviveRow(n, how string) (int, string) {
 		if rc, why := reviveShellClose(shell, n, a); rc != rvDone {
 			return rc, why
 		}
+		shellClosed = true
 		return reviveBind(q, t, how)
 	}
 	hd, dirty, rc, why := reviveTree(n, m, wt)
@@ -174,6 +181,7 @@ func reviveRow(n, how string) (int, string) {
 	if rc, why := reviveShellClose(shell, n, a); rc != rvDone {
 		return rc, why
 	}
+	shellClosed = true
 	return reviveLaunch(q, repo, tree, how, secs)
 }
 

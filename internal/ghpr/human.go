@@ -114,7 +114,7 @@ func parseNotes(out string) (string, []Note, error) {
 			case x.State == "COMMENTED" && x.Body != "":
 				note(p.Number, "review", "r", x, x.SubmittedAt)
 			}
-			if x.State == "PENDING" {
+			if x.State == "PENDING" || x.State == "DISMISSED" {
 				continue
 			}
 			for _, y := range x.Comments.Nodes {

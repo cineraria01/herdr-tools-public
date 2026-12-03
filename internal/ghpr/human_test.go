@@ -60,3 +60,18 @@ func btoi(b bool) int {
 	}
 	return 0
 }
+
+func TestNotesDismissedReviewSkipsLineComments(t *testing.T) {
+	js := `{"data":{"viewer":{"login":"me-1"},"repository":{"pullRequests":{"nodes":[{"number":8,
+"comments":{"nodes":[]},
+"reviews":{"nodes":[{"databaseId":41,"state":"DISMISSED","body":"무름","submittedAt":"2030-01-01T00:00:10Z","author":{"__typename":"User","login":"u2"},
+  "comments":{"nodes":[{"databaseId":42,"body":"무른 줄 댓글","path":"d.go","line":5,"createdAt":"2030-01-01T00:00:11Z","author":{"__typename":"User","login":"u2"}}]}}]}
+}]}}}}`
+	_, ns, err := parseNotes(js)
+	if err != nil {
+		t.Fatalf("parseNotes: %v", err)
+	}
+	if len(ns) != 0 {
+		t.Fatalf("DISMISSED 리뷰의 줄 댓글을 건너뛰어야: %+v", ns)
+	}
+}

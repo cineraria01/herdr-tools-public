@@ -181,12 +181,12 @@ func rgc(prefix string) {
 			}
 		}
 		cts, r := xout("git", "-C", repo, "show", "-s", "--format=%ct", x.s)
-		if r != 0 {
+		ct, err := strconv.ParseInt(cts, 10, 64)
+		if r != 0 || !isDigits(cts) || err != nil {
 			gcKeepf(x.r, "커밋 시각을 읽지 못함")
 			gcErr = true
 			continue
 		}
-		ct, _ := strconv.ParseInt(cts, 10, 64)
 		if !jdg(x.r, "", x.s, ct) {
 			continue
 		}
@@ -374,12 +374,14 @@ func gcPids(rng string) (map[string]bool, bool) {
 		if err != nil {
 			return nil, false
 		}
-		for _, ln := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-			f := strings.Fields(ln)
-			if len(f) != 2 || !gitx.ObjID(f[0]) {
-				return nil, false // 잘린·다른 꼴 출력은 모름
+		if s := strings.TrimSpace(string(b)); s != "" {
+			for _, ln := range strings.Split(s, "\n") {
+				f := strings.Fields(ln)
+				if len(f) != 2 || !gitx.ObjID(f[0]) {
+					return nil, false // 잘린·다른 꼴 출력은 모름
+				}
+				set[f[0]] = true
 			}
-			set[f[0]] = true
 		}
 	}
 	gcPidSets[rng] = set
