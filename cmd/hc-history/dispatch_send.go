@@ -73,7 +73,7 @@ JOIN audits a ON a.aid = o.obs JOIN provenance p ON p.lane = a.lane WHERE p.repo
 // 파일 쓰기 앞에서 멈춰도 다음 부름이 resume으로 잇고, 이미 놓인 요청은 다시 놓지 않는다(posted)
 func (d *disp) request(name, title, project, sort string, rs []map[string]any) error {
 	kind := sort + " " + project // 「보통|낮음:<도구> <project>」 — 결과가 와도 그대로(defectActsDDL)
-	b, err := brief(name, title, rs)
+	b, err := brief(name, title, rs, d.triNotes(rs))
 	if err != nil {
 		return fmt.Errorf("지시문 %s: %w", name, err)
 	}
@@ -126,7 +126,7 @@ func (d *disp) resume() error {
 			if g, low := strings.CutPrefix(sort, "낮음:"); low { // 처음 지은 제목 그대로(감사 atpfxxd L-4)
 				title = lowTitle(g, len(rs))
 			}
-			b, err := brief(name, title, rs)
+			b, err := brief(name, title, rs, d.triNotes(rs))
 			if err != nil {
 				return fmt.Errorf("요청 %s 다시 만들기: %w", name, err)
 			}
@@ -242,7 +242,8 @@ func (d *disp) results() error {
 	return d.flush(s)
 }
 
-// plan: 열린 결함마다 갈래 — 위험 영역 → 초안·결정 필요, 감사 낮음 → 도구별 묶음, 그 밖 → 요청 하나. 구조 필요는 알림 한 번
+// plan: 열린 결함마다 갈래 — 위험 영역 → 초안·결정 필요, 감사 낮음 → 도구별 묶음, 그 밖 → 분류 레인(동시에 하나, triage.go normal) —
+// 분류가 새결함이라 한 것만 요청 하나. 구조 필요는 알림 한 번
 func (d *disp) plan() error {
 	if err := d.structure(); err != nil {
 		return err
@@ -264,7 +265,7 @@ func (d *disp) plan() error {
 		case !defectArgRe.MatchString(k):
 			continue
 		case cell0(r, "risk") != "":
-			if err := d.risk(r, d.nextName(k, taken)); err != nil {
+			if err := d.risk(r, d.nextName("dfx", k, taken)); err != nil {
 				return err
 			}
 		case isLow(r):
@@ -273,13 +274,10 @@ func (d *disp) plan() error {
 				gnames = append(gnames, g)
 			}
 			groups[g] = append(groups[g], r)
-		case d.inbox == "" || left <= 0:
-			d.nLater++
 		default:
-			if err := d.request(d.nextName(k, taken), cell0(r, "title"), cmpOr(proj[k], defectProject), "보통", []map[string]any{r}); err != nil {
+			if err := d.normal(r, cmpOr(proj[k], defectProject), taken, &left); err != nil {
 				return err
 			}
-			left--
 		}
 	}
 	sort.Strings(gnames)
@@ -294,7 +292,7 @@ func (d *disp) plan() error {
 			rs = rs[:lowBatchMax]
 		}
 		k := cell0(rs[0], "k")
-		if err := d.request(d.nextName(k, taken), lowTitle(g, len(rs)), cmpOr(proj[k], defectProject), "낮음:"+g, rs); err != nil {
+		if err := d.request(d.nextName("dfx", k, taken), lowTitle(g, len(rs)), cmpOr(proj[k], defectProject), "낮음:"+g, rs); err != nil {
 			return err
 		}
 		left--
@@ -323,7 +321,7 @@ func (d *disp) lowToday(g string) bool {
 // risk: 위험 영역 — 요청을 쓰지 않고 지시문 초안(DB 옆 drafts/<열쇠>.md)만, 지휘에 막힘 한 번(키 hd:<열쇠>), 장부 「결정 필요」
 func (d *disp) risk(r map[string]any, name string) error {
 	k := cell0(r, "k")
-	b, err := brief(name, cell0(r, "title"), []map[string]any{r})
+	b, err := brief(name, cell0(r, "title"), []map[string]any{r}, d.triNotes([]map[string]any{r}))
 	if err != nil {
 		return err
 	}
@@ -399,6 +397,8 @@ func (d *disp) summary() error {
 	rs, err := defectRead(d.db, fmt.Sprintf(`SELECT
  (SELECT count(*) FROM defects WHERE first_at >= %[1]d AND first_at < %[2]d) AS found,
  (SELECT count(DISTINCT name) FROM defect_acts WHERE act LIKE 'req:%%' AND at >= %[1]d AND at < %[2]d) AS req,
+ (SELECT count(*) FROM defect_acts WHERE act LIKE 'tri:%%' AND at >= %[1]d AND at < %[2]d) AS tri,
+ (SELECT count(*) FROM defects WHERE status = '잡음') AS noise,
  (SELECT count(*) FROM defects WHERE fix_at >= %[1]d AND fix_at < %[2]d) AS landed,
  (SELECT count(*) FROM defects WHERE status = '결정 필요') AS decide,
  (SELECT count(*) FROM defects WHERE status = '구조 필요') AS struct,
@@ -409,8 +409,8 @@ func (d *disp) summary() error {
 	}
 	r := rs[0]
 	// 착지 기다림: 고침 레인이 결과(고침 <sha>)를 냈는데 그 이름의 착지가 아직 없는 결함 — 반송 등으로 끝내 안 오면 여기 남아 보인다(감사 atpfxxd L-1)
-	msg := fmt.Sprintf("결함 장부(%s): 새로 찾음 %d · 자동 요청 %d · 착지 %d · 결정 필요 %d · 구조 필요 %d · 착지 기다림 %d — hc-history defect ls", day,
-		num(r, "found"), num(r, "req"), num(r, "landed"), num(r, "decide"), num(r, "struct"), num(r, "wait"))
+	msg := fmt.Sprintf("결함 장부(%s): 새로 찾음 %d · 분류 %d · 자동 요청 %d · 착지 %d · 결정 필요 %d · 구조 필요 %d · 잡음 %d · 착지 기다림 %d — "+
+		"hc-history defect ls", day, num(r, "found"), num(r, "tri"), num(r, "req"), num(r, "landed"), num(r, "decide"), num(r, "struct"), num(r, "noise"), num(r, "wait"))
 	if d.notify("중간", msg, "hd:sum:"+day) != nil {
 		return nil
 	}

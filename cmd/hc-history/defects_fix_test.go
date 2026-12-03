@@ -39,8 +39,9 @@ func TestDefectOldSameNameLandingNotClosed(t *testing.T) {
 	t.Setenv("FAKE_HC_ROOT", root)
 	now := time.Now()
 	old := now.Add(-10 * 24 * time.Hour).UTC().Format(time.RFC3339)
-	req := root + "/loop/.local/state/ht-selfcheck/req.tsv"
-	writeFile(t, req, "ht-0c0c0c-hc-fill\t0c0c0c\th1\t"+old+"\t끝\t"+old+"\n")
+	req := root + "/loop/.local/state/ht-selfcheck/cand.tsv"
+	const sig = "hc-fill/watch.log|같은 이름"
+	writeFile(t, req, "#cand v1\n"+candLine("0c0c0c", sig, old))
 	ev := func(at, lane, sha string) string {
 		return "수집: 1/1대\nctl\t" + fEv + "\t" + at + "\tctl\tt9\t" + lane + "\t착지\t" + sha + "\t착지\t-\t-\t-\t-\t-\n"
 	}
@@ -49,9 +50,9 @@ func TestDefectOldSameNameLandingNotClosed(t *testing.T) {
 	}
 	defectCall(t, "scan") // 장부 시작 — 옛 요청 줄은 안 들어간다
 	soon := now.Add(time.Hour).UTC().Format(time.RFC3339)
-	writeFile(t, req, "ht-0c0c0c-hc-fill\t0c0c0c\th1\t"+old+"\t끝\t"+old+"\nht-0c0c0c-hc-fill\t0c0c0c\th2\t"+soon+"\t보냄\t-\n")
+	writeFile(t, req, "#cand v1\n"+candLine("0c0c0c", sig, soon))
 	st := func() string {
-		r := askJSON(t, "SELECT status, hits, fix_sha FROM defects WHERE sig = '0c0c0c'")
+		r := askJSON(t, "SELECT status, hits, fix_sha FROM defects WHERE sig = '"+sig+"'")
 		if len(r) != 1 {
 			t.Fatalf("한 줄이어야: %v", r)
 		}
@@ -59,14 +60,14 @@ func TestDefectOldSameNameLandingNotClosed(t *testing.T) {
 	}
 	for i := 1; i <= 2; i++ {
 		defectCall(t, "scan")
-		if g := st(); g != "요청함 1 " {
+		if g := st(); g != "열림 1 " {
 			t.Fatalf("scan %d: 옛 같은 이름 착지로 착지·닫힘이 되면 안 된다: %q", i, g)
 		}
 	}
 	if o, _, _ := call(t, "", "who", shaA[:12]); strings.Contains(o, "닫은 결함") {
 		t.Errorf("옛 착지가 새 결함을 닫은 것처럼 보임: %q", o)
 	}
-	fix := dispatchFix(t, db, "0c0c0c")
+	fix := dispatchFix(t, db, sig)
 	defectCall(t, "scan")
 	if g := st(); g != "레인 1 " {
 		t.Fatalf("새 고침 이름이 착지하기 전엔 레인: %q", g)

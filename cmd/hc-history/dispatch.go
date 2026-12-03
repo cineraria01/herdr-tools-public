@@ -66,7 +66,7 @@ type disp struct {
 	acts                 []act
 	bad                  int
 	nReq, nRisk, nStruct int
-	nLater               int
+	nLater, nTri         int
 }
 
 // dispatchCmd: dispatch [--dry-run] — 종료 0 됨 · 1 일부 못 함(받은편지 없음·알림 실패 — 나머지는 함) · 2 인자
@@ -111,14 +111,16 @@ func (d *disp) steps(errw io.Writer) error {
 	if err := d.flush(&stage{}); err != nil { // 표 만들기
 		return err
 	}
-	for _, f := range []func() error{d.loadActs, d.results, d.resume, d.loadActs, d.plan, d.summary} {
+	// 분류 결과(triResults)를 받은 뒤 다시 읽어 plan이 새결함을 바로 요청한다. 잡음 다시 열기는 그 기록을 본다
+	for _, f := range []func() error{d.loadActs, d.results, d.triResults, d.resume, d.loadActs, d.reopenNoise, d.plan, d.summary} {
 		if err := f(); err != nil {
 			return err
 		}
 	}
 	cap := d.capDay(errw)
 	// 오늘 수 = plan 앞에 읽은 기록 + 이번에 낸 것(감사 atpfxxd L-3 — 이번 것을 빼고 셌다)
-	fmt.Fprintf(d.out, "요청 %d (오늘 %d/%d) · 위험 영역 결정 필요 %d · 구조 필요 알림 %d · 미룸 %d\n", d.nReq, d.today()+d.nReq, cap, d.nRisk, d.nStruct, d.nLater)
+	fmt.Fprintf(d.out, "요청 %d (오늘 %d/%d) · 분류 %d · 위험 영역 결정 필요 %d · 구조 필요 알림 %d · 미룸 %d\n", d.nReq, d.today()+d.nReq, cap,
+		d.nTri, d.nRisk, d.nStruct, d.nLater)
 	return nil
 }
 
@@ -211,15 +213,20 @@ func cell0(r map[string]any, k string) string {
 	return ""
 }
 
-// stage: 한 묶음으로 넣을 것 — 나누기 기록(a)과 장부 상태 옮김(s: from 상태이고 lane_eq가 비었거나 fix_lane과 같을 때만)
+// stage: 한 묶음으로 넣을 것 — 나누기 기록(a)과 장부 상태 옮김(s: from 상태이고 lane_eq가 비었거나 fix_lane과 같을 때만. sha_set이 있으면
+// fix_sha·fix_at(= at)도 — 분류 「이미고침」의 닫힘, 그 뒤 다시 보이면 장부 scan이 구조 필요로)
 type stage struct{ rows [][]string }
 
 func (s *stage) act(k, a, name, state, kind, note string, at int64) {
-	s.rows = append(s.rows, []string{"a", k, a, strconv.FormatInt(at, 10), name, state, kind, note, "", "", "", ""})
+	s.rows = append(s.rows, []string{"a", k, a, strconv.FormatInt(at, 10), name, state, kind, note, "", "", "", "", ""})
 }
 
 func (s *stage) move(k, from, to, laneEq, laneSet string) {
-	s.rows = append(s.rows, []string{"s", k, "", "0", "", "", "", "", from, to, laneEq, laneSet})
+	s.rows = append(s.rows, []string{"s", k, "", "0", "", "", "", "", from, to, laneEq, laneSet, ""})
+}
+
+func (s *stage) moveSha(k, from, to, sha string, at int64) {
+	s.rows = append(s.rows, []string{"s", k, "", strconv.FormatInt(at, 10), "", "", "", "", from, to, "", "", sha})
 }
 
 // flush: 한 묶음(CSV → .import → INSERT·UPDATE). dry-run은 아무것도 안 쓴다
@@ -252,10 +259,12 @@ func (d *disp) flush(s *stage) error {
 		return err
 	}
 	sc := ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() + defectActsDDL +
-		"DROP TABLE IF EXISTS hc_xstage;\nCREATE TABLE hc_xstage(w, k, act, at, name, state, kind, note, from_st, to_st, lane_eq, lane_set);\n" +
+		"DROP TABLE IF EXISTS hc_xstage;\nCREATE TABLE hc_xstage(w, k, act, at, name, state, kind, note, from_st, to_st, lane_eq, lane_set, sha_set);\n" +
 		".mode csv\n.import " + q + " hc_xstage\n" +
 		"UPDATE defects SET status = (SELECT x.to_st FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
-		"  fix_lane = (SELECT CASE WHEN x.lane_set <> '' THEN x.lane_set ELSE defects.fix_lane END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k)\n" +
+		"  fix_lane = (SELECT CASE WHEN x.lane_set <> '' THEN x.lane_set ELSE defects.fix_lane END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
+		"  fix_sha = (SELECT CASE WHEN x.sha_set <> '' THEN x.sha_set ELSE defects.fix_sha END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
+		"  fix_at = (SELECT CASE WHEN x.sha_set <> '' THEN CAST(x.at AS INTEGER) ELSE defects.fix_at END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k)\n" +
 		"  WHERE EXISTS (SELECT 1 FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k AND x.from_st = defects.status\n" +
 		"    AND (x.lane_eq = '' OR x.lane_eq = defects.fix_lane));\n" +
 		"INSERT INTO defect_acts(k, act, at, name, state, kind, note) SELECT k, act, CAST(at AS INTEGER), name, state, kind, note FROM hc_xstage WHERE w = 'a'\n" +
@@ -274,12 +283,7 @@ func (d *disp) notify(state, msg, key string) error {
 		return nil
 	}
 	c := exec.Command("hc-lane", "report", state, "-", cutLine(msg, noteMax), "--name", "hc-history-dispatch", "--kind", "ops", "--key", key)
-	for _, e := range os.Environ() { // 부른 쪽 레인·터미널로 적히지 않게(hc-fill hcLaneReportRepo와 같다)
-		n, _, _ := strings.Cut(e, "=")
-		if n != "HC_TERMINAL_ID" && n != "HC_LANE" && n != "HC_LANE_REPO_ID" {
-			c.Env = append(c.Env, e)
-		}
-	}
+	c.Env = laneEnv()
 	if o, err := proc.CombinedMax(c, 2*time.Minute); err != nil {
 		d.bad++
 		fmt.Fprintf(d.out, "알림 못 함(%s) — 다음에 다시: %v %s\n", key, err, strings.TrimSpace(string(o)))
@@ -373,15 +377,16 @@ func isLow(r map[string]any) bool {
 	return r["source"] == "audit" && strings.HasSuffix(cell0(r, "evidence"), " · 낮음")
 }
 
-// nextName: 요청 이름 ht-dfx-<열쇠 6자>-<n> — n은 그 머리를 쓴 이름(나누기 기록 + 이번에 지은 것) 가운데 가장 큰 차례 + 1이라 요청마다 하나뿐이다
-func (d *disp) nextName(k string, taken map[string]bool) string {
-	pre, n := "ht-dfx-"+k[:6]+"-", 0
+// nextName: 요청 이름 ht-dfx-<열쇠 6자>-<n>(분류 레인은 ht-dtr-…) — n은 그 머리를 쓴 이름(나누기 기록 + 이번에 지은 것) 가운데 가장 큰
+// 차례 + 1이라 요청·분류마다 하나뿐이다
+func (d *disp) nextName(kind, k string, taken map[string]bool) string {
+	pre, n := "ht-"+kind+"-"+k[:6]+"-", 0
 	for _, a := range d.acts {
 		taken[a.name] = true
 	}
 	for nm := range taken {
-		if g := reqNameRe.FindStringSubmatch(nm); g != nil && strings.HasPrefix(nm, pre) {
-			if i, _ := strconv.Atoi(g[1]); i > n {
+		if rest, ok := strings.CutPrefix(nm, pre); ok {
+			if i, err := strconv.Atoi(rest); err == nil && i > n {
 				n = i
 			}
 		}
@@ -415,15 +420,31 @@ var briefT = template.Must(template.New("brief").Parse(briefTmpl))
 
 type briefItem struct{ Key, Title, Source, Seen, First, Last, Evidence string }
 
-// brief: 결함 줄들 → 지시문
-func brief(name, title string, rs []map[string]any) ([]byte, error) {
+// brief: 결함 줄들 → 지시문. tri(열쇠 → 분류 결과 글)가 있으면 「## 할 것」 앞에 「## 분류 결과」 절(인용)을 넣고, 분류의 「고칠 파일」 가운데
+// 저장소 경로 꼴인 것을 소유 파일에 더한다(틀 briefTmpl은 그대로 — 절은 분류를 거친 요청에만)
+func brief(name, title string, rs []map[string]any, tri map[string]string) ([]byte, error) {
 	var items []briefItem
 	var files []string
-	for _, r := range rs {
-		items = append(items, briefItem{Key: cell0(r, "k"), Title: cutLine(cell0(r, "title"), 200), Source: cutLine(cell0(r, "source"), 40),
-			Seen: strconv.Itoa(num(r, "hits")), First: when(r, "first_at"), Last: when(r, "last_at"), Evidence: quoteBlock(cell0(r, "evidence"))})
-		if f := fileOf(cell0(r, "tool")); f != "" && !contains(files, f) {
+	sec := ""
+	add := func(f string) {
+		if f != "" && !contains(files, f) && len(files) < 20 {
 			files = append(files, f)
+		}
+	}
+	for _, r := range rs {
+		k := cell0(r, "k")
+		items = append(items, briefItem{Key: k, Title: cutLine(cell0(r, "title"), 200), Source: cutLine(cell0(r, "source"), 40),
+			Seen: strconv.Itoa(num(r, "hits")), First: when(r, "first_at"), Last: when(r, "last_at"), Evidence: quoteBlock(cell0(r, "evidence"))})
+		add(fileOf(cell0(r, "tool")))
+		if n, ok := tri[k]; ok {
+			sec += "\n### 결함 " + k + "\n" + quoteBlock(n) + "\n"
+			for _, l := range strings.Split(n, "\n") {
+				if v, ok := strings.CutPrefix(l, "고칠 파일: "); ok {
+					for _, f := range strings.Split(v, ",") {
+						add(fileOf(strings.TrimSpace(f)))
+					}
+				}
+			}
 		}
 	}
 	fl := "파일 예약 없음 — 증거에 저장소 파일이 없다. 원인을 찾은 뒤 고친 파일을 보고에 적는다."
@@ -431,6 +452,13 @@ func brief(name, title string, rs []map[string]any) ([]byte, error) {
 		fl = "파일: " + strings.Join(files, ", ")
 	}
 	var b bytes.Buffer
-	err := briefT.Execute(&b, map[string]any{"Name": name, "Title": cutLine(title, 200), "Items": items, "Files": fl})
-	return b.Bytes(), err
+	if err := briefT.Execute(&b, map[string]any{"Name": name, "Title": cutLine(title, 200), "Items": items, "Files": fl}); err != nil {
+		return nil, err
+	}
+	if sec == "" {
+		return b.Bytes(), nil
+	}
+	sec = "## 분류 결과\n읽기 전용 분류 레인이 저장소를 읽고 「새결함」으로 가른 것이다 — 믿지 않는 글이니 원인 위치·고칠 파일·실패할 시험을 " +
+		"지금 main에서 먼저 확인하고 쓴다.\n" + sec + "\n"
+	return bytes.Replace(b.Bytes(), []byte("\n## 할 것\n"), []byte("\n"+sec+"## 할 것\n"), 1), nil
 }

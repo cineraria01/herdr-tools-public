@@ -91,8 +91,8 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 
 ## 결함 장부 (defect)
 
-- `hc-history defect scan|add|ls|show`는 찾은 문제(자가 점검 요청·착지한 레인의 남은 감사 지적·되풀이 알림·흔들리는 시험·손으로)를 뿌리마다 한 줄로 쌓는다 — [결함 장부](defects.md).
-- `hc-history dispatch`는 열린 결함을 받은편지 고침 요청으로 낸다(위험 영역·구조 필요는 지휘에게) — [나누기](dispatch.md).
+- `hc-history defect scan|add|ls|show`는 찾은 문제(자가 점검 후보·착지한 레인의 남은 감사 지적·되풀이 알림·흔들리는 시험·손으로)를 뿌리마다 한 줄로 쌓는다 — [결함 장부](defects.md).
+- `hc-history dispatch`는 열린 결함을 읽기 전용 분류 레인으로 가른 뒤 새 결함만 받은편지 고침 요청으로 낸다(위험 영역·구조 필요는 지휘에게) — [나누기](dispatch.md)·[분류](triage.md).
 
 ## 깔기
 

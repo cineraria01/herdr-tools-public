@@ -36,14 +36,16 @@ type report struct {
 
 // sighting: 결함 하나를 한 번 본 것 — 같은 열쇠의 obs가 같은 봄은 다시 읽어도 한 번. requested는 이미 고침 요청이 나간 것(자가 점검 —
 // 처음 상태 「요청함」, 착지는 잇지 않는다: 착지 잇기는 장부가 스스로 낸 요청의 고침 레인 이름 fix_lane으로만)
+// risk는 출처가 정한 위험 영역(자가 점검 후보 칸) — 표(riskarea)가 도구로 못 가를 때만 쓴다
 type sighting struct {
-	source, sig, tool, title, evidence, obs string
-	at                                      int64
-	requested                               bool
+	source, sig, tool, title, evidence, obs, risk string
+	at                                            int64
+	requested                                     bool
 }
 
-// 상태 — 차례가 곧 ls 차례. 「요청함」은 이미 고침 요청이 나간 것(자가 점검 — 기록만), 「레인」은 나누기(②)가 고침 레인 이름(fix_lane)을 단 것
-var defectStates = []string{"열림", "요청함", "레인", "착지", "닫힘", "결정 필요", "구조 필요"}
+// 상태 — 차례가 곧 ls 차례. 「요청함」은 이미 고침 요청이 나간 것(자가 점검 — 기록만), 「분류」는 나누기가 읽기 전용 분류 레인을 띄운 것,
+// 「레인」은 나누기(②)가 고침 레인 이름(fix_lane)을 단 것, 「잡음」은 분류가 바깥 원인·옳은 거절로 가른 것(triage.go)
+var defectStates = []string{"열림", "요청함", "분류", "레인", "착지", "닫힘", "잡음", "결정 필요", "구조 필요"}
 
 // closeAfter: 고침 착지 뒤 같은 열쇠가 이만큼 안 보이면 닫힘 — 감사·자가 점검·흔들림이 모두 하루 안에 몇 번씩 도니 일주일이면 같은 뿌리가
 // 남았을 때 다시 보일 기회가 열 번 넘게 있고, 주 1회 도는 일(백업 정리 등)도 한 번은 돈다
@@ -115,7 +117,7 @@ func writeDefectStage(p string, ss []sighting, marks []string, now int64) error 
 		if s.requested {
 			st = "요청함"
 		}
-		put([]string{"s", k, s.source, s.sig, s.tool, s.title, s.evidence, s.obs, strconv.FormatInt(s.at, 10), riskarea.Of(s.tool), st})
+		put([]string{"s", k, s.source, s.sig, s.tool, s.title, s.evidence, s.obs, strconv.FormatInt(s.at, 10), cmpOr(riskarea.Of(s.tool), s.risk), st})
 	}
 	for _, m := range marks {
 		put([]string{"m", "", "", "", "", "", "읽음", m, strconv.FormatInt(now, 10), "", ""})

@@ -84,6 +84,8 @@ README에는 아래 목차 줄만 둔다.
 - [hc-history dispatch: 결함 장부 나누기](docs/hc-history/dispatch.md)
 - [hc-history notes: 착지 커밋에 이력 노트 (refs/notes/hc)](docs/hc-history/notes.md)
 - [hc-history: 표 꼴 (뒤 레인이 맞추는 정본)](docs/hc-history/schema.md)
+- [hc-history: 분류 레인 지시문 틀 (결함 하나를 다섯 갈래로)](docs/hc-history/triage-brief.md)
+- [hc-history dispatch: 분류 단계 (읽기 전용 모델 레인이 결함을 가른다)](docs/hc-history/triage.md)
 - [hc-job-server (자동 루프를 Herdr 터미널 하나로 지키는 감독)](docs/hc-job-server/usage.md)
 - [hc-lane 사건 (report·events·wait — 레인이 적고 지휘는 그것만 읽는다)](docs/hc-lane/events.md)
 - [hc-lane gc (끝난 레인 정리)](docs/hc-lane/gc.md)

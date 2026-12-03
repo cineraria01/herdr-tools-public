@@ -122,9 +122,9 @@ func TestDefectScanFiveSources(t *testing.T) {
 		}
 	}
 
-	// 깔리는 순간 이미 쌓인 것: 어제 착지한 레인의 감사 지적·어제 알림 셋·어제 요청 줄 — 첫 scan에 하나도 안 들어간다(시각 없는 꼴 모를 줄만)
-	req := root + "/loop/.local/state/ht-selfcheck/req.tsv"
-	oldReq := "ht-0a0a0a-old\t0a0a0a\th0\t2026-12-01T03:00:00Z\t끝\t2026-12-01T04:00:00Z\n꼴 모를 줄\n"
+	// 깔리는 순간 이미 쌓인 것: 어제 착지한 레인의 감사 지적·어제 알림 셋·어제 후보 줄 — 첫 scan에 하나도 안 들어간다(시각 없는 꼴 모를 줄만)
+	req := root + "/loop/.local/state/ht-selfcheck/cand.tsv"
+	oldReq := "#cand v1\n" + candLine("0a0a0a", "hc-fill/x.log|옛 것", "2026-12-01T04:00:00Z") + "꼴 모를 줄\n"
 	writeFile(t, req, oldReq)
 	writeFile(t, home+"/.local/share/hc-fill/reports/audit-o1.md", audR1)
 	au := func(id, lane, round, mach string) string {
@@ -137,12 +137,12 @@ func TestDefectScanFiveSources(t *testing.T) {
 		ev("2026-12-01T10:20:00Z", "hc-fill-advise", "중간", "-", "손댈 것: 옛 것 3"))
 	ingest("", "--state")
 	scan(0)
-	if g := rows(); !equalMap(g, map[string]string{"selfcheck (req.tsv 줄 못 읽음)": "x 열림"}) {
+	if g := rows(); !equalMap(g, map[string]string{"selfcheck (cand.tsv 못 읽음)": "x 열림"}) {
 		t.Fatalf("첫 scan은 장부 시작 앞의 것을 안 넣는다: %v", g)
 	}
 
 	// 장부 시작 뒤에 생긴 것
-	writeFile(t, req, oldReq+"ht-06e0ee-herdr-balance\t06e0ee\th1\t"+ts(0)+"\t보냄\t-\n")
+	writeFile(t, req, oldReq+candLine("06e0ee", scSig, ts(0)))
 	writeFile(t, root+"/w1/.local/share/hc-fill/reports/audit-a1.md", audR1)
 	writeFile(t, root+"/w1/.local/share/hc-fill/reports/audit-a2.md", audR2)
 	writeFile(t, home+"/.local/share/hc-fill/reports/audit-b1.md",
@@ -167,8 +167,8 @@ func TestDefectScanFiveSources(t *testing.T) {
 		t.Fatalf("add: %d %s %s", rc, o, e)
 	}
 	want := map[string]string{
-		"selfcheck 06e0ee":                          "x 요청함",
-		"selfcheck (req.tsv 줄 못 읽음)":                "x 열림",
+		"selfcheck " + scSig:                        "x 열림",
+		"selfcheck (cand.tsv 못 읽음)":                 "x 열림",
 		"audit cmd/hc-lane/watch.go: 끊김 알림이 둘로 나뉜다": "xx 열림",
 		"audit (모르는 기계 gone)":                       "x 열림",
 		"notice advise: 배포 mn: n커밋 밀림(vn)":          "x 열림",
@@ -189,30 +189,81 @@ func TestDefectScanFiveSources(t *testing.T) {
 			t.Fatalf("scan %d: hc exec w1 %d · gone %d · sleepy %d", i, w, g, s)
 		}
 	}
-	if o, _, _ := defectCall(t, "ls"); !strings.Contains(o, "열림 8 · 요청함 1 ·") {
+	if o, _, _ := defectCall(t, "ls"); !strings.Contains(o, "열림 9 · 요청함 0 · 분류 0 ·") {
 		t.Errorf("ls 상태별 수: %q", o)
 	}
-	// 자가 점검 요청 이름의 착지는 장부를 바꾸지 않는다(요청함 그대로). 나누기(②)가 단 고침 이름 그대로 착지 → 착지,
-	// 그 뒤 같은 서명의 새 요청 → 구조 필요(횟수 2). 같은 요청 줄의 상태 칸이 바뀌어도 같은 봄
+	// 자가 점검 옛 요청 이름의 착지는 장부를 바꾸지 않는다(열림 그대로). 나누기(②)가 단 고침 이름 그대로 착지 → 착지,
+	// 그 뒤 같은 후보가 다시 보이면(마지막 칸이 바뀜) 구조 필요(횟수 2). 다른 칸이 바뀌어도 마지막이 같으면 같은 봄
 	ingest("수집: 1/1대\n" + ev(ts(80), "ht-06e0ee-herdr-balance", "착지", shaA, "착지"))
 	defectCall(t, "scan")
-	if g := rows()["selfcheck 06e0ee"]; g != "x 요청함" {
+	if g := rows()["selfcheck "+scSig]; g != "x 열림" {
 		t.Fatalf("자가 점검 요청 이름 착지로는 잇지 않는다: %q", g)
 	}
-	fix := dispatchFix(t, db, "06e0ee")
+	fix := dispatchFix(t, db, scSig)
 	ingest("수집: 1/1대\n" + ev(ts(90), fix, "착지", shaB, "착지"))
 	defectCall(t, "scan")
-	if g := rows()["selfcheck 06e0ee"]; g != "x 착지 "+fix {
+	if g := rows()["selfcheck "+scSig]; g != "x 착지 "+fix {
 		t.Fatalf("착지여야: %q", g)
 	}
-	writeFile(t, req, "꼴 모를 줄\nht-06e0ee-herdr-balance\t06e0ee\th1\t"+ts(0)+"\t끝\t"+ts(85)+"\n"+
-		"ht-06e0ee-herdr-balance\t06e0ee\th2\t"+ts(120)+"\t보냄\t-\n")
+	writeFile(t, req, "#cand v1\n꼴 모를 줄\n"+strings.Replace(candLine("06e0ee", scSig, ts(0)), "\tR2\t", "\tR1\t", 1))
 	defectCall(t, "scan")
-	if g := rows()["selfcheck 06e0ee"]; g != "xx 구조 필요 "+fix {
+	if g := rows()["selfcheck "+scSig]; g != "x 착지 "+fix {
+		t.Fatalf("마지막이 같으면 같은 봄: %q", g)
+	}
+	writeFile(t, req, "#cand v1\n꼴 모를 줄\n"+candLine("06e0ee", scSig, ts(120)))
+	defectCall(t, "scan")
+	if g := rows()["selfcheck "+scSig]; g != "xx 구조 필요 "+fix {
 		t.Fatalf("구조 필요여야: %q", g)
 	}
-	if o, e, rc := call(t, "", "who", shaB[:12]); rc != 0 || !strings.Contains(o, "닫은 결함") || !strings.Contains(o, "구조 필요 — 자가 점검 요청") {
+	if o, e, rc := call(t, "", "who", shaB[:12]); rc != 0 || !strings.Contains(o, "닫은 결함") || !strings.Contains(o, "구조 필요 — 자가 점검 후보") {
 		t.Errorf("who: %d %q %s", rc, o, e)
+	}
+}
+
+// scSig: 시험 후보 서명(자가 점검 꼴 「<출처>|<글>」)
+const scSig = "herdr-balance/watch.log|herdr-app do terminal.keep 실패: {"
+
+// candLine: 자가 점검 후보 파일 한 줄 — 키 · 서명 · 규칙 · 레인 최대 횟수 · 레인 수 · 위험 영역 · known 상태 · 처음 · 마지막 · 견본
+func candLine(key, sig, last string) string {
+	return strings.Join([]string{key, sig, "R2", "3", "1", "-", "-", last, last, "견본 " + sig}, "\t") + "\n"
+}
+
+// 후보 파일: 없음·머리 줄 판이 다름은 「못 읽음」 한 뿌리, 위험 영역 칸은 표가 도구로 못 가를 때 쓴다, 처음 상태는 열림(요청함 아님)
+func TestSelfcheckCandFile(t *testing.T) {
+	for name, body := range map[string]string{"없음": "", "옛 판": "#cand v0\n" + candLine("0a0a0a", scSig, "1700000000"),
+		"머리 없음": candLine("0a0a0a", scSig, "1700000000")} {
+		ss := selfcheckSightings("loop", body, 1700000100)
+		if len(ss) != 1 || ss[0].sig != "(cand.tsv 못 읽음)" || ss[0].at != 1700000100 || ss[0].requested {
+			t.Errorf("%s: %+v", name, ss)
+		}
+	}
+	risky := strings.Replace(candLine("0b0b0b", "ops|hc-lane land exit 1", "1700000000"), "\t-\t-\t", "\t착지 관문\tknown\t", 1)
+	ss := selfcheckSightings("loop", "#cand v1\t키\t서명\n"+candLine("0a0a0a", scSig, "2026-12-01T04:00:00Z")+risky+"# 주석\n", 1)
+	if len(ss) != 2 {
+		t.Fatalf("두 봄: %+v", ss)
+	}
+	if s := ss[0]; s.tool != "herdr-balance" || s.risk != "" || s.requested || s.at != unix("2026-12-01T04:00:00Z") ||
+		!strings.Contains(s.evidence, "견본: 견본 "+scSig) || !strings.Contains(s.evidence, "규칙 R2 · 레인 최대 3번") {
+		t.Errorf("첫 봄: %+v", s)
+	}
+	if s := ss[1]; s.tool != "hc-lane" || s.risk != "착지 관문" || !strings.Contains(s.evidence, "known known") {
+		t.Errorf("위험 영역 칸: %+v", s)
+	}
+	db := setup(t)
+	if err := storeDefects(db, ss, 2); err != nil {
+		t.Fatal(err)
+	}
+	if r := askJSON(t, "SELECT status, risk FROM defects WHERE tool = 'hc-lane'"); len(r) != 1 || r[0]["status"] != "열림" || r[0]["risk"] != "착지 관문" {
+		t.Errorf("장부: %v", r)
+	}
+}
+
+// 서명에서 가른 도구가 표본 30건(자가 점검 요청 이름의 도구)과 모두 같다
+func TestSelfcheckCandTool(t *testing.T) {
+	for _, r := range readSample30(t) {
+		if g := scTool(r.sig, r.rule); g != r.tool {
+			t.Errorf("%s %s: %s (바람 %s)", r.num, r.sig, g, r.tool)
+		}
 	}
 }
 

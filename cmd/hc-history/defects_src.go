@@ -1,7 +1,7 @@
 package main
 
 // 결함 장부의 출처 다섯(docs/hc-history/defects.md 「출처」) — 있는 자료만 읽는다(새 기록 파일을 만들지 않는다):
-// (a) 자가 점검 요청 req.tsv(설정 selfcheck.host 기계) (b) 착지한 레인의 마지막 차수 감사 보고서에 남은 지적
+// (a) 자가 점검 후보 cand.tsv(설정 selfcheck.host 기계) (b) 착지한 레인의 마지막 차수 감사 보고서에 남은 지적
 // (c) 되풀이 알림(advise 같은 항목 하루 adviseRepeat번, 운영 에이전트 「사람이 정한다」) (d) 흔들리는 시험(추측 실패 → 직접 검증 착지, requeue)
 // (e) 손으로(defect add — defects.go). (c)(d)는 DB에 이미 쌓인 사건·일지에서, (a)(b)는 그 기계 파일을 backfill과 같은 hc exec 길로
 
@@ -312,43 +312,86 @@ func noticeSightings(db string) ([]sighting, error) {
 	return out, nil
 }
 
-// scNameRe: 자가 점검 요청 이름 「ht-<서명 6자>-<도구>」
-var scNameRe = regexp.MustCompile(`^ht-([0-9a-f]{6})-([A-Za-z0-9._-]+)$`)
+// scCand: 자가 점검 후보 파일 자리(집 아래 — 루프 기계). 자가 점검은 요청을 내지 않고(요청 모드 끔 — 요청 길은 장부 한 곳) 후보만 낸다
+// (설계 「모델 분류 단계」 2026-12-03). 꼴의 정본은 개인 저장소 docs/ht-selfcheck.md
+const scCand = ".local/state/ht-selfcheck/cand.tsv"
 
-// scReq: 자가 점검 요청 기록 자리(집 아래 — 루프 기계)
-const scReq = ".local/state/ht-selfcheck/req.tsv"
+// scCandHead: 후보 파일 머리 줄 — 판이 다르면 칸 차례를 믿지 않는다
+const scCandHead = "#cand v1"
 
-// selfcheckSightings: (a) req.tsv 줄마다 한 봄. 칸은 「요청 이름 · 서명 · 해시 · 요청 시각 · 상태 · 결과 시각」(개인 저장소 ht-selfcheck 문서가 정본 —
-// 2026-12-03 지휘 확인). 「요청함」 기록만 하고 착지는 잇지 않는다(착지 잇기는 장부가 스스로 낸 요청 이름으로만 — defects.go landedAt).
-// 요청 이름이나 요청 시각(RFC3339·유닉스 초)을 못 읽은 줄은 「못 읽음」 한 뿌리(그 줄 꼴에 이 읽기를 맞춘다)
+var (
+	scKeyRe  = regexp.MustCompile(`^[0-9a-f]{6,64}$`)
+	scToolRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+)
+
+// scTool: 서명 「<출처>|<글>」의 도구 — 규칙 R3(흔들리는 시험)은 flaky, 운영 기록(ops|<도구> …)은 글의 첫 낱말, 그 밖은 출처의 첫 마디
+// (hc-fill/watch.log → hc-fill). 자가 점검 요청 이름(ht-<서명 6자>-<도구>)의 도구와 같다(표본 30건 — TestSelfcheckCandTool)
+func scTool(sig, rule string) string {
+	src, rest, _ := strings.Cut(sig, "|")
+	t, _, _ := strings.Cut(src, "/")
+	switch {
+	case rule == "R3":
+		t = "flaky"
+	case src == "ops":
+		t = strings.Fields(rest + " ")[0]
+	}
+	if !scToolRe.MatchString(t) {
+		return "selfcheck"
+	}
+	return t
+}
+
+// scUnread: 후보 파일·줄을 못 읽음 — 한 뿌리(그 꼴에 이 읽기를 맞춘다). obs는 까닭마다 하나라 같은 까닭은 다시 읽어도 한 번
+func scUnread(what, ev string) sighting {
+	return sighting{source: "selfcheck", sig: "(cand.tsv 못 읽음)", tool: "cmd/hc-history/defects_src.go",
+		title: "자가 점검 후보 파일을 못 읽음 — " + what + " — 파일 꼴과 selfcheckSightings를 맞춘다", evidence: ev, obs: keyOf(what, ev)}
+}
+
+// selfcheckSightings: (a) 후보 파일 cand.tsv 줄마다 한 봄. 머리 줄 「#cand v1」, 칸은 「키 · 서명 · 규칙 · 레인 최대 횟수 · 레인 수 · 위험 영역 ·
+// known 상태 · 처음 · 마지막 · 견본」. 봄 = (키, 마지막) — 후보가 다시 보여 마지막이 바뀔 때만 센다. 처음 상태는 「열림」(나누기가 분류로 보낸다).
+// 위험 영역 칸은 표(riskarea)가 도구로 못 가를 때 쓴다. 파일 없음·머리 줄 판이 다름·못 읽은 줄은 「못 읽음」 한 뿌리
 func selfcheckSightings(host, body string, now int64) []sighting {
+	ev0 := host + ":~/" + scCand
+	ls := completeLines([]byte(body))
+	switch {
+	case len(ls) == 0:
+		s := scUnread("파일 없음·빈 파일", ev0)
+		s.at = now
+		return []sighting{s}
+	case ls[0] != scCandHead && !strings.HasPrefix(ls[0], scCandHead+"\t"):
+		s := scUnread("머리 줄이 "+scCandHead+"가 아님", ev0+" — "+cutLine(ls[0], 200))
+		s.at = now
+		return []sighting{s}
+	}
 	var out []sighting
-	for _, l := range completeLines([]byte(body)) {
+	for _, l := range ls[1:] {
 		if strings.HasPrefix(l, "#") {
 			continue
 		}
 		c := strings.Split(l, "\t")
-		var g []string
+		var key, sig, last string
 		at := int64(0)
-		if len(c) >= 4 {
-			g = scNameRe.FindStringSubmatch(strings.TrimSpace(c[0]))
-			if at = unix(strings.TrimSpace(c[3])); at == 0 {
-				at, _ = strconv.ParseInt(strings.TrimSpace(c[3]), 10, 64)
+		if len(c) >= 10 {
+			key, sig, last = strings.TrimSpace(c[0]), strings.TrimSpace(c[1]), strings.TrimSpace(c[8])
+			if at = unix(last); at == 0 {
+				at, _ = strconv.ParseInt(last, 10, 64)
 			}
 		}
-		ev := host + ":~/" + scReq + " — " + l
-		if g == nil || at <= 0 {
-			out = append(out, sighting{source: "selfcheck", sig: "(req.tsv 줄 못 읽음)", tool: "cmd/hc-history/defects_src.go",
-				title: "자가 점검 req.tsv 줄을 못 읽음 — 줄 꼴과 selfcheckSightings를 맞춘다", evidence: ev, obs: keyOf(l), at: now})
+		if !scKeyRe.MatchString(key) || sig == "" || at <= 0 {
+			s := scUnread("줄 꼴", ev0+" — "+l)
+			s.at = now
+			out = append(out, s)
 			continue
 		}
-		title := "자가 점검 요청 " + g[0]
-		if len(c) > 4 && strings.TrimSpace(c[4]) != "" {
-			title += " (" + strings.TrimSpace(c[4]) + ")"
+		f := func(i int) string { return cmpOr(strings.TrimSpace(c[i]), "-") }
+		risk := strings.TrimSpace(c[5])
+		if risk == "-" {
+			risk = ""
 		}
-		// 봄 = 요청 하나(이름 + 요청 시각) — 상태·결과 시각 칸은 요청이 나아가며 바뀌어도 같은 봄이다
-		out = append(out, sighting{source: "selfcheck", sig: g[1], tool: g[2], title: title, evidence: ev,
-			obs: keyOf(g[0], strings.TrimSpace(c[3])), at: at, requested: true})
+		ev := fmt.Sprintf("%s — 키 %s · 규칙 %s · 레인 최대 %s번 · 레인 %s개 · 위험 영역 %s · known %s · 처음 %s · 마지막 %s\n서명: %s\n견본: %s",
+			ev0, key, f(2), f(3), f(4), f(5), f(6), f(7), last, sig, strings.Join(c[9:], "\t"))
+		out = append(out, sighting{source: "selfcheck", sig: sig, tool: scTool(sig, strings.TrimSpace(c[2])),
+			title: "자가 점검 후보 " + cutLine(sig, 160), evidence: ev, obs: keyOf(key, last), at: at, risk: cutLine(risk, 40)})
 	}
 	return out
 }
@@ -455,7 +498,7 @@ func defectScan(a []string, out, errw io.Writer) int {
 	case !idRe.MatchString(host):
 		take("자가 점검", nil, fmt.Errorf("설정 %s 값이 기계 이름 꼴이 아니다: %q", selfcheckHostKey, host))
 	default:
-		body, err := readerOf(host).read(scReq)
+		body, err := readerOf(host).read(scCand)
 		take("자가 점검", selfcheckSightings(host, string(body), now), err)
 	}
 	reps, m, nDown, err := auditReports(db, out)
