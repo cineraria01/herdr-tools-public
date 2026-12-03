@@ -482,6 +482,7 @@ func (m *M) rcheck(r *rstate) bool {
 		return true
 	}
 	r.addr = addr
+	m.rsee(r.dir, seenLive) // rwatch가 이 바퀴에 본 것은 끝난 풀이 에이전트 — 감사는 막 띄움(감사 atpg7u8 L-1). 지우지 않음: 빈 seen은 「살피기 전 끝남」(stResolve)
 	if r.save() != nil {
 		m.giveUp(r, "풀이 상태를 쓰지 못했다")
 		return true

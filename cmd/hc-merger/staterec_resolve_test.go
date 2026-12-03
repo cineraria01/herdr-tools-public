@@ -187,3 +187,19 @@ func TestStateRecResolveTwoSameRole(t *testing.T) {
 		t.Fatalf("L-3 주소가 다른 풀이로 새면 안 된다: %+v", rec.Waits)
 	}
 }
+
+// 감사 atpg7u8 L-1: 풀이 → 풀이 감사로 넘어가는 바퀴 — 끝난 풀이 에이전트(idle)의 상태로 감사 걸음을 판정하지 않는다(감사를 띄움 = 진행)
+func TestStateRecResolveToAudit(t *testing.T) {
+	r, q := resolveFx(t, "ok", "none")
+	os.WriteFile(os.Getenv("HCFAKE")+"/get", []byte(hcGetJSON("box:t-merge-cx", "idle")), 0o666)
+	r.roundsEnd(1)
+	p := r.rec(t).Progress
+	time.Sleep(1100 * time.Millisecond)
+	r.roundsEnd(1)
+	if st, ok := loadR(r.rdir(q)); !ok || st.phase != "audit" {
+		t.Fatalf("이 바퀴에 풀이 감사로 넘어가야: %+v", st)
+	}
+	if rec := r.rec(t); rec.Phase != mergerstate.Resolve || rec.Why != "풀이 감사 중(cx)" || rec.Progress <= p {
+		t.Fatalf("감사를 띄운 바퀴는 진행·까닭에 풀이 에이전트 상태 없음: 앞 진행 %d, %+v", p, rec)
+	}
+}
