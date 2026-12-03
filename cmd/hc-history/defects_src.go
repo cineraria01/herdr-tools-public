@@ -375,7 +375,11 @@ func scTool(sig, rule string) string {
 	case rule == "R3":
 		t = "flaky"
 	case src == "ops":
-		t = strings.Fields(rest + " ")[0]
+		if f := strings.Fields(rest); len(f) > 0 {
+			t = f[0]
+		} else {
+			t = ""
+		}
 	}
 	if !scToolRe.MatchString(t) {
 		return "selfcheck"

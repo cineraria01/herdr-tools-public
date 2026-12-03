@@ -543,8 +543,8 @@ func (m *M) resubmit(r *rstate) bool {
 		kv = append(kv, f)
 	}
 	kv = append(kv, "orig="+r.R, "resolved_from="+r.s, "verdict="+r.aid, "patch="+r.pid)
-	nm, rc := out("commit-tree", tree, "-p", r.R, "-m", strings.Join(kv, " "))
-	if rc != 0 {
+	nm, ok := commitTree("", tree, r.R, strings.Join(kv, " "))
+	if !ok {
 		return false
 	}
 	qm := "refs/merge-queue-meta/" + r.name()

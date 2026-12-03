@@ -111,7 +111,7 @@ func itemTarget(it Item) (string, string) {
 	switch it.Kind {
 	case "machine", "cordon", "deploy":
 		return n, "machine"
-	case "merger":
+	case "merger", "merge-slow", "merge-stall", "merge-spec-miss":
 		return n, "project"
 	}
 	if it.Kind == "unknown" {

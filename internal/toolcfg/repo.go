@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"unicode"
 )
 
 // RepoLine: 설정 폴더 dir의 hc-fill.tsv에서 프로젝트 p·기계 m의 저장소 경로. 파일·줄이 없으면 "". 못 읽으면 오류
@@ -27,11 +28,15 @@ func RepoLine(dir, p, m string) (string, error) {
 		if len(x) < 4 || x[0] != "repo" || x[1] != p || x[2] != m {
 			continue
 		}
-		s := strings.TrimLeft(l, " \t")
+		s := strings.TrimLeftFunc(l, unicode.IsSpace)
 		for range 3 {
-			s = strings.TrimLeft(s[strings.IndexAny(s, " \t"):], " \t")
+			i := strings.IndexFunc(s, unicode.IsSpace)
+			if i < 0 {
+				return "", nil
+			}
+			s = strings.TrimLeftFunc(s[i:], unicode.IsSpace)
 		}
-		return strings.TrimRight(s, " \t\r"), nil
+		return strings.TrimRightFunc(s, unicode.IsSpace), nil
 	}
 	return "", nil
 }

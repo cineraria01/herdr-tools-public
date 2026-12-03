@@ -314,6 +314,14 @@ func (m *M) stResolve(adv bool) bool {
 	ws := make([]mergerstate.Wait, 0, len(rs))
 	for _, r := range rs {
 		w := mergerstate.Wait{Machine: m.mme, Name: r.term(), Role: "풀이", At: r.t0} // Name — 같은 역할의 풀이 둘의 주소를 섞지 않게(L-3)
+		if r.phase == "resubmit" {
+			w.Role = "풀이 재제출"
+			if now-r.t0 <= m.resolveMax() {
+				adv = true
+			}
+			whys, ws = append(whys, "풀이 재제출 중("+r.ln+")"), append(ws, w)
+			continue
+		}
 		what := "충돌 풀이 중"
 		if r.phase == "audit" {
 			w.Role, what = "풀이 감사", "풀이 감사 중"

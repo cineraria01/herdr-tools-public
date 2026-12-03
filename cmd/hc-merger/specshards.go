@@ -165,14 +165,27 @@ func (m *M) specDispatch(v verified.Verifier, id, shard string) bool {
 	return true
 }
 
-// shardMore: 맨 앞을 v에 맡기기로 했을 때 나눔에 더 쓸 기계(K−1대까지, 맡길 수 있는 것만 — 고른 기계는 busy에 적는다). K가 1이면 없음.
-// 나누게 되면 띄우기 직전에 한 번 더 잰 기계로(shardRecheck — v가 빠지면 남은 첫 기계가 v)
+// shardMore: 맨 앞을 v에 맡기기로 했을 때 나눔에 더 쓸 기계(K−1대까지, 맡길 수 있는 것만). K가 1이면 없음.
+// 나누게 되면 띄우기 직전에 한 번 더 잰 기계로(shardRecheck — v가 빠지면 남은 첫 기계가 v, 빠져 나간 바쁜 기계만 busy에).
+// 고른 기계는 실제로 띄운 뒤(specrun.go r.state == specRun) busy에 적는다 — 충돌로 안 띄운 기계가 뒤 무리를 막지 않게
 func (m *M) shardMore(c *specCtx, busy map[string]bool, v verified.Verifier) (verified.Verifier, []verified.Verifier) {
 	more := m.shardPick(c, busy, v)
 	if len(more) == 0 {
 		return v, nil
 	}
-	vs := m.shardRecheck(append([]verified.Verifier{v}, more...))
+	all := append([]verified.Verifier{v}, more...)
+	vs := m.shardRecheck(all)
+	if len(vs) < len(all) {
+		kept := map[string]bool{}
+		for _, x := range vs {
+			kept[x.Machine] = true
+		}
+		for _, x := range all {
+			if !kept[x.Machine] {
+				busy[x.Machine] = true
+			}
+		}
+	}
 	return vs[0], vs[1:]
 }
 
@@ -206,20 +219,32 @@ func (m *M) shardRecheck(vs []verified.Verifier) []verified.Verifier {
 	return keep
 }
 
-// shardPick: shardMore의 고르기 — v 말고 더 쓸 맡길 수 있는 기계(K−1대까지)
+// markBusy: 실제로 띄운 추측의 검증 기계(v와 나눔 몫 more)를 이번 바퀴 busy에 적는다
+func markBusy(busy map[string]bool, v verified.Verifier, more []verified.Verifier) {
+	busy[v.Machine] = true
+	for _, x := range more {
+		busy[x.Machine] = true
+	}
+}
+
+// shardPick: shardMore의 고르기 — v 말고 더 쓸 맡길 수 있는 기계(K−1대까지, busy 원본은 건드리지 않는다)
 func (m *M) shardPick(c *specCtx, busy map[string]bool, v verified.Verifier) []verified.Verifier {
 	k := m.shardsK()
 	if k <= 1 || v.Machine == "" {
 		return nil
 	}
-	busy[v.Machine] = true
+	seen := maps.Clone(busy)
+	if seen == nil {
+		seen = map[string]bool{}
+	}
+	seen[v.Machine] = true
 	var more []verified.Verifier
 	for len(more) < k-1 {
-		x := m.specFree(c, busy)
+		x := m.specFree(c, seen)
 		if x.Machine == "" {
 			break
 		}
-		busy[x.Machine] = true
+		seen[x.Machine] = true
 		more = append(more, x)
 	}
 	return more

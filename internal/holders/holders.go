@@ -7,6 +7,7 @@ package holders
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,8 @@ const DefaultLimit = 60 * time.Second
 // Limit: 설정 sweep.lsof_secs 값 v(초, 양수 — 느린 기계용 손잡이)의 상한과 맞는 값인가. 아니면 (DefaultLimit, false).
 // hc-sweep(쓸기·--holders)과 hc-lane clean(holdGate)이 같은 손잡이를 읽는다(감사 atpdw11 낮음 2)
 func Limit(v string) (time.Duration, bool) {
-	if s, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && s > 0 {
+	const maxSec = float64(math.MaxInt64/int64(time.Second) - 1)
+	if s, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && s > 0 && !math.IsInf(s, 0) && !math.IsNaN(s) && s <= maxSec {
 		return time.Duration(s * float64(time.Second)), true
 	}
 	return DefaultLimit, false

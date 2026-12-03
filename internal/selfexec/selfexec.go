@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"herdr-tools/internal/holders"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/proc"
@@ -226,7 +227,7 @@ func stdoutPath() (string, error) {
 	if runtime.GOOS == "linux" {
 		return os.Readlink("/proc/self/fd/1")
 	}
-	b, err := proc.OutputMax(exec.Command("lsof", "-w", "-a", "-p", strconv.Itoa(os.Getpid()), "-d", "1", "-Fn"), 10*time.Second)
+	b, err := proc.OutputMax(exec.Command(holders.Path(), "-w", "-a", "-p", strconv.Itoa(os.Getpid()), "-d", "1", "-Fn"), 10*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("lsof: %w", err)
 	}

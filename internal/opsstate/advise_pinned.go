@@ -28,7 +28,7 @@ func pinnedItems(s State, f Facts, th Thresholds, free map[string]int, freeFor f
 			What:     fmt.Sprintf("묶인 기계 때문에 못 뜸: %s — 다른 기계에 자료를 두고 hc-fill edit %s --only %s 로 넓히기", w.Lane, w.Lane, only),
 			Evidence: fmt.Sprintf("묶인 기계 %s · %s째 · 다른 기계 빈 자리 %d(%s)", w.Pin, age(w.PinS), n, ft),
 			Cost:     "안 넓히면: 묶인 기계 자리가 날 때까지 이 줄이 안 뜨고 다른 기계는 논다 · 넓히면: 그 기계에만 둔 자료를 먼저 옮겨야 한다(지시문을 본다)",
-			Next:     []string{"hc-fill edit " + w.Lane + " --only " + only + " --why '묶인 기계 넓히기(hc-fill advise)'"}, Sure: SureJudge})
+			Next:     []string{"hc-fill edit " + w.Lane + " --only " + only + " --why '묶인 기계 넓히기(hc-fill advise)'"}, Sure: SureJudge, Project: w.Project})
 	}
 	return o
 }

@@ -146,7 +146,7 @@ func (m *M) specDecide() (specDecision, string) {
 		}
 		c.rows = append(c.rows, r)
 		if r.state == specRun {
-			busy[v.Machine] = true
+			markBusy(busy, v, more)
 		}
 	}
 	if !soloDone { // 맨 앞을 못 지음(빈 기계 없음·짓기 실패) — 지금 그대로 혼자에 기회를

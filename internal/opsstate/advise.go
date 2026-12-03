@@ -52,7 +52,7 @@ type Item struct {
 }
 
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
-var laneKinds = map[string]bool{"rejected": true, "free-wait": true, "pinned": true, "audit-starve": true,
+var laneKinds = map[string]bool{"rejected": true, "light-only": true, "free-wait": true, "pinned": true, "audit-starve": true,
 	"lane-error": true, "lane-blocked": true, "lane-done": true, "lane-escalated": true, "lane-long": true, "withdraw": true,
 	"early-wait": true, "seat-wait": true, "merge-wait": true, "lane-bg-left": true, "done-stall": true}
 
@@ -212,7 +212,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			add(Item{Key: "rejected:" + w.Lane, Kind: "rejected", What: "띄우기 거절로 멈춘 줄: " + w.Lane,
 				Evidence: "까닭 " + w.Reject + " · 기다린 지 " + age(w.AgeS),
 				Cost:     "까닭을 고칠 때까지 이 줄은 다른 기계에도 안 뜬다",
-				Next:     []string{"hc-fill retry " + w.Lane + " --why '거절 까닭 고침(hc-fill advise)'"}, Sure: SureJudge})
+				Next:     []string{"hc-fill retry " + w.Lane + " --why '거절 까닭 고침(hc-fill advise)'"}, Sure: SureJudge, Project: w.Project})
 			continue
 		}
 		if it, ok := waitAgeItem(w, th.Age); ok { // 먼저 띄움 막힘·자리 없음이 오래(advise_age.go)
@@ -228,7 +228,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				What:     "가벼운 기계만 남음: " + w.Lane,
 				Evidence: fmt.Sprintf("보통 레인 · 띄울 수 있는 기계 %s는 가벼운 일만(light_only@) · 기다린 지 %s", strings.Join(w.LightOnly, ","), age(w.AgeS)),
 				Cost:     "안 고치면: 이 줄은 안 뜬다 · --light로 고치면: 느린 기계에서 돌아 오래 걸릴 수 있다(지시문을 보고 정한다)",
-				Next:     []string{"hc-fill edit " + w.Lane + " --light --why '가벼운 레인(hc-fill advise)'"}, Sure: SureJudge})
+				Next:     []string{"hc-fill edit " + w.Lane + " --light --why '가벼운 레인(hc-fill advise)'"}, Sure: SureJudge, Project: w.Project})
 			continue
 		}
 		if why != "겹침" && why != "단독" {
@@ -331,7 +331,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				if k, _ := strconv.Atoi(m[1]); k >= th.WaitMin {
 					it := Item{Key: "audit-starve:" + l.Name, Kind: "audit-starve", What: "굶는 감사: " + l.Name,
 						Evidence: fmt.Sprintf("%s · 기계 %s", l.Stage, or(l.Machine, "-")),
-						Cost:     "감사가 뜰 때까지 완료한 레인이 착지하지 못한다", Sure: SureJudge}
+						Cost:     "감사가 뜰 때까지 완료한 레인이 착지하지 못한다", Sure: SureJudge, Project: l.Project}
 					for _, x := range s.Machines {
 						if x.Name == l.Machine && x.Seats != nil {
 							it.Evidence += fmt.Sprintf(" · 자리 %s/%d", ival(x.Live), *x.Seats)

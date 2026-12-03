@@ -132,6 +132,12 @@ func attachRuns(db, where string, rows []map[string]any) error {
 	return nil
 }
 
+// sameSHA: 두 커밋 sha(7~40자 16진)가 같은 커밋의 앞자리인가(직접 착지 8자 ↔ decide/triage/병합 8·40자 양쪽)
+func sameSHA(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	return shaArgRe.MatchString(a) && shaArgRe.MatchString(b) && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
 // attachDefects: 착지 줄마다 칸 defects(그 착지가 고친 결함 장부 줄 — k·title·status·fix_sha)
 func attachDefects(db string, rows []map[string]any) error {
 	ds, err := landedDefects(db)
@@ -141,7 +147,7 @@ func attachDefects(db string, rows []map[string]any) error {
 	for _, r := range rows {
 		l := []map[string]any{}
 		for _, d := range ds {
-			if d["fix_sha"] == r["sha"] {
+			if sameSHA(cell0(d, "fix_sha"), cell0(r, "sha")) {
 				l = append(l, d)
 			}
 		}

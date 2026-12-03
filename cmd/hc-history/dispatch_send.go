@@ -225,8 +225,8 @@ func (d *disp) verdict(line, name string, reqAt int64) (string, error) {
 			return "결정 필요", nil
 		}
 		sha := strings.ToLower(f[1])
-		rs, err := defectRead(d.db, fmt.Sprintf("SELECT 1 AS x FROM provenance WHERE sha LIKE '%s%%' AND lane <> '%s' "+
-			"AND CAST(strftime('%%s', landed_at) AS INTEGER) < %d LIMIT 1;", sha, name, reqAt))
+		rs, err := defectRead(d.db, fmt.Sprintf("SELECT 1 AS x FROM provenance WHERE (sha LIKE '%s%%' OR '%s' LIKE sha || '%%') AND lane <> '%s' "+
+			"AND CAST(strftime('%%s', landed_at) AS INTEGER) < %d LIMIT 1;", sha, sha, name, reqAt))
 		if err != nil {
 			return "", err
 		}
