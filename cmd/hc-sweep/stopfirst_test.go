@@ -96,6 +96,15 @@ func TestStopFirstMergeDone(t *testing.T) {
 	if repo, br, why := landedClean(term, j2HcExecGit, ev); repo != R || br != "sf-d" {
 		t.Fatalf("먼저 착지(완료 기록이 HEAD의 원본) — 닫아야 함: %q %q %q", repo, br, why)
 	}
+	// 다시 쌓기(restacked_from)·충돌 풀이(resolved_from)로 orig가 바뀐 완료 기록도 원래 작업 트리 HEAD를 쥐면 닫는다
+	for _, key := range []string{"restacked_from", "resolved_from"} {
+		rec := j2Git(t, W, "commit-tree", tree, "-p", other, "-m",
+			"merge-queue lane=sf-d id=1 orig="+other+" fork=x base=main host=h term=t owner=o job=j created_ms=1 priority=0 "+key+"="+head)
+		j2Git(t, W, "push", "-q", "-f", "origin", rec+":refs/merge-done/sf-d")
+		if repo, br, why := landedClean(term, j2HcExecGit, ev); repo != R || br != "sf-d" {
+			t.Fatalf("%s 완료 기록 — 닫아야 함: %q %q %q", key, repo, br, why)
+		}
+	}
 }
 
 // 실행 열쇠는 레인 환경의 HC_LANE_JOB(감사 판정 파일이 이 값) — 없으면 <주소>@<created_ms>

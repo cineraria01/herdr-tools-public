@@ -386,7 +386,7 @@ func aCleanup() {
 			return
 		}
 		if lalive(qa, cn) {
-			switch alive(qa) {
+			switch st := alive(qa); st {
 			case "done", "idle":
 				if closed, wait := aCloseTerm(cn, qa); closed {
 					break
@@ -394,7 +394,7 @@ func aCleanup() {
 					return
 				}
 				// 내기 직전에 다시 본다 — 바퀴 앞 목록 뒤에 끝났으면(없음·finished·주소를 다른 이름이 씀) 정리할 것이 없다(ht-alert-sources)
-				if st := pget(qa); st == pDone || st == pLive && PNAME != cn {
+				if p := pget(qa); p == pDone || p == pLive && PNAME != cn {
 					fmt.Println("감사 터미널 이미 끝남 " + qa + " (" + cn + ") — 정리 알림 없이 줄을 뺀다")
 					break
 				}
@@ -402,7 +402,9 @@ func aCleanup() {
 					return
 				}
 			default:
-				return
+				if !aCleanupBusyHandover(cn, qa, st) {
+					return
+				}
 			}
 		}
 	}

@@ -35,6 +35,18 @@ func TestStageWhoHuman(t *testing.T) {
 	if got != "사람 할 일(지휘가 사용자에게 전함): bl" {
 		t.Fatalf("손댈 것 %q", got)
 	}
+	// 그 뒤 지휘가 답함(사람 결정이 옴) → 레인이 움직이면 레인 고치는 중(사람 할 일·lane-escalated 해제), 쉬면 지휘 판단
+	at := s.now.Add(-1 * time.Minute)
+	s.note(at)
+	s.want("레인 고치는 중(지휘 답 "+hm(at)+")", kWork)
+	for _, it := range adviseNow(s.now).Items {
+		if it.Key == "lane-escalated:bl" {
+			t.Fatalf("지휘 답 뒤 working인데 lane-escalated가 남음: %+v", it)
+		}
+	}
+	s.status = "idle"
+	s.term()
+	s.want("막힘(지휘 판단): 지휘 답 "+hm(at)+" 뒤 레인이 아직 안 움직임 — Flow 그림 없음 — 로그인 필요", kBlocked)
 }
 
 // 지휘가 막힘을 사용자에게 넘김(hc-fill note 「사람이 정한다: …」) → 사람 할 일. 레인이 working이어도 「고치는 중」이 아니다

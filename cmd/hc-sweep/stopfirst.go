@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/holders"
+	"herdr-tools/internal/landing"
 )
 
 // stopFirstTries: 「다음 바퀴」 줄이 잇달아 이만큼(5분 바퀴로 한 시간) 쌓이면 그만두고 「그만둠」 한 줄 — 쥔 프로세스가 끝나지 않는 폴더를 바퀴마다 붙잡지 않게
@@ -98,7 +99,7 @@ func doneHolds(r runner, cwd, rc, ref, lane, h string) bool {
 	}
 	s := hcGit(r, cwd, 20, "show", "-s", "--format=%P %s", rc)
 	info := strings.TrimSpace(s.out)
-	return s.err == nil && s.rc == 0 && strings.HasPrefix(info, h+" merge-queue lane="+lane+" ") && strings.Contains(info, " orig="+h+" ")
+	return s.err == nil && s.rc == 0 && landing.ReceiptHolds(info, lane, h)
 }
 
 // carriedOnly: 커밋 안 된 변경(status --porcelain 출력, 저장소 뿌리 기준 경로)이 hc-fill이 실어 보낸 자료(--carry — 작업 트리 git 폴더의 hc-carry

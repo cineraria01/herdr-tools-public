@@ -147,6 +147,7 @@ func restackMove(name, pn, p, onto, stack string, m map[string]string) string {
 	if want != "" && got != want {
 		return restackRelaunch(name, pn, p, onto, s, ms, "옮긴 변경의 patch-id가 승인과 다름")
 	}
+	haveFrom := false
 	var kv []string
 	for _, f := range strings.Fields(msg) {
 		switch k, _, _ := strings.Cut(f, "="); k {
@@ -156,8 +157,13 @@ func restackMove(name, pn, p, onto, stack string, m map[string]string) string {
 			f = "fork=" + onto
 		case "stack":
 			continue
+		case "restacked_from":
+			haveFrom = true
 		}
 		kv = append(kv, f)
+	}
+	if !haveFrom && gitx.ObjID(s) {
+		kv = append(kv, "restacked_from="+s)
 	}
 	if stack != "" {
 		kv = append(kv, "stack="+stack)

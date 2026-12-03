@@ -28,12 +28,12 @@ func stWho(in stIn, why string) (string, string) {
 	switch {
 	case in.Ans.Human:
 		return "막힘(사람 할 일): 지휘가 넘김(" + in.Ans.At.Local().Format("15:04") + ") — " + why, kHuman
-	case human:
-		return "막힘(사람 할 일): " + why, kHuman
 	case in.Ans.moving(in.Live):
 		return "레인 고치는 중(" + in.Ans.text() + ")", kWork
 	case in.Ans.Who != "" && (in.Live == "idle" || in.Live == "done"):
 		return "막힘(지휘 판단): " + in.Ans.text() + " 뒤 레인이 아직 안 움직임 — " + why, kBlocked
+	case human:
+		return "막힘(사람 할 일): " + why, kHuman
 	}
 	return "막힘(지휘 판단): " + why, kBlocked
 }

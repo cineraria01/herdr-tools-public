@@ -75,3 +75,36 @@ func Of(refs []Ref, lane string) string {
 	}
 	return ""
 }
+
+// ReceiptHolds: git show -s --format=%P %s <refs/merge-done/<lane>> 한 줄이 커밋 h를 쥐나 —
+// 기록 커밋의 부모가 그 기록의 orig=<40자>와 같고 lane=<lane>인 정식 제출 기록일 때,
+// h가 orig · restacked_from(hc-fill 다시 쌓기) · resolved_from(hc-merger 충돌 풀이) 가운데 하나와 같으면 참.
+// hc-sweep stopfirst(doneHolds)와 hc-lane clean(kept)이 함께 쓴다.
+func ReceiptHolds(info, lane, h string) bool {
+	if lane == "" || !gitx.ObjID(h) {
+		return false
+	}
+	parent, rest, ok := strings.Cut(strings.TrimSpace(info), " ")
+	if !ok || !gitx.ObjID(parent) || !strings.HasPrefix(rest, "merge-queue lane="+lane+" ") {
+		return false
+	}
+	orig, match := "", false
+	for _, f := range strings.Fields(rest)[2:] {
+		k, v, hasEq := strings.Cut(f, "=")
+		if !hasEq {
+			continue
+		}
+		switch k {
+		case "orig":
+			orig = v
+			if v == h {
+				match = true
+			}
+		case "restacked_from", "resolved_from":
+			if v == h {
+				match = true
+			}
+		}
+	}
+	return orig == parent && match
+}

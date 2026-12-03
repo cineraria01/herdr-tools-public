@@ -59,3 +59,29 @@ func TestParseStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptHolds(t *testing.T) {
+	a, b, c := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	direct := a + " merge-queue lane=ln-1 id=x orig=" + a + " fork=f base=main"
+	restacked := b + " merge-queue lane=ln-1 id=x orig=" + b + " fork=f base=main restacked_from=" + a
+	resolved := c + " merge-queue lane=ln-1 id=x orig=" + c + " resolved_from=" + b + " restacked_from=" + a
+	badParent := b + " merge-queue lane=ln-1 id=x orig=" + a + " fork=f base=main"
+	for _, tc := range []struct {
+		name, info, lane, h string
+		want                bool
+	}{
+		{"직접 orig", direct, "ln-1", a, true},
+		{"다른 커밋", direct, "ln-1", b, false},
+		{"다른 레인", direct, "ln-2", a, false},
+		{"다시 쌓기 원본", restacked, "ln-1", a, true},
+		{"다시 쌓기 결과", restacked, "ln-1", b, true},
+		{"충돌 풀이 원본", resolved, "ln-1", b, true},
+		{"다시 쌓기 뒤 충돌 풀이 원본", resolved, "ln-1", a, true},
+		{"부모와 orig 불일치", badParent, "ln-1", a, false},
+		{"짧은 sha", direct, "ln-1", "1111111", false},
+	} {
+		if got := ReceiptHolds(tc.info, tc.lane, tc.h); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

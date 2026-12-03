@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/landing"
 )
 
 // cleanHere: 지금 폴더(심볼릭 링크 풂) — 끝에 「지운 폴더 안이었다」 알림용
@@ -164,7 +166,7 @@ func (m *laneMarks) kept(c, lab, P string) bool {
 			stop("완료 기록 조회 실패: " + m.receipt)
 		}
 	}
-	if strings.HasPrefix(m.receiptInfo, s+" merge-queue lane="+m.sub+" ") && strings.Contains(m.receiptInfo, " orig="+s+" ") {
+	if landing.ReceiptHolds(m.receiptInfo, m.sub, s) {
 		fmt.Printf("%s착지됨: %s 에 %s 의 원본이 있다\n", P, m.doneRef, lab)
 		return true
 	}

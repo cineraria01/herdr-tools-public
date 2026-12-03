@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -50,4 +51,58 @@ func aCloseDelivered() {
 	}
 	auAfl = strings.Join(rest, ",")
 	aupd(auAid, cv{atFlags, auAfl})
+}
+
+// auditCleanupBusyMax: 끝난 감사 차수의 터미널이 턴 끝(done·idle)이 아닌 상태(working·blocked 등)로 이 시간을 넘기면
+// 지휘에 「정리 필요」를 한 번 넘기고 대기열 줄을 뺀다(2026-12-04: 배경 셸 무한 루프로 20시간 넘게 working에 걸린 끝난 감사가
+// 알림도 줄 빼기도 없이 기계 자리를 계속 쥐었다).
+const auditCleanupBusyMax = 15 * 60
+
+// aCleanupBusyHandover: 끝난 감사 차수의 터미널이 턴 끝이 아닐 때 — 처음 본 시각을 차수 16칸 cwait=<초>에 남기고
+// auditCleanupBusyMax 동안은 턴 끝을 기다린다. 넘기면 직전 hc get으로 다시 본다:
+//   - 조회 오류·name 없음(모름) → false(다음 바퀴)
+//   - 이미 끝남·다른 이름이 씀 → 알림 없이 true(대기열 줄 뺌)
+//   - 방금 턴 끝(done·idle)이 됨 → false(다음 바퀴에 aCloseTerm이 스스로 닫는다)
+//   - 여전히 일하는 중 → 지휘에 「정리 필요」 한 번 넘기고 성공이면 true
+func aCleanupBusyHandover(cn, qa, st string) bool {
+	fl := auAfl
+	if r := arow(auAid); r != nil {
+		fl = r.F(atFlags)
+	}
+	now := nowUnix()
+	cw := int64(atoi10(flagVal(fl, "cwait")))
+	if cw <= 0 {
+		auAfl = flagPut(fl, "cwait", strconv.FormatInt(now, 10))
+		aupd(auAid, cv{atFlags, auAfl})
+		return false
+	}
+	if now-cw < auditCleanupBusyMax {
+		return false
+	}
+	t, found, err := hcGet(qa)
+	if err != nil {
+		return false
+	}
+	if !found || t.State == "finished" {
+		fmt.Println("감사 터미널 이미 끝남 " + qa + " (" + cn + ") — 정리 알림 없이 줄을 뺀다")
+		return true
+	}
+	if _, ok := t.Raw["name"]; !ok || t.Created <= 0 {
+		return false
+	}
+	if orDash(t.Name) != cn {
+		fmt.Println("감사 터미널 이미 끝남 " + qa + " (" + cn + ") — 정리 알림 없이 줄을 뺀다")
+		return true
+	}
+	if turnEnd(t.Status) {
+		return false
+	}
+	if t.Status != "" {
+		st = t.Status
+	}
+	if st == "" || st == "-" {
+		st = "일하는 중"
+	}
+	msg := fmt.Sprintf("감사 터미널 %s 정리 필요(%s, 차수 %s %s, %s %d분째) — 정리할 때 이름과 차수를 다시 확인한다", qa, cn, auAid, auAst, st, (now-cw)/60)
+	return aesc(auLn, qown(auLn), msg, "hf:"+auAid+":cleanup") == 0
 }

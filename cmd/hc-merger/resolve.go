@@ -534,15 +534,22 @@ func (m *M) resubmit(r *rstate) bool {
 		return false // 모름 — 다음 바퀴에
 	}
 	line, _, _ := strings.Cut(body, "\n")
+	prevFrom := ""
 	var kv []string
 	for _, f := range strings.Fields(line) {
-		switch k, _, _ := strings.Cut(f, "="); k {
-		case "orig", "verdict", "patch", "resolved_from", "stack": // 풀이는 기준 위라 쌓임이 아니다(P가 조상이 아닐 수 있다)
+		switch k, v, _ := strings.Cut(f, "="); k {
+		case "orig", "verdict", "patch", "stack": // 풀이는 기준 위라 쌓임이 아니다(P가 조상이 아닐 수 있다)
+			continue
+		case "resolved_from":
+			prevFrom = v
 			continue
 		}
 		kv = append(kv, f)
 	}
-	kv = append(kv, "orig="+r.R, "resolved_from="+r.s, "verdict="+r.aid, "patch="+r.pid)
+	if prevFrom == "" {
+		prevFrom = r.s
+	}
+	kv = append(kv, "orig="+r.R, "resolved_from="+prevFrom, "verdict="+r.aid, "patch="+r.pid)
 	nm, ok := commitTree("", tree, r.R, strings.Join(kv, " "))
 	if !ok {
 		return false

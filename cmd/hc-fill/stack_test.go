@@ -285,7 +285,7 @@ func TestStackRestack(t *testing.T) {
 	}
 	s.git(s.fr, "fetch", "-q", "origin", "refs/merge-queue-meta/"+n2)
 	meta := s.git(s.fr, "log", "-1", "--format=%s", "FETCH_HEAD")
-	for _, w := range []string{"orig=" + b2, "fork=" + a2, "verdict=a2", "patch=" + pb, "stack=A@" + a2} {
+	for _, w := range []string{"orig=" + b2, "fork=" + a2, "verdict=a2", "patch=" + pb, "stack=A@" + a2, "restacked_from=" + b} {
 		if !strings.Contains(meta, w) {
 			t.Errorf("다시 쌓은 기록에 %q 없음: %s", w, meta)
 		}
