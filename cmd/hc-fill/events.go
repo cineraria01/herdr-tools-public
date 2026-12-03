@@ -262,6 +262,14 @@ var killWaitMax = 30
 // endClose <레인> <주소> <기계> <마지막 보고>: parkClose와 같되 마지막 보고를 고른다 — 반송된 줄(bounce.go)은 제출하고 끝낸 옛 실행을 「제출」로 닫는다.
 // 빈 값이면 마지막 보고를 가리지 않는다(hc-fill이 맡겼다 거둔 반송의 실행 — bounceAssigned, 쉼·조용함은 그대로 본다)
 func endClose(n, a, m, want string) (bool, string) {
+	if want == "" {
+		return endCloseAny(n, a, m)
+	}
+	return endCloseAny(n, a, m, want)
+}
+
+// endCloseAny: endClose와 같되 허용할 마지막 보고를 여럿 받는다(stackRelaunch는 완료·기다림)
+func endCloseAny(n, a, m string, wants ...string) (bool, string) {
 	if EVBAD || m != LOCAL && (!connHas(m) || has(evUnk(), m)) {
 		return false, "사건 모름"
 	}
@@ -280,17 +288,19 @@ func endClose(n, a, m, want string) (bool, string) {
 	EV = evNoClean()
 	l := runlast(n, a, a[strings.LastIndexByte(a, '/')+1:]+"@"+strconv.FormatInt(t.Created, 10), "")
 	EV = saved
-	if want != "" && evF(l, evState) != want {
-		return false, "그 실행의 마지막 보고가 " + want + " 아님(" + dash(evF(l, evState)) + ")"
+	st := evF(l, evState)
+	if len(wants) > 0 && !has(wants, st) {
+		return false, "그 실행의 마지막 보고가 " + strings.Join(wants, "·") + " 아님(" + dash(st) + ")"
 	}
 	if v := rest.Ask(restRun, a, LOCAL); v.State != rest.Quiet { // 상태 done·idle은 턴 끝일 뿐 — 활동·모름은 다음 바퀴(모름이 이어지면 그 기계 hc-sweep이)
 		return false, rest.Why(v)
 	}
-	if want == "" {
-		want = "맡김 거둔" // 출력 글만(위 판정은 끝났다)
+	lbl := "맡김 거둔"
+	if len(wants) > 0 {
+		lbl = st
 	}
 	if dry {
-		fmt.Println(P + want + " 터미널 닫을 " + a + " (" + n + ")")
+		fmt.Println(P + lbl + " 터미널 닫을 " + a + " (" + n + ")")
 		return false, "dry-run"
 	}
 	if _, rc := (Cmd{Name: "hc", Args: []string{"kill", a}, Err: errMerge}).Run(); rc != 0 {
@@ -308,7 +318,7 @@ func endClose(n, a, m, want string) (bool, string) {
 		}
 		time.Sleep(time.Second)
 	}
-	fmt.Println(want + " 터미널 닫음 " + a + " (" + n + ", " + dash(t.Status) + ")")
+	fmt.Println(lbl + " 터미널 닫음 " + a + " (" + n + ", " + dash(t.Status) + ")")
 	return true, ""
 }
 

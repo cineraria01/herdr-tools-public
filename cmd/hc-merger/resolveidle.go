@@ -74,23 +74,24 @@ func (m *M) rwatchGone(r *rstate) {
 	writeVia(gf, r.addr+" "+strconv.FormatInt(time.Now().Unix(), 10)+"\n") //nolint:errcheck
 }
 
-// rwatchIdle: 살아 있는 풀이·풀이 감사 터미널이 결과 없이 idle·done으로 쉬면 절반 시각에 한 번 깨우고 시계를 남긴다
+// rwatchIdle: 살아 있는 풀이·풀이 감사 터미널이 셸만 남았으면 조기 포기 시계를 켜고, 결과 없이 idle·done으로 쉬면 터미널당 한 번 깨우고 시계를 남긴다
 func (m *M) rwatchIdle(r *rstate, t hcjson.Terminal) {
-	removeQuiet(r.dir + "/gone")
-	if t.Status != "idle" && t.Status != "done" {
-		removeQuiet(r.dir + "/idle")
-		return
-	}
+	// 셸만 남은 터미널은 status가 빈 값이라 idle·done 검사보다 먼저 본다(빈 status에서 조기 포기 시계가 꺼지던 버그)
 	if hcjson.SendBlocked(t, true, nil) != "" {
 		m.rsee(r.dir, seenGone)
 		m.rwatchGone(r)
+		return
+	}
+	removeQuiet(r.dir + "/gone")
+	if t.Status != "idle" && t.Status != "done" {
+		removeQuiet(r.dir + "/idle")
 		return
 	}
 	lim := m.resolveIdle()
 	if lim == 0 {
 		return
 	}
-	idlf := r.dir + "/idle"
+	idlf, wokef := r.dir+"/idle", r.dir+"/woke"
 	now := time.Now().Unix()
 	f := strings.Fields(readS(idlf))
 	if len(f) != 3 || f[0] != r.addr {
@@ -105,7 +106,8 @@ func (m *M) rwatchIdle(r *rstate, t hcjson.Terminal) {
 	if wakeAfter < 60 {
 		wakeAfter = 60
 	}
-	if f[2] == "0" && now-since >= wakeAfter {
+	// woke 파일은 단계 전환(rclearWatch) 때만 지운다 — 깨운 뒤 working→idle로 되돌아와도 같은 터미널을 끝없이 다시 깨우지 않게
+	if f[2] == "0" && strings.TrimSpace(readS(wokef)) != r.addr && now-since >= wakeAfter {
 		msg := fmt.Sprintf("hc-merger: 충돌 풀이 결과 파일(%s/result)이 아직 없다 — rebase를 마쳤으면 printf '풀림\\n' >%s/result, 못 풀면 printf '못 풂 — <까닭>\\n' >%s/result 를 실행하라", r.dir, r.dir, r.dir)
 		if r.phase == "audit" {
 			msg = fmt.Sprintf("hc-merger: 풀이 감사 판정 파일(%s/audit)이 아직 없다 — 지금 바로 printf '감사 완료 %s 높음 n·중간 n·낮음 n\\n' >%s/audit 를 실행하라", r.dir, r.aid, r.dir)
@@ -115,6 +117,7 @@ func (m *M) rwatchIdle(r *rstate, t hcjson.Terminal) {
 		} else {
 			fmt.Printf("hc-lane merger: %s 터미널 %s 결과 파일 없음 — 한 번 깨움\n", resolvePhaseLabel(r.phase), r.addr)
 		}
+		writeVia(wokef, r.addr+"\n")           //nolint:errcheck
 		writeVia(idlf, r.addr+" "+f[1]+" 1\n") //nolint:errcheck
 	}
 }
@@ -141,7 +144,7 @@ func (m *M) ridleGiveUp(r *rstate) string {
 
 // rclearWatch: 단계 전환(resolve → audit·resubmit) 때 앞 단계의 감시 파일을 비운다
 func rclearWatch(dir string) {
-	for _, f := range []string{"idle", "gone", "stuck", "trusted"} {
+	for _, f := range []string{"idle", "woke", "gone", "stuck", "trusted"} {
 		removeQuiet(dir + "/" + f)
 	}
 }

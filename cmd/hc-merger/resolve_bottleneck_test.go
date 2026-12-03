@@ -133,3 +133,42 @@ func TestResolveAuditOffSkipsAuditAgent(t *testing.T) {
 		t.Fatalf("일지에 감사 건너뜀·mr-skip- 기록이 남아야:\n%s", r.journal())
 	}
 }
+
+// 에이전트가 끝나 셸만 남은 터미널(status 빈 값 + foreground zsh)도 rwatchIdle이 놓치지 않고 gone 조기 포기 시계를 켠다
+func TestResolveDeadShellEmptyStatusGivesUp(t *testing.T) {
+	r, qx, _, _ := holdFx(t)
+	hf := os.Getenv("HCFAKE")
+	r.rounds(2)
+	os.WriteFile(hf+"/get", []byte(`{"address":"box:t-merge-cx","state":"live","status":null,"agent":null,"name":"merge-cx","cwd":"/x","pid":1,"created_ms":1,"foreground":{"pid":1,"argv":["zsh"]}}`+"\n"), 0o666)
+	r.rounds(1)
+	gf := r.rdir(qx) + "/gone"
+	if f := strings.Fields(readS(gf)); len(f) != 2 || f[0] != "box:t-merge-cx" {
+		t.Fatalf("셸만 남은 빈 status 터미널이 gone 기록돼야: %q", readS(gf))
+	}
+}
+
+// 깨운 뒤 working→idle로 되돌아와도 woke 표식으로 같은 터미널을 다시 깨우지 않는다
+func TestResolveIdleWakesOnlyOnceAcrossFlicker(t *testing.T) {
+	r, q := resolveFx(t, "hang", "pass")
+	t.Setenv("HC_LANE_MERGER_RESOLVE_IDLE", "4")
+	hf := os.Getenv("HCFAKE")
+	r.rounds(2)
+	idlf := r.rdir(q) + "/idle"
+	os.WriteFile(hf+"/get", []byte(`{"address":"box:t-merge-cx","state":"live","status":"idle","agent":"claude","name":"merge-cx","cwd":"/x","pid":1,"created_ms":1}`+"\n"), 0o666)
+	r.rounds(1)
+	os.WriteFile(idlf, []byte("box:t-merge-cx "+strconv.FormatInt(time.Now().Unix()-150, 10)+" 0\n"), 0o666)
+	r.rounds(1)
+	if n := r.hcCalls("send box:t-merge-cx "); n != 1 {
+		t.Fatalf("첫 깨우기: %d", n)
+	}
+	// working → idle 뒤 다시 절반 경과해도 두 번째 깨우기 없음
+	os.WriteFile(hf+"/get", []byte(`{"address":"box:t-merge-cx","state":"live","status":"working","agent":"claude","name":"merge-cx","cwd":"/x","pid":1,"created_ms":1}`+"\n"), 0o666)
+	r.rounds(1)
+	os.WriteFile(hf+"/get", []byte(`{"address":"box:t-merge-cx","state":"live","status":"idle","agent":"claude","name":"merge-cx","cwd":"/x","pid":1,"created_ms":1}`+"\n"), 0o666)
+	r.rounds(1)
+	os.WriteFile(idlf, []byte("box:t-merge-cx "+strconv.FormatInt(time.Now().Unix()-150, 10)+" 0\n"), 0o666)
+	r.rounds(1)
+	if n := r.hcCalls("send box:t-merge-cx "); n != 1 {
+		t.Fatalf("flicker 뒤 중복 깨우기 금지: %d", n)
+	}
+}

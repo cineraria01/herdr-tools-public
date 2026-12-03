@@ -208,12 +208,17 @@ func stackPickAt(r Row, done bool) bool {
 	var fronts []string
 	for _, a := range words(r.F(qAfter)) {
 		n, op := afterAt(a, prj)
-		if landingHit(n) == 0 {
-			continue
-		}
 		if op != prj {
+			ok := fetchProj(op) == 0 && landingHit(n) == 0
+			fetchProj(prj) // FR·FB를 이 프로젝트로 되돌림
+			if ok {
+				continue
+			}
 			say("쌓아 띄움 안 함 %s: 아직 안 든 선행 %s 가 다른 프로젝트", name, a)
 			return false
+		}
+		if landingHit(n) == 0 {
+			continue
 		}
 		fronts = append(fronts, tmap(n))
 	}

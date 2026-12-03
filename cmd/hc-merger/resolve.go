@@ -429,6 +429,14 @@ func (m *M) rstep(r *rstate) bool {
 				m.giveUp(r, fmt.Sprintf("풀이 감사 지적 높음 %s·중간 %s (판정 %s, 보고서 %s/audit.md)", mm[2], mm[3], r.aid, r.dir))
 				return true
 			}
+			// 일시 push 실패 때 다음 바퀴가 끝난 감사 터미널을 깨우거나 조기 포기하지 않게 먼저 resubmit 단계로 넘긴다
+			m.rclose(r.term(), r.addr)
+			rclearWatch(r.dir)
+			r.phase, r.addr, r.t0 = "resubmit", "", time.Now().Unix()
+			if r.save() != nil {
+				m.giveUp(r, "풀이 상태를 쓰지 못했다")
+				return true
+			}
 			return m.resubmit(r)
 		}
 		if over {

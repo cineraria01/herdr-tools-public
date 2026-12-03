@@ -310,6 +310,7 @@ func names(dir, pat string) []string {
 }
 
 func parseList() {
+	U, RMK, RMT, EXK, TR, PK, LKT, BINS = nil, nil, nil, nil, nil, nil, nil, nil
 	data, err := os.ReadFile(CONF + "/sync.list")
 	if err != nil {
 		die("sync.list를 읽지 못했다: %s", CONF)

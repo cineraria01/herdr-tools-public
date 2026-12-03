@@ -214,3 +214,16 @@ func TestMachineListFails(t *testing.T) {
 		t.Fatalf("%q\n%s", got, f.calls())
 	}
 }
+
+// hc machine ls가 연결 끊김(disconnected)으로 알린 미등록 기계에는 60초 묻기(exec)를 붙이지 않고 바로 모름
+func TestOfDisconnectedSkipsAsk(t *testing.T) {
+	f := newFake(t)
+	f.machines(`{"machines":[{"name":"gone","id":"i-gone","state":"disconnected"}]}`)
+	f.set("gone", "down", "")
+	if got := Of(bg, "gone"); got != Unknown {
+		t.Fatalf("disconnected: %q", got)
+	}
+	if f.callsOn("gone") != 0 {
+		t.Fatalf("연결 끊긴 기계에 exec 묻기를 호출했다:\n%s", f.calls())
+	}
+}

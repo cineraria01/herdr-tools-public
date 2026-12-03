@@ -38,6 +38,7 @@ func pinCommit() {
 					die("범용 저장소를 공개 검사한 커밋 %s로 옮기지 못했다 (git merge --ff-only) — 다시 돌린다", pubChecked[:12])
 				}
 				say("범용 저장소 %s → %s (그사이 기본 가지가 앞섬 — 이번 배포는 공개 검사한 이 커밋 하나로)", head[:12], pubChecked[:12])
+				parseList() // fast-forward로 새로 더해진 나무 파일(cmd/**·internal/**)도 이번 동기화 단위에 담는다
 				build()
 				repoSync()
 			}

@@ -56,9 +56,22 @@ func TestAuditNoVerdictWakesOnceOnIdle(t *testing.T) {
 		t.Fatalf("2바퀴에는 다시 깨우지 않아야: %d\n%s", n, string(b))
 	}
 
+	// 깨운 뒤 working→idle로 되돌아와 atNoVerdict가 0으로 초기화돼도 nvwake 표식으로 다시 깨우지 않고 3바퀴 뒤 에스컬레이션
+	TERMS = []Term{{"m", "m/audit-a1", "claude-code", "audit-a1", "working", "/"}}
+	runOne()
+	if got := arow("a1").F(atNoVerdict); got != "0" {
+		t.Fatalf("working 뒤 초기화: %q", got)
+	}
+	TERMS = []Term{{"m", "m/audit-a1", "claude-code", "audit-a1", "done", "/"}}
+	runOne()
+	b, _ = os.ReadFile(hlog)
+	if n := strings.Count(string(b), "send m/audit-a1 "); n != 1 {
+		t.Fatalf("working→done 뒤에도 다시 깨우지 않아야(무한 깨우기 방지): %d\n%s", n, string(b))
+	}
+
 	// audit_noverdict_wake=0(knobs.tsv 설정 파일)이면 첫 바퀴에도 깨우지 않는다
 	os.Remove(hlog)
-	aupd("a1", cv{atNoVerdict, "0"})
+	aupd("a1", cv{atNoVerdict, "0"}, cv{atFlags, "-"})
 	cfg := t.TempDir()
 	wr(t, cfg+"/knobs.tsv", "audit_noverdict_wake\t0\t# 시험\n")
 	t.Setenv("HERDR_TOOLS_CONFIG", cfg)
@@ -68,5 +81,31 @@ func TestAuditNoVerdictWakesOnceOnIdle(t *testing.T) {
 	b, _ = os.ReadFile(hlog)
 	if n := strings.Count(string(b), "send m/audit-a1 "); n != 0 {
 		t.Fatalf("audit_noverdict_wake=0이면 깨우지 않아야: %d\n%s", n, string(b))
+	}
+}
+
+// stackRelaunch(endCloseAny): 쌓은 레인이 「기다림」 보고 뒤 쉬고 있을 때도 닫을 수 있어야(92분 교착 수정)
+func TestEndCloseAnyAcceptsWaitReport(t *testing.T) {
+	rdKit(t)
+	bin := DATA + "/fakebin"
+	os.MkdirAll(bin, 0o755)
+	killed := DATA + "/killed"
+	wr(t, bin+"/hc", "#!/bin/sh\n"+
+		"case \"$1\" in\n"+
+		"get) if [ -f \""+killed+"\" ]; then printf '{\"address\":\"m/t1\",\"state\":\"finished\",\"status\":\"done\",\"name\":\"w1\",\"created_ms\":1700000000000}\\n'; else printf '{\"address\":\"m/t1\",\"state\":\"live\",\"status\":\"done\",\"agent\":\"claude-code\",\"name\":\"w1\",\"cwd\":\"/\",\"pid\":1,\"created_ms\":1700000000000}\\n'; fi ;;\n"+
+		"kill) touch \""+killed+"\" ;;\n"+
+		"esac\nexit 0\n")
+	os.Chmod(bin+"/hc", 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	LOCAL, EVBAD = "m", false
+	EV = []string{"2026-12-03T05:00:00Z\tm\tm/t1\tw1\t기다림\t-\t앞 레인 대기\t-\t-\tt1@1700000000000"}
+	restSay(t, DATA, "t1", "")
+
+	// 기존 완료만 허용하면 거절, 완료·기다림 허용(stackRelaunch)이면 닫힘
+	if gone, why := endClose("w1", "m/t1", "m", "완료"); gone || !strings.Contains(why, "기다림") {
+		t.Fatalf("완료만 허용 시 거절돼야: gone=%v why=%q", gone, why)
+	}
+	if gone, why := endCloseAny("w1", "m/t1", "m", "완료", "기다림"); !gone {
+		t.Fatalf("기다림 보고 레인을 닫아야: gone=%v why=%q", gone, why)
 	}
 }

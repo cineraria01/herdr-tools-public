@@ -56,7 +56,12 @@ func rexecE(m string, args ...string) (string, int, string) {
 	var eb strings.Builder
 	a := append([]string{"exec", "--on", m, "--timeout", "60", "--"}, args...)
 	out, rc := captErr(90, &eb, "hc", a...) // --timeout 60은 원격 명령의 상한 — hc 자신이 멈춰도 끝나게(gofix M4)
-	if rc != 0 && machineos.Of(context.Background(), m) == machineos.Windows {
+	if rc == proc.TimeoutCode {
+		// 시간 넘김으로 끊긴 기계에 OS 묻기 두 번(최대 60초)을 더 붙이지 않고 이미 아는 등록부만 본다
+		if machineos.Known()[m] == machineos.Windows {
+			rc = rcWindows
+		}
+	} else if rc != 0 && machineos.Of(context.Background(), m) == machineos.Windows {
 		rc = rcWindows
 	}
 	return out, rc, eb.String()

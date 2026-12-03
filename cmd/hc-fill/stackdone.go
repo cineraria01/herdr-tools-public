@@ -154,12 +154,12 @@ func stackLandedAs(m map[string]string, pred, from string) bool {
 	return rc == 0
 }
 
-// stackRelaunch <줄> <새 기록>: 그 실행이 완료 보고를 내고 쉬면(endClose — 마지막 보고 완료·쉼·조용함, 일하는 터미널은 닫지 않는다) 터미널을 닫고
+// stackRelaunch <줄> <새 기록>: 그 실행이 완료·기다림 보고를 내고 쉬면(endCloseAny — 마지막 보고 완료·기다림, 쉼·조용함, 일하는 터미널은 닫지 않는다) 터미널을 닫고
 // reviveRow로 같은 작업 트리에 이어 띄운다(reviveSecs가 새 기록으로 절·HC_LANE_STACK을 짓는다). 이어 띄우면 기록을 up·rebased-main으로
 func stackRelaunch(r, nr Row) {
 	name, a := r.F(qName), r.F(qAddr)
-	if gone, w := endClose(name, a, r.F(qMach), "완료"); !gone {
-		say("다시 쌓기 기다림 %s: %s — 완료 보고 뒤 쉴 때 이어 띄움", name, w)
+	if gone, w := endCloseAny(name, a, r.F(qMach), "완료", "기다림"); !gone {
+		say("다시 쌓기 기다림 %s: %s — 완료·기다림 보고 뒤 쉴 때 이어 띄움", name, w)
 		return
 	}
 	var ts []Term // 닫은 터미널은 이번 표에서 뺀다(reviveRow가 살아 있음으로 읽지 않게)

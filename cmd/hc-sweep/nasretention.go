@@ -92,10 +92,11 @@ func (c *nasCtx) retention() (failed bool) {
 			pend = append(pend, p)
 		}
 	}
-	for _, p := range del {
-		gone[p] = true
-	}
 	if c.dry {
+		dryGone := map[string]bool{}
+		for _, p := range del {
+			dryGone[p] = true
+		}
 		in := map[string]bool{}
 		for _, u := range units {
 			for _, p := range u.ps {
@@ -110,7 +111,7 @@ func (c *nasCtx) retention() (failed bool) {
 		for _, p := range pend {
 			fmt.Println("NAS 기한 (예고할 것):", p)
 		}
-		return c.quota(files, units, keep, gone)
+		return c.quota(files, units, keep, dryGone)
 	}
 	if _, done := files[".retention/pending-"+c.today()+".txt"]; !done && len(pend) > 0 {
 		body := "# " + c.today() + " 기한 넘음 — 다음 날 이후 지움(KEEP.txt에 올리면 안 지움)\n" + strings.Join(pend, "\n") + "\n"
@@ -127,6 +128,9 @@ func (c *nasCtx) retention() (failed bool) {
 	if len(del) > 0 {
 		if !c.deleteAll(del) {
 			return true
+		}
+		for _, p := range del { // 실제 지움 성공 뒤에만 사용량 한 장(noteUsage)에서 뺀다
+			gone[p] = true
 		}
 		fmt.Printf("NAS 기한: 지움 %d개 %s\n", len(del), sizeOf(files, del))
 		record("nas:"+c.remote+":"+c.share, "-", "NAS 보관 기한 지움(예고 뒤)", "-", "-", fmt.Sprintf("%d개 %s", len(del), sizeOf(files, del)))

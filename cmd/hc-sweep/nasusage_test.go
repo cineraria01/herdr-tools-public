@@ -102,3 +102,24 @@ func TestNasUsageNotOnFailOrDry(t *testing.T) {
 		t.Fatal("미리 보기인데 한 장을 씀")
 	}
 }
+
+// deleteAll이 실패하면 지우려던 파일을 사용량 한 장에서 빼지 않는다(지움 0)
+func TestNasUsageKeepsFilesOnDeleteFail(t *testing.T) {
+	c, _, T := newTestNas(t)
+	s := nasTree(t, c, T, "# 지킴\n")
+	putAged(t, s+".retention/pending-2000-01-01.txt", strings.Join(treeExpired, "\n")+"\n", 0)
+	orig := c.r
+	c.r = func(d time.Duration, env []string, name string, args ...string) result {
+		if filepath.Base(name) == "rclone" && len(args) > 0 && args[0] == "delete" {
+			return result{rc: 1}
+		}
+		return orig(d, env, name, args...)
+	}
+	if !c.retention() {
+		t.Fatal("delete 실패를 실패로 봐야")
+	}
+	u := readUsage(t, c)
+	if u["deleted"] != "0" || u["deleted_bytes"] != "0" {
+		t.Fatalf("지우기 실패인데 사용량에서 뺐다: %v", u)
+	}
+}

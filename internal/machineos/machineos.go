@@ -146,21 +146,29 @@ func Known() map[string]string {
 	return o
 }
 
-// Of: 기계 m의 OS. 등록부에 있고 hc 기계 id가 그대로면 그 값, 아니면 묻는다(ask) — 답이 있으면 적고, 없으면 모름(적지 않음, 다음에 다시)
+type mInfo struct {
+	id, state string
+}
+
+// Of: 기계 m의 OS. 등록부에 있고 hc 기계 id가 그대로면 그 값, 아니면 묻는다(ask) — 답이 있으면 적고, 없으면 모름(적지 않음, 다음에 다시).
+// hc machine ls가 그 기계를 연결 끊김(state != "" && state != "connected")으로 알면 닿지 않으므로 묻지 않고 모름
 func Of(ctx context.Context, m string) string {
 	if m == "" {
 		return Unknown
 	}
-	id := ids(ctx)[m]
-	if x, ok := load()[m]; ok && x.id == id {
+	info, listed := infos(ctx)[m]
+	if x, ok := load()[m]; ok && x.id == info.id {
 		return x.os
+	}
+	if listed && info.state != "" && info.state != "connected" {
+		return Unknown
 	}
 	o := ask(ctx, m)
 	if o == Unknown {
 		return Unknown
 	}
 	r := load()
-	r[m] = row{o, id, time.Now().Unix()}
+	r[m] = row{o, info.id, time.Now().Unix()}
 	if err := save(r); err != nil { // 이번 답은 그대로 쓴다 — 못 적으면 다음에 다시 물을 뿐
 		fmt.Fprintf(os.Stderr, "machineos: 기계 OS 등록부를 적지 못했다 (%v)\n", err)
 	}
@@ -169,15 +177,16 @@ func Of(ctx context.Context, m string) string {
 
 // Note: 다른 길로 양성 확인한 OS(herdr-sync 조회의 uname 등)를 적는다 — 모르는 값은 건너뛴다
 func Note(ctx context.Context, seen map[string]string) error {
-	r, id, now, n := load(), ids(ctx), time.Now().Unix(), 0
+	r, inf, now, n := load(), infos(ctx), time.Now().Unix(), 0
 	for m, o := range seen {
 		if m == "" || !valid(o) {
 			continue
 		}
-		if x, ok := r[m]; ok && x.os == o && x.id == id[m] {
+		id := inf[m].id
+		if x, ok := r[m]; ok && x.os == o && x.id == id {
 			continue
 		}
-		r[m] = row{o, id[m], now}
+		r[m] = row{o, id, now}
 		n++
 	}
 	if n == 0 {
@@ -186,21 +195,21 @@ func Note(ctx context.Context, seen map[string]string) error {
 	return save(r)
 }
 
-// ids: hc machine ls의 기계마다 id(못 읽으면 빈 지도 — 등록부의 id 빈 줄과 맞는다)
-func ids(ctx context.Context) map[string]string {
-	o := map[string]string{}
+// infos: hc machine ls의 기계마다 id·state(못 읽으면 빈 지도 — 등록부의 id 빈 줄과 맞는다)
+func infos(ctx context.Context) map[string]mInfo {
+	o := map[string]mInfo{}
 	out, ok := hc(ctx, "machine", "ls", "--json")
 	if !ok {
 		return o
 	}
 	var v struct {
-		Machines []struct{ Name, ID string }
+		Machines []struct{ Name, ID, State string }
 	}
 	if json.Unmarshal([]byte(out), &v) != nil {
 		return o
 	}
 	for _, x := range v.Machines {
-		o[x.Name] = x.ID
+		o[x.Name] = mInfo{id: x.ID, state: x.State}
 	}
 	return o
 }
