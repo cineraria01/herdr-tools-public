@@ -76,8 +76,10 @@ const wAge = (w, unk) => wNow(w, unk) + wOpened(w);
 const short = (s) => { let t = String(s || ""), u; while ((u = t.replace(/\s*\([^()]*\)/g, "")) !== t) t = u; return t.trim() || String(s || ""); };
 // 레인 줄은 앞에 단계 배지(「작업」)가 있으니 첫 마디가 「작업 중」이면 되풀이하지 않는다
 const brief = (s, k) => short(s).split(" · ").filter((p, i) => !(i === 0 && p === KIND[k] + " 중")).join(" · ");
-const LV = { crit:"위험", warn:"주의", unk:"모름" };
-const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"막힘", unknown:"모름" };
+const LV = { crit:"위험", warn:"주의", unk:"모름", wait:"기다림" };
+// 막힘은 다음에 움직일 쪽으로 둘 — 지휘 판단(blocked)·사람 할 일(human). 기다림·레인 고치는 중은 대기·작업(hc-fill stagewho.go)
+const KIND = { wait:"대기", work:"작업", audit:"감사", merge:"병합", done:"오늘 착지", blocked:"지휘 판단", human:"사람 할 일", unknown:"모름" };
+const stuck = (k) => k === "blocked" || k === "human";
 
 let S = null, okAt = 0, failAt = 0;
 const V = { sort: get("hb.sort", "attn"), open: new Set(), lopen: new Set(), gopen: new Set(), stage: null, ended: false, idle: false, wq: false, acts: new Set(),
@@ -88,7 +90,7 @@ document.addEventListener("toggle", (e) => { const k = e.target.dataset && e.tar
 
 // 기계 한 대의 등급 — 화면에서 따로 재지 않고 상태 한 장 attention[](SSD·메모리·끊김·격리·수치 모름 — 서버의 한 판정)에서 그 기계 몫만 모은다.
 // CPU는 목록에 올리지 않는다 — 일하는 기계는 원래 높다(숫자 색만, ht-auto-handle)
-const CL = { crit:"crit", warn:"warn", unknown:"unk" };
+const CL = { crit:"crit", warn:"warn", unknown:"unk", wait:"wait" };
 // 기계 한 장(machines[].sheet — 서버가 대기열 배치와 같은 판정으로 채움, ht-busy-sheet-users). 값마다 잰 때가 따로다: 부하·검증은 sheet.load_at,
 // CPU·메모리는 measured_at — 한 칸에 두 값을 한 나이로 섞지 않는다(사람 글 opsstate.SheetNote와 같은 꼴). 10분(서버 flexStale) 넘은 값은 묵음
 const fresh = (iso) => has(iso) && ago(iso) <= 600;
@@ -256,8 +258,8 @@ function machine(x) {
 
 // 레인: 흐름에 남는 것 = 끝나지 않았고(kind ≠ done) 움직이는 것(터미널이 살아 있음·대기열이 세운 기다림) 또는 막힘. 나머지는 「끝난 레인」으로 접는다
 const stageOf = (l) => ({ wait:"wait", audit:"audit", merge:"merge", done:"done" }[l.kind] || "work");
-const inFlow = (l) => l.kind === "blocked" || (l.kind !== "done" && (l.open || !!l.wait));
-const ORD = { blocked:0, work:1, unknown:1, audit:2, merge:3, wait:4 };
+const inFlow = (l) => stuck(l.kind) || (l.kind !== "done" && (l.open || !!l.wait));
+const ORD = { human:0, blocked:0, work:1, unknown:1, audit:2, merge:3, wait:4 };
 let SINCE = {}; // 레인 이름 → 그 터미널을 띄운 때(기계 work[].since) — 사건이 아직 없어 단계 나이를 모르는 레인의 걸린 시간
 // 줄 하나: 이름·프로젝트 / 단계 배지 + 짧은 단계 글(막힘은 전문) · 기계 / 걸린 시간. 누르면 단계 전문·마지막 사건·기다림·PR
 function laneRow(l, ended) {
@@ -265,8 +267,8 @@ function laneRow(l, ended) {
   const age = has(l.stage_age_s) ? dur(l.stage_age_s) : SINCE[l.name] ? dur(ago(SINCE[l.name])) : "";
   const det = [["단계", l.stage], ["마지막 사건", l.last_event], ["기계", l.machine], ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr]]
     .filter((d) => d[1]).map(([t, v]) => `<p><span class="k">${t}</span>${esc(v)}</p>`).join("");
-  return `<div class="ln ${k === "blocked" ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span><span class="pj">${esc(l.project || "")}</span></span>`
-    + `<span class="b" title="${esc(l.stage)}"><span class="kd">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc([k === "blocked" ? l.stage : brief(l.stage, k), l.machine].filter(Boolean).join(" · "))}</span><span class="el">${age}</span></button>`
+  return `<div class="ln ${stuck(k) ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span><span class="pj">${esc(l.project || "")}</span></span>`
+    + `<span class="b" title="${esc(l.stage)}"><span class="kd">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc([stuck(k) ? l.stage : brief(l.stage, k), l.machine].filter(Boolean).join(" · "))}</span><span class="el">${age}</span></button>`
     + (open ? `<div class="ld">${det}</div>` : "") + `</div>`;
 }
 // 병합기: 줄이 있거나 움직이거나 병합기가 안 도는 저장소만 한 줄씩, 빈 저장소는 한 줄로 묶음. 누르면 병합기 상태·마지막 진행·안내 글(같은 글은 한 번)
@@ -299,9 +301,10 @@ function render() {
   // 봐야 할 것 = 상태 한 장 attention[] 그대로(차례도 서버 — 위험·주의·모름). 누르면 그 기계·레인 자리로
   const attn = A.map((a) => ({ lv:CL[a.level] || "unk", sb:MK[a.kind] ? a.target : "", tx:a.text, hd:a.handling || {},
     go:a.target_kind === "machine" ? "m:" + a.target : a.target_kind === "lane" ? "l:" + a.target : "" }));
-  const worst = attn.some((a) => a.lv === "crit") ? "crit" : attn.some((a) => a.lv === "warn") ? "warn" : attn.length ? "unk" : "ok";
+  const look = attn.filter((a) => a.lv !== "wait"); // 기다림(운영 에이전트가 그대로 둠)은 봐야 할 것 수에 들지 않는다 — 목록 끝에 보이기만
+  const worst = look.some((a) => a.lv === "crit") ? "crit" : look.some((a) => a.lv === "warn") ? "warn" : look.length ? "unk" : "ok";
   $("#word").className = "word " + worst;
-  $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${attn.length}`;
+  $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${look.length}`;
   $("#facts").innerHTML = `<span>레인 <b>${run.length}</b> 진행</span><span>오늘 착지 ${landedWhy ? `<b title="${esc(landedWhy)}">모름</b> (${D.length}개 이상)` : `<b>${D.length}</b>`}</span>`;
   $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span>${hdText(a.hd) ? `<span class="hd ${esc(a.hd.state)}">${esc(hdText(a.hd))}</span>` : ""}</button></li>`).join("");
   $("#attn").hidden = !attn.length;

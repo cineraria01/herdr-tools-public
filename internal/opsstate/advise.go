@@ -45,6 +45,10 @@ type Item struct {
 	Stage   int    `json:"stage,omitempty"`
 	Up      bool   `json:"up,omitempty"`
 	Project string `json:"-"`
+	// Sig: 글(What)에 없는 사정 — 내림이 그대로 서 있나 보는 재료(free-wait는 앞 레인 단계 종류). Hold: 운영 에이전트가 끝까지 보고
+	// 그대로 두기로 한 항목의 「운영 판단 HH:MM: <까닭>」(stage.go Holds) — 있으면 알림·눈에 띄는 것에서 빠지고 상황판에 기다림으로
+	Sig  string `json:"-"`
+	Hold string `json:"hold,omitempty"`
 }
 
 // laneKinds: 열쇠 이름이 레인인 항목 종류(그 레인 주인 지휘에게 보낸다)
@@ -258,7 +262,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			What:     fmt.Sprintf("풀 수 있는 대기: %s(%s %s)", w.Lane, why, w.Front),
 			Evidence: fmt.Sprintf("%s · %s 기다린 지 %s · %s %s — 앞 레인 %s %s", room, w.Lane, age(w.AgeS), why, strings.Join(w.Keys, ","), w.Front, predStage(s, f, w.Front, w.Project)),
 			Cost:     "안 풀면: 앞 레인 착지까지 기다림(남은 예상 모름) 동안 " + idle + " · 풀면: " + gain,
-			Next:     next, Sure: sure, Project: w.Project}, w.Lane, st, 2, w.WhyS))
+			Next:     next, Sure: sure, Project: w.Project, Sig: "앞 레인 " + predKind(s, f, w.Front, w.Project)}, w.Lane, st, 2, w.WhyS))
 	}
 
 	o = append(o, pinnedItems(s, f, th, free, freeFor)...) // 묶인 기계(advise_pinned.go)
@@ -314,10 +318,10 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			look("lane-done", "끝났는데 보고 없음", "완료 보고가 없으면 감사·착지가 시작되지 않는다")
 			o[len(o)-1] = staged(o[len(o)-1], l.Name, st, 0, nd)
 		case strings.HasPrefix(l.Stage, "막힘"):
-			if f.Moving[l.Name] != "" {
+			if f.Moving[l.Name] != "" && l.Kind != KindHuman { // 사람 할 일은 레인이 움직여도(물음을 띄움) 지휘가 사용자에게 전한다
 				continue
 			}
-			look("lane-escalated", "막힌 레인(지휘로 넘어옴)", "지휘가 정할 때까지 그 레인과 그 뒤 선행 사슬이 선다")
+			look("lane-escalated", escWhat(l), "지휘가 정할 때까지 그 레인과 그 뒤 선행 사슬이 선다")
 			// 받고도 안 풀린 막힘: 2단계 주인에게 다시 · 3단계 프로젝트 대표에게도(1단계는 지금 열쇠 그대로 — 바로 한 번)
 			o[len(o)-1] = staged(o[len(o)-1], l.Name, ageStage(l.StageAgeS, 0, th.Age.Blocked2, th.Age.Blocked3), 3, l.StageAgeS)
 		default:
@@ -437,7 +441,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			add(unknown("source:"+x.Name, "재료 "+x.Name+" 못 읽음", x.Why))
 		}
 	}
-	return o
+	return Holds(o, f) // 운영 에이전트가 끝까지 본 항목은 같은 사정이면 기다림으로 내린다(stage.go)
 }
 
 // machineItems: 기계 끊김·치우침(Advise의 한 단계). free는 Advise가 센 빈 자리, live는 닿지 않는 기계마다 살아 있는 레인(Advise가 묶음)
@@ -539,6 +543,9 @@ func Notable(s State, th Thresholds) []string { return Summaries(Advise(s, Facts
 func Summaries(it []Item) []string {
 	var o []string
 	for _, x := range it {
+		if x.Hold != "" { // 내린 항목은 눈에 띄는 것이 아니다(stage.go)
+			continue
+		}
 		o = append(o, x.Summary())
 	}
 	return o

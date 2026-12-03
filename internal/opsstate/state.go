@@ -163,7 +163,7 @@ type Lane struct {
 	Project string `json:"project"`
 	Machine string `json:"machine"`
 	Stage   string `json:"stage"`
-	// Kind: 단계 종류 wait·work·audit·merge·blocked·done·unknown — 단계 글을 만드는 자리(hc-fill stStep)가 함께 정한다(웹 상황판 흐름 칸은
+	// Kind: 단계 종류 wait·work·audit·merge·blocked(지휘 판단)·human(사람 할 일)·done·unknown — 단계 글을 만드는 자리(hc-fill stStep)가 함께 정한다(웹 상황판 흐름 칸은
 	// 글의 낱말로 가르지 않는다). 지문에는 Stage로 이미 든다
 	Kind      string `json:"kind"`
 	StageAgeS *int   `json:"stage_age_s"`

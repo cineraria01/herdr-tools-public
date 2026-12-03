@@ -4,8 +4,8 @@ package main
 
 // ht-blocked-answered(2026-12-01, 사용자가 같은 것을 두 번 물음 — 상황판 빨간 「막힘」 셋 가운데 둘은 지휘가 이미 hc-fill note로 답해
 // 레인이 working): 막힘 단계 줄에 막힘 뒤 답(coord-notes.md 지휘 머리 줄·다시 맞춤 장부 줄 — adviseMoving과 같은 읽기 blockedAfter)이
-// 있으면 status·ls(stViews)·상태 한 장(state — 웹 상황판이 읽는 것)이 같은 글로 「작업 중 · 막힘에 지휘 답함(HH:MM)」, 쉬면
-// 「턴 끝 · … — 레인이 아직 안 움직임」. 틀은 advise_stale_test.go의 bsFx(로컬 기계 m의 레인 bl이 10분 전 막힘)
+// 있으면 status·ls(stViews)·상태 한 장(state — 웹 상황판이 읽는 것)이 같은 글로 「레인 고치는 중(지휘 답 HH:MM)」, 쉬면
+// 「막힘(지휘 판단): 지휘 답 HH:MM 뒤 레인이 아직 안 움직임 — …」(ht-stage-who-acts 글). 틀은 advise_stale_test.go의 bsFx(로컬 기계 m의 레인 bl이 10분 전 막힘)
 
 import (
 	"strings"
@@ -42,16 +42,17 @@ func (s *bsT) want(stage, kind string) {
 
 func hm(t time.Time) string { return t.Local().Format("15:04") }
 
-// 막힘 → 막힘 뒤 지휘 note → working: 작업 중 · 막힘에 지휘 답함(작업), 단계 나이는 답부터. idle·done: 턴 끝 · …(막힘 쪽)
+// 막힘 → 막힘 뒤 지휘 note → working: 레인 고치는 중(작업), 단계 나이는 답부터. idle·done: 지휘 판단(답 뒤 안 움직임)
 func TestStageBlockedAnswered(t *testing.T) {
 	s := bsFx(t, "정할 것")
-	s.want("막힘: 정할 것", kBlocked)
+	s.want("막힘(지휘 판단): 정할 것", kBlocked)
 	at := s.now.Add(-5 * time.Minute)
 	s.note(at)
+	idle := "막힘(지휘 판단): 지휘 답 " + hm(at) + " 뒤 레인이 아직 안 움직임 — 정할 것"
 	for _, c := range []struct{ live, stage, kind string }{
-		{"working", "작업 중 · 막힘에 지휘 답함(" + hm(at) + ")", kWork},
-		{"idle", "턴 끝 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
-		{"done", "턴 끝 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
+		{"working", "레인 고치는 중(지휘 답 " + hm(at) + ")", kWork},
+		{"idle", idle, kBlocked},
+		{"done", idle, kBlocked},
 	} {
 		s.status = c.live
 		s.term()
@@ -61,7 +62,7 @@ func TestStageBlockedAnswered(t *testing.T) {
 		}
 	}
 	// 같은 바퀴 두 번(읽기만 — 두 번째도 같은 글)
-	s.want("턴 끝 · 막힘에 지휘 답함("+hm(at)+") — 레인이 아직 안 움직임", kBlocked)
+	s.want(idle, kBlocked)
 }
 
 // 손댈 것(감사 atpcb6c 중간 1): 답한 막힘은 lane-escalated가 아니고, 답부터 state_stage분 안이면 아무 항목도 없고 넘으면 lane-long
@@ -99,19 +100,19 @@ func TestStageBlockedNotAnswered(t *testing.T) {
 	s := bsFx(t, "정할 것")
 	s.status = "working"
 	s.term()
-	s.want("막힘: 정할 것", kBlocked)
+	s.want("막힘(지휘 판단): 정할 것", kBlocked)
 
 	s = bsFx(t, "정할 것")
 	s.note(s.now.Add(-30 * time.Minute))
-	s.want("막힘: 정할 것", kBlocked)
+	s.want("막힘(지휘 판단): 정할 것", kBlocked)
 
 	s = bsFx(t, "정할 것")
 	s.note(s.now.Add(-8 * time.Minute))
 	s.status = "working"
 	s.term()
-	s.want("작업 중 · 막힘에 지휘 답함("+hm(s.now.Add(-8*time.Minute))+")", kWork)
+	s.want("레인 고치는 중(지휘 답 "+hm(s.now.Add(-8*time.Minute))+")", kWork)
 	wr(t, DATA+"/last.tsv", "bl\t막힘\t-\t"+s.now.Add(-2*time.Minute).Format("15:04")+"\t또 정할 것\t-\tfresh\tr9\n")
-	s.want("막힘: 또 정할 것", kBlocked)
+	s.want("막힘(지휘 판단): 또 정할 것", kBlocked)
 }
 
 // 병합기 반송 막힘을 자동 다시 맞춤이 받음(막힘 뒤 장부 줄) — adviseMoving과 같은 답. 막힘 앞 장부 줄은 아님
@@ -120,11 +121,11 @@ func TestStageBlockedReland(t *testing.T) {
 	z := func(d time.Duration) string { return s.now.Add(d).UTC().Format("2006-01-02T15:04:05Z") }
 	led := "#since\t2026-11-01T00:00:00Z\n" + strings.Join([]string{"1-bl", "bl", "main", "보냄", "t7", z(-2 * time.Hour), "m/t1", "글"}, "\t") + "\n"
 	wr(t, DATA+"/reland.tsv", led)
-	s.want("막힘: 병합기: 착지 실패(종료 3, 충돌 PRD.md)", kBlocked)
+	s.want("막힘(지휘 판단): 병합기: 착지 실패(종료 3, 충돌 PRD.md)", kBlocked)
 	wr(t, DATA+"/reland.tsv", led+strings.Join([]string{"2-bl", "bl", "main", "보냄", "t7", z(-4 * time.Minute), "m/t1", "글"}, "\t")+"\n")
 	s.status = "working"
 	s.term()
-	s.want("작업 중 · 막힘에 자동 다시 맞춤 보냄("+hm(s.now.Add(-4*time.Minute))+")", kWork)
+	s.want("레인 고치는 중(자동 다시 맞춤 보냄 "+hm(s.now.Add(-4*time.Minute))+")", kWork)
 }
 
 // coord-notes.md를 못 읽음(원격 실패 — 기계 w의 가짜 hc exec는 아무것도 안 냄) → 지금 그대로 막힘(모름은 막힘 쪽)
@@ -134,5 +135,5 @@ func TestStageBlockedNotesUnread(t *testing.T) {
 	add := s.now.Add(-3 * time.Hour).Format("2006-01-02T15:04")
 	wr(t, Q, strings.Join([]string{"bl", "app", "b", "-", "-", "up", "w", "w/t7", "-", add, "-", "m/t1", "normal", "-", "-", "-", "r9"}, "\t")+"\n")
 	wr(t, DATA+"/lsjson", `{"terminals":[{"address":"w/t7","name":"bl","status":"working","state":"live"}]}`)
-	s.want("막힘: 정할 것", kBlocked)
+	s.want("막힘(지휘 판단): 정할 것", kBlocked)
 }

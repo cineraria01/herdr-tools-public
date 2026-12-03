@@ -5,6 +5,7 @@ package main
 // 원격 조회는 프로젝트마다 git ls-remote 한 번(병합기 줄 refs/merge-queue/*와 착지 표식 refs/hc-landed/*를 함께), hc ls·hc machine ls 한 번씩.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"regexp"
@@ -48,13 +49,14 @@ func stStage0(in stIn) string { t, _ := stStep(in); return t }
 // stKind: 단계 종류(상태 한 장 lanes[].kind — 웹 상황판 흐름 칸이 글의 낱말로 가르지 않게 단계 글과 같은 자리 stStep에서 정한다)
 func stKind(in stIn) string { _, k := stStep(in); return k }
 
-// 단계 종류(docs/ops/state.md): 대기 · 작업 · 감사(완료 보고 뒤 판정까지) · 병합(제출 뒤) · 막힘 · 끝남(착지·반송 끝·끝남) · 모름(끊긴 기계)
+// 단계 종류(docs/ops/state.md): 대기 · 작업 · 감사(완료 보고 뒤 판정까지) · 병합(제출 뒤) · 지휘 판단 · 사람 할 일 · 끝남(착지·반송 끝·끝남) · 모름(끊긴 기계)
 const (
 	kWait    = "wait"
 	kWork    = "work"
 	kAudit   = "audit"
 	kMerge   = "merge"
-	kBlocked = "blocked"
+	kBlocked = "blocked"          // 지휘 판단
+	kHuman   = opsstate.KindHuman // 사람 할 일(stagewho.go)
 	kDone    = "done"
 	kUnknown = "unknown"
 )
@@ -100,14 +102,12 @@ func stStep(in stIn) (string, string) {
 		return "착지 보고 " + sha + "(끝 확인 전)", kUnknown
 	case strings.HasPrefix(in.Rev, "꺼져 죽음"): // 터미널이 없어졌는데 끝 보고가 없다 — 「끝남」·마지막 보고로 묻히지 않게(revive.go)
 		return in.Rev, kBlocked
-	case ls == "막힘" && in.Ans.Who != "" && in.Live == "working": // 막힘에 답이 갔다(ht-blocked-answered — 빨간 막힘이 몇 시간 남았다)
-		return "작업 중 · " + in.Ans.text(), kWork
-	case ls == "막힘" && in.Ans.Who != "" && (in.Live == "idle" || in.Live == "done"): // 레인이 아직 안 받음 — 사람이 볼 것이 남아 막힘 쪽
-		return "턴 끝 · " + in.Ans.text() + " — 레인이 아직 안 움직임", kBlocked
-	case ls == "완료" && in.Ans.moving(in.Live): // 완료 뒤 지휘 지시·깨움을 받고 다시 고침(ht-lane-moved — 상황판 흐름 칸 「작업 0」)
-		return "작업 중 · " + in.Ans.text(), kWork
-	case ls == "막힘":
-		return "막힘: " + dash(msg), kBlocked
+	case ls == "막힘": // 다음에 움직일 쪽(stagewho.go) — 사람 할 일·지휘 판단·레인 고치는 중
+		return stWho(in, dash(msg))
+	case ls == "완료" && (in.Ans.moving(in.Live) || in.Ans.Human || stCoordAud(in.Aud)): // 완료 뒤 지휘에 넘어옴·지휘 답 뒤 다시 고침
+		return stWho(in, cmp.Or(in.Aud, "완료 "+sha))
+	case ls == "기다림": // 레인이 선행·차례를 기다린다고 보고(hc-lane report 기다림)
+		return "기다림: " + dash(msg), kWait
 	case ls == "제출" && in.Pos < 0:
 		return "제출됨(병합기 줄 모름" + bat + ")", kMerge
 	case ls == "제출":
@@ -135,30 +135,13 @@ func stStep(in stIn) (string, string) {
 	return stNoTerm, kUnknown
 }
 
-// text: 답한 단계 글 — 막힘 「막힘에 <답한 쪽>(HH:MM)」, 완료 「지휘 답 뒤 다시 고침(HH:MM)」·「제출 충돌 풀이(HH:MM)」 등. 답 시각은 이
-// 기계 시계(last.tsv 시각과 같은 꼴). 상태 한 장은 단계 글에 이것이 있으면 단계 나이를 답부터 센다
-func (b laneMove) text() string {
-	w := "막힘에 " + b.Who
-	if b.Of == "완료" {
-		switch b.Who {
-		case lmCoord:
-			w = "지휘 답 뒤 다시 고침"
-		case lmAsub:
-			w = "제출 충돌 풀이"
-		default:
-			w = b.Who + " 뒤 다시 고침"
-		}
-	}
-	return w + "(" + b.At.Local().Format("15:04") + ")"
-}
-
-// stAns <재료> <줄> <cwd> <다시 맞춤 장부> <지금>: 막힘 단계 줄이나 완료 뒤 감사·착지를 기다리는 줄(터미널 있음)이면 마지막 보고 뒤 사실
-// (movedAfter — 기준은 stRepAt)을 한 번 읽어 in.Ans에 — status·ls(stViews)와 상태 한 장(stateUpLane)이 같은 길.
+// stAns <재료> <줄> <cwd> <다시 맞춤 장부> <지금>: 막힘 단계 줄(사람 할 일·지휘 판단)이나 완료 뒤 감사·착지를 기다리는 줄(터미널 있음)이면
+// 마지막 보고 뒤 사실(movedAfter — 기준은 stRepAt)을 한 번 읽어 in.Ans에 — status·ls(stViews)와 상태 한 장(stateUpLane)이 같은 길.
 // 막힘 줄을 읽었으면 참(손댈 것 Facts.Moving은 막힘 줄만)
 func stAns(in *stIn, r Row, cwd string, led []Row, now time.Time) bool {
 	t, k := stStep(*in)
 	ls := in.Last.F(lsState)
-	blk := strings.HasPrefix(t, "막힘: ")
+	blk := strings.HasPrefix(t, stBlk)
 	if !blk && (ls != "완료" || k != kAudit || in.Live == "" || strings.HasPrefix(in.Live, "?")) {
 		return false
 	}

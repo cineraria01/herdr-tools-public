@@ -24,7 +24,7 @@ import (
 const tab = "\t"
 
 // evstates: report가 받는 상태(셸 판 bin/hc-lane의 evstates와 같은 순서)
-const evstates = "중간 완료 착지 막힘 판정 제출 주차"
+const evstates = "중간 완료 착지 막힘 판정 제출 주차 기다림"
 
 // noHelp: 도움말(-h·--help)이 든 인자는 거른다(→ usage)
 func noHelp(a []string) bool {

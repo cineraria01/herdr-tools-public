@@ -259,9 +259,9 @@ func TestStageBlockedRelandSameMinute(t *testing.T) {
 		kind string
 		esc  bool
 	}{
-		{"같은 분 뒤 · working", 30 * time.Second, "working", "작업 중 · 막힘에 자동 다시 맞춤 보냄", kWork, false},
-		{"같은 분 뒤 · idle", 30 * time.Second, "idle", "턴 끝 · 막힘에 자동 다시 맞춤 보냄", kBlocked, false},
-		{"막힘 앞 · idle", -5 * time.Second, "idle", "막힘: 병합기: 착지 실패", kBlocked, true},
+		{"같은 분 뒤 · working", 30 * time.Second, "working", "레인 고치는 중(자동 다시 맞춤 보냄", kWork, false},
+		{"같은 분 뒤 · idle", 30 * time.Second, "idle", "막힘(지휘 판단): 자동 다시 맞춤 보냄", kBlocked, false},
+		{"막힘 앞 · idle", -5 * time.Second, "idle", "막힘(지휘 판단): 병합기: 착지 실패", kBlocked, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := bsFx(t, "병합기: 착지 실패(종료 3, 충돌 PRD.md)")
@@ -295,26 +295,26 @@ func lmStage(t *testing.T, state, verdict, flags string, woke time.Time) *bsT {
 	return s
 }
 
-// 지휘 추가 장면 ①: 지휘로 넘김 → 지휘 note(완료 뒤) → 일함(working·note 뒤 커밋)이면 작업 · 「지휘 답 뒤 다시 고침」, 쉬고 note 뒤 커밋이
-// 없으면 지금 그대로 「지휘로 넘김」(감사). 완료 앞 옛 note는 답이 아니다
+// 지휘 추가 장면 ①: 지휘로 넘김(지휘 판단) → 지휘 note(완료 뒤) → 일함(working·note 뒤 커밋)이면 「레인 고치는 중(지휘 답 HH:MM)」, 쉬고
+// note 뒤 커밋이 없으면 지휘 판단(답 뒤 안 움직임). 완료 앞 옛 note는 답이 아니다(ht-stage-who-acts — 다음에 움직일 쪽)
 func TestStageLaneMovedCoord(t *testing.T) {
 	s := lmStage(t, "coord", "-", "-", time.Time{})
-	s.want("지휘로 넘김", kAudit)
+	s.want("막힘(지휘 판단): 지휘로 넘김", kBlocked)
 	s.note(s.now.Add(-90 * time.Minute))
 	s.status = "working"
 	s.term()
-	s.want("지휘로 넘김", kAudit)
+	s.want("막힘(지휘 판단): 지휘로 넘김", kBlocked)
 	at := s.now.Add(-20 * time.Minute)
 	s.note(at)
-	s.want("작업 중 · 지휘 답 뒤 다시 고침("+hm(at)+")", kWork)
+	s.want("레인 고치는 중(지휘 답 "+hm(at)+")", kWork)
 	if _, _, a := s.blkSeen(); a == nil || *a/60 != 20 {
 		t.Errorf("단계 나이 %v — 답한 뒤 20분이어야", a)
 	}
 	s.status = "idle"
 	s.term()
-	s.want("지휘로 넘김", kAudit)
+	s.want("막힘(지휘 판단): 지휘 답 "+hm(at)+" 뒤 레인이 아직 안 움직임 — 지휘로 넘김", kBlocked)
 	s.commit(s.now.Add(-5 * time.Minute))
-	s.want("작업 중 · 지휘 답 뒤 다시 고침("+hm(at)+")", kWork)
+	s.want("레인 고치는 중(지휘 답 "+hm(at)+")", kWork)
 }
 
 // 지휘 추가 장면 ②: 감사 통과 → 대기열 제출이 끝나지 못해 레인에 넘기고 깨움(asub·마지막 깨움) → working이면 작업 · 「제출 충돌 풀이」.
@@ -325,7 +325,7 @@ func TestStageLaneMovedAsub(t *testing.T) {
 	s.want("감사 통과 받음", kAudit)
 	s.status = "working"
 	s.term()
-	s.want("작업 중 · 제출 충돌 풀이("+hm(at)+")", kWork)
+	s.want("레인 고치는 중(제출 충돌 풀이 "+hm(at)+")", kWork)
 
 	s = lmStage(t, "taken", "pass", "asub,asubok", at)
 	s.status = "working"

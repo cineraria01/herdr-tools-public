@@ -12,9 +12,31 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/opsstate"
 )
 
 func init() { register("agent", agentCmd) }
+
+// oaHoldLine <실행 ID> <결과 줄>: 「그대로 둠: <항목 열쇠> — <까닭>」이면 일지에 한 줄(동작 opsstate.HoldAct, 대상 = 열쇠, 상태 = 지금 그
+// 항목의 사정 HoldSig — 사정이 바뀌면 손댈 것이 다시 올린다, opsstate stage.go)을 적고 참(ht-stage-who-acts 3-1: 06:50에 「조치 없음」으로
+// 판정한 겹침 대기 셋이 상황판·advise에 계속 「주의」로 보였다). 지금 손댈 것에 그 열쇠가 없으면 「모름」으로 적는다(아무것도 내리지 않음)
+func oaHoldLine(id, l string) bool {
+	v, ok := strings.CutPrefix(l, opsstate.HoldAct+":")
+	if !ok {
+		return false
+	}
+	key, why, _ := strings.Cut(strings.TrimSpace(v), " — ")
+	key = strings.TrimSpace(key)
+	sig, res := "-", "모름: 지금 손댈 것에 없는 열쇠"
+	for _, it := range adviseNow(time.Now()).Items {
+		if it.Key == key {
+			sig, res = it.HoldSig(), "됨"
+		}
+	}
+	jotBy("운영 에이전트 "+id, opsstate.HoldAct, key, strings.TrimSpace(why), res, "-", sig)
+	return true
+}
 
 func agentGate(cmd string, args []string) {
 	id := os.Getenv(oaEnvRun)

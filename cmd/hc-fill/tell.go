@@ -44,4 +44,7 @@ func tellCmd(args []string) {
 		die("%s: hc send %s 실패 — 보냈는지 모른다", to, addr)
 	}
 	say("보냄 %s → %s", to, addr)
+	if !audit && !tellRecord(r, msg) { // 지휘 답 기록(stagewho.go) — 못 쓰면 단계 글이 답을 모를 뿐, 보낸 것은 그대로
+		say("지휘 답 기록 못 씀(%s) — 단계 글이 이 답을 모른다", coordNotes(to))
+	}
 }

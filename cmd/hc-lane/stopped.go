@@ -96,7 +96,7 @@ func stopWhy(s, ss, tn, last, lt string, sw, rd bool) string {
 		switch {
 		case handedOff(last):
 			return ""
-		case last == "완료" || last == "착지" || last == "막힘" || last == "판정":
+		case last == "완료" || last == "착지" || last == "막힘" || last == "판정" || last == "기다림":
 			if after, unk := turnAfter(lt, tn); unk || !after {
 				return ""
 			}

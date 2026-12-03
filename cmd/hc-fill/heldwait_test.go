@@ -141,7 +141,7 @@ func TestHeldWaitNotHeld(t *testing.T) {
 func TestHeldWaitHumanReasons(t *testing.T) {
 	for _, c := range []struct{ name, ev, hw, stage, kind string }{
 		{"주차", "주차", "judge", "주차", "lane-long:w1"},
-		{"막힘", "막힘", "judge", "막힘: 글", "lane-escalated:w1"},
+		{"막힘", "막힘", "judge", "막힘(지휘 판단): 글", "lane-escalated:w1"},
 	} {
 		s := hwSetup(t, "idle")
 		s.ev(c.ev, "abababab")

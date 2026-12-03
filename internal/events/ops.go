@@ -44,7 +44,10 @@ const (
 	OpsNasExpire  = "hc-nas-expire"
 	OpsNasQuota   = "hc-nas-quota"
 	OpsWtUnreaped = "hc-wt-unreaped"
-	mergerKeyPre  = "hf:merger:" // merger-<프로젝트> 사건의 키 머리 — 진짜 레인 merger-alive 같은 이름과 가르는 것은 이름이 아니라 이것
+	// HumanMark: 사람 손(로그인·키체인·결정)이 필요한 일의 표지 — 레인 막힘 글·지휘 note·운영 에이전트가 쓴다. 알림 관문은 판단 필요,
+	// hc-fill 단계 글은 「막힘(사람 할 일)」(ht-stage-who-acts)
+	HumanMark    = "사람이 정한다"
+	mergerKeyPre = "hf:merger:" // merger-<프로젝트> 사건의 키 머리 — 진짜 레인 merger-alive 같은 이름과 가르는 것은 이름이 아니라 이것
 	// AdviseAgentKey: 조치 방식 운영 에이전트가 맡을 손댈 것만 든 hc-fill-advise 사건의 키 머리(뒤에 초) — watch가 지휘에 묶음으로(coord-digest)
 	AdviseAgentKey = "hf:advise:agent:"
 	// AdviseRefKey: 레인 주인 지휘에게만 보낸 손댈 것을 다른 지휘에게 참고로 알리는 hc-fill-advise 사건의 키 머리(뒤에 초) — 묶음으로(ht-advise-claim)

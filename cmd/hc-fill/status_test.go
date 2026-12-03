@@ -35,7 +35,8 @@ func TestStatusStage(t *testing.T) {
 		{stIn{State: "up", Last: last("제출", "abcd1234", "x"), Pos: -1}, "제출됨(병합기 줄 모름)"},
 		{stIn{State: "up", Last: last("제출", "abcd1234", "x")}, "제출됨(줄에서 빠짐 — 결과 기다림)"},
 		{stIn{State: "up", Last: last("착지", "beef0001", "x"), Aud: "감사 통과 받음"}, "착지 보고 beef0001(끝 확인 전)"}, // 끝 칸 전 — 끝 아님
-		{stIn{State: "up", Live: "idle", Last: last("막힘", "-", "선행 대기 초과")}, "막힘: 선행 대기 초과"},
+		{stIn{State: "up", Live: "idle", Last: last("막힘", "-", "선행 대기 초과")}, "막힘(지휘 판단): 선행 대기 초과"},
+		{stIn{State: "up", Live: "idle", Last: last("기다림", "-", "선행 a 착지")}, "기다림: 선행 a 착지"},
 		{stIn{State: "up", Last: last("주차", "abcd1234", "x")}, "주차"},
 	}
 	for _, c := range cases {

@@ -92,6 +92,8 @@ var critKinds = map[string]bool{"lane-escalated": true, "lane-error": true, "lan
 
 func itemLevel(it Item) string {
 	switch {
+	case it.Hold != "": // 운영 에이전트가 끝까지 보고 그대로 둠(stage.go)
+		return LvWait
 	case it.Kind == "unknown" || it.Kind == "machine":
 		return LvUnknown
 	case critKinds[it.Kind] || it.Up:
@@ -130,13 +132,13 @@ func Attention(s State, items []Item, th AttnTh, h HandleFacts) []Attn {
 	}
 	for _, it := range items {
 		t, tk := itemTarget(it)
-		o = append(o, Attn{Key: it.Key, Kind: it.Kind, Level: itemLevel(it), Target: t, TargetKind: tk, Text: it.Summary(), At: &at,
+		o = append(o, Attn{Key: it.Key, Kind: it.Kind, Level: itemLevel(it), Target: t, TargetKind: tk, Text: holdText(it), At: &at,
 			Handling: itemHandling(it, s.At, mach, h), Up: it.Up})
 	}
 	for _, m := range s.Machines {
 		o = append(o, machineAttn(m, th, h)...)
 	}
-	rk := map[string]int{LvCrit: 1, LvWarn: 2, LvUnknown: 3}
+	rk := map[string]int{LvCrit: 1, LvWarn: 2, LvUnknown: 3, LvWait: 4}
 	r := func(a Attn) int {
 		if a.Up {
 			return 0

@@ -96,7 +96,7 @@ func laneMoved(x, y events.Event) bool {
 		return false
 	}
 	switch y.State {
-	case "완료", "판정", "제출", "착지", "주차":
+	case "완료", "판정", "제출", "착지", "주차", "기다림":
 		return true
 	case "중간":
 		return !failWord(y.Msg) && !strings.HasPrefix(y.Msg, cleanMemo) // clean 정리 메모는 일이 움직인 것이 아니다(감사 atp7hcw M1)
@@ -132,7 +132,7 @@ func frontDone(x, y events.Event) bool {
 
 // gateTable: 갈래 표 — 위에서부터 첫 줄. 모르는 종류는 판단 필요(안 가는 쪽이 위험하다 — 밀어 넣지 않는 것은 표에 적힌 것만)
 var gateTable = []kindRow{
-	{"사람이 정한다", brNow, func(x events.Event) bool { return strings.Contains(x.Msg, "사람이 정한다") }, nil},
+	{"사람이 정한다", brNow, func(x events.Event) bool { return strings.Contains(x.Msg, events.HumanMark) }, nil},
 	{"손댈 것 참고 사본", brMute, func(x events.Event) bool {
 		return x.Lane == events.OpsAdvise && strings.HasPrefix(x.Key, events.AdviseRefKey)
 	}, nil},
@@ -183,9 +183,10 @@ var gateTable = []kindRow{
 	{"뜻밖의 종료", brNow, stopIs("뜻밖의 종료", "보고 없이 쉬다 닫힘"), laneMoved},
 	{"쉼", brNews, stopIs("done ", "idle "), nil},
 	{"실패가 든 중간", brNow, func(x events.Event) bool { return x.State == "중간" && failWord(x.Msg) }, laneMoved},
+	// 기다림(레인이 선행·차례를 기다린다고 말함 — ht-stage-who-acts): 판단할 것 없는 소식. 오래되면 손댈 것 「같은 단계에 오래」가 따로 올린다
 	{"소식", brNews, func(x events.Event) bool {
 		switch x.State {
-		case "완료", "판정", "제출", "착지", "주차", "중간":
+		case "완료", "판정", "제출", "착지", "주차", "중간", "기다림":
 			return true
 		}
 		return false

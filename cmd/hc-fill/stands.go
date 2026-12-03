@@ -15,7 +15,7 @@ import (
 
 // standStates: 「그 완료」를 거두거나 세우는 레인 보고. 중간·정리됨·판정(감사 줄)·제출·착지(aLanded가 먼저 닫음)와 hc-fill이 그 레인
 // 이름으로 남긴 막힘(다른 터미널 — runlast가 주소로 거른다)은 세지 않는다
-var standStates = []string{"완료", "막힘", "주차"}
+var standStates = []string{"완료", "막힘", "주차", "기다림"}
 
 // auStands: 이 차수(auLn·auPa·auPrun·auSha)의 완료가 아직 서 있나 — Yes · No(까닭) · Unknown(까닭).
 // (가) 그 실행의 마지막 완료·막힘·주차가 이 sha의 완료 (나) 그 줄이 주차로 되돌아가지 않음 (다) 그 줄의 지금 선행이 그 줄 모드의 지금
@@ -30,9 +30,10 @@ var standStates = []string{"완료", "막힘", "주차"}
 //	선행 미착지, 선행 줄이 대기열에 없음  gone    아니오       lane-long(이 레인)
 //	완료 뒤 막힘·주차 보고, 줄이 주차·대기  judge   아니오       단계 글이 막힘·주차(lane-escalated 등)·떠 있지 않은 줄
 //	처리 안 된 사람 리뷰                 review  아니오       lane-long(이 레인)
+//	완료 뒤 레인이 기다림 보고            lane    아니오       단계 글 「기다림: …」(lane-long) — 지휘에 막힘을 내지 않는다
 //	(보류 풀림 — held 깃발이 남은 줄)     none    아니오       지금처럼 「수거 기다림」
 const (
-	hwPred, hwGone, hwJudge, hwReview, hwNone = "pred", "gone", "judge", "review", "none"
+	hwPred, hwGone, hwJudge, hwReview, hwLane, hwNone = "pred", "gone", "judge", "review", "lane", "none"
 )
 
 func auStands() (tri.State, string, string) {
@@ -45,7 +46,9 @@ func auStands() (tri.State, string, string) {
 	}
 	l := runlast(auLn, auPa, auPrun, "")
 	EV = saved
-	if st := evF(l, evState); st != "완료" || !auSameSha(auSha, evF(l, evSHA)) {
+	if st := evF(l, evState); st == "기다림" { // 레인이 선행·차례를 기다린다고 말함 — 사람·지휘 판단이 아니라 기다림(ht-stage-who-acts)
+		return tri.No, "레인이 기다림을 보고했다(" + evF(l, evMsg) + ")", hwLane
+	} else if st != "완료" || !auSameSha(auSha, evF(l, evSHA)) {
 		return tri.No, "레인이 그 뒤 「" + st + " " + evF(l, evSHA) + "」를 보고했다", hwJudge
 	}
 	q := qrow(auLn)
@@ -283,6 +286,8 @@ func aWaitNote(kind, pred string) string {
 		return "사람 리뷰 처리 기다림"
 	case hwJudge:
 		return "보류(지휘 판단 기다림)"
+	case hwLane:
+		return "레인 기다림"
 	}
 	return "수거 기다림"
 }
@@ -306,7 +311,12 @@ func aHold(why string) {
 	if dry {
 		return
 	}
-	if !inlist("held", dash(auAfl)) && aesc(auLn, qown(auLn), fmt.Sprintf("%s 감사 %s번째 통과(%s, %s)를 제출하지 않았다 — %s. 판정은 그 줄에 남는다: 같은 커밋 완료를 다시 보고하거나 선행이 들어가거나 사람 리뷰가 처리되면 다음 바퀴에 이어 낸다",
+	if flagVal(auAfl, "hw") == hwLane { // 레인이 스스로 기다림을 알렸다(소식) — 지휘에 막힘(판단 필요)을 또 내지 않는다
+		if !inlist("held", dash(auAfl)) {
+			auAfl = addFlag(auAfl, "held")
+			aupd(auAid, cv{atFlags, auAfl})
+		}
+	} else if !inlist("held", dash(auAfl)) && aesc(auLn, qown(auLn), fmt.Sprintf("%s 감사 %s번째 통과(%s, %s)를 제출하지 않았다 — %s. 판정은 그 줄에 남는다: 같은 커밋 완료를 다시 보고하거나 선행이 들어가거나 사람 리뷰가 처리되면 다음 바퀴에 이어 낸다",
 		auLn, auRnd, auAn, head(auSha, 8), strings.TrimSuffix(why, ".")), "hf:"+auAid+":held") == 0 {
 		auAfl = addFlag(auAfl, "held")
 		aupd(auAid, cv{atFlags, auAfl})

@@ -103,8 +103,7 @@ func noteCmd(args []string) {
 		die("떠 있지 않은 레인이다(상태 %s): %s", st, lane)
 	}
 	nf := coordNotes(lane)
-	in := "## " + utcnow() + " 지휘\n" + text + "\n\n"
-	if _, rc := onm(strings.NewReader(in), m, `mkdir -p "${d%/*}" && cat >>"$d"`, nf); rc != 0 {
+	if !coordNoteAdd(m, lane, text) {
 		die("%s 에 지휘 지시를 쓰지 못함: %s", m, nf)
 	}
 	say("지휘 지시 남김 %s @%s %s", lane, m, nf)
@@ -113,4 +112,12 @@ func noteCmd(args []string) {
 		exit(1)
 	}
 	say("레인에 보냄 %s", addr)
+}
+
+// coordNoteAdd <기계> <레인> <글>: 레인 기계의 coord-notes.md에 「## <UTC 시각> 지휘」 머리 줄과 글을 덧붙인다(note·tell — 단계 글이 지휘 답을
+// 이 머리 줄 시각으로 안다, movedAfter)
+func coordNoteAdd(m, lane, text string) bool {
+	in := "## " + utcnow() + " 지휘\n" + strings.TrimSpace(text) + "\n\n"
+	_, rc := onm(strings.NewReader(in), m, `mkdir -p "${d%/*}" && cat >>"$d"`, coordNotes(lane))
+	return rc == 0
 }

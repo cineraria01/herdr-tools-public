@@ -73,7 +73,7 @@ func aFixIdle() {
 		return
 	}
 	since := time.Unix(tk, 0).UTC().Format("2006-01-02T15:04:05Z")
-	for _, s := range []string{"완료", "막힘", "중간", "주차"} {
+	for _, s := range []string{"완료", "막힘", "중간", "주차", "기다림"} {
 		if evF(runlast(auLn, auPa, auPrun, s), evTime) >= since {
 			aupd(auAid, cv{atFlags, addFlag(auAfl, "fixgo")})
 			return

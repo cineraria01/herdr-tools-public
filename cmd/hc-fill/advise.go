@@ -152,7 +152,8 @@ type laneMove struct {
 	At     time.Time // 그 답의 시각(여럿이면 늦은 것)
 	Commit bool      // 기준 뒤 작업 트리 커밋(답은 아님)
 	Head   int64     // 작업 트리 마지막 커밋 초(0 = 모름·없음) — 답 뒤 커밋은 Head ≥ At
-	Of     string    // 기준 보고(「막힘」·「완료」 — 단계 글 text가 고른다, stAns가 채움)
+	Of     string    // 기준 보고(「막힘」·「완료」 — stAns가 채움)
+	Human  bool      // 그 답이 지휘 지시이고 글이 사람 표지(events.HumanMark)로 시작 — 지휘가 사용자에게 넘김(stWho 「사람 할 일」)
 }
 
 const (
@@ -187,13 +188,15 @@ func movedAfter(r Row, from int64, cwd string, led []Row) laneMove {
 		}
 	}
 	o, rc := onm(nil, r.F(qMach), `n=$(grep '^## [0-9T:Z-]* 지휘$' "$d" 2>/dev/null | tail -n 1 | cut -d ' ' -f 2)
-h=; [ -z "$1" ] || h=$(git -C "$1" log -1 --format=%ct 2>/dev/null); echo "${n:--} ${h:--}"`, coordNotes(r.F(qName)), cwd)
+u=$(awk '/^## [0-9T:Z-]* 지휘$/ { getline l; u = index(l, "`+events.HumanMark+`") == 1 } END { print u + 0 }' "$d" 2>/dev/null)
+h=; [ -z "$1" ] || h=$(git -C "$1" log -1 --format=%ct 2>/dev/null); echo "${n:--} ${h:--} ${u:-0}"`, coordNotes(r.F(qName)), cwd)
 	f := strings.Fields(sub(o))
-	if rc != 0 || len(f) != 2 {
+	if rc != 0 || len(f) != 3 {
 		return m
 	}
 	if t, err := time.Parse("2006-01-02T15:04:05Z", f[0]); err == nil {
 		ans(lmCoord, t)
+		m.Human = m.Who == lmCoord && f[2] == "1" // 마지막 지휘 지시 첫 줄이 사람 표지(지휘가 사용자에게 넘김)
 	}
 	if isDigits(f[1]) {
 		m.Head = int64(atoi10(f[1]))
@@ -529,6 +532,7 @@ func adviseTick(now time.Time) {
 		now1[it.Key] = true
 		switch {
 		case it.Kind == "unknown":
+		case it.Hold != "": // 운영 에이전트가 그대로 둠 — 보내지 않고 열쇠도 잊는다(사정이 바뀌어 다시 오르면 새로 알린다, opsstate stage.go)
 		case prev[it.Key]:
 			keep = append(keep, it.Key)
 		case held(it.Key):
