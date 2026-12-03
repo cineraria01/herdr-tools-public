@@ -109,3 +109,15 @@ func TestEndCloseAnyAcceptsWaitReport(t *testing.T) {
 		t.Fatalf("기다림 보고 레인을 닫아야: gone=%v why=%q", gone, why)
 	}
 }
+
+// laneWait: 쌓아 띄운 레인이 「기다림」 보고를 내고 앞 레인을 기다리는 동안도 정상 기다림(WaitPred)으로 본다
+func TestLaneWaitStackedAcceptsWaitReport(t *testing.T) {
+	rdKit(t)
+	wr(t, Q, strings.Join([]string{"w2", "app", "b", "-", "m", "up", "m", "m/t2", "-", "t", "-", "-", "normal", "stacked", "auto", "-", "r2"}, "\t")+"\n")
+	wr(t, DATA+"/stack.tsv", "w2\tr2\tw1\t"+strings.Repeat("a", 40)+"\t-\tdone\t2026-12-03T05:00:00Z\n")
+	EV = []string{"2026-12-03T05:01:00Z\tm\tm/t2\tw2\t기다림\t-\t앞 레인 대기\t-\t-\tt2@1700000000000"}
+	w := laneWait(qrow("w2"), nil, "t2@1700000000000", maRow{}, false, "")
+	if w == nil || w.Kind != "pred" || w.On != "w1" {
+		t.Fatalf("쌓아 띄운 기다림 레인은 WaitPred(w1)여야: %+v", w)
+	}
+}

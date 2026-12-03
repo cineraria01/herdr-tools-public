@@ -84,7 +84,7 @@ func (m *M) specDecide() (specDecision, string) {
 		shardSettle(c, st[0].row)          // 길에서 벗어난 나눔 추측은 몫이 다 끝나면 모름(specshards.go)
 		m.offPathKill(c, m.keepIDs(c, st)) // 길에서 벗어난 도는 추측은 이 바퀴에 끝낸다(frontsteady.go C)
 	}
-	busy := specBusy(c.rows)
+	busy := m.specBusyAll(c)
 	st := specWalk(m.btree, groups, c.rows)
 	if m.specCulpritWhy(c, st) { // 뒤 추측은 반송할 맨 앞을 품었다 — 더 짓지 않고 치운다(미리 줄 추측은 지킨다)
 		m.specClean(c, append(st[:len(st):len(st)], m.specPre(c, busy, now)...))
@@ -344,7 +344,7 @@ func (m *M) specIdle() {
 		if !m.preBase() {
 			return
 		}
-		keep = m.specPre(c, specBusy(c.rows), time.Now().Unix())
+		keep = m.specPre(c, m.specBusyAll(c), time.Now().Unix())
 	}
 	m.offPathKill(c, stepIDs(keep)) // 줄이 비었다 — 미리 줄 말고 도는 추측은 쓸 데가 없다(frontsteady.go C)
 	m.specClean(c, keep)

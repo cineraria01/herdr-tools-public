@@ -90,6 +90,31 @@ func shardEndBusy(ref string) bool {
 	return rc == 0 && strings.HasSuffix(s, " state=busy")
 }
 
+// specBusyAll: specBusy(추측 대표 기계·착지 기계)에 더해 나눔 검증(specshard)의 아직 안 끝난 몫 기계(2..K)까지 함께 바쁨으로 잡는다
+func (m *M) specBusyAll(c *specCtx) map[string]bool {
+	b := specBusy(c.rows)
+	s, ok := m.shardRead()
+	if !ok || s.fin != "" {
+		return b
+	}
+	running := false
+	for _, r := range c.rows {
+		if r.id == s.id && r.state == specRun {
+			running = true
+			break
+		}
+	}
+	if !running {
+		return b
+	}
+	for _, p := range s.parts {
+		if !shardEnded(c.refs, s.id, p[0]) {
+			b[p[1]] = true
+		}
+	}
+	return b
+}
+
 // shardSettle: 맨 앞이 아닌 도는 추측 가운데 몫이 다 끝난 나눔 추측(기준이 바뀌어 길에서 벗어남 등)은 모름 — 몫만으로는 통과가 아니고,
 // 「도는 중」으로 두면 그 기계를 붙잡고 조각·끝 참조도 안 치워진다(specClean이 다음에 거둔다)
 func shardSettle(c *specCtx, front *specRow) {

@@ -162,6 +162,9 @@ func holdersMain(args []string) int {
 // runKey: 그 레인 실행의 열쇠 — 레인 환경의 HC_LANE_JOB(hc get argv의 「HC_LANE_JOB=…」 — 감사 판정 파일·사건이 이 값을 쓴다, hc-fill asEnv와 같음),
 // 없으면 <주소>@<created_ms>(hc-lane lvmyrun과 같은 꼴)
 func runKey(t map[string]any) string {
+	if j := str(t, "lane_job"); j != "" {
+		return j
+	}
 	argv, _ := t["argv"].([]any)
 	for _, a := range argv {
 		if s, ok := a.(string); ok {

@@ -171,6 +171,13 @@ func hc(args ...string) (map[string]any, error) {
 		sv = []string{""}
 	}
 	m["shell"] = isShellPane(sv)
+	// argv는 자격증명 때문에 아래서 버리지만 runKey(stopfirst.go)가 쓰는 HC_LANE_JOB 값 하나만 미리 챙긴다
+	for _, s := range sv {
+		if j, ok := strings.CutPrefix(s, "HC_LANE_JOB="); ok && j != "" {
+			m["lane_job"] = j
+			break
+		}
+	}
 	delete(m, "argv")
 	delete(m, "env")
 	if fg := obj(m, "foreground"); fg != nil { // 전경은 이름과 「터미널 자신인가」만(착지한 keep 셸 판정 R-3M02·R-4A09 — argv·pid 값은 버린다)
