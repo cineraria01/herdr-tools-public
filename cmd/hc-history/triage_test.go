@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/tri"
 )
 
 const triFixBlock = "## 고칠 곳\n- 원인: cmd/x/a.go:12 — 같은 실패를 상한 없이 다시 띄운다\n- 고칠 파일: cmd/x/a.go\n- 실패할 시험: cmd/x/a_test.go — 같은 실패 두 번이면 다시 띄우지 않아야\n"
@@ -189,7 +191,7 @@ func TestTriageFiveWays(t *testing.T) {
 	}
 	j := strings.Join(blk, "\n")
 	if len(blk) != 5 || !strings.Contains(j, "모름 — 종료 1의 까닭") || !strings.Contains(j, "꼴 틀림") || !strings.Contains(j, "결과 없이 레인이 끝남") ||
-		!strings.Contains(j, "이미고침 0badbeef가 그 저장소 커밋이 아님") ||
+		!strings.Contains(j, "이미고침 0badbeef가 그 저장소 기본 가지 커밋이 아님") ||
 		!strings.Contains(j, "띄우기 실패") || strings.Contains(j, "`") {
 		t.Errorf("막힘 다섯(모름·꼴 틀림·지어낸 sha·끝남·띄우기 실패) 한 번씩:\n%s", j)
 	}
@@ -318,26 +320,60 @@ func TestTriagePlace(t *testing.T) {
 	}
 }
 
-// 「이미고침」 sha 확인(실물 git): 그 기계(이 기계)의 그 프로젝트 저장소 커밋이면 참, 없는 sha·저장소 줄 없음은 거짓
-func TestTriageShaOK(t *testing.T) {
+// 「이미고침」 sha 확인(실물 git): 그 기계(이 기계)의 그 프로젝트 저장소 기본 가지(origin/HEAD)에 든 커밋이면 있음. 그 저장소에만 있고
+// 착지하지 않은 커밋(레인 작업 트리와 같은 객체 저장소)·없는 sha·저장소 줄 없음은 없음, 저장소를 못 봄은 모름(감사 atpg2hj L-1·L-2)
+func TestTriageShaLanded(t *testing.T) {
 	setup(t)
-	repo := t.TempDir()
-	for _, a := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"}} {
-		if o, err := exec.Command("git", append([]string{"-C", repo}, a...)...).CombinedOutput(); err != nil {
+	git := func(dir string, a ...string) string {
+		t.Helper()
+		o, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, a...)...).CombinedOutput()
+		if err != nil {
 			t.Fatalf("git %v: %v %s", a, err, o)
 		}
+		return strings.TrimSpace(string(o))
 	}
-	o, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
+	up, tmp := t.TempDir(), t.TempDir()
+	repo := tmp + "/clone"
+	git(up, "init", "-q", "-b", "main")
+	git(up, "commit", "-q", "--allow-empty", "-m", "a")
+	git(tmp, "clone", "-q", up, repo)
+	git(repo, "commit", "-q", "--allow-empty", "-m", "b") // 착지 안 한 레인 커밋
+	landed, lane := git(up, "rev-parse", "HEAD"), git(repo, "rev-parse", "HEAD")
+	writeFile(t, os.Getenv("HERDR_TOOLS_CONFIG")+"/hc-fill.tsv", "repo herdr-tools ctl "+repo+"\nrepo gone ctl "+tmp+"/nowhere\n")
+	for _, c := range []struct {
+		project, sha string
+		want         tri.State
+	}{
+		{"herdr-tools", landed[:8], tri.Yes}, {"herdr-tools", landed, tri.Yes},
+		{"herdr-tools", lane, tri.No}, {"herdr-tools", lane[:8], tri.No}, {"herdr-tools", "0badbeef", tri.No}, {"other", landed, tri.No},
+		{"gone", landed, tri.Unknown},
+	} {
+		if g := triShaLanded("ctl", c.project, c.sha); g != c.want {
+			t.Errorf("%s %s: %s (바람 %s)", c.project, c.sha, g, c.want)
+		}
 	}
-	sha := strings.TrimSpace(string(o))
-	writeFile(t, os.Getenv("HERDR_TOOLS_CONFIG")+"/hc-fill.tsv", "repo herdr-tools ctl "+repo+"\n")
-	if !triShaOK("ctl", "herdr-tools", sha[:8]) || !triShaOK("ctl", "herdr-tools", sha) {
-		t.Error("있는 커밋은 참")
+}
+
+// 「이미고침」 sha를 확인 못 함(기계가 잠깐 안 닿음)은 결과 읽기 실패처럼 다음 부름에 다시 — triTimeout 안에는 분류 그대로·막힘 없음,
+// 지나면 결정 필요 + 막힘 한 번(감사 atpg2hj L-2)
+func TestTriageShaUnknownRetries(t *testing.T) {
+	r := newDRig(t)
+	r.add(man("w1"))
+	r.run()
+	for n := range r.triOpen() {
+		r.triDone(n, "분류: 이미고침 0ff1ab1e — 그 기계에서 본 착지\n")
 	}
-	if triShaOK("ctl", "herdr-tools", "0badbeef") || triShaOK("ctl", "other", sha) {
-		t.Error("없는 sha·저장소 줄 없음은 거짓")
+	for i := 0; i < 2; i++ {
+		out := r.run()
+		if st, _ := r.status("w1"); st != "분류" || len(r.lane()) != 0 || !strings.Contains(out, "다음에 다시") {
+			t.Fatalf("부름 %d: 분류 그대로·막힘 없음: %s %v\n%s", i, st, r.lane(), out)
+		}
+	}
+	r.sql("UPDATE defect_acts SET at = at - 5*3600 WHERE act LIKE 'tri:%';")
+	r.run()
+	r.run()
+	if st, _ := r.status("w1"); st != "결정 필요" || len(r.lane()) != 1 || !strings.Contains(strings.Join(r.lane()[0], " "), "0ff1ab1e 착지를 확인 못 함") {
+		t.Errorf("시간 넘김 뒤 결정 필요 + 막힘 한 번: %s %v", st, r.lane())
 	}
 }
 
@@ -349,6 +385,81 @@ func TestTriageBriefDoc(t *testing.T) {
 	}
 	if string(b) != triBriefTmpl {
 		t.Error("docs/hc-history/triage-brief.md와 triBriefTmpl이 다르다 — 한쪽을 고치면 다른 쪽도")
+	}
+}
+
+// 끝 보고(ht-dtr-report, 2026-12-03 실물 ht-dtr-a5a8c3-1 — 결과를 맞게 쓰고도 끝 보고가 없어 watch가 「멈춤 done turn 1」을 보냄): 지시문은 결과
+// 파일을 둔 뒤 hc-lane report 완료 한 줄을 시킨다 — 읽기 레인은 완료 뒤 쉼·끝남을 멈춤으로 알리지 않는다(hc-lane stopWhy, TestStopWhy 「완료
+// 바로 뒤 쉼」·「읽기 레인 완료 뒤 끝남」). 보고 글은 갈래 낱말과 결과 자리뿐(근거·증거는 믿지 않는 글이라 싣지 않는다). 지시문은 지휘 맥의
+// 장부를 부르게 하지 않는다(증거는 지시문에 다 있다 — 장부에 닿지 않는 기계에서도 돈다). 결과 없이 끝나면 지금처럼 결정 필요 하나 + 막힘 하나
+func TestTriageEndReport(t *testing.T) {
+	r := newDRig(t)
+	r.add(man("g1"))
+	r.run()
+	l := r.launches()
+	if len(l) != 1 {
+		t.Fatalf("분류 하나: %v", l)
+	}
+	b, err := os.ReadFile(l[0][2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, name := string(b), l[0][4]
+	end := `hc-lane report 완료 - "분류 <갈래> — 결과 ~/` + triRel(name) + `"`
+	mv, at := strings.Index(s, "`mv`로 그 이름에 둔다"), strings.Index(s, end)
+	if mv < 0 || at < mv {
+		t.Fatalf("결과를 둔 뒤 끝 보고 %q가 없음:\n%s", end, s)
+	}
+	line := s[strings.LastIndex(s[:at], "\n")+1 : at+len(end)+strings.Index(s[at+len(end):], "\n")]
+	for _, w := range []string{"새결함", "이미고침", "바깥원인", "옳은거절", "모름", "근거", "sha"} {
+		if !strings.Contains(line, w) {
+			t.Errorf("끝 보고 줄에 %q(갈래 다섯·근거·sha는 싣지 않음 안내) 없음: %s", w, line)
+		}
+	}
+	if strings.Contains(s, "판정 줄(`hc-lane report 판정`)은 부르지 않는다") || strings.Contains(s, "hc-history defect show") {
+		t.Errorf("옛 안내(끝 보고 없음·장부 조회) 남음:\n%s", s)
+	}
+	writeFile(t, r.root+"/gone", "") // 결과 없이 레인이 끝남
+	r.run()
+	if st, _ := r.status("g1"); st != "결정 필요" || len(r.lane()) != 1 || r.lane()[0][1] != "막힘" {
+		t.Errorf("결과 없이 끝남: %s %v", st, r.lane())
+	}
+}
+
+// 위험 영역 결정 필요 알림 글의 까닭(ht-dtr-report 4, 2026-12-03 실물 「위험 영역(0) — 결정 필요」 — 표에 없는 값이 왜 위험 영역인지 글에 없었다):
+// 갈래를 정한 자리가 까닭을 넘긴다 — 표(riskarea)가 도구로 가른 것 · 출처가 준 칸(표에 없는 값) · 분류 새결함의 고칠 파일
+func TestDispatchRiskWhy(t *testing.T) {
+	cases := []struct {
+		name string
+		s    sighting
+		tri  bool
+		want []string
+	}{
+		{"표", sighting{tool: "cmd/hc-merger/culprit.go"}, false, []string{"위험 영역 병합기(도구 cmd/hc-merger/culprit.go)"}},
+		{"출처 칸", sighting{source: "selfcheck", risk: "0"}, false, []string{"출처 selfcheck가 준 위험 영역 칸 「0」(위험 영역 표에 없음)"}},
+		{"분류", sighting{}, true, []string{"분류 새결함의 고칠 파일이 위험 영역 병합기"}},
+	}
+	for _, c := range cases {
+		r := newDRig(t)
+		s := man("w1")
+		s.source, s.risk = cmpOr(c.s.source, s.source), c.s.risk
+		s.tool = cmpOr(c.s.tool, s.tool)
+		r.add(s)
+		if c.tri {
+			r.through(func(string) string {
+				return strings.Replace(triNewText, "고칠 파일: cmd/x/a.go", "고칠 파일: cmd/hc-merger/run.go", 1)
+			})
+		}
+		r.run()
+		l := r.lane()
+		if st, _ := r.status("w1"); st != "결정 필요" || len(l) != 1 {
+			t.Fatalf("%s: 결정 필요 + 막힘 하나: %s %v", c.name, st, l)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(l[0][3], "결정 필요: "+w) {
+				t.Errorf("%s: 알림 글에 까닭 %q 없음: %s", c.name, w, l[0][3])
+			}
+		}
 	}
 }
 

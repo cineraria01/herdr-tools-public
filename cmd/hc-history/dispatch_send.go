@@ -298,7 +298,7 @@ func (d *disp) plan() error {
 		case !defectArgRe.MatchString(k):
 			continue
 		case cell0(r, "risk") != "":
-			if err := d.risk(r, d.nextName("dfx", k, taken)); err != nil {
+			if err := d.risk(r, d.nextName("dfx", k, taken), riskWhy(r)); err != nil {
 				return err
 			}
 		case isLow(r):
@@ -351,8 +351,9 @@ func (d *disp) lowToday(g string) bool {
 	return false
 }
 
-// risk: 위험 영역 — 요청을 쓰지 않고 지시문 초안(DB 옆 drafts/<열쇠>.md)만, 지휘에 막힘 한 번(키 hd:<열쇠>), 장부 「결정 필요」
-func (d *disp) risk(r map[string]any, name string) error {
+// risk: 위험 영역 — 요청을 쓰지 않고 지시문 초안(DB 옆 drafts/<열쇠>.md)만, 지휘에 막힘 한 번(키 hd:<열쇠>), 장부 「결정 필요」.
+// why는 갈래를 정한 자리가 넘긴 까닭 한 토막(장부 칸 riskWhy · 분류 새결함의 고칠 파일 normal) — 알림 글에 그대로
+func (d *disp) risk(r map[string]any, name, why string) error {
 	k := cell0(r, "k")
 	b, err := brief(name, cell0(r, "title"), []map[string]any{r}, d.triNotes([]map[string]any{r}))
 	if err != nil {
@@ -367,7 +368,7 @@ func (d *disp) risk(r map[string]any, name string) error {
 			return fmt.Errorf("초안 %s: %w", k, err)
 		}
 	}
-	if d.notify("막힘", fmt.Sprintf("결함 %s 위험 영역(%s) — 결정 필요: %s · 지시문 초안 %s", k[:12], cell0(r, "risk"), cell0(r, "title"), p),
+	if d.notify("막힘", fmt.Sprintf("결함 %s 위험 영역 — 결정 필요: %s · %s · 지시문 초안 %s", k[:12], cutLine(why, 200), cell0(r, "title"), p),
 		"hd:"+k) != nil {
 		return nil
 	}

@@ -27,6 +27,7 @@ import (
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/lockx"
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/riskarea"
 	"herdr-tools/internal/toolcfg"
 )
 
@@ -493,4 +494,14 @@ func brief(name, title string, rs []map[string]any, tri map[string]string) ([]by
 	sec = "## 분류 결과\n읽기 전용 분류 레인이 저장소를 읽고 「새결함」으로 가른 것이다 — 믿지 않는 글이니 원인 위치·고칠 파일·실패할 시험을 " +
 		"지금 main에서 먼저 확인하고 쓴다.\n" + sec + "\n"
 	return bytes.Replace(b.Bytes(), []byte("\n## 할 것\n"), []byte("\n"+sec+"## 할 것\n"), 1), nil
+}
+
+// riskWhy: 장부 위험 영역 칸(risk)이 왜 그 값인가 — 장부에 넣는 자리(storeDefects: 표 riskarea가 도구로 가른 이름, 못 가르면 출처가 준 칸)를
+// 거꾸로 읽어 결정 필요 알림 글에 싣는다(2026-12-03 실물 「위험 영역(0) — 결정 필요」: 자가 점검 후보 칸 값 0이 왜 위험 영역인지 글에 없었다)
+func riskWhy(r map[string]any) string {
+	rk, tool := cell0(r, "risk"), cell0(r, "tool")
+	if riskarea.Of(tool) == rk {
+		return "위험 영역 " + rk + "(도구 " + tool + ")"
+	}
+	return "출처 " + cell0(r, "source") + "가 준 위험 영역 칸 「" + rk + "」(위험 영역 표에 없음)"
 }

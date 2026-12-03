@@ -46,6 +46,8 @@ type nasCtx struct {
 	refRepos                                          map[string]string          // 저장소 → 문서 참조를 볼 클론(sweep.nas_ref_repo, nasref.go)
 	refErr                                            string                     // 그 설정을 못 읽음·꼴이 틀림 — 모든 저장소 qa를 지킴
 	refs                                              map[string]map[string]bool // 이 바퀴에 물은 저장소의 가리킨 날짜(nil = 모름)
+	vals                                              map[string]string          // 손잡이(작업 트리 후보의 거두기 입력을 처음 쓸 때 만든다)
+	wt                                                *wtEnv                     // 작업 트리 .qa 후보를 가를 거두기 입력(wtQACands — nil이면 vals에서)
 }
 
 // newNasCtx: 손잡이만 읽는다 — 개인 설정(herdr-tools-config 하위 프로세스)은 쓰는 단계에서만(감사 낮음 8: 꺼진 기계가 바퀴마다 부름)
@@ -64,7 +66,7 @@ func newNasCtx(dry bool, r runner, vals map[string]string) *nasCtx {
 		qaDays: knobInt(vals, "nas_qa_days"), archiveDays: knobInt(vals, "nas_archive_days"), toolsKeep: knobInt(vals, "nas_tools_keep"),
 		quotaGB: knobInt(vals, "nas_quota_gb"), quotaPct: knobInt(vals, "nas_quota_pct"),
 		dry: dry, now: time.Now(), r: r, rclone: rclonePath(), lane: filepath.Join(binDir, "hc-lane"),
-		state: filepath.Join(stateHome(), "hc-sweep"), home: home,
+		state: filepath.Join(stateHome(), "hc-sweep"), home: home, vals: vals,
 	}
 }
 
@@ -264,7 +266,7 @@ func (c *nasCtx) alert(st, name, msg, key string) {
 // ---- A 기계 쪽 보관 ----
 
 type qaCand struct {
-	repo, qa, date, dir string // date = .qa 아래 폴더 이름(날짜 아닌 폴더도 — qaRel이 가른다)
+	repo, qa, date, dir string // date = 묶음 이름(.qa 아래 폴더 이름, 작업 트리는 <폴더>-<작업 트리 이름>), qa = 안내 줄을 둘 메인 폴더 .qa
 	size                int64
 }
 
@@ -323,6 +325,7 @@ func (c *nasCtx) qaCands() []qaCand {
 			}
 		}
 	}
+	out = append(out, c.wtQACands()...) // 거두기 판정이 「보관 뒤 거둘 것」인 작업 트리의 .qa(wtqa.go)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].date != out[j].date {
 			return out[i].date < out[j].date
@@ -423,9 +426,9 @@ type mismatchErr struct {
 	after bool
 }
 
-// qaRel: 단위를 둘 NAS 폴더 — 날짜 폴더는 qa/<저장소>/<기계>, 날짜 아닌 폴더는 archive/<기계>/<저장소>/.qa
+// qaRel: 단위를 둘 NAS 폴더 — 날짜 폴더는 qa/<저장소>/<기계>, 날짜 아닌 폴더는 archive/<기계>/<저장소>/.qa(묶음 이름이 아니라 폴더 이름으로 가른다)
 func (c *nasCtx) qaRel(q qaCand) string {
-	if _, err := time.Parse("2006-01-02", q.date); err != nil {
+	if _, err := time.Parse("2006-01-02", filepath.Base(q.dir)); err != nil {
 		return path.Join("archive", c.machine, q.repo, ".qa")
 	}
 	return path.Join("qa", q.repo, c.machine)
@@ -489,12 +492,20 @@ func (c *nasCtx) archiveOne(q qaCand, dir string) (int64, error) {
 	if err := removeTree(q.dir); err != nil {
 		return 0, &localErr{fmt.Errorf("올리고 대조했으나 로컬 지우기 실패 %s: %w", q.dir, err)}
 	}
+	if d := filepath.Dir(q.dir); d != q.qa { // 작업 트리 .qa — 다 옮겼을 때만 비어 지워진다(남은 폴더가 있으면 실패가 맞다)
+		if top, err := os.Stat(filepath.Dir(d)); err == nil && os.Remove(d) == nil { // 맨 위 mtime(거두기 나이)은 그대로 — 다음 바퀴에 거둔다
+			os.Chtimes(filepath.Dir(d), top.ModTime(), top.ModTime())
+		}
+	}
 	return st.Size(), nil
 }
 
 // noteArchive: .qa/NAS-ARCHIVE.tsv 한 줄(원래경로·NAS경로·크기바이트·체크섬목록 NAS경로·옮긴날), 없으면 되살리기 주석 머리부터
 func (c *nasCtx) noteArchive(q qaCand, rel string, size int64) error {
 	p := filepath.Join(q.qa, "NAS-ARCHIVE.tsv")
+	if err := os.MkdirAll(q.qa, 0o755); err != nil { // 작업 트리 후보는 메인 폴더 .qa가 아직 없을 수 있다
+		return err
+	}
 	if !lexists(p) {
 		head := "# 되살리기: rclone copy " + c.remote + ":" + c.share + "/<NAS경로> <폴더> 뒤 sha256sum -c 로 대조하고 tar -xf"
 		if err := appendLine(p, head); err != nil {

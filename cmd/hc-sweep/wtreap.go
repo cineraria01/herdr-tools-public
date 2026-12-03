@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +50,7 @@ type wtEnv struct {
 	age                                              time.Duration
 	report                                           func(msg, key string) bool // 못 거둠 알림(on에서만)
 	dry                                              bool                       // --dry-run: 말만 — closed.log도 안 쓴다
+	qaRepos                                          map[string]bool            // 작업 트리 .qa를 NAS로 보관할 저장소 이름(wtQARepos — 없으면 .qa는 못 거둠)
 }
 
 // wtTree: 레인 작업 트리 하나(git worktree list의 한 줄 — 메인 저장소·맨 위·가지·HEAD)
@@ -58,6 +58,7 @@ type wtTree struct {
 	repo, top, branch, head string
 	names                   []string // 레인 이름 후보: 폴더 이름·가지·가지 설정 branch.<가지>.hcLane
 	dirty                   string   // 지우면 안 되는 것(변경·멈춘 git 작업·.qa) — 빈 값이면 깨끗
+	qa                      []string // 보관 뒤 거둘 .qa 바로 아래 폴더들(wtQA — 깨끗해도 이것이 있으면 A가 옮긴 뒤에 거둔다)
 }
 
 // wtRepo: 저장소 하나의 원격 — 기본 가지와 이 바퀴에 읽은 참조(이름 → sha)
@@ -73,23 +74,18 @@ type wtWorld struct {
 
 // wtReapRun: 쓸기 바퀴의 한 단계(디스크·건강 점검처럼 따로 — 실패해도 다른 단계를 막지 않는다). dry면 watch처럼 지우지 않는다
 func wtReapRun(dry bool, r runner, kv map[string]string) {
-	e := wtEnv{mode: knobVal(kv, "sweep_wt_reap"), age: knobMinutes(kv, "sweep_wt_reap_age"), home: home,
-		keepFile: filepath.Join(tasksDir, "keep"), queueFile: fillQueue(), machine: sweepMachine()}
-	if e.mode == "off" || runtime.GOOS == "windows" { // 끔은 판정도 안 함. Windows 호스트는 레인 작업 트리가 없다
+	e, why := wtEnvOf(r, kv)
+	if e.mode == "off" {
+		return
+	}
+	if why != "" {
+		fmt.Println("작업 트리 거두기 건너뜀: " + why)
 		return
 	}
 	if dry && e.mode == "on" {
 		e.mode = "watch"
 	}
 	e.dry = dry
-	suffix, ok := conf("sweep.wt_suffix", ".wt")
-	if !ok || suffix == "" || strings.Contains(suffix, "/") {
-		fmt.Println("작업 트리 거두기 건너뜀: 설정 sweep.wt_suffix를 못 읽음")
-		return
-	}
-	e.suffix = suffix
-	lane := filepath.Join(binDir, "hc-lane")
-	e.report = func(msg, key string) bool { return laneReport(r, lane, "hc-wt-unreaped", msg, key) } // 운영 사건 표 events.OpsWtUnreaped
 	for _, l := range wtReap(e, r) {
 		fmt.Println(l)
 	}
@@ -107,35 +103,53 @@ func fillQueue() string {
 // wtReap: 한 바퀴 — 찍을 줄들. 판정을 다 모은 뒤 모름이 하나라도 있으면 아무것도 거두지 않는다. 끝에 요약 한 줄(본 저장소·나이 넘은 작업 트리·
 // 주인 있음 수 — ht-wt-reap-silent: 아무것도 안 보는 상태와 볼 것이 없는 상태·주인이 다 쥔 상태를 가른다)
 func wtReap(e wtEnv, r runner) []string {
-	stop := func(why string) []string {
+	acts, out, nRepo, nTree, why := wtJudgeAll(e, r)
+	if why != "" {
 		return []string{"작업 트리 거두기: 이번 바퀴 거두지 않음 — " + why + "(모름은 주인 있음)"}
 	}
+	owned := len(out)
+	for _, a := range acts {
+		switch {
+		case a.why != "":
+			out = append(out, wtUnreaped(e, a.t, a.why)...)
+		case len(a.t.qa) > 0: // 셋째 갈래 — A(hc-sweep --nas)가 .qa를 옮긴 다음 바퀴에 거둔다
+			if l := wtQALater(e, a.t, a.how); l != "" {
+				out = append(out, l)
+			}
+		default:
+			if l := wtReapOne(e, a.t, a.how, r); l != "" {
+				out = append(out, l)
+			}
+		}
+	}
+	return append(out, fmt.Sprintf("작업 트리 거두기: 본 저장소 %d · 나이 넘은 작업 트리 %d · 주인 있음 %d", nRepo, nTree, owned))
+}
+
+// wtJudgeAll: 한 바퀴의 판정만(거두기와 A의 작업 트리 후보가 같은 것을 쓴다) — 주인 없는 것의 판정, 주인 있는 것의 「남김」 줄, 본 저장소·나이 넘은
+// 작업 트리 수. 모름이 하나라도 있으면 까닭(그 바퀴는 아무것도 안 함)
+func wtJudgeAll(e wtEnv, r runner) (acts []wtAct, owned []string, nRepo, nTree int, stop string) {
 	repos, why := wtRepos(e, r)
 	if why != "" {
-		return stop(why)
+		return nil, nil, 0, 0, why
 	}
 	var trees []wtTree
-	var out []string
-	owned := 0
-	sum := func() string {
-		return fmt.Sprintf("작업 트리 거두기: 본 저장소 %d · 나이 넘은 작업 트리 %d · 주인 있음 %d", len(repos), len(trees), owned)
-	}
 	for _, repo := range repos {
 		ts, why := wtTrees(repo, e, r)
 		if why != "" {
-			return stop(why)
+			return nil, nil, 0, 0, why
 		}
 		trees = append(trees, ts...)
 	}
 	if len(trees) == 0 { // 나이를 넘긴 작업 트리가 없으면 hc·원격을 부르지 않는다
-		return []string{sum()}
+		return nil, nil, len(repos), 0, ""
 	}
+	fail := func(why string) ([]wtAct, []string, int, int, string) { return nil, nil, 0, 0, why }
 	w, why := wtWorldOf(e)
 	if why != "" {
-		return stop(why)
+		return fail(why)
 	}
 	if res := r(2*time.Minute, nil, "hc", "ls", "--json"); res.err != nil || res.rc != 0 { // ① 쓰는 터미널을 모름
-		return stop("hc ls 실패")
+		return fail("hc ls 실패")
 	}
 	rm := map[string]*wtRepo{}
 	for _, t := range trees {
@@ -144,35 +158,22 @@ func wtReap(e wtEnv, r runner) []string {
 		}
 		x, why := wtRemote(t.repo, trees, r)
 		if why != "" {
-			return stop(t.repo + " " + why)
+			return fail(t.repo + " " + why)
 		}
 		rm[t.repo] = x
 	}
-	type act struct {
-		t        wtTree
-		how, why string
-	}
-	var acts []act // 판정을 다 모은 뒤에만 기록·알림·거두기(뒤에서 모름이 나오면 그 바퀴는 아무것도 안 함)
-	for _, t := range trees {
+	for _, t := range trees { // 판정을 다 모은 뒤에만 기록·알림·거두기(뒤에서 모름이 나오면 그 바퀴는 아무것도 안 함)
 		owner, how, why := wtJudge(t, rm[t.repo], w, r)
 		switch {
 		case why != "" && how == "?":
-			return stop(t.top + " " + why)
+			return fail(t.top + " " + why)
 		case owner == "": // 거둘 것(how) 또는 못 거둠(why — 변경 있음·커밋이 원격에 없음·임대만 남음, 사람 결정)
-			acts = append(acts, act{t, how, why})
+			acts = append(acts, wtAct{t, how, why})
 		default: // 화면에만(터미널 쓸기의 「남김:」 줄처럼) — 주인이 쥔 까닭이 보이게
-			owned++
-			out = append(out, "작업 트리 남김(주인 있음): "+t.top+" — "+owner)
+			owned = append(owned, "작업 트리 남김(주인 있음): "+t.top+" — "+owner)
 		}
 	}
-	for _, a := range acts {
-		if a.why != "" {
-			out = append(out, wtUnreaped(e, a.t, a.why)...)
-		} else if l := wtReapOne(e, a.t, a.how, r); l != "" {
-			out = append(out, l)
-		}
-	}
-	return append(out, sum())
+	return acts, owned, len(repos), len(trees), ""
 }
 
 // wtRepos: 집 아래 <저장소><접미사> 폴더가 있는 메인 저장소들(실제 경로, 중복 없이)
@@ -236,11 +237,11 @@ func wtLocal(t *wtTree, e wtEnv, r runner) (young bool, why string) {
 	case res.err != nil || res.rc != 0:
 		return false, "나이를 모름"
 	}
-	return false, wtFacts(t, r)
+	return false, wtFacts(t, e, r)
 }
 
 // wtFacts: 나이를 넘긴 작업 트리의 레인 이름 후보와 지우면 안 되는 것. 모르면 까닭
-func wtFacts(t *wtTree, r runner) string {
+func wtFacts(t *wtTree, e wtEnv, r runner) string {
 	t.names = []string{filepath.Base(t.top)}
 	if t.branch != "" {
 		t.names = append(t.names, t.branch)
@@ -253,18 +254,29 @@ func wtFacts(t *wtTree, r runner) string {
 	}
 	t.names = slices.Compact(slices.Sorted(slices.Values(t.names)))
 	res := hcExec(r, t.top, 60, "sh", "-c", keepScript) // 멈춘 git 작업·.qa 보관물(분리 작업 트리 정리와 같은 검사)
-	if out := strings.TrimSpace(res.out); res.err != nil || res.rc != 0 || out == "" || strings.Contains(out, "\n") {
+	switch out := strings.TrimSpace(res.out); {
+	case res.err != nil || res.rc != 0 || out == "" || strings.Contains(out, "\n"):
 		return "멈춘 git 작업·보관물을 모름"
-	} else if out != "없음" {
+	case out == "보관물 .qa 있음": // 셋째 갈래 판정(wtqa.go) — 보관할 수 있는 꼴이면 t.qa, .qa 밖 변경은 아래 status가 본다
+		if why := wtQA(t, e, r); why != "" || t.dirty != "" {
+			return why
+		}
+	case out != "없음":
 		t.dirty = out
 		return ""
 	}
-	st := hcGit(r, t.top, 60, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all")
+	st := hcGit(r, t.top, 60, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all")
 	if st.err != nil || st.rc != 0 {
 		return "git status 실패"
 	}
-	if s := strings.TrimSpace(st.out); s != "" {
-		t.dirty = fmt.Sprintf("커밋 안 된 변경·새 파일 %d개", len(strings.Split(s, "\n")))
+	n := 0 // -z: 이름을 따옴표로 싸지 않는다(한글 .qa 파일 이름도 「?? .qa/」로 보인다)
+	for _, l := range strings.Split(strings.TrimSuffix(st.out, "\x00"), "\x00") {
+		if l != "" && !(len(t.qa) > 0 && strings.HasPrefix(l, "?? .qa/")) {
+			n++
+		}
+	}
+	if n > 0 {
+		t.dirty = fmt.Sprintf("커밋 안 된 변경·새 파일 %d개", n)
 	}
 	return ""
 }
@@ -398,7 +410,7 @@ func wtJudge(t wtTree, x *wtRepo, w wtWorld, r runner) (owner, how, why string) 
 		return "원격 없는 저장소", "", ""
 	}
 	o, lease := wtOwner(t, x, w, r)
-	if o != "" && (!lease || t.dirty != "") {
+	if o != "" && (!lease || t.dirty != "" || len(t.qa) > 0) { // 임대 + 보관할 .qa도 임대가 주인(.qa가 변경으로 치이던 때 그대로 — 감사 atpgdhr 중간 1)
 		return o, "", ""
 	}
 	if lease {

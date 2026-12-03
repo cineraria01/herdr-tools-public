@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/tri"
 )
 
 // fakeHCLane: hc-lane report 부름을 FAKE_HC_ROOT/lane에, 띄우기(--read …)를 launch에 탭으로 한 줄씩 남긴다(띄우기 줄 끝 칸은 받은
@@ -56,10 +58,18 @@ func newDRig(t *testing.T) *dRig {
 	t.Setenv("FAKE_HC_ROOT", r.root)
 	old := putFile
 	putFile = func(p string, b []byte) error { r.writes = append(r.writes, filepath.Base(p)); return old(p, b) }
-	og, os_ := laneGone, triShaOK
+	og, os_ := laneGone, triShaLanded
 	laneGone = func(string) bool { _, err := os.Stat(r.root + "/gone"); return err == nil }
-	triShaOK = func(_, _, sha string) bool { return sha != "0badbeef" } // 지어낸 sha 하나만 없는 커밋(실물 확인은 TestTriageShaOK)
-	t.Cleanup(func() { putFile, laneGone, triShaOK = old, og, os_ })
+	triShaLanded = func(_, _, sha string) tri.State { // 지어낸 sha는 없음, 0ff1ab1e는 확인 못 함, 나머지는 착지(실물 확인은 TestTriageShaLanded)
+		switch sha {
+		case "0badbeef":
+			return tri.No
+		case "0ff1ab1e":
+			return tri.Unknown
+		}
+		return tri.Yes
+	}
+	t.Cleanup(func() { putFile, laneGone, triShaLanded = old, og, os_ })
 	return r
 }
 

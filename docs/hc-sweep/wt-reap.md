@@ -30,12 +30,24 @@
 
 - 주인 없음.
 - 마지막 바뀜(작업 트리 git 관리 폴더의 HEAD·index·logs/HEAD와 맨 위 폴더 — hc-lane gc의 나이와 같은 기준)이 손잡이 `sweep_wt_reap_age`분보다 오래됨. 안 지난 것은 판정도 안 한다.
-- 깨끗함: `git --no-optional-locks status --porcelain --untracked-files=all`이 빔, 멈춘 git 작업(rebase·merge 등)·`.qa` 보관물 없음(분리 작업 트리 정리의 `keepScript` 그대로).
+- 깨끗함: `git --no-optional-locks status --porcelain -z --untracked-files=all`이 빔, 멈춘 git 작업(rebase·merge 등)·`.qa` 보관물 없음(분리 작업 트리 정리의 `keepScript` 그대로 — `.qa`만 남은 꼴은 아래 「보관 뒤 거둘 것」).
 - HEAD 커밋이 원격에 듦(`wtInRemote`). 먼저 원격 기본 가지를 받아 오고(`git fetch origin <기본>`), 받은 `origin/<기본>`이 방금 `ls-remote`로 읽은 값과 같을 때만 판정한다:
   1. HEAD가 `origin/<기본>`의 조상 → 「base」.
   2. `git cherry origin/<기본> HEAD` 줄이 모두 `-`(같은 변경이 다른 sha로 이미 들어감 — 지휘가 cherry-pick으로 옮겼거나 다른 기계에서 rebase해 착지) → 「cherry」. 12-03 실물: 개인 저장소 가지 하나가 hc-sweep 「작업 트리 정리 실패 — origin/main에 들어가지 않았다」로 남았다.
   3. HEAD가 원격 레인 가지(`<레인>`·`lane/<레인>`)나 착지 표식 `refs/hc-landed/<레인>/<초>`와 같거나 그 조상(그 커밋이 이 클론에 있을 때) → 「lane」, 주차 가지 `refs/park/<레인>`이면 → 「park」(참조 이름 차례로 보아 둘 다 맞으면 늘 「lane」).
 - 조회 하나라도 실패하면(merge-base·cherry·fetch·받은 값 다름) 모름 — 그 바퀴는 아무것도 안 한다(시험 `TestWtReapUnknownStops`).
+
+## 보관 뒤 거둘 것 (셋째 갈래 — `.qa`만 남은 작업 트리)
+
+- 2026-12-03 ht-wt-qa-archive — 사용자 「거두기 전 NAS 보관을 도구에 (추천)」. 한 저장소의 레인은 거의 늘 시험 보관물 `.qa/`(추적 안 하는 새 파일)를 남겨 작업 트리가 영영 「못 거둠 — 변경 있음(보관물 .qa 있음)」이었다(실물: 리눅스 워커의 착지 끝난 옛 자리 넷). 업계 방식 지우기 전 보관(archive-before-delete): 보존할 산출물을 먼저 보관소에 옮기고 대조한 뒤에야 지운다.
+- 판정(`cmd/hc-sweep/wtqa.go` `wtQA` — 거둘 조건과 같은 판정 `wtJudgeAll` 안): 멈춘 git 작업은 없고 `.qa`가 있을 때, 아래가 모두 맞으면 깨끗함으로 치고 그 `.qa` 바로 아래 폴더들을 「보관할 것」으로 적는다. 하나라도 어긋나면 지금처럼 「못 거둠 — 변경 있음(보관물 .qa 있음 — <까닭>)」.
+  - `.qa`는 맨 위 하나뿐(깊은 자리 `.qa` 없음 — A는 맨 위만 옮긴다), 바로 아래는 모두 숨지 않은 폴더(낱개 파일·링크·점 폴더는 A가 안 옮긴다).
+  - 저장소가 NAS 보관 대상(손잡이 `nas_remote`·`nas_share`가 있고 `nas_qa_repos` − `nas_archive_skip`).
+  - `git ls-files -- .qa`가 빔(`.qa` 안 추적 파일이 있으면 보관하며 추적 파일이 지워진다).
+  - `git status --porcelain -z --untracked-files=all` 줄이 모두 `?? .qa/…`(추적 파일 변경·`.qa` 밖 새 파일은 못 거둠).
+  - 빈 `.qa`는 그냥 깨끗함 — 거둘 것.
+- 임대가 남은 작업 트리는 `.qa`가 있으면 임대가 그대로 주인이다(조용히 「남김」 — `.qa`가 변경으로 치이던 때와 같다, 감사 atpgdhr 중간 1). 「임대만 남음」은 `.qa`도 없이 깨끗할 때만이다.
+- 주인 없고 HEAD가 원격에 들었으면 「작업 트리 보관 뒤 거둘 것(봄)」(watch)·「작업 트리 보관 뒤 거둘 것」(on) 한 줄(같은 작업 트리·HEAD에 하루 한 번) — 지우지도 알리지도 않는다(`git worktree remove`는 무시된 `.qa`를 지운다 — 보관이 먼저). 보관은 NAS 단계 A 한 길(`hc-sweep --nas`, [NAS 공용 자료 정리](nas-lifecycle.md) 「레인 작업 트리」)이 `on`일 때만 하고, `.qa`가 비면 다음 쓸기 바퀴 거두기가 「거둘 것」으로 보고 거둔다.
 
 ## 거두기 · 못 거둠
 
@@ -64,4 +76,5 @@
 ## 시험
 
 - `cmd/hc-sweep/wtreap_test.go`(임시 저장소·임시 bare 원격·가짜 hc): 옮긴 레인 옛 자리(base·cherry) 거둠 · 새것 판정 안 함 · 변경 있음 안 거둠+알림 한 번(실패면 다음 바퀴 다시) · 원격에 없는 커밋 알림 · 살아 있는 터미널 cwd 아래(띄운 폴더·지금 폴더) · hc ls 실패 · 병합 줄·병합 주차·대기열·지켜 둠(임대가 함께 있어도 — 남김 줄) · 임대만 남음(base·cherry·hcLane 이름 — 봄 기록·켬 알림 한 번, 기본 가지에 안 들면 조용히 주인, 살아 있는 터미널이 앞섬) · 끝난 대기열 줄은 주인 아님 · 모름 갈래마다 0개(원격·지켜 둠 못 읽음, merge-base·cherry·fetch 실패, fetch 뒤 값 다름, 나이·멈춘 git 작업·status·hcLane 설정·worktree list·저장소 찾기 실패) · watch 안 지움·기록 한 번 · dry-run closed.log 안 씀 · 모두 새것이면 hc·원격 안 부름 · 지우기 실패 기록 한 번 · off 아무 명령도 안 부름 · 레인 가지에만 든 커밋은 가지 남김 · 거둔 뒤 같은 이름 다시 띄우기(원격 가지 그대로) · 실물 꼴(`TestWtReapParkedRealShape` — 집 아래 `work/app/<저장소>.wt/<이름>`, 개인 설정 `knobs.tsv`의 `watch`, 주차 가지만 남은 옛 자리: cherry 착지는 거둘 것·`.qa`는 못 거둠·주차 가지에만 든 것은 거둘 것이고 켬에서 -D·원격 주차 가지 그대로, 주차 뒤 커밋은 못 거둠, 임대+주차는 임대가 주인) · 볼 것 없음 요약 줄(`TestWtReapSummaryWhenNothing`).
+- `cmd/hc-sweep/wtqa_test.go`: 보관 뒤 거둘 것 — `.qa`만(날짜·날짜 아닌 폴더)·빈 `.qa`·추적 파일 변경·`.qa` 밖 새 파일·`.qa` 안 추적 파일·`.qa` 바로 아래 낱개 파일·깊은 자리 `.qa`·NAS 대상 아닌 저장소 갈래 — 못 거둠은 까닭 글까지(`TestWtQAJudge`), 임대+`.qa`는 조용히 주인(`TestWtQALeaseQuiet`), A 보관 뒤 다음 바퀴 거둠(`TestWtQAArchiveThenReap`), watch·dry-run 안 옮김·closed.log 안 씀(`TestWtQAWatchDryNoMove`), 대조 실패면 안 거둠(`TestWtQAMismatchKeeps`).
 - `cmd/hc-sweep/wtreap_log_test.go`: 같은 못 거둠 작업 트리가 다섯 바퀴 돌아도 줄 한 번·요약은 다섯 번, HEAD가 바뀌면 다시 한 번, 다음 날 다시 한 번(`TestWtReapLogOncePerDay`) · 켬도 다섯 바퀴에 줄·알림 한 번, 다음 날 「알림 보냄」 한 번·다시 알리지 않음(`TestWtReapOnLogOncePerDay`) · 켬에서 쥔 프로세스로 다섯 바퀴 보류여도 보류 줄 한 번(`TestWtReapHoldOncePerDay`).
