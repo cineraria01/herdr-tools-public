@@ -567,6 +567,9 @@ func predState(pred, p string) {
 		case "완료":
 			PSV = "go\t완료 보고(감사·착지 기다림)"
 			return
+		case "기다림":
+			PSV = "go\t기다림: " + lcCut(l, evMsg)
+			return
 		case "착지", "제출":
 			PSV = "go\t" + e + " 보고"
 			return

@@ -180,7 +180,7 @@ func (d *disp) resume() error {
 	return nil
 }
 
-// readResult: done/<이름>.md 마지막 글 줄, 없으면 rejected/<이름>.why(「받은편지 거절: 」), 둘 다 없으면 ok=false
+// readResult: done/<이름>.md 마지막 글 줄(병합기 착지 꼬리 줄이 붙었으면 그 앞 「결과: 」 줄), 없으면 rejected/<이름>.why(「받은편지 거절: 」), 둘 다 없으면 ok=false
 func readResult(dir, name string) (string, bool, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "done", name+".md"))
 	pre := ""
@@ -195,7 +195,18 @@ func readResult(dir, name string) (string, bool, error) {
 		return "", false, err
 	}
 	ls := strings.Split(strings.TrimSpace(string(b)), "\n")
-	return pre + cutLine(ls[len(ls)-1], noteMax), true, nil
+	line := ls[len(ls)-1]
+	if pre == "" && strings.HasPrefix(line, "착지 ") {
+		for i := len(ls) - 2; i >= 0; i-- {
+			if p := strings.TrimSpace(ls[i]); p != "" {
+				if strings.HasPrefix(p, "결과: ") {
+					line = p
+				}
+				break
+			}
+		}
+	}
+	return pre + cutLine(line, noteMax), true, nil
 }
 
 // verdict: 결과 줄 → 장부 상태(「」 = 그대로 — 착지는 장부 scan이 fix_lane으로). 고침 <sha>는 그 sha가 요청 앞에 다른 레인으로 이미 착지했으면 닫힘

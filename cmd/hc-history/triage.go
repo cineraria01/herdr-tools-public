@@ -490,21 +490,21 @@ func (d *disp) triResults() error {
 			continue
 		}
 		body, err := readerOf(a.kind).read(triRel(a.name))
-		if err != nil {
-			fmt.Fprintf(d.out, "분류 %s 결과를 못 읽음(@%s) — 다음에 다시: %v\n", a.name, a.kind, err)
-			continue
-		}
 		why := ""
 		switch {
-		case body != nil:
+		case err != nil, body != nil:
 		case strings.HasPrefix(a.note, "띄우기 실패"):
 			why = "레인 실패: " + a.note
 		case d.now.Unix()-a.at >= int64(triTimeout/time.Second):
 			why = "레인 실패: 결과 없이 " + triTimeout.String() + " 지남"
 		case a.note != "" && laneGone(a.note):
-			if body, err = readerOf(a.kind).read(triRel(a.name)); err != nil || body == nil { // 끝나기 직전에 둔 결과
+			if body, err = readerOf(a.kind).read(triRel(a.name)); err == nil && body == nil { // 끝나기 직전에 둔 결과
 				why = "레인 실패: 결과 없이 레인이 끝남"
 			}
+		}
+		if err != nil {
+			fmt.Fprintf(d.out, "분류 %s 결과를 못 읽음(@%s) — 다음에 다시: %v\n", a.name, a.kind, err)
+			continue
 		}
 		if body == nil && why == "" {
 			continue
