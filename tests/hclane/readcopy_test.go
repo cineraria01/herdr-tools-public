@@ -135,13 +135,26 @@ func readCopyLane(k *K) {
 	k.run("--read", "--name", "audit-h", "--repo", k.R, "--", "claude")
 	cp5 := arg("--cwd")
 	k.check("사본에서 준비 훅(.claude/herdr-setup.sh)이 돈다", k.rc == 0 && read(filepath.Join(cp5, ".setup-ran")) == k.R+"\n")
+	// 준비 훅은 쓰기 레인과 같은 길(hook·zx): 터미널 밖 로컬·--on이면 로그인 zsh + ~/.zshrc — hc 코어 PATH에 없고 ~/.zshrc PATH에만 있는
+	// 도구(bun 등)도 찾는다(ht-readcopy-setup-path — 리눅스 워커의 bun 쓰는 저장소 감사가 「"bun": executable file not found」로 못 뜸).
+	// 가짜 zsh(bash로 같은 꼴 -lc <글> <이름> <인자…>)라 zsh 없는 기계에서도 같다
+	k.mk("rc5z")
+	lbin, zbin := filepath.Join(k.T, "lbin"), filepath.Join(k.T, "zbin")
+	k.sh(k.T, `mkdir -p "$1" "$2" && printf '#!/bin/sh\necho bun-ok\n' >"$1/fakebun" && printf '%s\n' '#!/bin/bash' '[ "$1" = -lc ] || exit 97' 'shift; exec bash -c "$@"' >"$2/zsh" && chmod 755 "$1/fakebun" "$2/zsh" && printf 'export PATH="$HOME/lbin:$PATH"\n' >>"$HOME/.zshrc"`, lbin, zbin)
+	k.seed(".claude/herdr-setup.sh", `fakebun >.bun-ran`)
+	k.sh(k.R, `git pull -q --ff-only`)
+	k.runIn(k.T, []string{"PATH=" + zbin + ":" + k.env["PATH"]}, "--read", "--name", "audit-z", "--repo", k.R, "--", "claude")
+	k.check("사본 준비 훅도 ~/.zshrc PATH에만 있는 도구를 찾는다(쓰기 레인과 같은 hook 길)", k.rc == 0 && read(filepath.Join(arg("--cwd"), ".bun-ran")) == "bun-ok\n")
+	k.runIn(k.T, []string{"PATH=" + zbin + ":" + k.env["PATH"]}, "--on", "box", "--read", "--name", "audit-zo", "--repo", k.R, "--", "claude")
+	k.check("--on 기계에서도 사본 준비 훅이 ~/.zshrc PATH의 도구를 찾는다", k.rc == 0 && k.pair("--on", "box") &&
+		read(filepath.Join(arg("--cwd"), ".bun-ran")) == "bun-ok\n")
 	k.mk("rc6")
 	k.seed(".claude/herdr-setup.sh", `exit 3`)
 	k.sh(k.R, `git pull -q --ff-only`)
 	k.run("--read", "--name", "audit-f", "--repo", k.R, "--", "claude")
 	left, _ := os.ReadDir(root)
 	k.check("준비 훅이 실패하면 띄우지 않고 사본을 지운다", k.rc == 1 && !k.has("audit-f") && strings.Contains(k.errf(), "준비 훅") &&
-		len(left) == 4) // 앞 rc1·rc2·rc3·rc5 사본만
+		len(left) == 6) // 앞 rc1·rc2·rc3·rc5·rc5z 둘 사본만
 
 	// 쓰기 레인은 지금과 같다(사본 없음)
 	k.mk("rc7")

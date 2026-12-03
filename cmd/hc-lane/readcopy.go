@@ -31,9 +31,9 @@ const origSig = `b=$(git symbolic-ref -q HEAD || echo -); h=$(git rev-parse -q -
 if [ "$h" != - ] && [ -n "$(git for-each-ref --count=1 --contains "$h" refs/remotes 2>/dev/null)" ]; then h=remote; fi;
 printf '%s %s\n' "$b" "$h"; git --no-optional-locks status --porcelain=v1 --untracked-files=no`
 
-// readCopySh: sh -c <이것> hc-lane <원래 폴더> <뿌리> <origSig> <메인 폴더> <기본 가지>. 출력 「copy」·사본 맨 위·하위 폴더 꼬리(없으면 빈 줄),
+// readCopySh: sh -c <이것> hc-lane <원래 폴더> <뿌리> <origSig>. 준비 훅은 여기서 돌리지 않는다 — readCopySetup이 쓰기 레인과 같은 hook으로. 출력 「copy」·사본 맨 위·하위 폴더 꼬리(없으면 빈 줄),
 // 또는 「skip <까닭>」(커밋에 없는 폴더 — 지킬 커밋 내용이 없다). 실패면 만든 것을 지우고 종료 1(까닭은 표준 오류)
-const readCopySh = `o=$1 r=$2 sig=$3 top=$4 base=$5;
+const readCopySh = `o=$1 r=$2 sig=$3;
 case $r in "~") r=$HOME ;; "~/"*) r=$HOME/${r#"~/"} ;; esac;
 cd "$o" || exit 1;
 s=$(git rev-parse -q --verify 'HEAD^{commit}') || { echo "skip 커밋이 없다(HEAD 없음)"; exit 0; };
@@ -52,9 +52,6 @@ if u=$(git config --get remote.origin.url); then git -C "$c" remote add origin "
 mkdir "$c/.git/hc-hooks" && printf '%s\n' '#!/bin/sh' 'echo "hc-lane: 읽기 레인 사본 — push 막힘(원래 폴더·원격은 바꾸지 않는다)" >&2' 'exit 1' >"$c/.git/hc-hooks/pre-push" && chmod 755 "$c/.git/hc-hooks/pre-push" && git -C "$c" config core.hooksPath "$c/.git/hc-hooks" || f "push 막기 실패";
 git -C "$c" -c advice.detachedHead=false checkout -q --detach "$s" || f "체크아웃 실패($s)";
 { printf '%s\n' "$o" && sh -c "$sig"; } >"$c/.git/hc-read-orig" || f "원래 폴더 상태를 못 적음";
-if [ -f "$c/.claude/herdr-setup.sh" ]; then
-  ( cd "$c" && LANE_REPO=$top LANE_WORKTREE=$c LANE_BRANCH= LANE_BASE=$base exec bash .claude/herdr-setup.sh >"$c/.git/hc-lane-setup.log" 2>&1 </dev/null ) || { tail -n 20 "$c/.git/hc-lane-setup.log" >&2; f "준비 훅 .claude/herdr-setup.sh 실패"; };
-fi;
 printf 'copy\n%s\n%s\n' "$c" "$p"`
 
 var readCopyDir string // 만든 사본 맨 위(<뿌리>/<6글자>/rc), 없으면 빈 값
@@ -86,7 +83,7 @@ func readCopy(rdir string) {
 		fmt.Printf("[dry-run] 읽기 사본: %s%s 의 HEAD 커밋을 %s/XXXXXX/rc 에 detach로(객체는 alternates, push 막음, .claude/herdr-setup.sh 있으면 돌림) — 그 폴더에서 띄움\n", onc(), q(rdir), root)
 		return
 	}
-	out, e, r := xoutHcE("env", "NOPUSH="+readNoPush, "sh", "-c", readCopySh, "hc-lane", rdir, root, origSig, repo, base)
+	out, e, r := xoutHcE("env", "NOPUSH="+readNoPush, "sh", "-c", readCopySh, "hc-lane", rdir, root, origSig)
 	if r != 0 {
 		if e != "" {
 			os.Stderr.WriteString(e + "\n")
@@ -100,8 +97,29 @@ func readCopy(rdir string) {
 	case skip != "":
 		errf("hc-lane: 읽기 사본 없이 그 폴더에서 띄움 — %s\n", skip)
 	default:
+		readCopySetup(top)
 		readCopyDir, cwd = top, dir
 	}
+}
+
+// readCopySetup: 사본에 .claude/herdr-setup.sh가 있으면 쓰기 레인과 같은 hook("setup")으로 돌린다 — 터미널 밖 로컬·--on이면 로그인 zsh와
+// ~/.zshrc(zx, hc 코어 PATH에는 bun 등이 없다). 작업 폴더(wt)만 사본으로, LANE_BRANCH는 빈 값(읽기 레인은 가지가 없다). 실패하면
+// 기록 끝을 보이고 사본(<뿌리>/<6글자>)을 지우고 띄우지 않는다(쓰기 레인 makeWorktree와 같은 실패 처리)
+func readCopySetup(top string) {
+	if !xtest("-f", top+"/.claude/herdr-setup.sh") {
+		return
+	}
+	wt = top
+	r, log := hook("setup")
+	wt = ""
+	if r == 0 {
+		return
+	}
+	tailLog(log)
+	if xrun(nil, os.Stderr, "rm", "-rf", "--", filepath.Dir(top)) != 0 {
+		errf("hc-lane: 경고 — 실패한 읽기 사본을 못 지웠다(%s%s) — hc-sweep 고아 길이 거둔다\n", onc(), filepath.Dir(top))
+	}
+	die("읽기 사본 준비 훅 .claude/herdr-setup.sh 실패(%s%s, 종료 %d) — 띄우지 않았다", onc(), top, r)
 }
 
 // readCopyEnvs: 레인 환경에 더할 것
