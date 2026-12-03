@@ -105,6 +105,7 @@ func sessionOf(pid int, ps PS) (map[string]any, error) {
 		return nil, nil
 	}
 	var children map[int][]int
+	seen := map[int]bool{pid: true}
 	for todo := []int{pid}; len(todo) > 0; {
 		p := todo[0]
 		todo = todo[1:]
@@ -137,7 +138,12 @@ func sessionOf(pid int, ps PS) (map[string]any, error) {
 				}
 			}
 		}
-		todo = append(todo, children[p]...)
+		for _, c := range children[p] {
+			if !seen[c] {
+				seen[c] = true
+				todo = append(todo, c)
+			}
+		}
 	}
 	return nil, nil
 }

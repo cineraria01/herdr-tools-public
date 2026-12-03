@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -517,7 +518,7 @@ var ErrPinned = errors.New("고정된 값")
 
 // update: 잠금 안에서 읽고 고쳐 원자 쓰기. 깨진 파일은 고치지 않는다(사람이 보고 지우게)
 func update(path string, now time.Time, f func(es map[string]Entry) error) error {
-	dir := path[:strings.LastIndex(path, "/")]
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

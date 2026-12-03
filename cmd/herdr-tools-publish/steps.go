@@ -185,12 +185,20 @@ func (s *snap) label(lines []string, mask bool) []string {
 		case strings.HasPrefix(l, s.bdir+"/"):
 			r := l[len(s.bdir)+1:]
 			i := strings.IndexByte(r, ':')
+			if i < 0 {
+				set[l] = true
+				continue
+			}
 			for _, p := range s.bpaths[r[:i]] {
 				set[p+r[i:]] = true
 			}
 		case strings.HasPrefix(l, s.namesFile+":"):
 			r := l[len(s.namesFile)+1:]
 			i := strings.IndexByte(r, ':')
+			if i < 0 {
+				set[l] = true
+				continue
+			}
 			n, _ := strconv.Atoi(r[:i])
 			f := ""
 			if n >= 1 && n <= len(s.names) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -220,7 +221,7 @@ func (r Remote) With(c Conf) Remote {
 
 // SaveConf: 설정 파일에 「이름 값 # 까닭」을 둔다 — 같은 이름 줄이 있으면 그 자리를 바꾸고, 없으면 끝에 더한다(주석·다른 줄은 그대로)
 func SaveConf(path, name, value, why string) error {
-	if err := os.MkdirAll(path[:strings.LastIndex(path, "/")], 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	lk, err := lockx.Lock(path + ".lock")
