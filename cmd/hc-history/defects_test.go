@@ -151,6 +151,11 @@ func TestDefectScanFiveSources(t *testing.T) {
 	writeFile(t, home+"/.local/share/hc-fill/audit.tsv", au("o1", "lane-old", "1", "ctl")+"\n"+au("a1", "lane-a", "1", "w1")+"\n"+
 		au("a2", "lane-a", "2", "w1")+"\n"+au("b1", "lane-b", "1", "ctl")+"\n"+au("c1", "lane-c", "1", "ctl")+"\n"+
 		au("g1", "lane-g", "1", "gone")+"\n"+au("s1", "lane-s1", "1", "sleepy")+"\n"+au("s2", "lane-s2", "1", "sleepy")+"\n")
+	var qs strings.Builder // 감사·흔들림 레인은 모두 범위 안 프로젝트(손잡이 defect_projects 기본 — 범위는 TestDefectScanScope)
+	for _, l := range []string{"lane-a", "lane-b", "lane-c", "lane-g", "lane-s1", "lane-s2", "lane-x", "lane-q"} {
+		qs.WriteString(qRow(l, "herdr-tools"))
+	}
+	writeFile(t, home+"/.local/share/hc-fill/queue.tsv", qs.String())
 	writeFile(t, os.Getenv("HERDR_TOOLS_JOURNAL"), `{"time":"`+ts(60)+`","by":"tc1","tool":"hc-fill","action":"requeue","target":"lane-q","why":"부하 거짓 실패","result":"됨: 줄 끝에","undo":"-","state":"반송 까닭: 착지 실패(종료 1) --- FAIL: TestFlakyZ (0.1s)"}`+"\n")
 	in := "수집: 1/1대\n" + ev(ts(1), "lane-a", "착지", shaA, "착지") + ev(ts(2), "lane-b", "착지", "bbbbbbb9", "착지") +
 		ev(ts(3), "lane-g", "착지", "ccccccc9", "착지") + ev(ts(4), "lane-s1", "착지", "ddddddd9", "착지") + ev(ts(5), "lane-s2", "착지", "eeeeeee9", "착지") +
@@ -223,10 +228,8 @@ func TestDefectScanFiveSources(t *testing.T) {
 // scSig: 시험 후보 서명(자가 점검 꼴 「<출처>|<글>」)
 const scSig = "herdr-balance/watch.log|herdr-app do terminal.keep 실패: {"
 
-// candLine: 자가 점검 후보 파일 한 줄 — 키 · 서명 · 규칙 · 레인 최대 횟수 · 레인 수 · 위험 영역 · known 상태 · 처음 · 마지막 · 견본
-func candLine(key, sig, last string) string {
-	return strings.Join([]string{key, sig, "R2", "3", "1", "-", "-", last, last, "견본 " + sig}, "\t") + "\n"
-}
+// candLine: 자가 점검 후보 파일 한 줄(실물 12칸 — candLine12)
+func candLine(key, sig, last string) string { return candLine12(key, sig, last) }
 
 // 후보 파일: 없음·머리 줄 판이 다름은 「못 읽음」 한 뿌리, 위험 영역 칸은 표가 도구로 못 가를 때 쓴다, 처음 상태는 열림(요청함 아님)
 func TestSelfcheckCandFile(t *testing.T) {

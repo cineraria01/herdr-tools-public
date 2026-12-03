@@ -18,24 +18,26 @@ import (
 
 	"herdr-tools/internal/events"
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/knob"
 	"herdr-tools/internal/mergerstate"
 	"herdr-tools/internal/toolcfg"
 )
 
 // 감사 지적 절 머리 꼴(실제 reports/audit-*.md에서 본 것): 「낮음 1 — 제목」·「낮음 1 · 제목」·「[낮음] 1. 제목」·「[낮음 1] 제목」·
-// 「[낮음] L2 제목」·「L2(낮음) 제목」·「L-1 [낮음] 제목」·「M1 — 제목」·「1. [낮음] 제목」. 심각도 낱말이 머리 맨 앞에 있어야 한다
-// (「앞 차수에서 남은 낮음」 같은 묶음 머리는 지적이 아니다)
+// 「[낮음] L2 제목」·「[중간 M-1] 제목」·「L2(낮음) 제목」·「L-1 [낮음] 제목」·「M1 — 제목」·「1. [낮음] 제목」. 심각도 낱말이 머리 맨 앞에 있어야 한다
+// (「앞 차수에서 남은 낮음」 같은 묶음 머리는 지적이 아니다). 머리 말고 「## 지적」 절의 번호 목록 「1. **낮음** · `파일:줄` · 글」도 지적이다(listItem)
 var (
 	sevHead = []*regexp.Regexp{
 		regexp.MustCompile(`^\d+\.\s*\[?(높음|중간|낮음)\]?`),
-		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*\d+)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`),
+		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*(?:[HML]-?)?\d+)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`),
 		regexp.MustCompile(`^(?:[HML])-?\d+\.?\s*[\[(](높음|중간|낮음)[\])]`),
 		regexp.MustCompile(`^([HML])-?\d+\.?(?:\s|$|—|·|:)`),
 		regexp.MustCompile(`^(높음|중간|낮음)\s*\d*`),
 	}
 	sevWord    = regexp.MustCompile(`^(?:높음|중간|낮음)(?:\s|$)`) // 「M1 중간 — 제목」의 코드 뒤 낱말
 	sevLetter  = map[string]string{"H": "높음", "M": "중간", "L": "낮음"}
-	verdictRe  = regexp.MustCompile(`판정:\s*\**\s*높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`)
+	verdictRe  = regexp.MustCompile(`판정:[^\n]*?높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`) // 「판정: 감사 완료 — 높음 0 …」도
+	listItem   = regexp.MustCompile(`^\d+\.\s*\*\*\[?(높음|중간|낮음)\]?(?:\s*[HML]?-?\d+)?(.*)$`)  // 뒤 「**」는 listOf가 뗀다
 	tickRe     = regexp.MustCompile("`([^`]+)`")
 	pathRe     = regexp.MustCompile(`^\.?[A-Za-z0-9_@-][A-Za-z0-9_.@/-]*\.[A-Za-z0-9]+(?::[0-9,\-–~]+)?$`)
 	parenHead  = regexp.MustCompile(`^\([^)]*\)\s*`)
@@ -103,12 +105,31 @@ func prevSec(h string) bool {
 	return strings.Contains(h, "앞") && (strings.Contains(h, "고침") || strings.Contains(h, "고쳐"))
 }
 
-// parseAudit: 보고서 글 → 지적. 절 머리(##~#### 꼴)만 믿는다 — 지적은 심각도로 시작하는 머리, 아니면 「##」는 새 절.
-// 지적이 하나도 없는데 판정 줄이 0·0·0이 아니거나 판정 줄도 없으면 못 읽음
+// listOf: 번호 목록 지적 줄의 나머지 「** · `파일:줄` · 글」·「 · `파일:줄`** — 글」 → 제목·파일(맨 앞이 백틱 경로면 그것, 아니면 글의 첫 백틱 경로)
+func listOf(rest string) (title, file string) {
+	const sep = " —–:·-"
+	t := strings.TrimLeft(strings.ReplaceAll(rest, "**", ""), sep)
+	if g := tickRe.FindStringIndex(t); g != nil && g[0] == 0 && pathOf(t[:g[1]]) != "" {
+		return strings.TrimSpace(strings.TrimLeft(t[g[1]:], sep)), pathOf(t[:g[1]])
+	}
+	return strings.TrimSpace(t), pathOf(t)
+}
+
+// parseAudit: 보고서 글 → 지적. 절 머리(##~#### 꼴)와 「지적」 절(##)의 번호 목록만 믿는다 — 지적은 심각도로 시작하는 머리·목록 줄, 아니면 「##」는 새 절.
+// 지적이 하나도 없는데 판정 줄이 0·0·0이 아니거나 판정 줄도 없으면 못 읽음. 번호 목록을 하나라도 읽었으면 앞 차수 절 밖 지적 수가 판정 줄의
+// 「높음 n · 중간 n · 낮음 n」과 같아야 읽음 — 목록은 절 머리보다 느슨해 일부만 읽힐 수 있다(절 머리 꼴은 묶음 머리 「L-1·L-2·L-3 [낮음]」로
+// 실물 130개 가운데 6개가 수가 달라 견주지 않는다 — 견주면 읽은 지적까지 버린다)
 func parseAudit(text string) ([]finding, bool) {
 	var fs []finding
-	prev := false
+	prev, sec, listed := false, false, false
 	cur := -1
+	n := map[string]int{} // 앞 차수 절 밖 지적 수(심각도마다)
+	add := func(f finding) {
+		fs = append(fs, f)
+		if !prev {
+			n[f.sev]++
+		}
+	}
 	for _, l := range strings.Split(text, "\n") {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "#") {
@@ -118,26 +139,43 @@ func parseAudit(text string) ([]finding, bool) {
 			switch {
 			case lv >= 2 && ok:
 				if lv == 2 {
-					prev = false
+					prev, sec = false, false
 				}
-				fixed := isFixed(t) || prev && !strings.Contains(t, "그대로")
-				fs = append(fs, finding{sev: sev, title: title, file: file, fixed: fixed})
+				add(finding{sev: sev, title: title, file: file, fixed: isFixed(t) || prev && !strings.Contains(t, "그대로")})
 				cur = len(fs) - 1
 			case lv <= 2:
 				prev = lv == 2 && prevSec(t)
+				sec = lv == 2 && strings.Contains(t, "지적")
 			}
+			continue
+		}
+		if g := listItem.FindStringSubmatch(t); g != nil && sec {
+			title, file := listOf(g[2])
+			add(finding{sev: g[1], title: title, file: file, fixed: isFixed(t) || prev && !strings.Contains(t, "그대로")})
+			listed, cur = listed || !prev, -1
 			continue
 		}
 		if cur >= 0 && fs[cur].file == "" {
 			fs[cur].file = pathOf(t)
 		}
 	}
+	g := verdictRe.FindStringSubmatch(text)
+	if listed {
+		ok := g != nil && strconv.Itoa(n["높음"]) == g[1] && strconv.Itoa(n["중간"]) == g[2] && strconv.Itoa(n["낮음"]) == g[3]
+		return fs, ok
+	}
 	if len(fs) > 0 {
 		return fs, true
 	}
-	g := verdictRe.FindStringSubmatch(text)
 	return nil, g != nil && g[1] == "0" && g[2] == "0" && g[3] == "0"
 }
+
+// 읽는 쪽 결함 서명 — 보고서를 못 읽음·감사 기계를 모름은 그 레인 프로젝트가 아니라 이 저장소(parseAudit·scan 기계)의 고칠 거리라
+// 레인이 어느 프로젝트든 범위 안이다(scopeOf, 감사 atpg56u 중간 1)
+const (
+	auditUnreadSig = "(보고서 못 읽음)"
+	auditLostSig   = "(모르는 기계 " // 뒤에 기계 이름과 「)」
+)
 
 // auditSightings: 착지한 레인(landed)마다 마지막 차수 보고서에 남은(고쳐짐 아닌) 지적. 못 읽은 보고서는 「못 읽음」 한 뿌리(읽는 쪽 꼴 맞추기)
 func auditSightings(reps []report, landed map[string]bool) []sighting {
@@ -160,13 +198,13 @@ func auditSightings(reps []report, landed map[string]bool) []sighting {
 		r := reps[last[lane]]
 		ev := fmt.Sprintf("감사 %s · %s %d차 · 보고서 %s:reports/audit-%s.md", r.aid, r.lane, r.round, r.machine, r.aid)
 		if r.lost { // 기계 목록은 기계마다 다르다 — scan을 모든 감사 기계를 아는 기계(지휘 맥)에서 돌리지 않았다는 흔적(감사 atpftgr L-1)
-			out = append(out, sighting{source: "audit", sig: "(모르는 기계 " + r.machine + ")", title: "감사 보고서를 못 읽음 — scan 기계의 hc가 감사 기계 " +
+			out = append(out, sighting{source: "audit", sig: auditLostSig + r.machine + ")", title: "감사 보고서를 못 읽음 — scan 기계의 hc가 감사 기계 " +
 				r.machine + "를 모른다(scan은 모든 기계가 연결된 지휘 맥에서)", evidence: ev, obs: r.aid, at: r.at})
 			continue
 		}
 		fs, ok := parseAudit(r.text)
 		if !ok {
-			out = append(out, sighting{source: "audit", sig: "(보고서 못 읽음)", tool: "cmd/hc-history/defects_src.go",
+			out = append(out, sighting{source: "audit", sig: auditUnreadSig, tool: "cmd/hc-history/defects_src.go",
 				title: "감사 보고서 절 머리를 못 읽음 — 보고서 꼴과 parseAudit를 맞춘다", evidence: ev, obs: r.aid, at: r.at})
 			continue
 		}
@@ -316,12 +354,16 @@ func noticeSightings(db string) ([]sighting, error) {
 // (설계 「모델 분류 단계」 2026-12-03). 꼴의 정본은 개인 저장소 docs/ht-selfcheck.md
 const scCand = ".local/state/ht-selfcheck/cand.tsv"
 
-// scCandHead: 후보 파일 머리 줄 — 판이 다르면 칸 차례를 믿지 않는다
+// scCandHead: 후보 파일 머리 줄 「#cand v1[ <회차 epoch>][<탭>칸 이름…]」 — 판이 다르면 칸 차례를 믿지 않는다. 회차는 자가 점검이 그 파일을 쓴 때
 const scCandHead = "#cand v1"
+
+// scStale: 회차가 이만큼 묵으면 「묵음」 한 뿌리 — 자가 점검은 30분 바퀴라 두 시간은 네 바퀴를 거른 것(한 번 자거나 한 바퀴 늦은 것은 넘는다)
+const scStale = 2 * time.Hour
 
 var (
 	scKeyRe  = regexp.MustCompile(`^[0-9a-f]{6,64}$`)
 	scToolRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	scHeadRe = regexp.MustCompile(`^` + scCandHead + `(?: ([0-9]{1,12}))?(?:\t.*)?$`)
 )
 
 // scTool: 서명 「<출처>|<글>」의 도구 — 규칙 R3(흔들리는 시험)은 flaky, 운영 기록(ops|<도구> …)은 글의 첫 낱말, 그 밖은 출처의 첫 마디
@@ -347,23 +389,34 @@ func scUnread(what, ev string) sighting {
 		title: "자가 점검 후보 파일을 못 읽음 — " + what + " — 파일 꼴과 selfcheckSightings를 맞춘다", evidence: ev, obs: keyOf(what, ev)}
 }
 
-// selfcheckSightings: (a) 후보 파일 cand.tsv 줄마다 한 봄. 머리 줄 「#cand v1」, 칸은 「키 · 서명 · 규칙 · 레인 최대 횟수 · 레인 수 · 위험 영역 ·
-// known 상태 · 처음 · 마지막 · 견본」. 봄 = (키, 마지막) — 후보가 다시 보여 마지막이 바뀔 때만 센다. 처음 상태는 「열림」(나누기가 분류로 보낸다).
-// 위험 영역 칸은 표(riskarea)가 도구로 못 가를 때 쓴다. 파일 없음·머리 줄 판이 다름·못 읽은 줄은 「못 읽음」 한 뿌리
+// selfcheckSightings: (a) 후보 파일 cand.tsv 줄마다 한 봄. 머리 줄 「#cand v1 <회차 epoch>」, 칸은 12칸 「키 · 서명 · 규칙 · 레인 최대 횟수 ·
+// 레인 수 · 위험 영역 · known 상태 · 처음 · 마지막 · 도구 · 기계 · 견본(끝까지)」. 봄 = (키, 마지막) — 후보가 다시 보여 마지막이 바뀔 때만 센다.
+// 처음 상태는 「열림」(나누기가 분류로 보낸다). 도구는 서명에서 가른다(scTool — 도구 칸은 증거에). 위험 영역 칸은 표(riskarea)가 도구로 못 가를 때
+// 쓴다. 파일 없음·머리 줄 판이 다름·못 읽은 줄은 「못 읽음」 한 뿌리, 회차가 scStale 넘게 묵으면 「묵음」 한 뿌리(회차마다 한 봄)를 더한다
 func selfcheckSightings(host, body string, now int64) []sighting {
 	ev0 := host + ":~/" + scCand
 	ls := completeLines([]byte(body))
+	var hd []string
+	if len(ls) > 0 {
+		hd = scHeadRe.FindStringSubmatch(ls[0])
+	}
 	switch {
 	case len(ls) == 0:
 		s := scUnread("파일 없음·빈 파일", ev0)
 		s.at = now
 		return []sighting{s}
-	case ls[0] != scCandHead && !strings.HasPrefix(ls[0], scCandHead+"\t"):
+	case hd == nil:
 		s := scUnread("머리 줄이 "+scCandHead+"가 아님", ev0+" — "+cutLine(ls[0], 200))
 		s.at = now
 		return []sighting{s}
 	}
-	var out []sighting
+	var out, stale []sighting
+	if round, _ := strconv.ParseInt(hd[1], 10, 64); round > 0 && now-round > int64(scStale/time.Second) {
+		at := time.Unix(round, 0).UTC().Format(time.RFC3339)
+		stale = append(stale, sighting{source: "selfcheck", sig: "(cand.tsv 묵음)", tool: "selfcheck", at: now, obs: keyOf("묵음", hd[1]),
+			title:    fmt.Sprintf("자가 점검 후보 파일이 묵음 — 회차 %s에서 %d분, 자가 점검 바퀴가 도는지 본다", at, (now-round)/60),
+			evidence: ev0 + " — 머리 줄 " + ls[0]})
+	}
 	for _, l := range ls[1:] {
 		if strings.HasPrefix(l, "#") {
 			continue
@@ -371,7 +424,7 @@ func selfcheckSightings(host, body string, now int64) []sighting {
 		c := strings.Split(l, "\t")
 		var key, sig, last string
 		at := int64(0)
-		if len(c) >= 10 {
+		if len(c) >= 12 {
 			key, sig, last = strings.TrimSpace(c[0]), strings.TrimSpace(c[1]), strings.TrimSpace(c[8])
 			if at = unix(last); at == 0 {
 				at, _ = strconv.ParseInt(last, 10, 64)
@@ -388,12 +441,12 @@ func selfcheckSightings(host, body string, now int64) []sighting {
 		if risk == "-" {
 			risk = ""
 		}
-		ev := fmt.Sprintf("%s — 키 %s · 규칙 %s · 레인 최대 %s번 · 레인 %s개 · 위험 영역 %s · known %s · 처음 %s · 마지막 %s\n서명: %s\n견본: %s",
-			ev0, key, f(2), f(3), f(4), f(5), f(6), f(7), last, sig, strings.Join(c[9:], "\t"))
+		ev := fmt.Sprintf("%s — 키 %s · 규칙 %s · 레인 최대 %s번 · 레인 %s개 · 위험 영역 %s · known %s · 처음 %s · 마지막 %s · 도구 %s · 기계 %s\n서명: %s\n견본: %s",
+			ev0, key, f(2), f(3), f(4), f(5), f(6), f(7), last, f(9), f(10), sig, strings.Join(c[11:], "\t"))
 		out = append(out, sighting{source: "selfcheck", sig: sig, tool: scTool(sig, strings.TrimSpace(c[2])),
 			title: "자가 점검 후보 " + cutLine(sig, 160), evidence: ev, obs: keyOf(key, last), at: at, risk: cutLine(risk, 40)})
 	}
-	return out
+	return append(out, stale...)
 }
 
 // readerOf: 그 기계의 파일 읽기(이 기계면 파일, 아니면 hc exec)
@@ -473,7 +526,16 @@ func defectScan(a []string, out, errw io.Writer) int {
 		return 1
 	}
 	now := time.Now().Unix()
-	if err := storeMarks(db, nil, []string{baselineObs}, now); err != nil { // 장부 표·장부 시작 표식(처음 한 번만 남는다)을 먼저 — 판정도 한 번
+	pv, err := knob.Local(homeDir(), "defect_projects", errw, time.Unix(now, 0)) // 범위(쉼표, - = 없음) — 다른 프로젝트 고침은 그 지휘 몫
+	if err != nil {
+		fmt.Fprintf(errw, "%s defect scan: 손잡이 defect_projects: %v\n", me, err)
+		return 1
+	}
+	scope := []string{}
+	if pv != "-" {
+		scope = strings.Split(pv, ",")
+	}
+	if err := storeMarks(db, nil, []string{baselineObs}, now, nil); err != nil { // 장부 표·장부 시작 표식(처음 한 번만 남는다)을 먼저 — 판정도 한 번
 		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
 		return 1
 	}
@@ -515,7 +577,7 @@ func defectScan(a []string, out, errw io.Writer) int {
 	take("되풀이 알림", ns, err)
 	fs, err := flakySightings(db)
 	take("흔들리는 시험", fs, err)
-	if err := storeMarks(db, all, marks, now); err != nil {
+	if err := storeMarks(db, all, marks, now, scope); err != nil {
 		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
 		return 1
 	}

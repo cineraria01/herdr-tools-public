@@ -44,8 +44,9 @@ type sighting struct {
 }
 
 // 상태 — 차례가 곧 ls 차례. 「요청함」은 이미 고침 요청이 나간 것(자가 점검 — 기록만), 「분류」는 나누기가 읽기 전용 분류 레인을 띄운 것,
-// 「레인」은 나누기(②)가 고침 레인 이름(fix_lane)을 단 것, 「잡음」은 분류가 바깥 원인·옳은 거절로 가른 것(triage.go)
-var defectStates = []string{"열림", "요청함", "분류", "레인", "착지", "닫힘", "잡음", "결정 필요", "구조 필요"}
+// 「레인」은 나누기(②)가 고침 레인 이름(fix_lane)을 단 것, 「잡음」은 분류가 바깥 원인·옳은 거절로 가른 것(triage.go),
+// 「범위 밖」은 손잡이 defect_projects 밖 프로젝트에서만 본 것(scopeOf — 그 고침은 그 프로젝트 지휘 몫)
+var defectStates = []string{"열림", "요청함", "분류", "레인", "착지", "닫힘", "잡음", "범위 밖", "결정 필요", "구조 필요"}
 
 // closeAfter: 고침 착지 뒤 같은 열쇠가 이만큼 안 보이면 닫힘 — 감사·자가 점검·흔들림이 모두 하루 안에 몇 번씩 도니 일주일이면 같은 뿌리가
 // 남았을 때 다시 보일 기회가 열 번 넘게 있고, 주 1회 도는 일(백업 정리 등)도 한 번은 돈다
@@ -65,10 +66,13 @@ CREATE INDEX IF NOT EXISTS ix_defects_status ON defects(status);
 func defectKey(source, sig string) string { return keyOf("defect", source, sig) }
 
 // storeDefects: 본 것들을 장부에 한 묶음으로 넣고(새 봄만 센다), 고침 레인 착지·다시 봄·닫힘을 now 기준으로 판정한다
-func storeDefects(db string, ss []sighting, now int64) error { return storeMarks(db, ss, nil, now) }
+func storeDefects(db string, ss []sighting, now int64) error {
+	return storeMarks(db, ss, nil, now, nil)
+}
 
-// storeMarks: storeDefects + 읽음 표식(defect_obs 열쇠 칸이 빈 줄 — 다시 읽지 않을 감사 보고서 등)
-func storeMarks(db string, ss []sighting, marks []string, now int64) error {
+// storeMarks: storeDefects + 읽음 표식(defect_obs 열쇠 칸이 빈 줄 — 다시 읽지 않을 감사 보고서 등). scope가 nil이 아니면(defect scan —
+// 손잡이 defect_projects) 범위 밖 봄은 넣지 않고 줄마다 범위를 다시 판정한다(scopeOf), nil이면(손으로 넣기) 범위를 보지 않는다
+func storeMarks(db string, ss []sighting, marks []string, now int64, scope []string) error {
 	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
 		return fmt.Errorf("DB 폴더 만들기: %w", err)
 	}
@@ -78,21 +82,22 @@ func storeMarks(db string, ss []sighting, marks []string, now int64) error {
 	}
 	defer os.RemoveAll(tmp)
 	p := filepath.Join(tmp, "defects.csv")
-	if err := writeDefectStage(p, ss, marks, now); err != nil {
+	if err := writeDefectStage(p, ss, marks, now, scope); err != nil {
 		return err
 	}
 	q, err := dotArg(p)
 	if err != nil {
 		return err
 	}
-	if _, err := sqlRun(nil, db, nil, []byte(defectScript(q, now))); err != nil {
+	if _, err := sqlRun(nil, db, nil, []byte(defectScript(q, now, scope != nil))); err != nil {
 		return fmt.Errorf("장부 넣기(아무것도 안 들어감): %w", err)
 	}
 	return nil
 }
 
-// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now), k, source, sig, tool, title, evidence, obs, at, risk, status0. 같은 (k, obs)는 한 번
-func writeDefectStage(p string, ss []sighting, marks []string, now int64) error {
+// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now·p 범위 프로젝트 — k가 이름), k, source, sig, tool, title, evidence, obs, at, risk, status0.
+// 같은 (k, obs)는 한 번
+func writeDefectStage(p string, ss []sighting, marks []string, now int64, scope []string) error {
 	f, err := os.Create(p)
 	if err != nil {
 		return fmt.Errorf("임시 CSV 만들기: %w", err)
@@ -122,6 +127,9 @@ func writeDefectStage(p string, ss []sighting, marks []string, now int64) error 
 	for _, m := range marks {
 		put([]string{"m", "", "", "", "", "", "읽음", m, strconv.FormatInt(now, 10), "", ""})
 	}
+	for _, s := range scope {
+		put([]string{"p", s, "", "", "", "", "", "", "0", "", ""})
+	}
 	w.Flush()
 	if err == nil {
 		err = w.Error()
@@ -146,10 +154,18 @@ const baselineObs = "baseline"
 
 // defectScript: 차례 — ① 고침 레인 착지(그 뒤 이미 본 게 있으면 바로 구조 필요) ② 새 봄(장부 시작 앞의 봄은 버림, 착지·닫힘 뒤 봄 = 구조 필요)
 // ③ 닫힘. ①은 「레인」 줄의 fix_sha·fix_at을 scan마다 fix_lane 이름의 착지(없으면 빈 값·0)에서 다시 구한다 — 판정이 fix_lane 하나로 정해져
-// 두 번째 고침 요청(-2)에 앞 고침 값이 남아도 그 값을 보지 않는다(감사 atpfv2t M-1). SQL 글에 드는 것은 이 파일이 정한 글과 정수뿐이다
-func defectScript(csvArg string, now int64) string {
+// 두 번째 고침 요청(-2)에 앞 고침 값이 남아도 그 값을 보지 않는다(감사 atpfv2t M-1). SQL 글에 드는 것은 이 파일이 정한 글과 정수뿐이다.
+// scoped(defect scan)면 ②에서 범위 밖 봄을 버리고 ②와 ③ 사이에서 줄마다 범위를 다시 판정한다(scopeOf)
+func defectScript(csvArg string, now int64, scoped bool) string {
 	sha := fmt.Sprintf(landedAt, "p.sha")
 	at := fmt.Sprintf(landedAt, "CAST(strftime('%s', p.landed_at) AS INTEGER)")
+	drop, judge := "", ""
+	if scoped {
+		in := "EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = defects.k AND " + scopeOf("defects.source", "defects.sig", "o.obs") + ")"
+		drop = "DELETE FROM hc_dstage WHERE w = 's' AND NOT " + scopeOf("hc_dstage.source", "hc_dstage.sig", "hc_dstage.obs") + ";\n"
+		judge = "UPDATE defects SET status = '범위 밖' WHERE status IN ('열림','결정 필요','구조 필요') AND NOT " + in + ";\n" +
+			"UPDATE defects SET status = '열림' WHERE status = '범위 밖' AND " + in + ";\n"
+	}
 	return ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() +
 		"DROP TABLE IF EXISTS hc_dstage;\nCREATE TABLE hc_dstage(w, k, source, sig, tool, title, evidence, obs, at, risk, st0);\n" +
 		".mode csv\n.import " + csvArg + " hc_dstage\n" +
@@ -158,7 +174,8 @@ func defectScript(csvArg string, now int64) string {
 		"UPDATE defects SET status = CASE WHEN last_at > fix_at THEN '구조 필요' ELSE '착지' END WHERE status = '레인' AND fix_sha <> '';\n" +
 		"DELETE FROM hc_dstage WHERE EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = hc_dstage.k AND o.obs = hc_dstage.obs);\n" +
 		"DELETE FROM hc_dstage WHERE w = 's' AND CAST(at AS INTEGER) < coalesce((SELECT at FROM defect_obs WHERE k = '' AND obs = '" + baselineObs + "'), 0);\n" +
-		"INSERT INTO defect_obs(k, obs, at, evidence) SELECT k, obs, CAST(at AS INTEGER), evidence FROM hc_dstage;\n" +
+		drop +
+		"INSERT INTO defect_obs(k, obs, at, evidence) SELECT k, obs, CAST(at AS INTEGER), evidence FROM hc_dstage WHERE w IN ('s','m');\n" +
 		"INSERT INTO defects(k, source, sig, tool, title, evidence, status, hits, first_at, last_at, risk)\n" +
 		"  SELECT k, source, sig, tool, title, evidence, st0, 1, CAST(at AS INTEGER), CAST(at AS INTEGER), risk FROM hc_dstage\n" +
 		"  WHERE w = 's' ORDER BY CAST(at AS INTEGER)\n" +
@@ -167,8 +184,23 @@ func defectScript(csvArg string, now int64) string {
 		"    evidence = CASE WHEN excluded.last_at >= last_at THEN excluded.evidence ELSE evidence END,\n" +
 		"    title = CASE WHEN excluded.last_at >= last_at THEN excluded.title ELSE title END,\n" +
 		"    first_at = min(first_at, excluded.first_at), last_at = max(last_at, excluded.last_at);\n" +
+		judge +
 		fmt.Sprintf("UPDATE defects SET status = '닫힘' WHERE status = '착지' AND fix_at > 0 AND fix_at + %d <= %d;\n", int64(closeAfter/time.Second), now) +
 		"DROP TABLE hc_dstage;\nCOMMIT;\n"
+}
+
+// scopeOf: 그 봄(출처 src·봄 ID obs — SQL 칸 이름)이 범위 안인가(SQL 식, 범위는 장부 stage의 p 줄). 레인 없는 출처(자가 점검·알림·손)는 늘 안.
+// 감사 지적·흔들리는 시험은 그 봄이 온 레인의 대기열 프로젝트(provenance와 같은 셈 — 지금 판 줄)가 범위에 있을 때만 — 레인은 봄 ID에서 구한다:
+// 감사 = 보고서 ID(감사 기록), 흔들림 = spec:<병합기 일지 열쇠>·requeue:<운영 일지 열쇠>(flakySightings). 레인·프로젝트를 모르면 밖.
+// 감사 출처라도 읽는 쪽 결함(서명 auditUnreadSig·auditLostSig…)은 이 저장소 고칠 거리라 늘 안(감사 atpg56u 중간 1).
+// 새 봄 거르기와 이미 든 줄 판정이 이 한 식을 쓴다
+func scopeOf(src, sig, obs string) string {
+	return strings.NewReplacer("{src}", src, "{sig}", sig, "{obs}", obs).Replace("({src} NOT IN ('audit','flaky') OR " +
+		"{sig} = '" + auditUnreadSig + "' OR {sig} LIKE '" + auditLostSig + "%' OR coalesce((SELECT q.project FROM queue q " +
+		"WHERE q.name = (CASE WHEN {src} = 'audit' THEN (SELECT a.lane FROM audits a WHERE a.aid = {obs} ORDER BY a.seen DESC LIMIT 1)" +
+		" WHEN substr({obs}, 1, 5) = 'spec:' THEN (SELECT m.lane FROM merges m WHERE m.k = substr({obs}, 6))" +
+		" WHEN substr({obs}, 1, 8) = 'requeue:' THEN (SELECT j.target FROM actions j WHERE j.k = substr({obs}, 9)) END)" +
+		" ORDER BY q.seen DESC, q.added DESC LIMIT 1), '') IN (SELECT k FROM hc_dstage WHERE w = 'p'))")
 }
 
 // defectCmd: defect add|ls|show|scan

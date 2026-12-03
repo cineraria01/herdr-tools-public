@@ -274,7 +274,7 @@ func TestTriageSample30(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("#cand v1\n")
 	for _, s := range readSample30(t) {
-		fmt.Fprintf(&b, "%s\t%s\t%s\t2\t1\t-\t-\t%s\t%s\t%s\n", s.key6, s.sig, s.rule, at, at, s.sample)
+		fmt.Fprintf(&b, "%s\t%s\t%s\t2\t1\t-\t-\t%s\t%s\t%s\tm1\t%s\n", s.key6, s.sig, s.rule, at, at, s.tool, s.sample) // 실물 12칸(도구·기계)
 	}
 	ss := selfcheckSightings("loop", b.String(), time.Now().Unix())
 	if len(ss) != 30 {
