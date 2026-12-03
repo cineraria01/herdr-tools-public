@@ -2,7 +2,7 @@
 
 보고는 한국어로. 이 감사는 hc-fill이 띄웠다. 레인 `{lane}`(브랜치 `{branch}`)이 `hc-lane report 완료 {sha}`를 적었다.
 
-- 작업 트리: `{worktree}` (이 터미널의 폴더)
+- 작업 트리: `{worktree}` (읽기만 — 이 터미널의 폴더는 그 HEAD로 만든 버리는 사본 `$HC_LANE_READ_COPY`)
 - 감사할 범위: `git -C {worktree} diff origin/{base}...{sha}`
 - 원 지시문: `{brief}` — 범위·완료 조건·공통 규칙을 먼저 끝까지 읽는다.
 

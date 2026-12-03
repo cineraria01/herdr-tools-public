@@ -18,6 +18,7 @@
   macOS에서는 `MAC_CHROMIUM_TMPDIR`도 같게(둘 다 끝 「/」) — Chrome은 macOS에서 `TMPDIR`을 보지 않는다(실측: `TMPDIR`만 주면 `SingletonSocket`이 `/var/folders/…/T/com.google.Chrome.*`에 생김).
   Go는 `GOTMPDIR`이 없으면 `TMPDIR`을 따른다 — `GOTMPDIR`은 건드리지 않는다(누가 일부러 정한 값).
 - `$HC_TERMINAL_ID`가 없으면(hc 터미널 밖) 감싸지 않은 것과 같다 — 주인을 모르는 폴더는 만들지 않는다.
+- `--read` 레인의 버리는 사본(`<뿌리>/<6글자>/rc`)도 이 자리·표식으로 거둔다 — hc-lane이 hc run 뒤 그 `<6글자>`에 표식을 쓴다([read.md](../hc-lane/read.md)).
 - 쓰는 곳: hc-lane이 띄우는 레인·`--read` 감사(hc-fill이 띄우는 것도 이 길)는 `exec` 꼴(에이전트가 그대로 터미널의 프로그램), 병합기가 돌리는 검증 명령(추측 일꾼·몫·병합기 기계 착지·워커 착지의 준비 훅·검증·착지 — 한 곳 `shellCmd`, [병합기 「검증 환경」](../hc-lane/merger.md))은 `run` 꼴(명령마다 폴더 하나, 명령이 끝나거나 HUP·TERM·INT를 받으면 폴더를 지우고 끝).
 - 이미 TMPDIR을 따로 잡는 것(검증 프로그램의 실행별 램 디스크)은 그대로 — 그 바깥 껍질만 작업 폴더다.
 - Windows(cwd가 `C:\…` 꼴)는 감싸지 않는다.

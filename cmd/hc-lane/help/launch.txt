@@ -11,8 +11,12 @@
                 merge/rebase·skip-worktree 표시가 없고 메인 폴더를 cwd로 쓰는 working·blocked 터미널(자신 빼고)이 없으면
                 git merge --ff-only --no-overwrite-ignore origin/<기본>. 못 하면(추적 안 된·무시된 파일과 부딪혀 git이 거절 포함) 경고
                 한 줄 「메인 폴더 앞당김 건너뜀: <까닭>」 뒤 그대로 둔다(레인·착지는 그대로 진행. stash·reset 안 씀)
-  --read       워크트리 없이 --repo 폴더 그대로에서 띄운다(조사·감사처럼 커밋하지 않는 레인). 저장소 안 하위 폴더나
-                저장소가 아닌 폴더도 된다(맨 hc run 대신 쓰면 아래 시작 확인을 받는다)
+  --read       조사·감사처럼 커밋하지 않는 레인. --repo 폴더의 HEAD 커밋으로 만든 버리는 사본(작업 임시 뿌리/<6글자>/rc, 객체는
+                alternates로 읽기만, push 막음, .claude/herdr-setup.sh 있으면 돌림 — 실패면 띄우지 않음 종료 1)에서 띄운다. 하위 폴더면 사본의
+                같은 하위 폴더. 레인 환경 HC_LANE_READ_COPY = 사본. 사본은 터미널이 끝나면 hc-sweep이 거둔다(작업 표식).
+                레인의 hc-lane report 때 원래 폴더의 가지·HEAD(원격에 든 커밋이면 같다고 봄)·추적 파일 상태가 띄울 때와 다르면
+                지휘에 중간 사건 한 번 「읽기 레인이 원래 폴더를 바꿈 — 손으로 확인」. 저장소가 아니거나 커밋에 없는 폴더(.qa/…)는 사본 없이
+                그 폴더 그대로(한 줄 알림, 맨 hc run 대신 쓰면 아래 시작 확인을 받는다). docs/hc-lane/read.md
   쓰기 레인은 대기열로: 지휘 터미널($HC_TERMINAL_ID가 살아 있고 레인·감시 터미널이 아님)이 쓰기 레인을 HC_LANE_FILL=1(hc-fill) 없이
                 띄우면 아무것도 만들기 전에 「쓰기 레인은 hc-fill add로 대기열에 넣는다 …」와 종료 2. 레인 안(HC_LANE)·터미널 밖·
                 판정 못 함(hc get 실패)·--read·--print-steps·--dry-run은 막지 않는다
@@ -50,7 +54,7 @@
                 status가 잡힌 뒤 설정 lane.first_turn_wait초(기본 60, 0이면 끔) 안에 turn > 0 또는 status working을
                 한 번도 못 보면 사건 막힘 「첫 턴 없음 <주소>」과 start noturn(종료 0). hc-fill에는 첫 status에서 start ok와
                 주소를 돌려주고 따로 감시한다(진단은 hc-lane/watch.log).
-레인 환경: HC_LANE LANE_REPO LANE_WORKTREE LANE_BRANCH LANE_BASE (--read는 HC_LANE LANE_REPO LANE_BASE), HC_LANE_OWNER
+레인 환경: HC_LANE LANE_REPO LANE_WORKTREE LANE_BRANCH LANE_BASE (--read는 HC_LANE LANE_REPO LANE_BASE HC_LANE_READ_COPY), HC_LANE_OWNER
 (주인 지휘 — 레인 기록 셋째 칸, 레인 안에서 띄운 하위 레인도 물려받음. 늘 넣는다: 받은 HC_LANE_OWNER → 지휘 터미널에서 띄우면 그 지휘
 → 모르면 *(주인 없음). report가 사건 11칸에 싣는다), HERDR_LAND_PRIORITY가 있으면 그것도(hc-fill이 넣는
 착지 줄 우선 — 이 레인을 기다리는 대기 줄 수). hc run 라벨 hc-lane=1

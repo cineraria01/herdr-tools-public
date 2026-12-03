@@ -164,6 +164,7 @@ func reportMain(a []string) int {
 	default:
 		msg, sha = join(sha), "-"
 	}
+	readOrigCheck() // 읽기 사본 레인: 원래 폴더가 바뀌었으면 지휘에 한 번(readcopy.go)
 	// 완료·중간 sha와 HEAD는 이 작업 트리에서 전체 해시로(reportsha.go) — 못 풀면 사건을 쓰지 않는다
 	sha, ok := reportSHA(st, sha)
 	if !ok {

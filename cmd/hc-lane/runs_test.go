@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -179,13 +180,17 @@ func TestLaunchRunsLine(t *testing.T) {
 	}
 	want := []struct{ lane, role, cwd string }{ // 지시문 사본은 --brief 옆 <이름>-run.md(설정 lane.brief_dir 없을 때)
 		{"rl-w", "작업", d + "/repo.wt/rl-w"},
-		{"rl-r", "읽기", repo},
-		{"audit-atp9", "감사", repo},
+		{"rl-r", "읽기", ""}, // 읽기·감사는 버리는 사본 <작업 임시 뿌리>/<6글자>/rc(readcopy.go)
+		{"audit-atp9", "감사", ""},
 	}
+	copyRe := regexp.MustCompile("^" + regexp.QuoteMeta(d) + "/[.]hctmp[.]noindex/[A-Za-z0-9]{6}/rc$")
 	for i, w := range want {
 		c := strings.Split(l[i], "\t")
 		if len(c) != len(runCols) {
 			t.Fatalf("줄 %d 칸 %d개, 바람 %d: %q", i, len(c), len(runCols), l[i])
+		}
+		if w.cwd == "" && copyRe.MatchString(c[8]) {
+			w.cwd = c[8]
 		}
 		if !strings.HasSuffix(c[0], "Z") || c[1] != "box1" || c[2] != "t7" || c[3] != "1790000000123" || c[4] != w.lane || c[5] != w.role ||
 			c[6] != "t3yx" || c[7] != repo || c[8] != w.cwd || c[9] != "claude-opus-5-5" || c[10] != "high" ||

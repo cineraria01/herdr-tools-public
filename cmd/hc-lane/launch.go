@@ -55,6 +55,7 @@ func printSteps(w io.Writer) {
 
 func readSteps(w io.Writer) {
 	fmt.Fprint(w, "### 판정 알림 (hc-lane이 채움)\n")
+	fmt.Fprint(w, "- 이 터미널의 폴더는 --repo 폴더의 HEAD 커밋으로 만든 버리는 사본($HC_LANE_READ_COPY)이다(저장소가 아니거나 커밋에 없는 폴더면 그 폴더 그대로). 원래 폴더(위 지시문의 경로)는 읽기만 한다(파일 읽기·git -C 읽기 명령) — 고치기·커밋은 사본에서만, push는 막혀 있다. 원래 폴더가 바뀌면 report 때 지휘에 알림이 간다. 원래 폴더가 도중에 사라지면 사본에서 같은 커밋으로 본다\n")
 	rmRule(w)
 	fmt.Fprint(w, "- 판정이 나오면 보고 파일과 함께 이 한 줄을 부른다: hc-lane report 판정 <대상 커밋 40자 sha, 커밋이 아니면 -> \"<판정 한 줄(예: 감사 완료 높음 0·중간 0·낮음 n)>\". 위 지시문이 판정 줄 꼴을 정했으면 그 꼴이 앞선다\n")
 	fmt.Fprint(w, "- 막히면 hc-lane report 막힘 - \"<까닭>\". 지휘는 hc-lane wait로 이 사건만 기다린다\n")
@@ -111,7 +112,9 @@ func launchMain(args []string) int {
 	}
 	// 작업별 임시 폴더(docs/hc-sweep/job-tmp.md): 레인·감사 안의 TMPDIR을 그 작업 것으로 — 에이전트가 그대로 터미널의 프로그램(exec 꼴), 지우기는 hc-sweep
 	rest = niceWrap(jobtmp.Wrap(cfg(jobtmp.Key, jobtmp.Default), name, cwd, false, rest)) // 손잡이 lane_nice면 nice -n(launchnice.go)
-	envs := laneEnvs(tid)
+	// --read: cwd를 HEAD로 만든 버리는 사본으로(readcopy.go)
+	readCopy(rdir)
+	envs := append(laneEnvs(tid), readCopyEnvs()...)
 	// 다른 기계 레인은 화면 기계(주인 지휘가 있는 기계) Herdr 창의 그 기계 공간에 탭으로(hc run --label herdr.space=<id>)
 	if scr = scrOn(); spaceMach() != "" {
 		hsp = herdrSpace()
@@ -126,6 +129,7 @@ func launchMain(args []string) int {
 		}
 		if addr != "" { // 띄웠다(시작 확인이 실패해도 터미널은 있다) — 실행 기록 한 줄(runs.go). hc run 실패는 launchHC가 여기 오기 전에 끝낸다
 			recordRun(rest)
+			readCopyOwn() // 사본 폴더에 작업 표식 — hc-sweep이 거둔다
 		}
 	}
 	launchSummary()

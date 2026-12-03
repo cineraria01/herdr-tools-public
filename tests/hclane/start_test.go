@@ -71,7 +71,7 @@ func startBasics(k *K) {
 	k.mk("t4")
 	k.run("--read", "--name", "lane-r", "--repo", k.R, "--", "echo", "hi")
 	k.check("--read: 종료 0", k.rc == 0)
-	k.check("--read: cwd = 저장소", k.pair("--cwd", k.R))
+	k.check("--read: cwd = 저장소 HEAD의 버리는 사본(ht-read-guard — 자세한 것은 readcopy 절)", readCwdIsCopy(k))
 	k.check("--read: 워크트리·브랜치 안 만듦", !exists(k.R+".wt") && !k.gitOK(k.R, "show-ref", "-q", "--verify", "refs/heads/lane-r"))
 	k.check("--read: LANE_REPO만, LANE_WORKTREE 없음", k.has("LANE_REPO="+k.R) && !strings.Contains(read(k.HCLOG), "LANE_WORKTREE"))
 

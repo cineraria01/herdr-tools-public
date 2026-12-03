@@ -103,6 +103,14 @@ func secB(k *K) {
 	k.check("같은 이름이어도 hc-lane 레인(라벨 hc-lane=1)이 아니면 채택하지 않고 띄움", k.where("dup") == "up box-1 box-1/dup")
 	k.check("같은 이름 hc-lane 레인이어도 그 프로젝트 폴더가 아니면 채택하지 않고 띄움", k.where("dup2") == "up box-2 box-2/dup2" && // dup이 box-1에 떠 쓴 자리 적은 box-2
 		!grep(k.out, "이미 떠 있음"))
+	// 감사 줄(audit=)은 hc-lane --read가 HEAD의 버리는 사본(<작업 임시 뿌리>/<6글자>/rc)에서 띄워 cwd가 프로젝트 폴더 밖이다(ht-read-guard 감사 M-1)
+	k.fresh()
+	k.lj("slow/k3:claude-code:audit-zz:working:/Users/other/.hctmp.noindex/Ab12Cd/rc")
+	k.set(`HC_FAKE_LS_LANE={"terminals":[{"address":"slow/k3","state":"live","cwd":"/"}]}`)
+	appendFile(k.t, k.Q, "audit-zz\tapp\t"+k.brief("audit-zz")+"\t-\tslow\twait\t-\t-\t-\t2026-11-19T00:00\t-\t-\turgent\tno-early\taudit=w9\n")
+	k.run("run")
+	k.check("감사 줄: 같은 이름 hc-lane 감사 터미널(사본 cwd)을 채택 — hc-lane 안 부름", !exists(ll) && k.where("audit-zz") == "up slow slow/k3" &&
+		grep(k.out, "이미 떠 있음 audit-zz"), k.out)
 
 	// 6. 연결 안 된 기계는 건너뜀
 	k.fresh()

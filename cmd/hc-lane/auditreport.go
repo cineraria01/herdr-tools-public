@@ -32,7 +32,7 @@ func auditPublish(msg string) {
 	if len(f) < 3 || f[0] != "감사" || f[1] != "완료" || !idChars(f[2]) {
 		return
 	}
-	auditPush(f[2], "")
+	auditPush(f[2], readPushRepo()) // 읽기 사본 안이면 원래 저장소에서(사본은 push가 막혔다)
 }
 
 // auditPush: 이 기계의 보고 audit-<ID>.md를 repo(빈 값이면 지금 폴더)의 origin refs/hc-audit/<ID>에. 종료 0 올림, 1 보고 없음·올리기 실패
@@ -103,6 +103,9 @@ func auditReportMain(a []string) int {
 	}
 	p := auditReportPath(aid)
 	if pub {
+		if repo == "" {
+			repo = readPushRepo() // 읽기 사본 안이면 원래 저장소에서(사본은 push가 막혔다)
+		}
 		if _, err := os.Stat(p); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-lane audit-report: 이 기계에 보고 %s 가 없다 — --publish는 감사가 돈 기계에서\n", p)
 			return 1

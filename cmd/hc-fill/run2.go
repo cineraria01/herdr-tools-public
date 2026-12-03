@@ -306,7 +306,9 @@ func waitRow(r Row) {
 		if strings.HasPrefix(dash(ak), "audit=") && (t.Status == "done" || t.Status == "idle") {
 			continue
 		}
-		if !has(LANEADDR, t.Addr) || !inproj(prj, t.M, t.Cwd) {
+		// 감사 줄은 폴더를 안 본다: hc-lane --read가 HEAD의 버리는 사본(<작업 임시 뿌리>/<6글자>/rc)에서 띄워 cwd가 프로젝트 밖이고,
+		// 이름 audit-<차수 ID>는 도구가 차수마다 새로 짓는다(docs/hc-lane/read.md)
+		if !has(LANEADDR, t.Addr) || !strings.HasPrefix(dash(ak), "audit=") && !inproj(prj, t.M, t.Cwd) {
 			say("알림 %s: 같은 이름 터미널 %s 는 hc-lane 레인(%s 폴더)이 아니라 채택하지 않음", name, t.Addr, prj)
 			continue
 		}
