@@ -5,7 +5,7 @@ package main
 // ht-blocked-answered(2026-12-01, 사용자가 같은 것을 두 번 물음 — 상황판 빨간 「막힘」 셋 가운데 둘은 지휘가 이미 hc-fill note로 답해
 // 레인이 working): 막힘 단계 줄에 막힘 뒤 답(coord-notes.md 지휘 머리 줄·다시 맞춤 장부 줄 — adviseMoving과 같은 읽기 blockedAfter)이
 // 있으면 status·ls(stViews)·상태 한 장(state — 웹 상황판이 읽는 것)이 같은 글로 「작업 중 · 막힘에 지휘 답함(HH:MM)」, 쉬면
-// 「쉼 · … — 레인이 아직 안 움직임」. 틀은 advise_stale_test.go의 bsFx(로컬 기계 m의 레인 bl이 10분 전 막힘)
+// 「턴 끝 · … — 레인이 아직 안 움직임」. 틀은 advise_stale_test.go의 bsFx(로컬 기계 m의 레인 bl이 10분 전 막힘)
 
 import (
 	"strings"
@@ -42,7 +42,7 @@ func (s *bsT) want(stage, kind string) {
 
 func hm(t time.Time) string { return t.Local().Format("15:04") }
 
-// 막힘 → 막힘 뒤 지휘 note → working: 작업 중 · 막힘에 지휘 답함(작업), 단계 나이는 답부터. idle·done: 쉼 · …(막힘 쪽)
+// 막힘 → 막힘 뒤 지휘 note → working: 작업 중 · 막힘에 지휘 답함(작업), 단계 나이는 답부터. idle·done: 턴 끝 · …(막힘 쪽)
 func TestStageBlockedAnswered(t *testing.T) {
 	s := bsFx(t, "정할 것")
 	s.want("막힘: 정할 것", kBlocked)
@@ -50,8 +50,8 @@ func TestStageBlockedAnswered(t *testing.T) {
 	s.note(at)
 	for _, c := range []struct{ live, stage, kind string }{
 		{"working", "작업 중 · 막힘에 지휘 답함(" + hm(at) + ")", kWork},
-		{"idle", "쉼 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
-		{"done", "쉼 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
+		{"idle", "턴 끝 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
+		{"done", "턴 끝 · 막힘에 지휘 답함(" + hm(at) + ") — 레인이 아직 안 움직임", kBlocked},
 	} {
 		s.status = c.live
 		s.term()
@@ -61,7 +61,7 @@ func TestStageBlockedAnswered(t *testing.T) {
 		}
 	}
 	// 같은 바퀴 두 번(읽기만 — 두 번째도 같은 글)
-	s.want("쉼 · 막힘에 지휘 답함("+hm(at)+") — 레인이 아직 안 움직임", kBlocked)
+	s.want("턴 끝 · 막힘에 지휘 답함("+hm(at)+") — 레인이 아직 안 움직임", kBlocked)
 }
 
 // 손댈 것(감사 atpcb6c 중간 1): 답한 막힘은 lane-escalated가 아니고, 답부터 state_stage분 안이면 아무 항목도 없고 넘으면 lane-long

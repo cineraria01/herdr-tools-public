@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/rest"
 )
 
 var sinceIDRe = regexp.MustCompile(`^r[0-9]+-[0-9]+-[0-9]+$`) // 줄 ID r<초>-<pid>-<난수>
@@ -303,7 +305,7 @@ func machRoom(mc Machine, isa bool) (int, string) {
 // lanes_on: hc-fill이 그 기계에 띄워 살아 있는 레인 수. 자동 감사 줄은 빼고 센다. 감사를 기다리는 쓰기 레인은 센다.
 // 제출된 레인(이 실행의 마지막 사건이 제출·착지 — 검증은 병합기 기계에서 돈다)이 쉬는 중(done·idle)이면 안 센다(J-13: 「제출됨 · 착지 중」인 채
 // 레인 칸을 쥐어 hyeongsu-wsl이 「레인 4 / 레인상한 3 · 빈 0」이었다). 반송은 레인 주소의 사건 없이 맡김 글(relandSend)만 보내 다음 제출까지
-// 마지막 사건이 「제출」 그대로라, 쉬지 않는(working·blocked·모름) 제출된 레인은 센다(감사 atpfnua-jsks16 중간 1)
+// 마지막 사건이 「제출」 그대로라, 쉬지 않는(working·blocked·모름, 턴 끝인데 안에서 일이 돎·쉼 모름 — 쉼 한 문) 제출된 레인은 센다(감사 atpfnua-jsks16 중간 1)
 func lanesOn(m string) int {
 	k := 0
 	for _, r := range ROWS {
@@ -312,7 +314,7 @@ func lanesOn(m string) int {
 		}
 		for _, t := range TERMS { // 주소+이름(주소 재사용), 끝난 keep 셸 레인·제출된 레인은 빼고
 			if t.Addr == r.F(qAddr) && t.Name == r.F(qName) {
-				resting := t.Status == "done" || t.Status == "idle"
+				resting := turnEnd(t.Status) && restOf(t.Addr).State == rest.Quiet // 턴 끝이고 정말 쉼(쉼 한 문 — 바퀴가 이미 물은 값, restdoor.go)
 				if !laneEnded(t) && !(resting && runSubmitted(t)) {
 					k++
 				}

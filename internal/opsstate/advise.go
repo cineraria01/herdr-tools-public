@@ -306,7 +306,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 				"hc-fill nudge "+shq(l.Name)+" --why '멈춘 레인(hc-fill advise)'")
 		case strings.HasPrefix(l.Stage, "작업 중(blocked"):
 			look("lane-blocked", "멈춘 레인(터미널이 답을 기다림)", "물음·권한 창에 답할 때까지 자리를 잡는다")
-		case strings.HasPrefix(l.Stage, "작업 중(done"):
+		case strings.HasPrefix(l.Stage, "턴 끝(done) — 보고 없음"): // 턴 끝이고 쉼 한 문이 쉼 — 배경 일 기다림·쉼 모름·바퀴 확인 전은 아님(hc-fill stStep)
 			st, nd := doneStage(l, f.Nudged, th.Age.Done) // 1 대기열이 먼저 깨움 · 2 깨운 뒤에도 그대로(advise_age.go)
 			if st < 0 {
 				continue

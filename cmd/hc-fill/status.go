@@ -16,6 +16,7 @@ import (
 
 	"herdr-tools/internal/mergerstate"
 	"herdr-tools/internal/opsstate"
+	"herdr-tools/internal/rest"
 )
 
 // stIn: 한 줄의 단계를 정하는 재료
@@ -31,7 +32,7 @@ type stIn struct {
 	Batch string   // 병합기가 지금 도는 묶음의 구성원이면 그 덧말(mqBatch — 「묶음 검증 중 <기계> k분째 · 맨 앞 n분째」 등), 아니면 빈 값
 	Pin   string   // 대기 줄: 묶인 기계(--only)가 모두 상한·멈춤이라 못 뜬 까닭(pinned.go), 아니면 빈 값
 	Ovl   string   // 대기 줄: 겹침 비고(ovWaitNote — 「겹침 대기(…)」·「다음 차례(…)」), 아니면 빈 값
-	Bg    bool     // 살아 있는 배경 셸을 기다림(hangBgWait)
+	Rest  restV    // 턴 끝(Live done·idle) 터미널의 쉼 판정(restLast — 쉼 한 문, restdoor.go), 턴 중이면 0값
 	End   rowEndV  // 줄의 끝 칸(rowEnd — rowend.go, 화면이 끝을 아는 유일한 곳), 없으면 빈 값
 	Bnc   string   // 아직 열린 반송의 글(stBounce가 끝 아님으로 낸 글 — 「반송됨 — <줄> 가 다시 맞춤 중」 등, status_done.go), 아니면 빈 값
 	Rev   string   // 꺼져 죽음·이어 띄움 덧말(rvNote, revive.go), 아니면 빈 값
@@ -102,7 +103,7 @@ func stStep(in stIn) (string, string) {
 	case ls == "막힘" && in.Ans.Who != "" && in.Live == "working": // 막힘에 답이 갔다(ht-blocked-answered — 빨간 막힘이 몇 시간 남았다)
 		return "작업 중 · " + in.Ans.text(), kWork
 	case ls == "막힘" && in.Ans.Who != "" && (in.Live == "idle" || in.Live == "done"): // 레인이 아직 안 받음 — 사람이 볼 것이 남아 막힘 쪽
-		return "쉼 · " + in.Ans.text() + " — 레인이 아직 안 움직임", kBlocked
+		return "턴 끝 · " + in.Ans.text() + " — 레인이 아직 안 움직임", kBlocked
 	case ls == "완료" && in.Ans.moving(in.Live): // 완료 뒤 지휘 지시·깨움을 받고 다시 고침(ht-lane-moved — 상황판 흐름 칸 「작업 0」)
 		return "작업 중 · " + in.Ans.text(), kWork
 	case ls == "막힘":
@@ -119,8 +120,14 @@ func stStep(in stIn) (string, string) {
 		return "완료 " + sha, kAudit
 	case strings.HasPrefix(in.Live, "?"):
 		return "모름(" + in.Live[1:] + ")", kUnknown
-	case in.Live != "" && in.Bg:
-		return "배경 일 기다림(" + in.Live + ")", kWork
+	case turnEnd(in.Live): // 턴 끝 — 쉼인지는 쉼 한 문(restdoor.go). 「작업 중(done)」이라 부르지 않는다(조사 S-1·S-7)
+		switch in.Rest.State {
+		case rest.Busy:
+			return "배경 일 기다림(" + in.Live + " · " + in.Rest.Sig + ")", kWork
+		case rest.Quiet: // 안 풀리는·오래 이어진 모름은 쉼으로 친다(restSettle) — 그 까닭을 덧붙인다
+			return strings.TrimSuffix("턴 끝("+in.Live+") — 보고 없음 · "+in.Rest.Sig, " · "), kWork
+		}
+		return "턴 끝(" + in.Live + ") — " + rest.Why(in.Rest), kWork
 	case in.Live != "":
 		return "작업 중(" + in.Live + ")", kWork
 	}
@@ -519,7 +526,8 @@ func stViews(rows []Row, src stSrc, now time.Time) []stV {
 		}
 		if in.State == "up" {
 			in.Live = alive(addr, name)
-			in.Bg, in.VWait = hangBgWait(name, addr), stVWait(addr, name, in.Live, now)
+			in.VWait = stVWait(addr, name, in.Live, now)
+			in.Rest, _ = restLive(addr, name, in.Live)
 			if r.F(qAudit) == "auto" {
 				in.Aud = anoteRow(name, r)
 			}

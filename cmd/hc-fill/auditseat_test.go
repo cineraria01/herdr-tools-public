@@ -35,6 +35,11 @@ func asSetup(t *testing.T, cap string, laAuto bool) *asT {
 	if err := os.Chmod(d+"/hc-lane", 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// 쉼 묻기(restdoor.go)의 hc exec --on h — 이 기계에서 그대로(가짜 hc-sweep restFake가 쉼으로 답한다)
+	rejW(t, d+"/hc", "#!/bin/sh\n[ \"$1\" = exec ] || exit 1\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n")
+	if err := os.Chmod(d+"/hc", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HC_T", d)
 	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
 	ak := "auto"

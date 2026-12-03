@@ -67,11 +67,18 @@ func aQueued() {
 	v := auVerdict(auAn, auAid, auSha)
 	if v == "" {
 		ats := alive(qa)
+		lu := "일함" // 감사 터미널이 판정 없이 손을 놓았나 — 턴 끝은 쉼 한 문으로(restdoor.go lull: 활동이면 아직 감사 중, 모름이면 이 바퀴 미룸)
 		if qs != "up" {
 			ats = "-"
+		} else {
+			var lv rest.Verdict
+			if lu, lv = lull(qa); lu == "모름" {
+				fmt.Println("감사 판정 없음 미룸 " + auAn + " " + qa + " " + ats + ": " + rest.Why(lv))
+				return
+			}
 		}
-		switch ats {
-		case "gone", "done", "idle":
+		switch {
+		case lu == "없음" || lu == "쉼":
 			if auRebound("판정 없음 버림") { // 레인과 감사 터미널이 함께 죽은 재시동 — 이어 뜬 실행의 새 완료로 새 차수(감사 atp6fql M1)
 				return
 			}
@@ -316,7 +323,13 @@ func aDeliver() {
 	}
 	if awt >= int64(ACKMAX*60) && !inlist("noack", dash(auAfl)) {
 		h := ""
-		if alive(auPa) == "working" { // 쉬는 레인은 새 커밋이 있어도 보고 없이 멈춘 것 — 지금처럼 막힘(감사 atp2nmt-bisrf4 낮음 1)
+		mv, unk, lv := moving(auPa) // 움직이는 레인(working, 또는 턴 끝인데 안에서 일이 돎 — restdoor.go)만 새 커밋을 본다. 모름이면 이 바퀴는 미룸
+		if unk {
+			fmt.Println(auLn + " 판정 미수거 판단 미룸 — 레인 터미널 " + auPa + " 턴 끝, " + rest.Why(lv))
+			aCloseDelivered()
+			return
+		}
+		if mv { // 쉬는 레인은 새 커밋이 있어도 보고 없이 멈춘 것 — 지금처럼 막힘(감사 atp2nmt-bisrf4 낮음 1)
 			h = auLaneHead()
 		}
 		if h != "" && h != auSha { // 통과·지적 뒤 새 커밋을 만들어 검증 중 — 레인은 hc-lane verdict 「지금 커밋으로 완료」대로 기다린다
@@ -331,6 +344,8 @@ func aDeliver() {
 				auAfl = strings.Join(append(fl, nf), ",")
 				aupd(auAid, cv{atFlags, auAfl})
 			}
+		} else if mv { // 움직이는 레인은 멈춘 것이 아니다 — 턴이 끝나 쉬면 그때 알린다(조사 J-8)
+			fmt.Println(auLn + " 판정 미수거 알림 미룸 — 레인 " + auPa + " 움직이는 중(" + lv.Sig + ")")
 		} else if aesc(auLn, qown(auLn), fmt.Sprintf("%s 감사 %s번째 판정(%s)을 %d분 넘게 수거하지 않는다 — 지휘 판단 (%s: hc-lane verdict %s)", auLn, auRnd, auAv, ACKMAX, auPa, auAid), "hf:"+auAid+":noack") == 0 {
 			f := "noack"
 			if auAfl != "" {
@@ -462,10 +477,14 @@ func aOpen(n, p, m, la string) {
 		case ost == "opening" || ost == "queued":
 			q := qrow("audit-" + oa)
 			if q.F(qState) == "up" {
-				switch alive(q.F(qAddr)) {
-				case "gone", "done", "idle":
+				switch lu, lv := lull(q.F(qAddr)); lu { // 턴 끝이어도 안에서 일이 돌거나 모르면 아직 도는 감사(restdoor.go)
+				case "없음", "쉼":
 				default:
-					fmt.Println("자동 감사 미룸 " + n + ": 새 완료 " + s + " — 지난 감사(" + oa + " " + head(osh, 8) + ")가 아직 돈다")
+					w := ""
+					if turnEnd(alive(q.F(qAddr))) {
+						w = " — 턴 끝, " + rest.Why(lv)
+					}
+					fmt.Println("자동 감사 미룸 " + n + ": 새 완료 " + s + " — 지난 감사(" + oa + " " + head(osh, 8) + ")가 아직 돈다" + w)
 					return
 				}
 			}

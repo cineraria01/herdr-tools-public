@@ -91,6 +91,7 @@ func asTSetup(t *testing.T, machine, status, on string) *subT {
 		}
 	}
 	restFake(t, k.dir)
+	RESTSEEN = nil // 쉼 한 문(restdoor.go)의 이 실행 값 — 시험마다 새로
 	t.Setenv("PATH", k.dir+":"+os.Getenv("PATH"))
 	t.Setenv("HC_T_LOG", k.log)
 	t.Setenv("HC_T_DIR", k.dir)

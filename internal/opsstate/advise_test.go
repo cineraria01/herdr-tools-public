@@ -196,7 +196,7 @@ func TestNotableIsAdvise(t *testing.T) {
 func TestAdviseNoPlaceholders(t *testing.T) {
 	s := fake()
 	s.Lanes = append(s.Lanes, Lane{Name: "aud", Machine: "a", Stage: "감사 대기(자리 없음 40분)", StageAgeS: ip(60)},
-		Lane{Name: "blk", Machine: "a", Stage: "작업 중(blocked)"}, Lane{Name: "dn", Machine: "a", Stage: "작업 중(done)"})
+		Lane{Name: "blk", Machine: "a", Stage: "작업 중(blocked)"}, Lane{Name: "dn", Machine: "a", Stage: "턴 끝(done) — 보고 없음"})
 	s.Merge = append(s.Merge, MergeLine{Project: "q", Length: ip(1), Merger: "gone"}, MergeLine{Project: "r", Length: ip(2), Merger: "alive", LastRoundAgeS: ip(3600), Phase: "round"})
 	s.Watch = []Watch{{Owner: "t2", Alive: bp(false), Need: true}}
 	f := Facts{Addr: map[string]string{"aud": "a/t1", "blk": "a/t2", "dn": "a/t3", "lane-stuck": "a/t4"},

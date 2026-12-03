@@ -29,10 +29,16 @@ func akLs(t *testing.T, fail bool, terms ...string) {
 	}
 	akWrite(t, "hc", "#!/bin/sh\ncase \"$1\" in ls) "+ls+";; machine) cat '"+DATA+"/mls' || exit 1;; esac\n")
 	var js []string
+	rs := "" // 지난 바퀴의 쉼 판정(restdoor.go rest.tsv): 턴 끝 터미널은 모두 쉼 — 안에서 일이 도는 꼴은 그 시험이 따로 적는다
 	for i := 0; i+2 < len(terms); i += 3 {
 		js = append(js, `{"address":"`+terms[i]+`","name":"`+terms[i+1]+`","status":"`+terms[i+2]+`"}`)
+		if turnEnd(terms[i+2]) {
+			rs += restRow(terms[i], terms[i+1], terms[i+2], "quiet", "")
+		}
 	}
 	akWrite(t, "lsjson", `{"terminals":[`+strings.Join(js, ",")+`]}`)
+	RESTSEEN = nil
+	akWrite(t, "rest.tsv", rs)
 }
 
 func akKeys(t *testing.T) []string {

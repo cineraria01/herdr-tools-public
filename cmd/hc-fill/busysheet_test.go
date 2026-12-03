@@ -162,6 +162,17 @@ func TestBusySheetSubmittedNotLaneCap(t *testing.T) {
 	if n, _ := machRoom(mc, false); n != 1 {
 		t.Fatalf("맡김 글을 받기 전(쉼) → 아직 안 셈: %d", n)
 	}
+	// 턴 끝(idle)이지만 안에서 일이 돎(쉼 한 문 — ht-rest-one-door) → 센다, 모름 → 센다(비우기 미룸)
+	t.Setenv("PATH", DATA+":"+os.Getenv("PATH"))
+	for _, line := range []string{restBusyBg, restOldLine} {
+		restSay(t, DATA, "sub", line)
+		RESTSEEN = nil
+		if n, why := machRoom(mc, false); n != 0 || why != "레인상한 참" {
+			t.Fatalf("%q: 턴 끝이지만 쉼 아님 → 셈: %d %q", line, n, why)
+		}
+	}
+	restSay(t, DATA, "sub", "")
+	RESTSEEN = nil
 	for i := range TERMS { // 맡김 글을 받아 rebase·수정 중
 		if TERMS[i].Name == "sub" {
 			TERMS[i].Status = "working"

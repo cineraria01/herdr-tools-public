@@ -60,6 +60,7 @@ var rnFiles = []rnFile{
 	{"reland.tsv", 0, []rnFix{{rlOwner, rnAddr}, {rlArg, rnRelandAddr}}, nil},
 	{"revive.tsv", 0, []rnFix{{rvOld, rnAddr}, {rvNew, rnAddr}}, nil},
 	{"hang.tsv", 0, []rnFix{{hgAddr, rnAddr}}, nil},
+	{"rest.tsv", 0, []rnFix{{rsAddr, rnAddr}}, nil},
 	{"hang-esc.tsv", 0, []rnFix{{nuAddr, rnAddr}}, nil},
 	{"watchdead.tsv", 0, []rnFix{{kvKey, rnAddr}}, nil}, // 「주인 지휘 지문」
 	{"upstream.tsv", 0, []rnFix{{usMach, rnEq}}, nil},

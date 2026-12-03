@@ -168,6 +168,18 @@ func laneWait(q, ar Row, run string, ma maRow, maOK bool, bat string) *opsstate.
 	return nil
 }
 
+// laneWaitVerify <주소> <이름> <hc 상태> <단계 나이> <지금>: 정상 기다림의 검증 갈래(laneWait와 같은 한 곳 — 레인 터미널을 hc get 한 번 읽어야 해서
+// 따로 부른다): 같은 단계가 state_stage분 넘은 일하는 레인이 검증 부하 관문에서 기다리면(꼬리표 verify_wait — status와 같은 글 stVWait) 그 기다림, 아니면 nil
+func laneWaitVerify(addr, name, live string, age *int, now time.Time) *opsstate.WaitOn {
+	if th := knobInt("state_stage"); live != "working" || th <= 0 || age == nil || *age < th*60 {
+		return nil
+	}
+	if w := stVWait(addr, name, live, now); w != "" {
+		return &opsstate.WaitOn{Kind: opsstate.WaitVerify, On: w}
+	}
+	return nil
+}
+
 // laneWaitEnd <감사 차수 줄>: 그 차수에서 대기열이 세운 기다림이 끝난 늦은 시각(유닉스 초, 없으면 0) — 보류가 풀린 때(16칸 hwe=,
 // ht-stall-after-hold), 끝 상태 차수면 마지막 수거 확인·깨운 시각(13·14칸 — 감사가 오래 걸려 수거 직후 착지 중인 레인), 「수거 뒤」가
 // 맡던 fix 차수면 수거 시각(tk= — fixgo 뒤는 그 뒤 보고가 있어 사건이 늦다). 완료 뒤 멈춤 시계와 상태 한 장 단계 나이가 사건 시각과 이것
@@ -205,7 +217,7 @@ func stallTick() {
 	unreachTick()   // 레인 있는 기계가 오래 닿지 않음(unreach.go)
 	thenCheckTick() // 착지한 줄의 이어 붙인 단계가 착지에 없음(thencheck.go)
 	deadTick()      // 떠 있음 줄의 터미널이 없어졌는데 끝 보고가 없음 — 꺼져 죽음(revive.go)
-	// 멈춤 판정을 손댈 것보다 먼저 — 턴이 끝난 첫 바퀴에 hang.tsv b-live(배경 일 기다림)가 아직 없어 lane-done이 나갔다(감사 atp2gk8-mt7ny8 중간)
+	// 배경 일 기다림(턴 끝인데 안에서 일이 돎)은 바퀴 앞 restTick이 이미 물었다(restdoor.go) — 아래 손댈 것이 그 값을 읽는다
 	hangTick(time.Now())     // 「생각 중」에 멈춤·배경 셸이 소리 없이 죽음(hang.go)
 	adviseTick(time.Now())   // 지금 손댈 것에 새 항목이면 사건 한 번(advise.go)
 	opsAgentTick(time.Now()) // 켜져 있고 새 손댈 것이 있으면 운영 에이전트 한 바퀴, 도는 것은 끝을 본다(opsagent.go)
@@ -271,6 +283,12 @@ func stallTick() {
 		tail := ""
 		if unk {
 			tail = " (착지 판정 못 함)"
+		}
+		// 움직이는 레인(working, 또는 턴 끝인데 안에서 일이 돎 — 쉼 한 문 restdoor.go moving)은 멈춘 것이 아니다: 완료 뒤 검증·감사를
+		// 돌리는 중(조사 J-8 — 12-02 「완료 뒤 멈춤 60분째」인데 레인은 검증 중이었다). 턴 끝인데 쉼 모름이면 이 바퀴는 미룸
+		mvg, unkg, _ := moving(a)
+		if mvg || unkg {
+			continue
 		}
 		own := dash(q.F(qOwner))
 		if _, _, inbox := replyOf(q.F(qReply)); inbox {

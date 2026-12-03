@@ -139,8 +139,13 @@ func secE2(k *K) {
 	k.runE(hd("4040aaa"), "run")
 	k.check("HEAD가 또 바뀌면 상태 줄을 다시 한 번",
 		k.nrep("hf:"+D7b+":noack") == 0 && strings.Contains(k.out, "새 커밋 4040aaa0 "+nl), k.out, read(rl))
+	// ht-rest-one-door(조사 J-8): 움직이는 레인(working)은 같은 커밋이어도 멈춘 것이 아니다 — 턴이 끝나 쉬면 그때 noack 한 번
 	k.runE(hd("3838eee"), "run")
-	k.check("같은 커밋(HEAD = 판정 sha) → 지금처럼 noack 한 번",
+	k.check("같은 커밋(HEAD = 판정 sha)이어도 레인이 working이면 noack 없음(판정 미수거 알림 미룸)",
+		k.nrep("hf:"+D7b+":noack") == 0 && strings.Contains(k.out, "판정 미수거 알림 미룸"), k.out, read(rl))
+	st7b("idle")
+	k.runE(hd("3838eee"), "run")
+	k.check("같은 커밋(HEAD = 판정 sha) + 레인 쉼 → 지금처럼 noack 한 번",
 		k.nrep("hf:"+D7b+":noack") == 1, k.out, read(rl))
 	D7c, st7c := dlv("d7c", "3838fff")
 	st7c("idle")

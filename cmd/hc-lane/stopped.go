@@ -10,6 +10,7 @@ import (
 
 	"herdr-tools/internal/events"
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/rest"
 	"herdr-tools/internal/tri"
 )
 
@@ -310,6 +311,11 @@ func (rd *round) resting(a, k, cw string) bool {
 	}
 	ag := time.Now().Unix() - atoi(r)/1000
 	if ag < e.wgrace*60 {
+		return false
+	}
+	// 턴 끝은 쉼이 아니다 — 그 기계의 쉼 한 문(rest.Ask — ht-rest-one-door, 조사 S-9 첫째): 안에서 일이 돌면 wait_busy_max와 상관없이
+	// 알리지 않는다(활동의 끝은 그 판정의 r3 상한). 쉼·모름이면 아래 그대로(모름은 옛 화면·프로세스 검사로 wait_busy_max까지 미룸)
+	if rest.Ask(restRun, a, "").State == rest.Busy {
 		return false
 	}
 	if ag >= e.wbmax*60 {

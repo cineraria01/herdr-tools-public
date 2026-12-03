@@ -9,7 +9,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -62,34 +61,10 @@ func hangLastTurn(scr string) string {
 	return ""
 }
 
-// hangBgLive: hang.tsv 종류 — 마지막 턴 끝 줄의 배경 셸을 기다리고 그 셸이 살아 있음(알리지 않음)
+// hangBgLive: hang.tsv 종류 — 마지막 턴 끝 줄의 배경 셸을 기다리고 그 셸이 살아 있음(알리지 않음). 이 파일 안의 기록일 뿐이다: 「턴 끝인데
+// 안에서 일이 도는가」는 쉼 한 문(restdoor.go — ht-rest-one-door)이 정하고 상태 한 장·status·손댈 것은 그 값만 읽는다(화면 글 「N shell still
+// running」은 에이전트 목록이 길면 화면에서 밀려 못 본다 — docs/hc-sweep/busy-idle.md)
 const hangBgLive = "b-live"
-
-// hangBgFresh: hang.tsv가 이보다 오래면(run 바퀴가 안 돎·hang_min 0) 배경 일 기다림을 모름으로 본다
-const hangBgFresh = 10 * time.Minute
-
-// hangBgWait <레인> <주소>: run 바퀴가 그 레인 터미널이 살아 있는 배경 셸을 기다린다고 적었나(hang.tsv b-live) — 상태 한 장·status가
-// 「작업 중(done)」을 「배경 일 기다림」으로 세어 「끝났는데 보고 없음」을 내지 않는다(ht-advise-done-noreport, 2026-11-26 「1 shell still running」).
-// 셸이 죽었으면 종류 b라 거짓 — 그대로 알린다
-func hangBgWait(n, a string) bool { return hangBgCmd(n, a) != "" }
-
-// hangBgCmd <레인> <주소>: hangBgWait이면 그 배경 셸 명령 머리(hang.tsv 6칸 — 옛 줄·모르면 「?」), 아니면 빈 값. 끝난 줄의 터미널이
-// 배경 실행으로 떠 있음(손댈 것 lane-bg-left)의 근거
-func hangBgCmd(n, a string) string {
-	fi, err := os.Stat(DATA + "/hang.tsv")
-	if err != nil || time.Since(fi.ModTime()) > hangBgFresh {
-		return ""
-	}
-	for _, r := range readRows(DATA + "/hang.tsv") {
-		if r.F(hgLane) == n && r.F(hgAddr) == a && r.F(hgKind) == hangBgLive {
-			if c := r.F(hgCmd); c != "" && c != "-" {
-				return c
-			}
-			return "?"
-		}
-	}
-	return ""
-}
 
 // hangCmdHead <ps 명령 줄>: 도구 셸의 명령 머리 — Claude Code Bash 셸은 「… eval '<명령>' …」이라 그 안만, 80바이트
 func hangCmdHead(c string) string {
@@ -190,7 +165,7 @@ func hangLane(q Row, st string, p Row, now time.Time, lim int) Row {
 	case !ok:
 		return row
 	case sh > 0 && kind == "b":
-		// 배경 셸이 살아 있다 — 기다리는 것이 맞다. 상태 한 장이 이 줄로 「배경 일 기다림」을 센다(hangBgWait), 6칸 명령 머리는 끝난 줄 알림(hangBgCmd)
+		// 배경 셸이 살아 있다 — 기다리는 것이 맞다(알리지 않음). 6칸 명령 머리는 이 기록에만(바깥 판정은 쉼 한 문)
 		row[hgKind-1] = hangBgLive
 		return append(row, hangCmdHead(cmd))
 	case sh > 0:

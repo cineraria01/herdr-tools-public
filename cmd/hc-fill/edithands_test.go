@@ -184,6 +184,7 @@ esac
 exit 1
 `, 0o755)
 	ehPut(t, bin+"/hc-lane", "#!/bin/sh\n[ \"$1\" = events ] && { cat "+f+"/events 2>/dev/null; exit 0; }\nexit 1\n", 0o755)
+	ehPut(t, bin+"/hc-sweep", "#!/bin/sh\nprintf 'REST\\tquiet\\t-\\t-\\tend\\n'\n", 0o755) // 쉼 묻기(done이면 — restdoor.go): 쉼
 	ehPut(t, k.data+"/queue.tsv", "lane-a\tapp\t/b.md\t-\t-\tup\there\tt1\t-\t1\t-\t-\tnormal\t-\t-\t-\tr1\n", 0o644)
 	nudgeGet(t, f, "lane-a", "error")
 	return k, f

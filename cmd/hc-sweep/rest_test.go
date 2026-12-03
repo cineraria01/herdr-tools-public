@@ -237,8 +237,13 @@ func TestQuietBackgroundTasks(t *testing.T) {
 		t.Fatalf("배경 작업이 5분 전에 끝남: 아직 %q %q", why, kept)
 	}
 	put(t, tasks+"bq1.output", "\n[exited with code 0]\n", 35*time.Minute)
-	// ④ 끝 표시 없이 r3 넘게 조용함 → 죽은 것(안 침)
+	// ④ 끝 표시 없이 r3 넘게 조용함 — 쥔 프로세스가 있으면 도는 중(J-12, ht-rest-one-door: 출력 없는 긴 배경 셸), 없으면 죽은 것(안 침 —
+	// 안 쥔 꼴은 TestQuietHeldTasks). 이 시험의 쥠 대역은 끝 표시 없는 파일을 모두 쥔다
 	put(t, tasks+"bq2.output", "", 7*time.Hour)
+	if q := quiet(term, now, r3, ps); q.State != restBusy {
+		t.Fatalf("④ r3 넘게 조용하지만 쥔 미완: 활동 %+v", q)
+	}
+	os.Remove(tasks + "bq2.output")
 	// ⑤ 하위 에이전트 링크·깨진 링크·output 아닌 파일·폴더 → 안 셈
 	os.Symlink(proj+"/-p/s7/subagents/agent-a.jsonl", tasks+"a1.output")
 	os.Symlink(tasks+"없음", tasks+"a2.output")
@@ -279,10 +284,12 @@ func TestQuietBackgroundTasks(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		put(t, fmt.Sprintf("%sbold%03d.output", tasks, i), fmt.Sprintf("x\n\n[exited with code %d]\n", i%3), 2*time.Hour)
 	}
+	dead := map[string]bool{} // 끝 표시 없는 옛 파일은 쥔 프로세스가 없다(죽은 것 — 나이가 아니라 쥠으로 거른다, J-12)
 	for i := 0; i < 5; i++ {
 		put(t, fmt.Sprintf("%sbdead%d.output", tasks, i), "", 20*time.Hour)
+		dead[fmt.Sprintf("bdead%d.output", i)] = true
 	}
-	if why, _, q := settle(term, f, now, nil, ps); why != "R2" || q.State != restQuiet {
+	if why, _, q := settle(term, f, now, nil, heldRun(dead, nil)); why != "R2" || q.State != restQuiet {
 		t.Fatalf("쌓인 세션: R2 %q %+v", why, q)
 	}
 	// ⑥ tasks 폴더를 못 읽음 → 모름(R3만)

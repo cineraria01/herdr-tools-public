@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"herdr-tools/internal/rest"
 )
 
 var auditTerm = map[string]bool{"taken": true, "superseded": true, "coord": true, "nosha": true, "legacy": true}
@@ -115,6 +117,8 @@ func runRound() {
 	replyTick() // 사건(EV) 뒤 — 제출한 받은편지 레인은 병합기 결과를 보고 회신한다
 	// 기다림 사슬 — 감사 통과 넘기기(stackPick의 tmap)가 --then 이름 선행을 읽는다. syncOwners보다 앞(재감사 M1)
 	chainFill(qRows())
+	tickMark("rest")
+	restTick() // 턴 끝 터미널의 쉼 판정을 기계마다 한 번 — 아래 감사·멈춤·반송·자리 셈이 모두 이 값을 읽는다(restdoor.go)
 	tickMark("audit")
 	auditTick()
 	tickMark("lows")
@@ -356,7 +360,8 @@ func orderRows() {
 var AGUNK []string
 
 // countSeats: 자리를 쓰는 에이전트(SEATS) — 대기열이 띄운 것 가운데 지금 일하는 것(docs/hc-fill/slots.md, 2026-11-27 사용자 결정
-// 「일하는 것만 센다」) — 와 쉬기 시작한 때(held.tsv). 쉬는 레인·사람이 연 세션은 자리를 안 쓴다. ROWS(orderRows)를 읽는다
+// 「일하는 것만 센다」, 12-03 「일」에 배경 일 — 턴 끝이어도 쉼 한 문이 활동·모름이면 센다) — 와 쉬기 시작한 때(held.tsv). 정말 쉬는 레인·
+// 사람이 연 세션은 자리를 안 쓴다. ROWS(orderRows)를 읽는다
 func countSeats() {
 	lk := os.Getenv("XDG_STATE_HOME")
 	if lk == "" {
@@ -383,15 +388,21 @@ func countSeats() {
 	for _, t := range TERMS {
 		tm, ta, ts := t.M, t.Addr, t.Status
 		pre := fmt.Sprintf("자리 %s %s %s: ", tm, ta, t.Name)
-		rest := ts == "done" || ts == "idle"
-		if t.Agent == AGENT && rest { // 쉬기 시작한 때 — 선행 판정(쉰 앞 레인, overlap2.go predState)이 읽는다
+		ended := turnEnd(ts)
+		mine := ours[ta+"\t"+t.Name]
+		var rv rest.Verdict // 대기열 터미널의 턴 끝이면 쉼 한 문의 판정(restdoor.go — 바퀴가 이미 물은 값)
+		if ended && mine && t.Agent != "-" {
+			rv = restOf(ta)
+		}
+		// 쉬기 시작한 때 — 선행 판정(쉰 앞 레인, overlap2.go predState)이 읽는다. 대기열 터미널은 정말 쉴 때만(턴 끝인데 안에서 일이 돌거나
+		// 모르면 쉰 시간을 세지 않는다 — 「쉰 지 n분」 멈춤 판정을 하지 않음)
+		if t.Agent == AGENT && ended && (!mine || rv.State == rest.Quiet) {
 			hs := HELD[ta]
 			if !isDigits(hs) {
 				hs = strconv.FormatInt(HNOW, 10)
 			}
 			HNEW = append(HNEW, ta+"\t"+hs)
 		}
-		mine := ours[ta+"\t"+t.Name]
 		switch {
 		case t.Agent == "-": // agent 칸 없음·null — 유형 모름: 그 기계에는 이번 바퀴 새 일을 놓지 않는다(재감사2 fill/R-203)
 			AGUNK = append(AGUNK, tm)
@@ -406,9 +417,18 @@ func countSeats() {
 				say("%s%s, 대기열 밖 → 안 셈", pre, ts)
 				SOUT = append(SOUT, tm)
 			}
-		case rest:
-			say("%s%s, 쉼 → 안 셈", pre, ts)
-			SREST = append(SREST, tm)
+		case ended: // 턴 끝 — 쉼인지는 쉼 한 문(restdoor.go): 안에서 일이 돌면 셈(사용자 결정 12-03 — 「일」에 배경 일), 모름이면 셈(비우기를 미룸)
+			switch rv.State {
+			case rest.Quiet:
+				say("%s%s, 쉼 → 안 셈%s", pre, ts, strings.TrimSuffix(" ("+rv.Sig+")", " ()")) // 「쉼」은 쉼 한 문이 쉼(안 풀리는 모름은 쉼으로 침 — restSettle)
+				SREST = append(SREST, tm)
+			case rest.Busy:
+				say("%s%s, 턴 끝 · %s → 셈", pre, ts, rest.Why(rv))
+				SEATS = append(SEATS, tm)
+			default:
+				say("%s%s, 턴 끝 · %s → 셈(비우기 미룸)", pre, ts, rest.Why(rv))
+				SEATS = append(SEATS, tm)
+			}
 		case ts == "-" && laneEnded(t):
 			say("%s%s, 끝난 레인(hc keep이 셸로 바꿈) → 안 셈", pre, t.Agent)
 		case ts == "-":

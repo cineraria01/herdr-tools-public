@@ -29,12 +29,18 @@ func TestStallTakenFixWorking(t *testing.T) {
 	}
 }
 
-// ② 같은 꼴에서 판정이 pass(착지 기다림)면 지금처럼 낸다
+// ② 같은 꼴에서 판정이 pass(착지 기다림)면 쉬는(턴 끝·쉼) 레인에 지금처럼 낸다. 움직이는 레인(working)은 멈춤이 아니다(조사 J-8 —
+// ht-rest-one-door: 완료 뒤 검증·감사를 돌리는 중이던 레인에 「완료 뒤 멈춤」)
 func TestStallTakenPassStillAlerts(t *testing.T) {
-	s := tfSetup(t, "working", "pass", 61*time.Minute)
+	s := tfSetup(t, "done", "pass", 61*time.Minute)
 	s.stallRound()
 	if s.stalls() != 1 {
 		t.Fatalf("pass 수거 뒤 착지 없는 멈춤을 안 알렸다\n%s", s.logged())
+	}
+	s2 := tfSetup(t, "working", "pass", 61*time.Minute)
+	s2.stallRound()
+	if s2.stalls() != 0 {
+		t.Fatalf("움직이는 레인에 완료 뒤 멈춤\n%s", s2.logged())
 	}
 }
 
@@ -59,14 +65,14 @@ func TestStallTakenFixSameShaRedone(t *testing.T) {
 }
 
 // ⑥ 감사 atpa2bf 낮음: tk= 없는 옛 꼴 줄(takenfix가 안 봄) · 다른 실행의 수거된 fix 줄 → 지금처럼 낸다
-func TestStallTakenFixNotWatched(t *testing.T) {
-	s := tfSetup(t, "working", "fix", 61*time.Minute)
+func TestStallTakenFixNotWatched(t *testing.T) { // 레인은 턴 끝·쉼(움직이는 레인은 멈춤이 아니다 — ②)
+	s := tfSetup(t, "done", "fix", 61*time.Minute)
 	aupd("a1", cv{atFlags, "hml=0.1.0"})
 	captured(t, stallTick)
 	if s.stalls() != 1 {
 		t.Fatalf("옛 꼴(tk 없음) 줄에 멈춤 알림 %d(기대 1)\n%s", s.stalls(), s.logged())
 	}
-	s2 := tfSetup(t, "working", "fix", 61*time.Minute)
+	s2 := tfSetup(t, "done", "fix", 61*time.Minute)
 	aupd("a1", cv{atRun, "w1@1600000000000"})
 	captured(t, stallTick)
 	if s2.stalls() != 1 {

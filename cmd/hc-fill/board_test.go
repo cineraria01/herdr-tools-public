@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/opsstate"
+	"herdr-tools/internal/rest"
 )
 
 // 며칠 전 정리된 레인(지휘 맥 2026-11-30: go-tailscale-heal stage_age_s 184 — last.tsv 시각이 시:분뿐이라 3일 전 06:10이 오늘 06:10으로 읽혔다)은
@@ -81,7 +82,9 @@ func TestStKind(t *testing.T) {
 		{stIn{State: "wait"}, kWait},
 		{stIn{State: "wait", Mode: mParked}, kWait},
 		{stIn{State: "up", Live: "working"}, kWork},
-		{stIn{State: "up", Live: "idle", Bg: true}, kWork},
+		{stIn{State: "up", Live: "idle", Rest: rest.Verdict{State: rest.Busy, Sig: "배경 작업 1개 도는 중"}}, kWork},
+		{stIn{State: "up", Live: "done", Rest: rest.Verdict{State: rest.Quiet}}, kWork},
+		{stIn{State: "up", Live: "done"}, kWork}, // 쉼 모름(바퀴 확인 전 등)
 		{stIn{State: "up", Live: "idle", Last: last("완료")}, kAudit},
 		{stIn{State: "up", Live: "idle", Aud: "감사 중(1번째)"}, kAudit},
 		{stIn{State: "up", Pos: 2}, kMerge},

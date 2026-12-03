@@ -62,6 +62,7 @@ func lmFx(t *testing.T, status string) *lmT {
 		"[ -n \"$k\" ] && grep -Fxq -- \"$k\" '"+s.keysFile+"' 2>/dev/null && { echo \"$2 막힘: 이미 있음(키 $k)\"; exit 0; }\n"+
 		"[ -n \"$k\" ] && printf '%s\\n' \"$k\" >>'"+s.keysFile+"'\nexit 0\n")
 	t.Setenv("PATH", DATA+":"+os.Getenv("PATH"))
+	restClean(t) // 턴 끝(idle·done)은 쉼(가짜 hc-sweep) — 안에서 일이 도는 꼴은 TestRestDoor*
 	wr(t, Q, strings.Join([]string{s.n, "app", "b", "-", "m", "up", "m", "m/" + s.n, "-", "t", "-", "-", "normal", "-", "auto", "-", "r1"}, "\t")+"\n")
 	wr(t, DATA+"/try.tsv", s.n+"\tr1\tm\t-\t-\tm/"+s.n+"\t"+s.n+"@1700000000000\n")
 	EV = []string{auTEv(s.done.UTC().Format("2006-01-02T15:04:05Z"), "m/"+s.n, s.n, "완료", s.sha, "끝", s.n+"@1700000000000")}
@@ -259,7 +260,7 @@ func TestStageBlockedRelandSameMinute(t *testing.T) {
 		esc  bool
 	}{
 		{"같은 분 뒤 · working", 30 * time.Second, "working", "작업 중 · 막힘에 자동 다시 맞춤 보냄", kWork, false},
-		{"같은 분 뒤 · idle", 30 * time.Second, "idle", "쉼 · 막힘에 자동 다시 맞춤 보냄", kBlocked, false},
+		{"같은 분 뒤 · idle", 30 * time.Second, "idle", "턴 끝 · 막힘에 자동 다시 맞춤 보냄", kBlocked, false},
 		{"막힘 앞 · idle", -5 * time.Second, "idle", "막힘: 병합기: 착지 실패", kBlocked, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

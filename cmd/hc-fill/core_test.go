@@ -16,15 +16,27 @@ func setData(t *testing.T) {
 	DATA = t.TempDir()
 	Q, LED, AT = DATA+"/queue.tsv", DATA+"/inbox.tsv", DATA+"/audit.tsv"
 	qHeld = false
+	RESTSEEN = nil // 이번 실행의 쉼 판정(restdoor.go) — 시험마다 새로
+	restFake(t, DATA)
+}
+
+// restClean: DATA를 스스로 정하는 시험 틀이 쉼 한 문(restdoor.go)을 새로 — 이 실행의 물은 값을 비우고 DATA에 가짜 hc-sweep(PATH 앞에 DATA를
+// 두는 틀에서 먹는다)
+func restClean(t *testing.T) {
+	t.Helper()
+	RESTSEEN = nil
 	restFake(t, DATA)
 }
 
 // restFake: 쉼 묻기의 가짜 hc-sweep(DATA를 PATH 앞에 두는 시험에 — ht-rest-one-gate). --rest <터미널>이면 rest.log에 그 터미널을 적고
-// <dir>/rest-<터미널>이 있으면 그 내용(꼴을 바꿔 보는 시험), 없으면 쉼 한 줄. 다른 인자는 옛 판처럼 종료 2
+// <dir>/rest-<터미널>이 있으면 그 내용(꼴을 바꿔 보는 시험), 없으면 쉼 한 줄. 터미널이 여럿이면(ht-rest-one-door — 기계마다 한 번) 터미널마다
+// 「RESTOF<탭>tN<탭>」 뒤에 같은 한 줄, 부름 한 번마다 rest.calls에 한 줄. 다른 인자는 옛 판처럼 종료 2
 func restFake(t *testing.T, dir string) {
 	t.Helper()
-	sh := "#!/bin/sh\nd='" + dir + "'\n[ \"$1\" = --rest ] || exit 2\nprintf '%s\\n' \"$2\" >>\"$d/rest.log\"\n" +
-		"[ -f \"$d/rest-$2\" ] && exec cat \"$d/rest-$2\"\nprintf 'REST\\tquiet\\t-\\t-\\tend\\n'\n"
+	sh := "#!/bin/sh\nd='" + dir + "'\n[ \"$1\" = --rest ] || exit 2\nshift\necho \"$*\" >>\"$d/rest.calls\"\n" +
+		"one() { if [ -f \"$d/rest-$1\" ]; then cat \"$d/rest-$1\"; else printf 'REST\\tquiet\\t-\\t-\\tend\\n'; fi; }\n" +
+		"if [ $# -eq 1 ]; then printf '%s\\n' \"$1\" >>\"$d/rest.log\"; one \"$1\"; exit 0; fi\n" +
+		"for x in \"$@\"; do printf '%s\\n' \"$x\" >>\"$d/rest.log\"; printf 'RESTOF\\t%s\\t%s\\n' \"$x\" \"$(one \"$x\" | grep '^REST' | tail -n 1)\"; done\n"
 	if err := os.WriteFile(dir+"/hc-sweep", []byte(sh), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +182,10 @@ func TestCountSeatsSimple(t *testing.T) {
 	HOME = t.TempDir()
 	defer func(o bool) { dry = o }(dry) // 뒤 시험에 dry를 남기지 않는다(ops-knobs-reland: 뒤의 TestKnobRemoteTick이 push 대신 dry-run으로 돌았다)
 	dry, AGENT, LOCAL = true, "claude-code", "here"
+	t.Setenv("PATH", DATA+":"+os.Getenv("PATH")) // 쉼 묻기의 가짜 hc-sweep(restFake — 쉼). s/d는 hc exec --on s
+	if err := os.WriteFile(DATA+"/hc", []byte("#!/bin/sh\n[ \"$1\" = exec ] || exit 1\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	LANEADDR = []string{"b/l1"}
 	ROWS = []Row{pad16("l1", "p", "/b.md", "-", "-", "up", "b", "b/l1"), pad16("q", "p", "/b.md", "-", "-", "up", "b", "b/q"),
 		pad16("d", "p", "/b.md", "-", "-", "up", "s", "s/d")}

@@ -380,7 +380,8 @@ func statusSince(raw json.RawMessage) *time.Time {
 }
 
 func statusKo(s string) string {
-	if k, ok := map[string]string{"working": "작업 중", "idle": "쉼", "done": "끝남", "blocked": "막힘", "error": "오류"}[s]; ok {
+	// idle·done은 턴 끝일 뿐 — 「쉼」은 쉼 한 문이 답했을 때만 쓴다(restdoor.go, ht-rest-one-door)
+	if k, ok := map[string]string{"working": "작업 중", "idle": "턴 끝(idle)", "done": "턴 끝", "blocked": "막힘", "error": "오류"}[s]; ok {
 		return k
 	}
 	return s

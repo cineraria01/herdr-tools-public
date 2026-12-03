@@ -98,10 +98,14 @@ func TestBgTasksHeld(t *testing.T) {
 	// ④ 끝 표시 있음 → 묻지 않음
 	mk("bdone.output", "x\n\n[exited with code 0]\n", 40*time.Minute)
 	check("④ 끝 표시", held, Quiet, "", 0)
-	// ⑦ r3 넘은 미완 · ⑧ 링크 → 지금처럼 안 셈(후보 아님)
-	mk("bold.output", "", 11*time.Hour) // r3 10시간
+	// ⑦ r3 넘은 미완도 후보(J-12 — 나이가 아니라 쥠으로): 안 쥐었으면 안 셈(쥠을 한 번 묻는다), 쥐었으면 활동 · ⑧ 링크 → 안 셈(후보 아님)
+	old := mk("bold.output", "", 11*time.Hour) // r3 10시간
 	os.Symlink(filepath.Join(tasks, "bdone.output"), filepath.Join(tasks, "a1.output"))
-	check("⑦⑧ 오래된 미완·링크", held, Quiet, "", 0)
+	check("⑦⑧ 오래된 미완(안 쥠)·링크", held, Quiet, "", 1)
+	holds[real(old)] = true
+	check("⑦ 오래된 미완(쥠) — 조용히 도는 긴 배경 셸", held, Busy, "배경 작업 1개 도는 중", 1)
+	delete(holds, real(old))
+	os.Remove(old)
 	// ① 안 쥠 → 안 셈(사례 꼴: 상한에 걸린 go test가 남긴 44바이트). 수정 시각은 지금처럼 마지막 활동
 	fg := mk("bfg.output", "FAIL\therdr-tools/x\t600.268s\n", 30*time.Minute)
 	if v := check("① 안 쥠", held, Quiet, "", 1); now-v.Last > 31*6e4 || now-v.Last < 29*6e4 {

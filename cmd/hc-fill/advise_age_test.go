@@ -212,7 +212,7 @@ func TestAgeTickDoneNudge(t *testing.T) {
 func TestAgeTickDoneBgNoNudge(t *testing.T) {
 	ageFx(t)
 	akLs(t, false, "w/t5", "lane-a", "done", "t2", watchName("m/t1"), "idle")
-	akWrite(t, "hang.tsv", "lane-a\tw/t5\t"+hangBgLive+"\t1\t-\n")
+	akWrite(t, "rest.tsv", restRow("w/t5", "lane-a", "done", "busy", "배경 작업 1개 도는 중")) // 바퀴의 쉼 한 문: 턴 끝 + 안에서 일이 돎
 	adviseTick(time.Now())
 	if _, err := os.Stat(DATA + "/self.log"); err == nil || grepN(reports(t), "끝났는데 보고 없음: lane-a") != 0 {
 		t.Fatalf("배경 실행인데 깨움·사건: %q", reports(t))

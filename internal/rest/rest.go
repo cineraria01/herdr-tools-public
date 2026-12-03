@@ -168,12 +168,17 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 		return Verdict{Sig: err.Error()}
 	}
 	if sess != nil && gate {
-		rec, err := upstream.Load(UpFile)
-		if err != nil {
-			return Verdict{Sid: str(sess, "sessionId"), Sig: "판 기록 못 읽음"}
+		hold := "판 기록 못 읽음"
+		if rec, err := upstream.Load(UpFile); err == nil {
+			hold = rec.Hold(str(sess, "version"))
 		}
-		if why := rec.Hold(str(sess, "version")); why != "" {
-			return Verdict{Sid: str(sess, "sessionId"), Sig: why}
+		// 판 확인 전에도 파일은 읽는다(ht-rest-one-door, J-12): 활동이 보이면 활동 — 그 판의 파일 관례를 아직 모르는 것은 「쉼」 쪽뿐이다
+		// (활동 증거를 버리면 그 사이 닫기 R3·자리 셈이 일하는 터미널을 쉼으로 쳤다). 쉼·모름이면 판 보류의 까닭 그대로 모름
+		if hold != "" {
+			if v := of(t, now, r3, ps, held, false); v.State == Busy {
+				return v
+			}
+			return Verdict{Sid: str(sess, "sessionId"), Sig: hold}
 		}
 	}
 	if sess == nil {
@@ -248,7 +253,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 			}
 		}
 	}
-	tasks, err := bgTasks(TaskRoots(sess), sid, now, r3, seeMax, held)
+	tasks, err := bgTasks(TaskRoots(sess), sid, seeMax, held)
 	if errors.Is(err, errHeld) {
 		return Verdict{Sid: sid, Sig: err.Error()}
 	}
@@ -269,11 +274,11 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 }
 
 // bgTasks: 그 세션의 배경 작업(run_in_background 셸·Monitor·시간을 넘겨 배경으로 넘어간 명령 — 하위 에이전트가 띄운 것도 주 세션에 든다) 가운데
-// 끝 표시가 없고 r3 안에 바뀌었고 살아 있는 프로세스가 쥔 것의 수. 파일은 <TaskRoot>/<폴더 이름>/<세션 id>/tasks/<작업 id>.output, 끝나면
+// 끝 표시가 없고 살아 있는 프로세스가 쥔 것의 수(나이와 상관없이 — 쥔 프로세스가 있으면 도는 중, J-12). 파일은 <TaskRoot>/<폴더 이름>/<세션 id>/tasks/<작업 id>.output, 끝나면
 // Claude가 끝에 trailer를 붙인다. 끝 표시 없이 남는 파일도 있다(2026-11-28 — 상한에 걸려 죽은 전경 명령, 쥔 프로세스 0): 파일 꼴은 Claude
 // 안쪽 일이라 「도는가」는 운영체제에 묻는다(held, 후보가 있을 때만 한 번). 링크(a….output — 하위 에이전트 기록, 위 규칙이 본다)는 안 센다.
 // 뿌리·세션 폴더가 없으면 0, 못 읽으면 오류(모름 — 쥔 것을 못 읽으면 errHeld). 수정 시각은 쥠과 상관없이 see로 마지막 활동에
-func bgTasks(roots []string, sid string, now, r3 float64, see func(float64), held Held) (int, error) {
+func bgTasks(roots []string, sid string, see func(float64), held Held) (int, error) {
 	var open []string
 	counted := map[string]bool{}
 	for _, root := range roots {
@@ -286,7 +291,7 @@ func bgTasks(roots []string, sid string, now, r3 float64, see func(float64), hel
 		}
 		for _, d := range dirs {
 			if d.IsDir() {
-				if err := bgDir(filepath.Join(root, d.Name(), sid, "tasks"), now, r3, see, counted, &open); err != nil {
+				if err := bgDir(filepath.Join(root, d.Name(), sid, "tasks"), see, counted, &open); err != nil {
 					return 0, err
 				}
 			}
@@ -325,8 +330,8 @@ func TaskRoots(sess map[string]any) []string {
 	return roots
 }
 
-// bgDir: 한 tasks 폴더의 끝 표시 없는 r3 안 출력 파일을 open에(이름으로 한 번만). 폴더가 없으면 지나감
-func bgDir(dir string, now, r3 float64, see func(float64), counted map[string]bool, open *[]string) error {
+// bgDir: 한 tasks 폴더의 끝 표시 없는 출력 파일을 open에(이름으로 한 번만 — 나이와 상관없이, 쥠은 bgHeld가 본다). 폴더가 없으면 지나감
+func bgDir(dir string, see func(float64), counted map[string]bool, open *[]string) error {
 	fis, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil
@@ -346,7 +351,9 @@ func bgDir(dir string, now, r3 float64, see func(float64), counted map[string]bo
 			return err
 		}
 		see(msOf(fi))
-		if now-msOf(fi) >= r3 || counted[x.Name()] { // r3 넘게 조용한 미완은 죽은 것(Claude가 끝 표시 없이 죽음 등)
+		// r3 넘게 조용한 미완도 후보다(ht-rest-one-door, J-12): 조용히 도는 긴 배경 셸(출력 0바이트 — 11-28 사고 꼴)은 수정 시각이 안 바뀐다.
+		// 죽은 것(Claude가 끝 표시 없이 죽음 등)은 아래 쥠 검사가 거른다 — 나이가 아니라 쥔 프로세스로
+		if counted[x.Name()] {
 			continue
 		}
 		ended, err := endsWithTrailer(filepath.Join(dir, x.Name()), fi.Size())

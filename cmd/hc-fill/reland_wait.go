@@ -7,6 +7,7 @@ package main
 import (
 	"strings"
 
+	"herdr-tools/internal/rest"
 	"herdr-tools/internal/tri"
 )
 
@@ -275,8 +276,8 @@ func bnTaker(lane, n string) string {
 	return ""
 }
 
-// relandRun <주소> <레인> <프로젝트> <큐 이름>: 그 주소 실행의 지금 — 일함(working·blocked)·쉼(idle·done)·닫힘(그 주소에 그 실행 터미널이
-// 목록에 없음)·모름(그 기계 연결 안 됨)과 그 터미널 이름. 그 주소의 같은 이름 터미널, 또는 반송된 제출 기록이 가리키는 낸 터미널(이름이 달라도 —
+// relandRun <주소> <레인> <프로젝트> <큐 이름>: 그 주소 실행의 지금 — 일함(working·blocked, 턴 끝인데 안에서 일이 돎)·쉼(턴 끝이고 쉼 한 문이
+// 쉼)·닫힘(그 주소에 그 실행 터미널이 목록에 없음)·모름(그 기계 연결 안 됨, 턴 끝인데 쉼 모름)과 그 터미널 이름. 그 주소의 같은 이름 터미널, 또는 반송된 제출 기록이 가리키는 낸 터미널(이름이 달라도 —
 // 감사 atpb9hq 중간 1: 이름 바꿔 낸 실행이 일하는데 「닫힘」으로 읽어 같은 이름을 또 띄웠다)
 func relandRun(a, lane, p, n string) (string, string) {
 	m := LOCAL
@@ -287,6 +288,14 @@ func relandRun(a, lane, p, n string) (string, string) {
 		if t.Addr == a && (t.Name == lane || t.Name != "-" && relandSubmitter(p, n) == a) {
 			if t.Status == "working" || t.Status == "blocked" {
 				return "일함", t.Name
+			}
+			if turnEnd(t.Status) { // 턴 끝은 쉼 한 문으로(restdoor.go) — 안에서 일이 돌면 일함, 모르면 모름(「손 놓음」으로 거두지 않음)
+				switch restOf(a).State {
+				case rest.Busy:
+					return "일함", t.Name
+				case rest.Unknown:
+					return "모름", t.Name
+				}
 			}
 			return "쉼", t.Name
 		}

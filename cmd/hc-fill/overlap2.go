@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/journal"
+	"herdr-tools/internal/rest"
 )
 
 // ruleDocs: 모든 지시문이 규칙으로 적는 문서 — 본문 언급(M)은 겹침 근거로 세지 않는다(예약 R·실제 A는 그대로).
@@ -530,8 +531,16 @@ func predState(pred, p string) {
 		PSV = "stop\t터미널 없음(" + pa + ")"
 		return
 	}
-	if ts := alive(pa); ts != "done" && ts != "idle" {
-		PSV = "go\t진행 중(" + ts + ")"
+	switch lu, lv := lull(pa); lu { // 턴 끝은 쉼 한 문으로(restdoor.go) — 안에서 일이 돌면 진행 중, 모르면 「쉰 지 n분」 멈춤 판정을 미룬다
+	case "일함":
+		w := alive(pa)
+		if turnEnd(w) {
+			w += " · " + lv.Sig
+		}
+		PSV = "go\t진행 중(" + w + ")"
+		return
+	case "모름":
+		PSV = "go\t턴 끝 — " + rest.Why(lv)
 		return
 	}
 	// 그 레인의 마지막 감사 차수(audit.tsv 17칸 줄): 상태·판정

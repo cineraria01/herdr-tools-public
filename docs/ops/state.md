@@ -192,7 +192,7 @@
 | `lanes[].open` | 터미널이 살아 있음(또는 살았는지 모름 — 끝 칸이 적힌 줄은 모름이면 아님) — 끝난 레인으로 치지 않는다 |
 | `lanes[].wait` | 대기열이 스스로 세워 둔 정상 기다림 `{"kind","on"}`, 아니면 null — `kind` `merge`(병합 줄: 병합기가 살아 있고 그 제출이 줄에 있거나 도는 묶음의 구성원) · `pred`(선행 착지: 선행이 아직 안 들어가 대기열이 감사 통과를 보류했고 그 선행 줄이 대기열에 있음, `on`은 그 줄의 지금 선행 목록) · `fix`(가져간 fix 판정을 고치는 중: 대기열 「수거 뒤」 확인이 맡은 차수, `on`은 감사 차수 ID). 「같은 단계 오래」(lane-long)와 hc-fill 「완료 뒤 멈춤」(`done_stall`)은 이 칸 하나만 본다(정하는 곳은 `cmd/hc-fill/stall.go` `laneWait` 한 곳 — 2026-11-30 ht-stall-one-wait) — 기다리는 대상이 멈추면 그 대상의 항목이 본다. 2026-11-29 ht-held-wait-stage가 옛 `lanes[].queued`(병합 줄만의 참·거짓)를 이 칸으로 옮겼다 |
 | `lanes[].pr` | PR 거울이 연 PR `PR #n <주소>`([PR 거울](../hc-fill/pr.md)) — PR이 없으면 칸이 없다 |
-| `lanes[].bg_cmd` | 터미널이 살아 있는 배경 실행을 기다림(run 바퀴의 `hang.tsv` b-live — [멈춘 레인](../hc-fill/hang.md)) — 그 배경 셸 명령 머리(모르면 `?`), 아니면 칸이 없다. 끝난 줄이면 [손댈 것](advise.md) `lane-bg-left` |
+| `lanes[].bg_cmd` | 터미널이 턴 끝인데 안에서 일이 돎(run 바퀴의 쉼 한 문 `rest.tsv` — [정말 쉬는가 「턴 끝과 쉼」](../hc-sweep/busy-idle.md)) — 그 까닭(「배경 작업 n개 도는 중」·「배경 하위 에이전트 n개 안 끝남」), 아니면 칸이 없다. 끝난 줄이면 [손댈 것](advise.md) `lane-bg-left` |
 | `merge` | 병합 줄(프로젝트마다) |
 | `merge[].project` | 프로젝트 |
 | `merge[].length` | 줄 길이 |

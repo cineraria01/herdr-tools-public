@@ -67,8 +67,9 @@ func TestStateCollectUnknownMachine(t *testing.T) {
 		t.Errorf("이 기계 상한: %+v", m)
 	}
 	b, _ := os.ReadFile(DATA + "/hc.log")
-	if n := strings.Count(string(b), "\n"); n != 2 {
-		t.Errorf("hc 부름 %d번(ls·machine ls 두 번이어야): %s", n, b)
+	// ls·machine ls 두 번 + 같은 단계가 오래(2시간 > state_stage)인 일하는 레인 lane-a의 검증 관문 기다림 꼬리표(hc get 한 번 — laneWaitVerify, 조사 J-7)
+	if n := strings.Count(string(b), "\n"); n != 3 || !strings.Contains(string(b), "get w/t5 --json") {
+		t.Errorf("hc 부름 %d번(ls·machine ls·get w/t5 세 번이어야): %s", n, b)
 	}
 	for _, src := range s.Sources {
 		if src.Name == "hc" && src.Calls != 2 {

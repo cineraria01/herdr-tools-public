@@ -3,6 +3,7 @@ package rest
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"herdr-tools/internal/upstream"
@@ -78,6 +79,93 @@ func Ask(run Runner, addr, local string) Verdict {
 		argv = append([]string{"hc", "exec", "--on", on, "--timeout", strconv.Itoa(int(AskMax / time.Second)), "--"}, argv...)
 	}
 	return Parse(run(argv))
+}
+
+// 여럿 묻기(ht-rest-one-door): 한 기계의 터미널 여럿을 hc exec 한 번에 — `hc-sweep --rest t1 t2 …`는 터미널마다 「RESTOF<탭>tN<탭>」 뒤에
+// 한 줄 꼴(Line) 그대로를 찍는다. 터미널이 하나면 옛 꼴(Ask) 그대로다 — 옛 판 hc-sweep은 인자 둘 이상이면 사용 오류(종료 2)라 모두 모름
+
+// LineOf: 여럿 묻기 답의 한 터미널 줄
+func LineOf(term string, v Verdict) string { return "RESTOF\t" + term + "\t" + Line(v) }
+
+// ParseMany: 여럿 묻기 출력에서 터미널마다 마지막 RESTOF 줄의 판정. 종료 ≠ 0이면 모두 Parse의 실패 까닭, 줄이 없는 터미널은 모름
+func ParseMany(out string, rc int, terms []string) map[string]Verdict {
+	got := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if t, rest, ok := strings.Cut(strings.TrimPrefix(l, "RESTOF\t"), "\t"); ok && strings.HasPrefix(l, "RESTOF\t") {
+			got[t] = rest
+		}
+	}
+	vs := map[string]Verdict{}
+	for _, t := range terms {
+		switch l, ok := got[t]; {
+		case rc != 0:
+			vs[t] = Parse(out, rc)
+		case !ok:
+			vs[t] = Verdict{Sig: "묻기 답에 그 터미널 없음(옛 판·잘림)"}
+		default:
+			vs[t] = Parse(l, 0)
+		}
+	}
+	return vs
+}
+
+// AskMany: 주소 여럿(다른 기계는 「기계/tN」)의 쉼 판정 — 기계마다 hc exec 한 번(기계끼리는 함께 돈다). 터미널이 하나인 기계는 Ask(옛 꼴).
+// 답은 받은 주소 그대로를 열쇠로. 같은 주소를 두 번 주어도 한 번만 묻는다
+func AskMany(run Runner, addrs []string, local string) map[string]Verdict {
+	by, order := map[string][]string{}, []string{}
+	seen := map[string]bool{}
+	for _, a := range addrs {
+		if seen[a] {
+			continue
+		}
+		seen[a] = true
+		on := ""
+		if i := strings.LastIndexByte(a, '/'); i >= 0 {
+			on = a[:i]
+		}
+		if on == local {
+			on = ""
+		}
+		if _, ok := by[on]; !ok {
+			order = append(order, on)
+		}
+		by[on] = append(by[on], a)
+	}
+	vs := map[string]Verdict{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, on := range order {
+		as := by[on]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got := map[string]Verdict{}
+			if len(as) == 1 {
+				got[as[0]] = Ask(run, as[0], local)
+			} else {
+				terms := make([]string, len(as))
+				for i, a := range as {
+					terms[i] = a[strings.LastIndexByte(a, '/')+1:]
+				}
+				argv := append([]string{"hc-sweep", "--rest"}, terms...)
+				if on != "" {
+					argv = append([]string{"hc", "exec", "--on", on, "--timeout", strconv.Itoa(int(AskMax / time.Second)), "--"}, argv...)
+				}
+				out, rc := run(argv)
+				pm := ParseMany(out, rc, terms)
+				for i, a := range as {
+					got[a] = pm[terms[i]]
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for a, v := range got {
+				vs[a] = v
+			}
+		}()
+	}
+	wg.Wait()
+	return vs
 }
 
 // Why: 조치하지 않은 까닭 한 줄(쉼이면 빈 값) — 「안에서 일이 도는 중(…)」·「쉼 모름(…)」

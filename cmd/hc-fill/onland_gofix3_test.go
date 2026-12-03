@@ -15,7 +15,17 @@ import (
 // 재감사 2바퀴 fill R-212·R-222: 착지 뒤 명령이 정상 바퀴(onlandTick → 실행기 바이너리 _onland)를 거쳐 정확히 한 번 돌고,
 // 실행기를 못 띄우거나 실행기가 명령 중에 죽어도 다음 바퀴·다음 실행기가 남은 차례를 걷는다
 
-func TestMain(m *testing.M) { clitest.Main(m) }
+func TestMain(m *testing.M) {
+	// 쉼 묻기(restdoor.go)가 시험 중에 이 기계의 진짜 hc-sweep을 부르지 않게 — 가짜를 PATH에 두지 않은 시험은 모름을 받는다(restFake가 앞서면 그것)
+	if d, err := os.MkdirTemp("", "hc-fill-rest-"); err == nil {
+		sh := "#!/bin/sh\n[ \"$1\" = --rest ] || exit 2\nshift\nif [ $# -eq 1 ]; then printf 'REST\\tunknown\\t-\\t시험 대역 없음\\tend\\n'; exit 0; fi\n" +
+			"for x in \"$@\"; do printf 'RESTOF\\t%s\\tREST\\tunknown\\t-\\t시험 대역 없음\\tend\\n' \"$x\"; done\n"
+		if os.WriteFile(d+"/hc-sweep", []byte(sh), 0o755) == nil {
+			os.Setenv("PATH", d+":"+os.Getenv("PATH"))
+		}
+	}
+	clitest.Main(m)
+}
 
 // onlandReal: 진짜 실행기(hc-fill 바이너리)가 쓰는 설정·데이터 폴더를 이 시험의 전역과 같게. 명령은 ran에 한 줄씩 적는다
 func onlandReal(t *testing.T, repo, cmdline string) (rec string) {

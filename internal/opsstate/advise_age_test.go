@@ -136,7 +136,7 @@ func TestAgeBlocked(t *testing.T) {
 func TestAgeDone(t *testing.T) {
 	at := func(nudged map[string]int) []Item {
 		s := aBase()
-		s.Lanes = append(s.Lanes, Lane{Name: "dn", Machine: "a", Stage: "작업 중(done)", StageAgeS: ip(30 * 60), Open: true})
+		s.Lanes = append(s.Lanes, Lane{Name: "dn", Machine: "a", Stage: "턴 끝(done) — 보고 없음", StageAgeS: ip(30 * 60), Open: true})
 		return Advise(s, Facts{Addr: map[string]string{"dn": "a/t1"}, Nudged: nudged}, ageTh)
 	}
 	x, ok := byKey(at(nil), "lane-done@1:dn")
@@ -158,7 +158,7 @@ func TestAgeDone(t *testing.T) {
 func TestAgeAttentionTop(t *testing.T) {
 	s := aBase()
 	s.Lanes = append(s.Lanes, Lane{Name: "er", Machine: "a", Stage: "작업 중(error)", StageAgeS: ip(60), Open: true},
-		Lane{Name: "dn", Machine: "a", Stage: "작업 중(done)", StageAgeS: ip(60), Open: true})
+		Lane{Name: "dn", Machine: "a", Stage: "턴 끝(done) — 보고 없음", StageAgeS: ip(60), Open: true})
 	it := Advise(s, Facts{Waits: []Wait{ovWait(151)}}, ageTh)
 	a := Attention(s, it, AttnTh{}, HandleFacts{})
 	if len(a) < 3 || a[0].Key != "free-wait@2:ov" || a[0].Level != LvCrit || !a[0].Up {
@@ -175,7 +175,7 @@ func TestAgeAttentionTop(t *testing.T) {
 func TestAgeOffSame(t *testing.T) {
 	s := aBase()
 	s.Lanes = append(s.Lanes, Lane{Name: "bl", Machine: "a", Stage: "막힘(…)", StageAgeS: ip(300 * 60), Open: true},
-		Lane{Name: "dn", Machine: "a", Stage: "작업 중(done)", StageAgeS: ip(60), Open: true})
+		Lane{Name: "dn", Machine: "a", Stage: "턴 끝(done) — 보고 없음", StageAgeS: ip(60), Open: true})
 	s.Merge = []MergeLine{{Project: "p", Length: ip(2), Merger: "alive", OldestAgeS: ip(300 * 60), OldestLane: "sub"}}
 	ws := []Wait{ovWait(300), {Lane: "se", AgeS: ip(3 * 3600), WhyS: ip(3 * 3600)},
 		{Lane: "ea", AgeS: ip(9 * 3600), WhyS: ip(9 * 3600), After: []string{"x"}, Early: true, Front: "lane-front"}}

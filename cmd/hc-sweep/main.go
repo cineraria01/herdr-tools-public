@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -324,8 +325,8 @@ func main() {
 		fmt.Print(skillText)
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "--rest" && os.Args[2] != "" { // 쉼 묻기(rest.go — 쓸기 잠금·쓸기와 따로, 읽기만)
-		os.Exit(restMain(os.Args[2]))
+	if len(os.Args) >= 3 && os.Args[1] == "--rest" && !slices.Contains(os.Args[2:], "") { // 쉼 묻기(rest.go — 쓸기 잠금·쓸기와 따로, 읽기만, 주소 여럿이면 주소마다 한 줄)
+		os.Exit(restMain(os.Args[2:]...))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--holders" { // 그 폴더를 쥔 프로세스(stopfirst.go — hc-lane clean이 지우기 직전 묻는다, 읽기만)
 		os.Exit(holdersMain(os.Args[2:]))

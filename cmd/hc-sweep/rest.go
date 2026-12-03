@@ -35,17 +35,36 @@ func quiet(t map[string]any, now, r3 float64, r runner) rested {
 // restMain: hc-sweep --rest <주소> — 이 기계 터미널 하나의 쉼 판정을 한 줄(rest.Line)로. 다른 도구·다른 기계가 닫거나 제출하기 직전에
 // 묻는다(rest.Ask). r3은 이 기계의 쓸기 문턱(sweep_r3) 그대로. hc get 실패는 모름 줄(종료 0 — 답의 꼴은 늘 한 줄). 다른 기계 주소
 // (「기계/tN」)는 이 기계 자료(ps·세션 파일)로 판정할 수 없어 모름(감사 atp7a3w L2 — rest.Ask는 접두를 떼어 그 기계에서 묻는다)
-func restMain(addr string) int {
-	if strings.Contains(addr, "/") {
-		fmt.Println(rest.Line(rested{Sig: "다른 기계 주소 — 그 기계에서 hc-sweep --rest <tN>으로 물어라"}))
+// 주소가 여럿이면(ht-rest-one-door — hc-fill 바퀴가 한 기계의 턴 끝 터미널을 hc exec 한 번에 묻는다) 주소마다 rest.LineOf 한 줄. ps와
+// 열린 경로 읽기는 그 실행에 한 번씩만(같은 순간의 재료를 나눠 쓴다)
+func restMain(addrs ...string) int {
+	lim = sweepKnobs(time.Now())
+	memo := map[string]result{}
+	r := func(d time.Duration, env []string, name string, args ...string) result {
+		k := name + " " + strings.Join(args, " ")
+		if x, ok := memo[k]; ok {
+			return x
+		}
+		x := run(d, env, name, args...)
+		memo[k] = x
+		return x
+	}
+	one := func(addr string) rested {
+		if strings.Contains(addr, "/") {
+			return rested{Sig: "다른 기계 주소 — 그 기계에서 hc-sweep --rest <tN>으로 물어라"}
+		}
+		if t, err := hc("get", addr); err == nil {
+			return quiet(t, float64(time.Now().UnixNano())/1e6, float64(lim.r3)*minute, r)
+		}
+		return rested{Sig: "hc get 실패"}
+	}
+	if len(addrs) == 1 {
+		fmt.Println(rest.Line(one(addrs[0])))
 		return 0
 	}
-	lim = sweepKnobs(time.Now())
-	v := rested{Sig: "hc get 실패"}
-	if t, err := hc("get", addr); err == nil {
-		v = quiet(t, float64(time.Now().UnixNano())/1e6, float64(lim.r3)*minute, run)
+	for _, a := range addrs {
+		fmt.Println(rest.LineOf(a, one(a)))
 	}
-	fmt.Println(rest.Line(v))
 	return 0
 }
 
@@ -60,7 +79,7 @@ func settle(t map[string]any, f facts, now float64, keep map[string]bool, r runn
 	switch {
 	case q.State == restBusy:
 		return "", rest.Why(q), q
-	case q.State == restUnknown && why != "R3":
+	case q.State == restUnknown && why != "R3": // R3의 모름은 닫는다 — 끝없이 남지 않게 하는 상한(판 보류도 활동이 보이면 이미 활동이다, J-12)
 		return "", rest.Why(q), q
 	case q.State == restUnknown:
 		q.State = restQuiet

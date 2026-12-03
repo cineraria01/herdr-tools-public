@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/rest"
 )
 
 func init() { register("nudge", nudgeCmd) }
@@ -60,6 +61,13 @@ func nudgeCmd(args []string) {
 	if b := hcjson.SendBlocked(t, found, err); b != "" {
 		jot("nudge", name, why, "안 보냄", "-", state+" · "+b)
 		die("%s: 보내지 않음 — 받는 쪽 %s", name, b)
+	}
+	// done은 턴 끝일 뿐 — 안에서 일이 돌거나(배경 검증 등) 모르면 깨우지 않는다(쉼 한 문 restdoor.go, ht-rest-one-door). 보내기 직전 마지막 확인
+	if t.Status == "done" {
+		if v := restOf(addr); v.State != rest.Quiet {
+			jot("nudge", name, why, "안 보냄", "-", state+" · "+rest.Why(v))
+			die("%s: 터미널 %s 턴 끝(done)이지만 %s — 보내지 않음", name, addr, rest.Why(v))
+		}
 	}
 	if !auSendTo(addr, msg, t, found, err) {
 		jot("nudge", name, why, "실패", "-", state)

@@ -440,6 +440,17 @@ const (
 	hoAt   = 4 // 잰 때(유닉스 초)
 )
 
+// 턴 끝 터미널의 쉼 판정 rest.tsv(restdoor.go — 바퀴의 restTick이 쓰고 상태 한 장·status가 읽는다, docs/hc-sweep/busy-idle.md 「턴 끝과 쉼」)
+const (
+	rsAddr  = 1 // 터미널 주소
+	rsName  = 2 // 터미널 이름
+	rsTurn  = 3 // 물을 때의 hc 상태(done·idle)
+	rsSt    = 4 // 판정 quiet·busy·unknown(rest.State)
+	rsSig   = 5 // 활동·모름의 까닭(없으면 -)
+	rsAt    = 6 // 물은 때(유닉스 초)
+	rsSince = 7 // 모름이면 모름이 이어진 첫 때(유닉스 초 — 바퀴마다 이어 적음, restSettle의 상한), 아니면 -(옛 6칸 줄은 빈 값)
+)
+
 // cv: 칸 하나와 값(aupd·lset)
 type cv struct {
 	c int

@@ -119,8 +119,8 @@ func stateUpLane(r Row, x Row, live, cwd string, ma maRow, maOK bool, bat string
 	if !known {
 		pos = -1 // stIn.Pos: −1 = 줄을 못 읽음
 	}
-	bg := hangBgCmd(name, r.F(qAddr))
-	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, BySub: bySub, Batch: bat, Bg: bg != "", Live: live}
+	rv, bg := restLive(r.F(qAddr), name, live) // 턴 끝의 쉼 판정과 활동의 까닭(lane-bg-left 근거) — 쉼 한 문(restdoor.go)
+	in := stIn{State: r.F(qState), Mode: rowMode(r), Lane: name, Last: x, Pos: pos, BySub: bySub, Batch: bat, Live: live, Rest: rv}
 	var ar Row // 마지막 감사 차수 줄 — 정상 기다림(laneWait)과 그 기다림이 끝난 때(laneWaitEnd)도 여기서
 	if r.F(qAudit) == "auto" {
 		in.Aud = anoteRow(name, r)
@@ -162,6 +162,9 @@ func stateUpLane(r Row, x Row, live, cwd string, ma maRow, maOK bool, bat string
 	}
 	if in.End.Kind != "" && in.End.At > 0 { // 끝난 줄의 단계 나이는 끝난 때부터(status 「넣은 뒤」·숨김과 같은 시계)
 		ln.StageAgeS = ptrI(int(max(0, now.Unix()-in.End.At)))
+	}
+	if ln.Wait == nil { // 같은 단계가 오래인 일하는 레인만 검증 관문 기다림을 본다(조사 J-7)
+		ln.Wait = laneWaitVerify(r.F(qAddr), name, live, ln.StageAgeS, now)
 	}
 	return ln
 }
