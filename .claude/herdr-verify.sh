@@ -16,6 +16,18 @@
 # tests/repo/secrets_test.go 머리말, 조각 표는 docs/repo/tests.md 「검증의 조각 실행」.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+command -v go >/dev/null 2>&1 || PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH   # launchd의 짧은 PATH
+export GOTOOLCHAIN=local
+# 툴체인 열쇠 모드(docs/hc-lane/merger-spec-verify.md 「열쇠 모드 계약」, 2026-12-03 ht-verified-key): 환경 HERDR_VERIFY_KEY가 있으면 위에서
+# 꾸린 검증 환경(PATH·GOTOOLCHAIN=local)의 판을 한 줄(빈칸 없음)로 찍고 끝 — 검증 통과 기록(refs/herdr/verified)과 착지 건너뛰기가 이 값을
+# 맞춰 본다. 저장소 맨 위 파일과 이 스크립트만 있는 임시 폴더에서 불린다(git·다른 폴더를 읽지 않는다)
+if [ -n "${HERDR_VERIFY_KEY-}" ]; then
+  k_=$(go env GOVERSION GOOS GOARCH) || exit 1
+  k_=${k_// /_}
+  k_=${k_//$'\n'//}
+  printf '%s\n' "$k_"
+  exit 0
+fi
 # 추측 검증 기록(docs/hc-lane/merger-spec-verify.md): hc-lane land는 같은 트리·같은 이 스크립트 blob의 원격 기록 refs/herdr/verified/<트리>가 있을 때만
 # HERDR_VERIFIED_TREE=<트리>를 넘긴다. 지금 HEAD^{tree}가 그 값이고, 추적 파일이 깨끗하고, 원격에 그 기록이 아직 있을 때만 건너뛴다
 # (--cheap-only는 늘 돈다). 하나라도 아니거나 조회가 실패하면 그대로 검증한다
@@ -35,8 +47,6 @@ case ${1-} in --cheap-only | --flaky) ;; *)
   g_=$(command -v hc-lane 2>/dev/null) || g_=$HOME/.local/bin/hc-lane
   if [ -x "$g_" ]; then "$g_" verify-gate; r_=$?; [ "$r_" -lt 128 ] || exit "$r_"; fi ;;
 esac
-command -v go >/dev/null 2>&1 || PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH   # launchd의 짧은 PATH
-export GOTOOLCHAIN=local
 d=$(mktemp -d "${TMPDIR:-/tmp}/herdr-verify.XXXXXX") || exit 1
 go build -o "$d/verify" ./tests/repo/verify || { echo "실패 검증 본문(tests/repo/verify)을 못 지음"; exit 1; }
 exec "$d/verify" "$@"

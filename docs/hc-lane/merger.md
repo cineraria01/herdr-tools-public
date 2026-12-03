@@ -260,7 +260,7 @@ main에 쓰는 프로세스를 하나로 하면 그 다툼이 통째로 없어�
 기준은 하나 — **도는 검증 0인 기계를 검증 기계 목록(`merger_verifiers`) 차례로**다. 목록 차례는 사람이 정한 우선순위다(빠른 기계 앞, 시끄러운 기계 맨 뒤 — 11-30 사용자: 팬 소리가 큰 기계는 다른 워커가 다 일할 때만).
 부하는 거르는 데 쓰지 않고 차례에만 쓴다 — 코어당 부하가 `merger_idle_load`%(기본 50)를 넘은 검증 0 기계는 상한 안 검증 0 기계 뒤다(방금 「내줌」으로 비운 기계를 남은 1분 부하로 바쁨으로 보지 않게 — 11-30 17:02·18:02 「30초 만에 바쁨」).
 판정은 대기열 배치와 같은 한 장과 바쁨 판정 하나다(2026-12-03 ht-busy-sheet-users, 조사 J-3 — [상태 한 장 「한 장」](../ops/state.md#한-장)): 잰 값(`--spec-idle` 한 줄)을 `busy.ProbeSheet`로 한 장에 담고 `busy.Busy`(문턱만 `idle_load`)로 단계와 까닭을 낸다 — 같은 줄이면 hc-fill 배치도 같은 단계(검증 중)로 본다.
-「검증」은 명령 줄 표식이 있는 검증 나무 수다: 검증 스크립트·추측 일꾼·착지 실행·`hc-lane land`, 그리고 **레인이 스크립트 밖에서 바로 돌리는 무거운 시험·렌더**(`go test`·`bun test`·`npm test`·`pytest`·`vitest`·`jest`·`playwright test`·`cargo test`·`swift test`·`xcodebuild`·`ffmpeg` — `internal/busy` `heavyMark`, 12-03 02:55 레인 검증 나무가 CPU 220%인 기계를 「검증 0」으로 골랐다). 병합 갈래(`gates=`)는 추측 일꾼·착지 실행과 병합기 기계의 `hc-merger --round` 아래 착지(K-1 — 그 기계가 「검증 1(병합 0)」으로 하는 일이 비었다)다.
+「검증」은 명령 줄 표식이 있는 검증 나무 수다: 검증 스크립트·추측 일꾼·착지 실행·`hc-lane land`, 그리고 **레인이 스크립트 밖에서 바로 돌리는 무거운 시험·렌더**(`go test`·`bun test`·`npm test`·`pytest`·`vitest`·`jest`·`playwright test`·`cargo test`·`swift test`·`xcodebuild`·`ffmpeg` — `internal/busy` `heavyMark`, 12-03 02:55 레인 검증 나무가 CPU 220%인 기계를 「검증 0」으로 골랐다; `node`·`python` 앞 플래그와 `uv run`은 건너뛰고 보며, 늘 떠 있는 감시 모드 `watch`·`--watch…`·`test:watch`는 세지 않는다). 병합 갈래(`gates=`)는 추측 일꾼·착지 실행과 병합기 기계의 `hc-merger --round` 아래 착지(K-1 — 그 기계가 「검증 1(병합 0)」으로 하는 일이 비었다)다.
 
 | 잰 값 | 상태 | 차례 |
 |---|---|---|

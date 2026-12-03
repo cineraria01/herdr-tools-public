@@ -168,8 +168,8 @@ func wtReap(e wtEnv, r runner) []string {
 	for _, a := range acts {
 		if a.why != "" {
 			out = append(out, wtUnreaped(e, a.t, a.why)...)
-		} else {
-			out = append(out, wtReapOne(e, a.t, a.how, r))
+		} else if l := wtReapOne(e, a.t, a.how, r); l != "" {
+			out = append(out, l)
 		}
 	}
 	return append(out, sum())
@@ -473,15 +473,23 @@ func wtInRemote(t wtTree, x *wtRepo, r runner) (how string, known bool) {
 	return "", true
 }
 
-// wtReapOne: 거둘 것 하나 — watch면 기록·출력만, on이면 지우기 직전 다시 보고(쓰는 터미널·쥔 프로세스·HEAD·깨끗함) git worktree remove
+// wtReapOne: 거둘 것 하나 — watch면 기록·출력만(같은 작업 트리·HEAD에 하루 한 번 — 아니면 빈 글), on이면 지우기 직전 다시 보고(쓰는 터미널·쥔 프로세스·HEAD·깨끗함) git worktree remove
 // (강제 없음) → 지역 가지(그 HEAD 그대로일 때만): base·lane이면 -d, cherry면 -D. 원격 가지는 건드리지 않는다
 func wtReapOne(e wtEnv, t wtTree, how string, r runner) string {
 	what := t.top + " (" + dash(t.branch) + " " + t.head[:12] + ", 원격에 듦: " + how + ")"
 	if e.mode != "on" {
-		wtNote(e, t, "작업 트리 거둘 것(봄)", what)
+		if !wtNote(e, t, "작업 트리 거둘 것(봄)", what) {
+			return ""
+		}
 		return "작업 트리 거둘 것(봄): " + what
 	}
-	keep := func(why string) string { return "작업 트리 거두기 보류: " + t.top + " — " + why }
+	keep := func(why string) string { // 보류·실패 줄도 같은 작업 트리·HEAD에 하루 한 번(감사 atpgaua 낮음 4 — 오래 머무는 터미널이 5분마다 같은 줄)
+		msg := "작업 트리 거두기 보류: " + t.top + " (" + t.head[:12] + ") — " + why
+		if !wtNote(e, t, "작업 트리 거두기 보류", msg) {
+			return ""
+		}
+		return msg
+	}
 	if why := dirInUse(t.top, "", r); why != "" {
 		return keep(why)
 	}
@@ -493,7 +501,9 @@ func wtReapOne(e wtEnv, t wtTree, how string, r runner) string {
 	}
 	if rm := hcGit(r, t.repo, 60, "worktree", "remove", t.top); rm.err != nil || rm.rc != 0 { // 그사이 변경이 생겼으면 git이 거절한다
 		msg := "작업 트리 거두기 실패: " + t.top + " (" + t.head[:12] + ") — " + rcWhy(rm)
-		wtNote(e, t, "작업 트리 거두기 실패", msg) // 같은 작업 트리·HEAD에 한 번(바퀴마다 쌓이지 않게)
+		if !wtNote(e, t, "작업 트리 거두기 실패", msg) { // 같은 작업 트리·HEAD에 하루 한 번(바퀴마다 쌓이지 않게)
+			return ""
+		}
 		return msg
 	}
 	br := ""
@@ -518,14 +528,20 @@ func wtReapOne(e wtEnv, t wtTree, how string, r runner) string {
 }
 
 // wtUnreaped: 못 거둠 — 지우지 않는다. watch면 기록·출력만, on이면 그 기계 대표 지휘에 한 번: 알림이 나간 뒤에만 closed.log에 「작업 트리 못 거둠」
-// 줄을 적고, 같은 작업 트리·HEAD 줄이 있으면 다시 알리지 않는다(실패하면 다음 바퀴에 같은 키로 다시 — hc-lane report --key도 거른다)
+// 줄을 적고, 같은 작업 트리·HEAD 줄이 있으면 다시 알리지 않는다(실패하면 다음 바퀴에 같은 키로 다시 — hc-lane report --key도 거른다).
+// 화면·로그 줄은 같은 작업 트리·HEAD에 하루 한 번(봄 기록·알림 보냄 기록이 그날 처음일 때만 — 바퀴마다 찍으면 자가 점검이 「되풀이」로 올린다)
 func wtUnreaped(e wtEnv, t wtTree, why string) []string {
 	what := t.top + " (" + dash(t.branch) + " " + t.head[:12] + ") — " + why
 	if e.mode != "on" {
-		wtNote(e, t, "작업 트리 못 거둠(봄)", what)
+		if !wtNote(e, t, "작업 트리 못 거둠(봄)", what) {
+			return nil
+		}
 		return []string{"작업 트리 못 거둠(봄): " + what}
 	}
-	if wtSeen(t, "작업 트리 못 거둠") {
+	if wtSeen(t, "작업 트리 못 거둠", "") {
+		if wtSeen(t, "작업 트리 못 거둠", today()) || !wtNote(e, t, "작업 트리 못 거둠(알림 보냄)", what) {
+			return nil
+		}
 		return []string{"작업 트리 못 거둠(알림 보냄): " + what}
 	}
 	key := reapKeyRe.ReplaceAllString("hc-wt-unreaped:"+e.machine+":"+filepath.Base(t.repo)+":"+filepath.Base(t.top)+":"+t.head[:12], "_")
@@ -537,23 +553,31 @@ func wtUnreaped(e wtEnv, t wtTree, why string) []string {
 	return []string{"작업 트리 못 거둠: " + what}
 }
 
-// wtSeen: closed.log에 같은 까닭·작업 트리·HEAD 줄이 있나
-func wtSeen(t wtTree, why string) bool {
+// wtSeen: closed.log에 같은 까닭·작업 트리·HEAD 줄이 있나 — day(「2006-01-02」, record의 이 기계 시각)가 있으면 그날 줄만
+func wtSeen(t wtTree, why, day string) bool {
 	b, err := os.ReadFile(filepath.Join(tasksDir, "closed.log"))
 	if err != nil {
 		return false
 	}
 	for _, l := range strings.Split(string(b), "\n") {
-		if x := strings.Split(l, "\t"); len(x) > 6 && x[3] == why && x[4] == t.top && strings.Contains(x[6], t.head[:12]) {
+		if x := strings.Split(l, "\t"); len(x) > 6 && strings.HasPrefix(x[0], day) && x[3] == why && x[4] == t.top && strings.Contains(x[6], t.head[:12]) {
 			return true
 		}
 	}
 	return false
 }
 
-// wtNote: closed.log에 같은 줄이 없을 때만 한 줄(봄 기록이 바퀴마다 쌓이지 않게). --dry-run은 쓰지 않는다(말만 — ego 쓸기와 같은 관례)
-func wtNote(e wtEnv, t wtTree, why, what string) {
-	if !e.dry && !wtSeen(t, why) {
+// wtNote: closed.log에 그날 같은 줄이 없을 때만 한 줄 — 적었으면(그날 처음) true, 화면·로그 줄도 그때만 찍는다(하루 한 번, HEAD가 바뀌면 다시).
+// --dry-run은 쓰지 않고 늘 true(말만 — ego 쓸기와 같은 관례)
+func wtNote(e wtEnv, t wtTree, why, what string) bool {
+	if wtSeen(t, why, today()) {
+		return false
+	}
+	if !e.dry {
 		record("-", filepath.Base(t.top), why, t.top, "-", what)
 	}
+	return true
 }
+
+// today: record 시각 칸의 날짜 머리(이 기계 시각)
+func today() string { return time.Now().Format("2006-01-02") }

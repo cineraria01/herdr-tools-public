@@ -216,7 +216,7 @@
 - 뜻: 결함 장부 나누기(`hc-history dispatch`, [나누기](../hc-history/dispatch.md))가 사람 몫을 넘겼다 — `막힘`은 위험 영역 결함(키 `hd:<열쇠>` — 지시문 초안 경로가 글에 있다), 구조 필요(키 `hd:<열쇠>:s:<앞 고침 레인>` — 앞 고침 레인·착지 sha·다시 본 증거), 고침 요청 결과 넘김·실패·받은편지 거절(키 `hd:r:<요청 이름>`). `중간`은 하루 요약(키 `hd:sum:<날짜>` — 「결함 장부(<날짜>): 새로 찾음 n · 자동 요청 n · 착지 k · 결정 필요 n · 구조 필요 n」).
 - 받는 쪽: 주인 없는 운영 사건이라 대표 지휘. 갈래(watch [한 문](../hc-lane/watch.md)): 막힘은 운영 막힘(판단 필요), 하루 요약은 소식(묶음).
 - 흔한 까닭: 위험 영역(착지 관문·병합기·hc-sweep·herdr-hooks·herdr-sync·publish·launchd·루프의 눈)의 결함은 스스로 고치지 않는다 · 같은 뿌리가 고친 뒤 다시 보였다(일하는 원칙 4) · 고침 레인이 넘겼다.
-- 받으면: `hc-history defect show <열쇠>`로 증거를 보고, 위험 영역은 초안을 읽고 고쳐 `hc-fill add`로 낸다. 구조 필요는 사용자에게 구조를 다시 짜자고 한다.
+- 받으면: `hc-history defect show <열쇠>`로 증거를 보고, 위험 영역은 초안을 읽고 고쳐 `hc-fill add`로 낸다. 구조 필요는 사용자에게 구조를 다시 짜자고 한다. 정한 것은 장부에 적는다 — `hc-history defect decide <열쇠> keep|noise|fixed <sha>|reopen --why <까닭>`([사람이 정함](../hc-history/defects.md#사람이-정함-defect-decide) — 적지 않으면 그 줄이 「결정 필요」로 남는다).
 - 사람에게: 구조 필요는 늘. 위험 영역은 고침 범위가 승인 밖일 때.
 - 다음: `hc-history defect ls`
 

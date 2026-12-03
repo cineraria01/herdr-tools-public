@@ -161,9 +161,9 @@ func TestWtReapDirtyAlertOnce(t *testing.T) {
 	if !isDir(W) || !strings.Contains(out, "변경 있음") || len(f.reports) != 1 || !strings.HasPrefix(f.reportKey[0], "hc-wt-unreaped:m1:repo:dirty:") {
 		t.Fatalf("변경 있는 작업 트리: 남김·알림 한 번이 아님(%v):\n%s", f.reportKey, out)
 	}
-	out = f.reap("on", "")
-	if !isDir(W) || len(f.reports) != 1 || !strings.Contains(out, "알림 보냄") {
-		t.Fatalf("두 번째 바퀴에 또 알림(%d):\n%s", len(f.reports), out)
+	out = f.reap("on", "") // 같은 날 두 번째 바퀴 — 알림도 줄도 없다(줄은 하루 한 번, ht-defect-decide)
+	if !isDir(W) || len(f.reports) != 1 || strings.Contains(out, "못 거둠") {
+		t.Fatalf("두 번째 바퀴에 또 알림(%d)이나 줄:\n%s", len(f.reports), out)
 	}
 	// 알림이 실패하면 기록하지 않고 다음 바퀴에 다시
 	g := wtSetup(t)
@@ -267,10 +267,12 @@ func TestWtReapWatchOff(t *testing.T) {
 	D := f.lane("dirty")
 	os.WriteFile(D+"/x.txt", []byte("x\n"), 0o644)
 	f.old(D)
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 2; i++ { // 봄 줄은 같은 작업 트리·HEAD에 하루 한 번 — 둘째 바퀴는 줄 없음(ht-defect-decide)
 		out := f.reap("watch", "")
-		if !isDir(W) || !wtBranch(t, f.R, "moved") || !strings.Contains(out, "작업 트리 거둘 것(봄): "+W) || !strings.Contains(out, "작업 트리 못 거둠(봄): "+D) || len(f.reports) != 0 {
-			t.Fatalf("watch가 지웠거나 기록이 없음:\n%s", out)
+		saw := strings.Contains(out, "작업 트리 거둘 것(봄): "+W) && strings.Contains(out, "작업 트리 못 거둠(봄): "+D)
+		quiet := !strings.Contains(out, "(봄)")
+		if !isDir(W) || !wtBranch(t, f.R, "moved") || i == 0 && !saw || i == 1 && !quiet || len(f.reports) != 0 {
+			t.Fatalf("watch가 지웠거나 %d번째 바퀴 줄이 틀림:\n%s", i+1, out)
 		}
 	}
 	b, _ := os.ReadFile(tasksDir + "/closed.log")
@@ -412,9 +414,9 @@ func TestWtReapDryYoungFailOnce(t *testing.T) {
 		}
 		return h.runner("")(d, env, name, args...)
 	}
-	for i := 0; i < 3; i++ {
-		if out := strings.Join(wtReap(h.env("on"), failRm), "\n"); !strings.Contains(out, "작업 트리 거두기 실패") || !isDir(V) {
-			t.Fatalf("지우기 실패 줄 없음:\n%s", out)
+	for i := 0; i < 3; i++ { // 줄도 하루 한 번(감사 atpgaua 낮음 4) — 첫 바퀴만
+		if out := strings.Join(wtReap(h.env("on"), failRm), "\n"); strings.Contains(out, "작업 트리 거두기 실패") != (i == 0) || !isDir(V) {
+			t.Fatalf("%d번째 바퀴 지우기 실패 줄이 틀림:\n%s", i+1, out)
 		}
 	}
 	if b, _ := os.ReadFile(tasksDir + "/closed.log"); strings.Count(string(b), "작업 트리 거두기 실패\t") != 1 {

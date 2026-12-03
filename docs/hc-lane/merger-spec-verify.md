@@ -200,9 +200,35 @@
   길에서 벗어난 추측과 짝 없는 결과는 다음 바퀴(큐가 비면 그때)에 치운다.
   끄기: 설정 줄을 지운다(남은 참조는 병합기가 치운다).
 - **검증 기록 프로토콜**(저장소 검증 스크립트가 받는 쪽):
-  - 기록: `refs/herdr/verified/<트리 SHA>` → 부모 없는 커밋, 그 커밋의 트리 = 검증한 트리, 제목 `herdr-verified tree=<트리> script=<그 트리의 .claude/herdr-verify.sh blob> machine=<기계> at=<유닉스 초>`.
+  - 기록: `refs/herdr/verified/<트리 SHA>` → 부모 없는 커밋, 그 커밋의 트리 = 검증한 트리, 제목 `herdr-verified tree=<트리> script=<그 트리의 .claude/herdr-verify.sh blob> tool=<툴체인 열쇠> machine=<기계> at=<유닉스 초>`.
+  - **툴체인 열쇠**(2026-12-03 ht-verified-key — 맥 검증 기계에서 통과한 트리를 리눅스 착지가, Go 판이 바뀐 뒤에도 옛 통과를 그대로 썼다): 검증 결과를 트리·스크립트 밖에서 바꾸는 입력을 열쇠에 넣는다(빌드 캐시 열쇠 꼴 — Bazel·Go 빌드 캐시처럼).
+    **열쇠는 그 트리의 검증 스크립트가 낸다**(2026-12-03 사용자 결정 「검증 스크립트가 열쇠를 냄 (추천)」 — 바깥에서 폴더·GOTOOLCHAIN을 짐작하면 검증이 실제 쓴 판과 어긋났다, 감사 atpg7hm·atpgak7).
+    검증 환경(PATH·GOTOOLCHAIN 등)을 꾸리는 곳이 그 환경의 판을 아는 유일한 곳이라서다.
+    이 저장소 `.claude/herdr-verify.sh`는 `GOTOOLCHAIN=local`을 고정하고 `go env GOVERSION GOOS GOARCH`를 `go1.27.4/linux/amd64`로 낸다 — `go.mod`에 새 `toolchain` 줄이 생겨도 열쇠는 그 기계 판이다.
+    쓰는 쪽(추측 일꾼)과 읽는 쪽(`hc-lane land`) 모두 `internal/verified` `Tool`로, 그 기계의 검증 셸 환경(로그인 zsh·`~/.zshrc` — 일꾼이 검증을 부르는 길)에서 그 트리의 스크립트를 열쇠 모드로 부른다 — 꺼내 둔 커밋과 상관없이 열쇠는 「트리·기계」만으로 정해진다.
+    로그인 셸이 표준 출력에 섞는 줄은 끝 표식(`shx.Tail`·`Cut`) 앞 마지막 줄만 읽어 거른다.
+    나이로 만료하지 않는다(같은 입력이면 같은 결과).
+    흔들리는 시험은 따로 잡는다(결함 장부 「흔들리는 시험」).
+  - **열쇠 모드 계약**(저장소 검증 스크립트가 지킬 것 — 이 저장소 말고 병합기를 둔 다른 저장소는 아직 없고, 넣는 것은 그 저장소 지휘 몫):
+    - 스크립트 본문에 글자 `HERDR_VERIFY_KEY`가 있어야 한다 — 없으면 열쇠 모드를 부르지 않는다(부르면 전체 검증이 돌기 때문).
+    - 환경 `HERDR_VERIFY_KEY=1`로 불리면 검증 환경을 꾸린 뒤(실제 검증과 같은 PATH·도구 판 고르기), 결과를 바꾸는 도구의 판을 **빈칸 없는 한 줄**로 표준 출력에 찍고 종료 0으로 끝난다.
+      그 밖의 일(부하 관문·잠금·검증)은 하지 않는다.
+    - 불리는 곳은 그 트리의 **맨 위 일반 파일(1MiB 이하 — `go.mod`·`package.json`·`.tool-versions` 등)과 그 스크립트만 둔 임시 폴더**다 — git·하위 폴더를 읽지 않는다.
+      표준 입력은 비어 있고, 상한은 2분이다.
+    - Go 저장소는 `go env GOVERSION GOOS GOARCH`(검증과 같은 GOTOOLCHAIN으로), 그 밖은 그 검증이 부르는 주 도구 판과 운영체제·CPU(예 `bun1.2.3/Darwin/arm64`).
+    - 열쇠 모드가 없는 스크립트의 통과는 `tool=-`로 기록한다 — 병합기의 「추측 통과」는 그대로 서고, 착지는 그 기록으로 건너뛰지 않는다(그 저장소는 열쇠 모드를 넣을 때까지 착지가 늘 검증한다).
+      기록하지 않으면 병합기가 그 저장소의 모든 추측 통과를 모름으로 보고 다른 기계에 다시 맡긴다.
+    - 열쇠 모드가 있는데 실패하거나(종료 0이 아님·시간 넘김) 꼴이 틀리면 모름 — 건너뛰지 않고, 일꾼은 기록하지 않는다.
+  - 기록의 옛 꼴·다시 쓰기:
+    - 옛 꼴 기록(`tool` 칸 없음)은 건너뛰기에 쓰지 않는다(없음).
+      열쇠·스크립트가 다르거나 옛 꼴인 기록은 다음 통과가 본 값 lease로 새 기록으로 다시 쓴다(기록은 트리마다 하나 — 다시 쓰지 않으면 열쇠가 다른 기계의 통과가 모름이 된다).
+      같은 열쇠의 맞는 기록은 덮지 않는다.
+    - 판이 섞인 동안(새 판이 6칸 기록을 쓴 트리를 아직 옛 판인 검증 기계가 통과하면) 옛 판은 새 꼴을 못 읽어 그 통과를 모름으로 버린다 — 같은 트리를 두 기계가 검증하는 길(한 번 더 확인·다시 맡김)에서만 나고, 모든 기계에 깔리면 사라진다.
+    - 같은 규칙인데 아직 열쇠가 없는 자리: 통과 조각 이어 쓰기(`refs/hc-merger/spec-part/<아이디>`·`HERDR_VERIFY_PARTS_FROM` — 다른 기계가 통과한 조각을 이어 쓴다).
+    - 병합기의 「추측 통과」 판정은 아직 기록이 **있음**만 본다 — 열쇠가 다르면 병합기는 가벼운 착지로 보고, 착지(`hc-lane land`)가 그 자리에서 전체 검증을 돈다(정확성은 지켜지고 시간만 길어진다, 감사 atpg7hm 중간 2 — 지휘 판단).
   - 병합기는 맨 앞 추측이 통과했으면 착지에 `HERDR_SPEC_TREE=<트리>`를 준다.
-    `hc-lane land`(`HERDR_MERGER=1`일 때만)는 그 기록이 있고 제목의 `script`가 그 트리의 검증 스크립트 blob과 같을 때만 검증 스크립트(내장 길) 또는 저장소 착지 스크립트(`.claude/herdr-land.sh` — 그 스크립트가 검증 자식에 물려준다)에 **`HERDR_VERIFIED_TREE=<트리>`** 를 넘긴다.
+    `hc-lane land`(`HERDR_MERGER=1`일 때만)는 그 기록이 있고 제목의 `script`가 그 트리의 검증 스크립트 blob과 같고 `tool`이 이 기계에서 읽은 열쇠와 같을 때만 검증 스크립트(내장 길) 또는 저장소 착지 스크립트(`.claude/herdr-land.sh` — 그 스크립트가 검증 자식에 물려준다)에 **`HERDR_VERIFIED_TREE=<트리>`** 를 넘긴다.
+    시험 `internal/verified/verified_test.go`(`TestLookupToolKey`·`TestToolUnknown`·`TestLookupOldForm`·`TestToolScriptKeyLocal`·`TestToolFromTreeScript`·`TestToolNoKeyMode`·`TestToolNoise` — 이 저장소 검증 스크립트의 열쇠 모드를 실물로 부른다).
     내장 길은 rebase한 트리가 그 값과 다르면 넘기지 않는다.
     물려받은 `HERDR_VERIFIED_TREE`는 착지가 늘 지운다.
   - 검증 스크립트는 **지금 `git rev-parse HEAD^{tree}`가 그 값과 같고, `git status --porcelain --untracked-files=no`가 비고, `git ls-remote origin refs/herdr/verified/<그 값>`이 있을 때만** 검증 없이 종료 0(한 줄 「건너뜀 검증」 또는 「▸ 건너뜀 — 검증 기록」 — 줄머리 그대로: 병합기 일지가 이 줄로 「검증 건너뜀」을 적고, 둘 다 안 찍는 스크립트의 건너뜀은 「직접 검증(모름)」으로 적힌다, `merger.md` 「검증 길」).

@@ -115,7 +115,9 @@ func verifyMark(args string) bool {
 
 // heavyMark: 레인이 검증 스크립트 밖에서 바로 돌리는 무거운 시험·렌더의 뿌리(2026-12-03 ht-busy-sheet-users — 조사 J-3: 02:55 레인 검증 나무가
 // CPU 220%인 워커를 병합기가 「검증 0」으로 골랐다). 실행 파일 이름과 첫 인자로만 본다(셸 껍데기 「zsh -c 'go test …'」는 아니고 그 자식이 뿌리).
-// 짓기(go build)·가벼운 명령은 안 센다. ponytail: 이름 목록 — 새 시험 도구는 여기 한 줄
+// 짓기(go build)·가벼운 명령은 안 센다. 늘 떠 있는 감시 모드(watch 하위 명령·--watch…·test:watch)는 검증이 아니다(감사 atpfyf7 낮음 1).
+// 실행기(node·python) 앞 플래그는 건너뛰고, uv run 뒤는 그 명령으로 본다. ponytail: 이름 목록 — 새 시험 도구는 여기 한 줄
+// shortcut: 값을 따로 받는 실행기 플래그(node -r x)의 값은 건너뛰지 않는다, 그런 꼴이 운영에서 보이면 그때 플래그 표로
 func heavyMark(f []string) bool {
 	if len(f) == 0 {
 		return false
@@ -126,15 +128,26 @@ func heavyMark(f []string) bool {
 		}
 		return ""
 	}
+	if arg(1) == "watch" || slices.ContainsFunc(f[1:], func(a string) bool {
+		return strings.HasPrefix(a, "--watch") && !strings.HasSuffix(a, "=false")
+	}) {
+		return false
+	}
 	switch b := arg(0); b {
 	case "ffmpeg", "xcodebuild", "pytest", "vitest", "jest":
 		return true
 	case "go", "bun", "cargo", "swift", "deno", "playwright":
 		return arg(1) == "test"
 	case "npm", "pnpm", "yarn":
-		return arg(1) == "test" || arg(1) == "run" && strings.HasPrefix(arg(2), "test")
+		return arg(1) == "test" || arg(1) == "run" && strings.HasPrefix(arg(2), "test") && !strings.HasSuffix(arg(2), "watch")
+	case "uv":
+		return arg(1) == "run" && heavyMark(f[2:])
 	case "node", "python", "python3":
-		return arg(1) == "-m" && arg(2) == "pytest" || heavyMark(f[1:]) && arg(1) != "go"
+		i := 1
+		for i < len(f) && strings.HasPrefix(f[i], "-") && f[i] != "-m" {
+			i++
+		}
+		return arg(i) == "-m" && arg(i+1) == "pytest" || heavyMark(f[i:]) && arg(i) != "go"
 	}
 	return false
 }

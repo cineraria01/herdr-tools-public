@@ -535,7 +535,7 @@ func defectScan(a []string, out, errw io.Writer) int {
 	if pv != "-" {
 		scope = strings.Split(pv, ",")
 	}
-	if err := storeMarks(db, nil, []string{baselineObs}, now, nil); err != nil { // 장부 표·장부 시작 표식(처음 한 번만 남는다)을 먼저 — 판정도 한 번
+	if err := storeMarks(db, nil, []string{baselineObs}, nil, now, nil); err != nil { // 장부 표·장부 시작 표식(처음 한 번만 남는다)을 먼저 — 판정도 한 번
 		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
 		return 1
 	}
@@ -577,7 +577,7 @@ func defectScan(a []string, out, errw io.Writer) int {
 	take("되풀이 알림", ns, err)
 	fs, err := flakySightings(db)
 	take("흔들리는 시험", fs, err)
-	if err := storeMarks(db, all, marks, now, scope); err != nil {
+	if err := storeMarks(db, all, marks, heldLanes(db), now, scope); err != nil { // 걸린 레인 되돌리기도 이 한 번(defectScript)
 		fmt.Fprintf(errw, "%s defect scan: %v\n", me, err)
 		return 1
 	}

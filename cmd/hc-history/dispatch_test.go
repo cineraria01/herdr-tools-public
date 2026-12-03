@@ -487,42 +487,8 @@ func TestDispatchSummaryAndDry(t *testing.T) {
 	}
 }
 
-// 장부에 적은 뒤 .req를 놓기 전에 멈춰도(쓰기 실패) 다음 부름이 같은 이름으로 마저 놓고, 새 이름을 짓지 않는다
-func TestDispatchResumeAfterStop(t *testing.T) {
-	r := newDRig(t)
-	r.add(man("z1"))
-	r.run()
-	for n := range r.triOpen() {
-		r.triDone(n, triNewText)
-	}
-	ok := putFile
-	putFile = func(p string, b []byte) error {
-		if strings.HasSuffix(p, ".req") {
-			return fmt.Errorf("시험: 디스크 가득")
-		}
-		return ok(p, b)
-	}
-	var o, e bytes.Buffer
-	if rc := run([]string{"dispatch"}, strings.NewReader(""), &o, &e); rc != 1 {
-		t.Fatalf("쓰기 실패는 종료 1: %d %s%s", rc, o.String(), e.String())
-	}
-	putFile = ok
-	st, name := r.status("z1")
-	if st != "레인" || len(r.reqs()) != 0 {
-		t.Fatalf("장부는 먼저 레인, .req는 아직: %s %v", st, r.reqs())
-	}
-	r.run()
-	if g := r.reqs(); len(g) != 1 || g[0] != name {
-		t.Fatalf("같은 이름으로 마저: %v (바람 %s)", g, name)
-	}
-	if a := askJSON(t, "SELECT state FROM defect_acts WHERE act = 'req:"+name+"'"); len(a) != 1 || a[0]["state"] != "보냄" {
-		t.Errorf("기록 보냄: %v", a)
-	}
-	r.run()
-	if g := r.reqs(); len(g) != 1 {
-		t.Errorf("다시 불러도 하나: %v", g)
-	}
-}
+// 쓰기 실패·옛 판의 「쓰는 중」 이어 놓기는 decide_test.go(TestDispatchPostFailStaysOpen·TestDispatchResumeLegacy — ht-defect-decide:
+// 장부는 쓰기 성공 뒤에만 레인)
 
 // 틀 문서(docs/hc-history/dispatch-brief.md)와 코드의 틀은 같다
 func TestDispatchBriefDoc(t *testing.T) {

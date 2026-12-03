@@ -146,12 +146,38 @@ func inboxDir() (string, error) {
 			s = strings.TrimLeft(s[strings.IndexAny(s, " \t"):], " \t")
 		}
 		s = strings.TrimRight(s, " \t\r")
+		if strings.Contains(s, "#") { // hc-fill inboxTick과 같은 규칙 — 꼬리 주석을 폴더 이름으로 쓰면 요청 쓰기가 실패한다(12-03 실물)
+			return "", fmt.Errorf("설정 %s의 inbox 폴더에 #를 쓰지 않는다(꼬리 주석 금지 — hc-fill도 그 줄을 건너뛴다): %s", p, s)
+		}
 		if rest, ok := strings.CutPrefix(s, "~/"); ok {
 			s = filepath.Join(homeDir(), rest)
 		}
 		return s, nil
 	}
 	return "", nil
+}
+
+// heldLanes: 장부 scan의 걸린 「레인」 되돌리기에서 뺄 이름 — 이 기계 받은편지에 놓였거나 지나간(posted) 고침 레인, 이름 꼴이 아닌 것도(모름).
+// 받은편지를 모르면(설정 없음·# 꼴·폴더 없음·장부 못 읽음) nil = 아무것도 되돌리지 않음
+func heldLanes(db string) []string {
+	dir, err := inboxDir()
+	if err != nil || dir == "" {
+		return nil
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return nil
+	}
+	rs, err := defectRead(db, "SELECT DISTINCT fix_lane FROM defects WHERE status = '레인' AND fix_lane <> '' ORDER BY fix_lane;")
+	if err != nil && !noDefects(err) {
+		return nil
+	}
+	held := []string{}
+	for _, r := range rs {
+		if n := cell0(r, "fix_lane"); !reqNameRe.MatchString(n) || posted(dir, n) {
+			held = append(held, n)
+		}
+	}
+	return held
 }
 
 // capDay: 손잡이 defect_auto_day(하루 자동 요청 수)
@@ -225,6 +251,11 @@ func (s *stage) move(k, from, to, laneEq, laneSet string) {
 	s.rows = append(s.rows, []string{"s", k, "", "0", "", "", "", "", from, to, laneEq, laneSet, ""})
 }
 
+// drop: 나누기 기록 한 줄 지우기(잡아 둔 요청 이름 — 받은편지 쓰기가 실패하면 흔적 없이 되돌린다)
+func (s *stage) drop(k, a string) {
+	s.rows = append(s.rows, []string{"d", k, a, "0", "", "", "", "", "", "", "", "", ""})
+}
+
 func (s *stage) moveSha(k, from, to, sha string, at int64) {
 	s.rows = append(s.rows, []string{"s", k, "", strconv.FormatInt(at, 10), "", "", "", "", from, to, "", "", sha})
 }
@@ -269,6 +300,7 @@ func (d *disp) flush(s *stage) error {
 		"    AND (x.lane_eq = '' OR x.lane_eq = defects.fix_lane));\n" +
 		"INSERT INTO defect_acts(k, act, at, name, state, kind, note) SELECT k, act, CAST(at AS INTEGER), name, state, kind, note FROM hc_xstage WHERE w = 'a'\n" +
 		"  ON CONFLICT(k, act) DO UPDATE SET state = excluded.state, note = excluded.note;\n" + // kind·at은 처음 값 그대로
+		"DELETE FROM defect_acts WHERE EXISTS (SELECT 1 FROM hc_xstage x WHERE x.w = 'd' AND x.k = defect_acts.k AND x.act = defect_acts.act);\n" +
 		"DROP TABLE hc_xstage;\nCOMMIT;\n"
 	if _, err := sqlRun(nil, d.db, nil, []byte(sc)); err != nil {
 		return fmt.Errorf("나누기 기록(아무것도 안 들어감): %w", err)

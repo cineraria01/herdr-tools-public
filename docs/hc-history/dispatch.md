@@ -30,7 +30,11 @@ hc-history dispatch [--dry-run]
 - 꼴은 [받은편지](../hc-fill/inbox.md) 그대로: `<이름>.brief.md`를 먼저, `<이름>.req`를 마지막에(둘 다 임시 파일 → rename). 폴더는 설정 `hc-fill.tsv`의 `inbox <이 기계> <폴더>` 줄(이 기계 = hc-lane과 같은 기계 이름 `HC_LANE_MACHINE`·호스트 이름 첫 마디 — 요청 파일은 이 기계에 쓴다. `local` 줄은 대기열이 도는 제어 기계라 보지 않는다. `~/`는 집). 그 줄이 없으면 요청은 미루고 종료 1.
 - `.req`는 `project`·`priority 보통` 두 줄뿐이다. project는 감사 결함이면 그 레인 착지의 저장소 ID 끝 마디(`provenance.repo`), 그 밖은 `herdr-tools`.
 - 이름 `ht-dfx-<열쇠 6자>-<n>` — n은 그 머리를 쓴 이름 가운데 가장 큰 차례 + 1이라 요청마다 하나뿐이다(묶음은 첫 결함의 열쇠). 장부 착지 판정은 이 이름(`fix_lane`)으로만 잇는다([장부 상태](defects.md#상태)).
-- 차례: 장부에 먼저(나누기 기록 「쓰는 중」 + 열림 → 레인·`fix_lane`) → 파일 → 「보냄」. 파일 앞에서 멈췄으면 다음 부름이 잇고, 그 이름이 받은편지에 이미 있거나 지나갔으면(`.req`·`taken/<이름>.*.req`·`done/`·`rejected/`) 다시 놓지 않는다.
+- 차례: 이름 잡기(나누기 기록 「쓰는 중」 — 장부 상태는 `열림` 그대로) → 파일 → 장부(기록 「보냄」 + 열림 → 레인·`fix_lane`, 한 묶음). 장부가 `레인`이 되는 것은 받은편지에 `.req`를 놓은 뒤뿐이다(ht-defect-decide — 옛 차례는 장부에 먼저 레인을 적어, 2026-12-03 받은편지 칸이 틀려 쓰기가 실패한 묶음이 `레인`으로 남아 다시 나가지 않았다).
+  - 쓰기가 실패하면 잡은 기록을 지워 흔적 없이 되돌리고(장부 `열림`, 옛 판이 `레인`으로 둔 줄도 `열림`으로) 「요청 못 씀 <이름>」 한 줄·종료 1, 다른 요청은 계속한다 — 다음 부름이 다시 낸다(받은편지에 `.req`가 없으니 두 번이 아니다).
+  - 놓은 뒤 장부 앞에서 멈췄으면(DB 못 씀·종료) 다음 부름의 `resume`이 잡아 둔 이름으로 잇는다 — 그 이름이 받은편지에 이미 있거나 지나갔으면(`.req`·`taken/<이름>.*.req`·`done/`·`rejected/`) 다시 놓지 않고 장부만 적는다. 이름을 다시 짓지 않는 까닭: 낮음 묶음 이름은 묶음 첫 줄 열쇠(hits 차례)에서 나와 그사이 차례가 바뀌면 달라져 같은 결함이 두 번 나간다(감사 atpgaua 중간 1, `TestDispatchPostedThenLedgerFails`).
+  - 옛 판이 남긴 「쓰는 중」(장부는 이미 `레인`)도 같은 `resume` 길이다. 오래 못 놓은 `레인`은 장부 scan이 `열림`으로 되돌린다([걸린 레인](defects.md#상태)).
+- 받은편지 폴더 칸에 `#`가 있으면(꼬리 주석) 오류다 — hc-fill도 그 줄을 건너뛴다.
 - 지시문 틀: [dispatch-brief.md](dispatch-brief.md)(코드 `briefTmpl`과 같다 — 시험이 맞춘다). 증거·제목은 믿지 않는 글이라:
   - 제목은 한 줄(제어·서식 글자·줄 나눔 → 빈칸, 200바이트).
   - 증거는 안의 가장 긴 ` 줄보다 긴 울타리 안에서 줄마다 `> `를 붙인다(4000바이트) — 마크다운 머리·울타리를 닫지 못하고, hc-fill이 줄 머리로 읽는 `파일:`·`쓰기:`·`필요:` 줄도 되지 못한다.
@@ -72,5 +76,5 @@ hc-history dispatch [--dry-run]
 
 ## 기록 표
 
-- `defect_acts`(PRIMARY KEY `k`, `act`): `k` `act`(`req:<이름>`·`tri:<분류 이름>`([분류](triage.md#기록))·`draft`·`struct:<앞 고침 레인>`, `k`가 빈 줄은 `start`·`summary:<날짜>`) `at`(정수 — 처음 적은 때) `name` `state`(요청: 쓰는 중·보냄·받음) `kind`(요청: 「보통|낮음:<도구> <project>」 — 처음 값 그대로라 결과가 와도 「도구별 하루 한 묶음」·이어 쓰기가 같은 값을 본다, 감사 atpfxxd M-1) `note`(요청: 받은 결과 줄, 초안: 경로, 요약: 글). 정의는 `cmd/hc-history/dispatch.go` `defectActsDDL`.
+- `defect_acts`(PRIMARY KEY `k`, `act`): `k` `act`(`req:<이름>`·`tri:<분류 이름>`([분류](triage.md#기록))·`draft`·`struct:<앞 고침 레인>`·`dec:<나노초>`([사람이 정함](defects.md#사람이-정함-defect-decide)), `k`가 빈 줄은 `start`·`summary:<날짜>`) `at`(정수 — 처음 적은 때) `name` `state`(요청: 쓰는 중(이름만 잡음)·보냄·받음) `kind`(요청: 「보통|낮음:<도구> <project>」 — 처음 값 그대로라 결과가 와도 「도구별 하루 한 묶음」·이어 쓰기가 같은 값을 본다, 감사 atpfxxd M-1) `note`(요청: 받은 결과 줄, 초안: 경로, 요약: 글). 정의는 `cmd/hc-history/dispatch.go` `defectActsDDL`.
 - 값은 장부와 같은 길(CSV → `.import` → `INSERT … SELECT`)로만 간다.

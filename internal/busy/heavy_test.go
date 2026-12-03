@@ -34,6 +34,30 @@ func TestVerifyCountLaneHeavy(t *testing.T) {
 	}
 }
 
+// 감사 atpfyf7 낮음 1: 늘 떠 있는 감시 모드는 검증이 아니고, 실행기 앞 플래그·uv run 뒤의 시험은 검증이다 — 명령 줄 하나만으로 본다
+func TestHeavyMarkWatchAndWrappers(t *testing.T) {
+	for args, want := range map[string]bool{
+		"vitest":                        true, // 비대화(레인 Bash)에서는 한 번 돈다
+		"vitest run":                    true,
+		"vitest --watch":                false,
+		"vitest watch":                  false,
+		"jest --watch":                  false,
+		"jest --watchAll":               false,
+		"jest --watch=false":            true,
+		"npm run test:watch":            false,
+		"node /u/a/.bin/vitest --watch": false,
+		"node --max-old-space-size=4096 /u/a/.bin/vitest run": true,
+		"python3 -u -m pytest -q":                             true,
+		"uv run pytest -q":                                    true,
+		"uv run ruff check":                                   false,
+		"node --inspect server.js":                            false,
+	} {
+		if got := heavyMark(strings.Fields(args)); got != want {
+			t.Errorf("heavyMark(%q) = %v, 기대 %v", args, got, want)
+		}
+	}
+}
+
 // K-1 셋째: 병합기 기계의 착지 검증(hc-merger --round 아래 hc-lane land → 검증 스크립트)은 「병합」 갈래다 — 12-03 02:44~02:57 착지를
 // 돌리는 그 기계가 「검증 1(병합 0)」으로 하는 일이 비었다
 func TestVerifyCountMergerRoundLand(t *testing.T) {

@@ -534,27 +534,29 @@ func (d *disp) triResults() error {
 	return nil
 }
 
-// reopenNoise: 잡음 → 열림(다시 분류) — 잡음으로 가른 뒤 noiseQuiet가 지나 다시 보였거나, 그 안이라도 크게 늘었을 때(noiseSurge)만
+// reopenNoise: 잡음·둠 → 열림(다시 분류) — 잡음으로 가른(분류·사람 결정) 뒤 noiseQuiet가 지나 다시 보였거나, 그 안이라도 크게 늘었을 때
+// (noiseSurge)만. 둠(사람이 그대로 두기로 정함 — decide keep)은 크게 늘었을 때만. 기준 때는 가장 늦은 분류·결정 기록(baseAct)
 func (d *disp) reopenNoise() error {
-	rs, err := defectRead(d.db, "SELECT o.k AS k, o.at AS at FROM defect_obs o JOIN defects f ON f.k = o.k WHERE f.status = '잡음' ORDER BY o.k;")
+	rs, err := defectRead(d.db, "SELECT o.k AS k, o.at AS at, f.status AS status FROM defect_obs o JOIN defects f ON f.k = o.k "+
+		"WHERE f.status IN ('잡음', '둠') ORDER BY o.k;")
 	if err != nil {
 		if noDefects(err) {
 			return nil
 		}
 		return err
 	}
-	obs := map[string][]int64{}
+	obs, st := map[string][]int64{}, map[string]string{}
 	var ks []string
 	for _, r := range rs {
 		k := cell0(r, "k")
 		if obs[k] == nil {
 			ks = append(ks, k)
 		}
-		obs[k] = append(obs[k], int64(num(r, "at")))
+		obs[k], st[k] = append(obs[k], int64(num(r, "at"))), cell0(r, "status")
 	}
 	s := &stage{}
 	for _, k := range ks {
-		t, ok := d.triAct(k)
+		t, ok := d.baseAct(k)
 		if !ok {
 			continue
 		}
@@ -566,12 +568,16 @@ func (d *disp) reopenNoise() error {
 				before++
 			}
 		}
-		quiet := d.now.Unix()-t.at >= int64(noiseQuiet/time.Second)
+		quiet := st[k] == "잡음" && d.now.Unix()-t.at >= int64(noiseQuiet/time.Second) // 둠은 때가 지나도 그대로 — 크게 늘 때만
 		if after == 0 || !quiet && (after < noiseSurge || after < before) {
 			continue
 		}
-		fmt.Fprintf(d.out, "잡음 %s 다시 분류: 잡음 뒤 %d번(앞 %d번, %s)\n", k[:12], after, before, map[bool]string{true: "7일 지남", false: "7일 안에 크게 늚"}[quiet])
-		s.move(k, "잡음", "열림", "", "")
+		why := map[string]string{"잡음": "7일 안에 크게 늚", "둠": "크게 늚"}[st[k]]
+		if quiet {
+			why = "7일 지남"
+		}
+		fmt.Fprintf(d.out, "%s %s 다시 분류: %s 뒤 %d번(앞 %d번, %s)\n", st[k], k[:12], st[k], after, before, why)
+		s.move(k, st[k], "열림", "", "")
 	}
 	return d.flush(s)
 }

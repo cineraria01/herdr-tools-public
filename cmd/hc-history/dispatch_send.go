@@ -69,78 +69,111 @@ JOIN audits a ON a.aid = o.obs JOIN provenance p ON p.lane = a.lane WHERE p.repo
 	return m, err
 }
 
-// request: 결함 줄들 → 받은편지 요청 하나. 장부에 먼저(나누기 기록 「쓰는 중」 + 열림 → 레인·fix_lane), 그다음 파일, 그다음 「보냄」 —
-// 파일 쓰기 앞에서 멈춰도 다음 부름이 resume으로 잇고, 이미 놓인 요청은 다시 놓지 않는다(posted)
+// request: 결함 줄들 → 받은편지 요청 하나. 차례: 이름 잡기(나누기 기록 「쓰는 중」 — 장부 상태는 열림 그대로) → 파일(.req 마지막) → 장부
+// (기록 「보냄」 + 열림 → 레인·fix_lane, 한 묶음). 쓰기가 실패하면 잡은 기록을 지워 흔적 없이 되돌리고(장부 열림 그대로) 한 줄·종료 1, 다른
+// 요청은 계속 — 다음 부름이 다시 낸다. 놓은 뒤 장부 앞에서 멈췄으면(DB 못 씀·종료) 다음 부름의 resume이 잡아 둔 이름으로 잇는다 — 낮음 묶음
+// 이름은 묶음 첫 줄 열쇠에서 나와 hits 차례가 바뀌면 달라지므로 새로 지으면 같은 결함이 두 번 나간다(감사 atpgaua 중간 1). 12-03 실물: 장부에
+// 먼저 레인을 적던 옛 차례는 받은편지 칸이 틀려 쓰기가 실패해도 레인이 되어 다시 나가지 않았다
 func (d *disp) request(name, title, project, sort string, rs []map[string]any) error {
 	kind := sort + " " + project // 「보통|낮음:<도구> <project>」 — 결과가 와도 그대로(defectActsDDL)
 	b, err := brief(name, title, rs, d.triNotes(rs))
 	if err != nil {
 		return fmt.Errorf("지시문 %s: %w", name, err)
 	}
-	d.nReq++
 	if d.dry {
+		d.nReq++
 		fmt.Fprintf(d.out, "(dry-run) 요청 %s (%s, 결함 %d건) — %s\n", name, project, len(rs), cutLine(title, 120))
 		return nil
 	}
+	var ks []string
 	s := &stage{}
 	for _, r := range rs {
-		k := cell0(r, "k")
-		s.act(k, "req:"+name, name, "쓰는 중", kind, "", d.now.Unix())
-		s.move(k, "열림", "레인", "", name)
+		ks = append(ks, cell0(r, "k"))
+		s.act(ks[len(ks)-1], "req:"+name, name, "쓰는 중", kind, "", d.now.Unix())
 	}
 	if err := d.flush(s); err != nil {
 		return err
 	}
+	return d.send(name, project, kind, b, ks, d.now.Unix())
+}
+
+// send: 잡아 둔 이름(「쓰는 중」)의 요청을 놓고 장부에 — 됐으면 기록 「보냄」 + 열림 → 레인·fix_lane(옛 판이 이미 레인으로 둔 줄은 그대로),
+// 쓰기가 실패하면 그 기록을 지우고 옛 판이 레인으로 둔 줄은 열림으로(받은편지에 .req가 없으니 다시 내도 두 번이 아니다). 실패는 한 줄·종료 1이고
+// 오류로 올리지 않는다
+func (d *disp) send(name, project, kind string, b []byte, ks []string, at int64) error {
+	s := &stage{}
 	if err := d.post(name, project, b); err != nil {
-		return err
+		d.bad++
+		fmt.Fprintf(d.out, "요청 못 씀 %s(결함 %d건) — 장부 열림, 다음 부름에 다시: %v\n", name, len(ks), err)
+		for _, k := range ks {
+			s.drop(k, "req:"+name)
+			s.move(k, "레인", "열림", name, "")
+		}
+		return d.flush(s)
 	}
-	s = &stage{}
-	for _, r := range rs {
-		s.act(cell0(r, "k"), "req:"+name, name, "보냄", kind, "", d.now.Unix())
+	d.nReq++
+	for _, k := range ks {
+		s.act(k, "req:"+name, name, "보냄", kind, "", at)
+		s.move(k, "열림", "레인", "", name)
 	}
 	return d.flush(s)
 }
 
-// resume: 「쓰는 중」으로 남은 요청(앞 부름이 파일 쓰기 앞에서 멈춤)을 마저 놓는다
+// resume: 「쓰는 중」으로 남은 요청(이름을 잡은 뒤 멈춤 — 놓기 앞이든 뒤든, 옛 판은 장부를 먼저 레인으로 둠)을 그 이름으로 마저 놓는다(이미
+// 놓였으면 posted라 다시 놓지 않고 장부만). 놓기가 실패하면 기록을 지우고 한 줄·종료 1, 나머지 단계는 돈다
 func (d *disp) resume() error {
 	if d.inbox == "" || d.dry {
 		return nil
 	}
-	todo := map[string]string{}
-	for _, a := range d.acts {
-		if strings.HasPrefix(a.act, "req:") && a.state == "쓰는 중" && reqNameRe.MatchString(a.name) {
-			todo[a.name] = a.kind
-		}
+	type held struct {
+		kind string
+		at   int64
+		ks   []string
 	}
-	for name, kind := range todo {
-		rs, err := d.defRows("fix_lane = '" + name + "'")
+	todo, names := map[string]*held{}, []string(nil)
+	for _, a := range d.acts {
+		if !strings.HasPrefix(a.act, "req:") || a.state != "쓰는 중" || !reqNameRe.MatchString(a.name) || !defectArgRe.MatchString(a.k) {
+			continue
+		}
+		if todo[a.name] == nil {
+			todo[a.name] = &held{kind: a.kind, at: a.at}
+			names = append(names, a.name)
+		}
+		todo[a.name].ks = append(todo[a.name].ks, a.k)
+	}
+	for _, name := range names {
+		h := todo[name]
+		rs, err := d.defRows("k IN ('" + strings.Join(h.ks, "','") + "') AND (status = '열림' OR status = '레인' AND fix_lane = '" + name + "')")
 		if err != nil {
 			return err
 		}
-		sort, project, _ := strings.Cut(kind, " ")
+		sort, project, _ := strings.Cut(h.kind, " ")
 		if !projRe.MatchString(project) {
 			project = defectProject
 		}
-		if len(rs) > 0 { // 장부 줄이 레인을 떠났으면(사람이 바꿈) 놓지 않고 기록만 「보냄」으로
-			title := cell0(rs[0], "title")
-			if g, low := strings.CutPrefix(sort, "낮음:"); low { // 처음 지은 제목 그대로(감사 atpfxxd L-4)
-				title = lowTitle(g, len(rs))
+		if len(rs) == 0 { // 장부 줄이 그사이 다른 상태로 갔으면(사람이 정함) 놓지 않고 잡은 이름만 지운다
+			s := &stage{}
+			for _, k := range h.ks {
+				s.drop(k, "req:"+name)
 			}
-			b, err := brief(name, title, rs, d.triNotes(rs))
-			if err != nil {
-				return fmt.Errorf("요청 %s 다시 만들기: %w", name, err)
-			}
-			if err := d.post(name, project, b); err != nil {
+			if err := d.flush(s); err != nil {
 				return err
 			}
+			continue
 		}
-		s := &stage{}
-		for _, a := range d.acts {
-			if a.name == name && strings.HasPrefix(a.act, "req:") {
-				s.act(a.k, a.act, name, "보냄", a.kind, "", a.at)
-			}
+		title := cell0(rs[0], "title")
+		if g, low := strings.CutPrefix(sort, "낮음:"); low { // 처음 지은 제목 그대로(감사 atpfxxd L-4)
+			title = lowTitle(g, len(rs))
 		}
-		if err := d.flush(s); err != nil {
+		b, err := brief(name, title, rs, d.triNotes(rs))
+		if err != nil {
+			return fmt.Errorf("요청 %s 다시 만들기: %w", name, err)
+		}
+		var ks []string // 그사이 떠난 줄의 기록은 「쓰는 중」으로 남아 다음 부름에 위(len(rs) == 0)로 지워진다
+		for _, r := range rs {
+			ks = append(ks, cell0(r, "k"))
+		}
+		if err := d.send(name, project, h.kind, b, ks, h.at); err != nil {
 			return err
 		}
 	}

@@ -45,12 +45,17 @@ type sighting struct {
 
 // 상태 — 차례가 곧 ls 차례. 「요청함」은 이미 고침 요청이 나간 것(자가 점검 — 기록만), 「분류」는 나누기가 읽기 전용 분류 레인을 띄운 것,
 // 「레인」은 나누기(②)가 고침 레인 이름(fix_lane)을 단 것, 「잡음」은 분류가 바깥 원인·옳은 거절로 가른 것(triage.go),
+// 「둠」은 사람·지휘가 그대로 두기로 정한 것(defect decide keep — decide.go),
 // 「범위 밖」은 손잡이 defect_projects 밖 프로젝트에서만 본 것(scopeOf — 그 고침은 그 프로젝트 지휘 몫)
-var defectStates = []string{"열림", "요청함", "분류", "레인", "착지", "닫힘", "잡음", "범위 밖", "결정 필요", "구조 필요"}
+var defectStates = []string{"열림", "요청함", "분류", "레인", "착지", "닫힘", "잡음", "둠", "범위 밖", "결정 필요", "구조 필요"}
 
 // closeAfter: 고침 착지 뒤 같은 열쇠가 이만큼 안 보이면 닫힘 — 감사·자가 점검·흔들림이 모두 하루 안에 몇 번씩 도니 일주일이면 같은 뿌리가
 // 남았을 때 다시 보일 기회가 열 번 넘게 있고, 주 1회 도는 일(백업 정리 등)도 한 번은 돈다
 const closeAfter = 7 * 24 * time.Hour
+
+// staleLane: 「레인」인데 그 고침 레인이 어디에도 안 보이면 이만큼 뒤 열림으로 — 받은편지는 hc-fill이 바퀴마다 가져가고(대기열·사건에 바로 남는다)
+// 하루면 대기열 감시·ingest가 몇십 바퀴 돈다
+const staleLane = 24 * time.Hour
 
 // defectsDDL: 장부 표 둘 — ddl()이 다른 표와 같이 만든다(schema.go). defect_obs의 k가 빈 줄은 읽음 표식(감사 보고서를 다시 읽지 않게)
 const defectsDDL = `CREATE TABLE IF NOT EXISTS defects(k TEXT PRIMARY KEY, source TEXT NOT NULL, sig TEXT NOT NULL,
@@ -67,12 +72,13 @@ func defectKey(source, sig string) string { return keyOf("defect", source, sig) 
 
 // storeDefects: 본 것들을 장부에 한 묶음으로 넣고(새 봄만 센다), 고침 레인 착지·다시 봄·닫힘을 now 기준으로 판정한다
 func storeDefects(db string, ss []sighting, now int64) error {
-	return storeMarks(db, ss, nil, now, nil)
+	return storeMarks(db, ss, nil, nil, now, nil)
 }
 
-// storeMarks: storeDefects + 읽음 표식(defect_obs 열쇠 칸이 빈 줄 — 다시 읽지 않을 감사 보고서 등). scope가 nil이 아니면(defect scan —
+// storeMarks: storeDefects + 읽음 표식(defect_obs 열쇠 칸이 빈 줄 — 다시 읽지 않을 감사 보고서 등) + held(받은편지에 놓였거나 지나간 고침 레인
+// 이름 — 걸린 「레인」 되돌리기에서 뺀다. nil은 받은편지를 모름 = 아무것도 되돌리지 않음, defect scan만 넘긴다). scope가 nil이 아니면(defect scan —
 // 손잡이 defect_projects) 범위 밖 봄은 넣지 않고 줄마다 범위를 다시 판정한다(scopeOf), nil이면(손으로 넣기) 범위를 보지 않는다
-func storeMarks(db string, ss []sighting, marks []string, now int64, scope []string) error {
+func storeMarks(db string, ss []sighting, marks, held []string, now int64, scope []string) error {
 	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
 		return fmt.Errorf("DB 폴더 만들기: %w", err)
 	}
@@ -82,7 +88,7 @@ func storeMarks(db string, ss []sighting, marks []string, now int64, scope []str
 	}
 	defer os.RemoveAll(tmp)
 	p := filepath.Join(tmp, "defects.csv")
-	if err := writeDefectStage(p, ss, marks, now, scope); err != nil {
+	if err := writeDefectStage(p, ss, marks, held, now, scope); err != nil {
 		return err
 	}
 	q, err := dotArg(p)
@@ -95,9 +101,9 @@ func storeMarks(db string, ss []sighting, marks []string, now int64, scope []str
 	return nil
 }
 
-// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now·p 범위 프로젝트 — k가 이름), k, source, sig, tool, title, evidence, obs, at, risk, status0.
-// 같은 (k, obs)는 한 번
-func writeDefectStage(p string, ss []sighting, marks []string, now int64, scope []string) error {
+// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now·p 범위 프로젝트 — k가 이름·h 놓인 고침 레인 이름, 받은편지를 모르면 「*」 하나), k,
+// source, sig, tool, title, evidence, obs, at, risk, status0. 같은 (k, obs)는 한 번
+func writeDefectStage(p string, ss []sighting, marks, held []string, now int64, scope []string) error {
 	f, err := os.Create(p)
 	if err != nil {
 		return fmt.Errorf("임시 CSV 만들기: %w", err)
@@ -129,6 +135,12 @@ func writeDefectStage(p string, ss []sighting, marks []string, now int64, scope 
 	}
 	for _, s := range scope {
 		put([]string{"p", s, "", "", "", "", "", "", "0", "", ""})
+	}
+	if held == nil {
+		held = []string{"*"}
+	}
+	for _, n := range held {
+		put([]string{"h", n, "", "", "", "", "", "", "0", "", ""})
 	}
 	w.Flush()
 	if err == nil {
@@ -166,12 +178,21 @@ func defectScript(csvArg string, now int64, scoped bool) string {
 		judge = "UPDATE defects SET status = '범위 밖' WHERE status IN ('열림','결정 필요','구조 필요') AND NOT " + in + ";\n" +
 			"UPDATE defects SET status = '열림' WHERE status = '범위 밖' AND " + in + ";\n"
 	}
-	return ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() +
+	return ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() + defectActsDDL +
 		"DROP TABLE IF EXISTS hc_dstage;\nCREATE TABLE hc_dstage(w, k, source, sig, tool, title, evidence, obs, at, risk, st0);\n" +
 		".mode csv\n.import " + csvArg + " hc_dstage\n" +
 		"UPDATE defects SET fix_sha = coalesce(" + sha + ", ''), fix_at = coalesce(" + at + ", 0)\n" +
 		"  WHERE status = '레인';\n" +
 		"UPDATE defects SET status = CASE WHEN last_at > fix_at THEN '구조 필요' ELSE '착지' END WHERE status = '레인' AND fix_sha <> '';\n" +
+		// 걸린 레인: 그 고침 레인 이름이 받은편지(held)·대기열·사건 어디에도 없고 요청에서 하루 지남 → 열림(다음 dispatch가 다시 낸다 — 12-03 실물:
+		// 요청 쓰기가 실패했는데 레인이 된 묶음). 받은편지를 모르면(「*」) 되돌리지 않는다
+		"UPDATE defects SET status = '열림', fix_lane = '' WHERE status = '레인' AND fix_lane <> ''\n" +
+		"  AND NOT EXISTS (SELECT 1 FROM hc_dstage h WHERE h.w = 'h' AND h.k IN (defects.fix_lane, '*'))\n" +
+		"  AND NOT EXISTS (SELECT 1 FROM queue q WHERE q.name = defects.fix_lane)\n" +
+		"  AND NOT EXISTS (SELECT 1 FROM events e WHERE e.lane = defects.fix_lane)\n" +
+		fmt.Sprintf("  AND coalesce((SELECT max(a.at) FROM defect_acts a WHERE a.k = defects.k AND a.act = 'req:' || defects.fix_lane), 0) + %d <= %d;\n",
+			int64(staleLane/time.Second), now) +
+		"DELETE FROM hc_dstage WHERE w = 'h';\n" +
 		"DELETE FROM hc_dstage WHERE EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = hc_dstage.k AND o.obs = hc_dstage.obs);\n" +
 		"DELETE FROM hc_dstage WHERE w = 's' AND CAST(at AS INTEGER) < coalesce((SELECT at FROM defect_obs WHERE k = '' AND obs = '" + baselineObs + "'), 0);\n" +
 		drop +
@@ -203,12 +224,14 @@ func scopeOf(src, sig, obs string) string {
 		" ORDER BY q.seen DESC, q.added DESC LIMIT 1), '') IN (SELECT k FROM hc_dstage WHERE w = 'p'))")
 }
 
-// defectCmd: defect add|ls|show|scan
+// defectCmd: defect add|ls|show|scan|decide
 func defectCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 	if len(a) == 0 {
-		return argErr(errw, "defect: add|ls|show|scan 가운데 하나")
+		return argErr(errw, "defect: add|ls|show|scan|decide 가운데 하나")
 	}
 	switch a[0] {
+	case "decide":
+		return defectDecide(a[1:], out, errw)
 	case "add":
 		return defectAdd(a[1:], out, errw)
 	case "ls":
@@ -383,6 +406,10 @@ func defectShow(a []string, out, errw io.Writer) int {
 		}
 		for _, o := range obs {
 			fmt.Fprintf(out, "  본 것       %s  %s\n", when(o, "at"), cell(o, "evidence"))
+		}
+		if err := showDecisions(db, k, out); err != nil {
+			fmt.Fprintf(errw, "%s defect show: %v\n", me, err)
+			return 1
 		}
 	}
 	return 0
