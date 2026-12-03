@@ -102,8 +102,13 @@ case $1 in
         # $HC_FAKE_MACH_HOME가 있으면 기계마다 HOME을 <그 폴더>/<기계>로(폴더가 없으면 모르는 기계, 종료 4)
         if [ -n "$on" ] && [ -n "${HC_FAKE_MACH_HOME-}" ]; then
           [ -d "$HC_FAKE_MACH_HOME/$on" ] || { echo '{"error":{"kind":"machine_unknown"}}' >&2; exit 4; }
-          # <기계>/.nosh: 프로그램을 띄우지 못하는 기계(Windows의 진짜 꼴 — 연결은 되고 sh·ps가 없음)
-          [ ! -e "$HC_FAKE_MACH_HOME/$on/.nosh" ] || { echo "{\"error\":{\"hint\":\"\",\"kind\":\"spawn_failed\",\"message\":\"cannot start $1: program not found\"}}" >&2; exit 1; }
+          # <기계>/.nosh: Windows 기계(진짜 꼴 — 연결은 되고 sh·ps·uname이 없음, cmd /c ver만 답함 — 기계 OS 묻기 internal/machineos)
+          if [ -e "$HC_FAKE_MACH_HOME/$on/.nosh" ]; then
+            [ "$*" = "cmd /c ver" ] && { printf '\r\nMicrosoft Windows [Version 10.0.26100.4349]\r\n'; exit 0; }
+            echo "{\"error\":{\"hint\":\"\",\"kind\":\"spawn_failed\",\"message\":\"cannot start $1: program not found\"}}" >&2; exit 1
+          fi
+          # <기계>/.spawnfail: uname은 답하는데(리눅스) 그 밖 프로그램을 못 띄우는 기계 — 같은 꼴 오류 글이어도 sh 없음이 아니다
+          [ ! -e "$HC_FAKE_MACH_HOME/$on/.spawnfail" ] || [ "$1" = uname ] || { echo "{\"error\":{\"hint\":\"\",\"kind\":\"spawn_failed\",\"message\":\"cannot start $1: No such file or directory (os error 2)\"}}" >&2; exit 1; }
           set -- env HOME="$HC_FAKE_MACH_HOME/$on" env -u XDG_STATE_HOME "$@"   # 그 기계 집의 상태 폴더(이 기계 XDG_STATE_HOME 말고)
         fi
         [ -n "$js" ] || exec "$@"

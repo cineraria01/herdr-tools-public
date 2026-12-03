@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +20,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/cksum"
-	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/shx"
 )
@@ -263,7 +264,7 @@ func query(where string) (*qres, bool) {
 	q := &qres{RM: map[string]bool{}, Y: map[string]bool{}}
 	if rc != 0 {
 		e := strings.TrimRight(qe.String(), "\n")
-		if noShOn(where, e) {
+		if noShOn(where) {
 			q.nosh = true
 		} else if e != "" {
 			fmt.Fprintln(os.Stderr, e)
@@ -274,10 +275,11 @@ func query(where string) (*qres, bool) {
 	return parseQ(out)
 }
 
-// noShOn <기계> <hc 오류 글>: 그 기계에 sh가 없다(Windows 등 — hcjson/nosh.go). 예전에 닿아 macOS·리눅스로 안 기계(machine-os.tsv)는
-// sh가 있다 — 같은 꼴 오류는 띄우기 실패라 「건너뜀」이 아니라 연결 실패다(J-14: 오류 글 꼴만으로 가르면 맥·리눅스의 띄우기 실패도
-// 건너뜀이 될 수 있었다). 조회(query)와 --status(machineBins)가 같은 판정
-func noShOn(where, e string) bool { return hcjson.NoSh(e) && memOS()[where] == "" }
+// noShOn <기계>: 그 기계에 sh가 없다 — 기계 OS 등록부(internal/machineos)가 Windows라 할 때뿐. 오류 글은 보지 않는다(ht-machine-os —
+// 옛 판은 hc 띄우기 실패 글 꼴로 짐작해 조건이 세 번 붙었다). 모름(닿지 않음)은 건너뜀이 아니라 연결 실패. 조회(query)와 --status(machineBins)가 같은 판정
+func noShOn(where string) bool {
+	return machineos.Of(context.Background(), where) == machineos.Windows
+}
 
 // qcols: 조회 응답 줄마다 칸 수(B는 base 줄 통째 — 저장소 base는 칸이 더 있다: 그 이상)
 var qcols = map[string]int{"U": 3, "F": 3, "L": 2, "G": 2, "B": 3, "R": 2, "Y": 2, "H": 2, "O": 2}

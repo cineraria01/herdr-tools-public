@@ -199,7 +199,7 @@ func (rd *round) psget(a string) (string, bool) {
 	} else {
 		o, rc = rexec(pm, "ps", "-A", "-o", "pid=,ppid=,command=")
 	}
-	if rc == 9 { // ps를 못 띄우는 기계(nosh): 레인 프로세스가 없는 것으로
+	if rc == rcWindows { // sh·ps 없는 기계(기계 OS 등록부 Windows): 레인 프로세스가 없는 것으로
 		rd.ps[pm] = nil
 		return pm, true
 	}

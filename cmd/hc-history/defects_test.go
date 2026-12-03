@@ -60,12 +60,13 @@ func TestParseAuditForms(t *testing.T) {
 }
 
 // fakeHCGone: fakeHC 앞에 선다 — --on gone은 없어진 기계(machine_unknown, 종료 4), --on sleepy는 닿지 않음(connect_failed, 종료 1).
-// 둘 다 부른 기계 이름을 calls에 남긴다
+// 둘 다 읽기(sh 조각)로 부른 기계 이름을 calls에 남긴다 — 기계 OS 묻기(uname·cmd, internal/machineos)는 세지 않는다
 const fakeHCGone = `#!/bin/sh
+c=; case "$*" in *" -- sh "*) c=1 ;; esac
 for a; do
   case $a in
-  gone) echo gone >> "$FAKE_HC_ROOT/calls"; echo '{"error":{"hint":"machines: w1","kind":"machine_unknown","message":"unknown machine \"gone\""}}' >&2; exit 4 ;;
-  sleepy) echo sleepy >> "$FAKE_HC_ROOT/calls"; echo '{"error":{"hint":"","kind":"connect_failed","message":"connection reset by peer"}}' >&2; exit 1 ;;
+  gone) [ -z "$c" ] || echo gone >> "$FAKE_HC_ROOT/calls"; echo '{"error":{"hint":"machines: w1","kind":"machine_unknown","message":"unknown machine \"gone\""}}' >&2; exit 4 ;;
+  sleepy) [ -z "$c" ] || echo sleepy >> "$FAKE_HC_ROOT/calls"; echo '{"error":{"hint":"","kind":"connect_failed","message":"connection reset by peer"}}' >&2; exit 1 ;;
   esac
 done
 exec "$(dirname "$0")/hc-real" "$@"

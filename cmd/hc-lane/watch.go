@@ -263,7 +263,7 @@ func (e *ev) evreadCtx(n, c int) (ctx, win []string) {
 	for _, m := range e.ems {
 		o, rc, se := rexecE(m, "sh", "-c", evrdFill, "hc-lane", strconv.Itoa(nr), strconv.Itoa(lrWin))
 		if rc != 0 {
-			if rc != 9 {
+			if rc != rcWindows {
 				win = append(win, "모름 "+m)
 				e.rdwhy[m] = rdWhy(rc, se) // 연결 끊김(unk)이 아니라 「사건 못 읽음」(unreach.go)
 			}

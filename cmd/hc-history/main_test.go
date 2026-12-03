@@ -214,7 +214,7 @@ case "$1" in
 machine) cat "$FAKE_HC_ROOT/machines.json"; exit 0 ;;
 exec) shift; m=
   while [ "$1" != "--" ]; do case $1 in --on) m=$2; shift ;; esac; shift; done; shift
-  echo "$m" >> "$FAKE_HC_ROOT/calls"
+  [ "$1" = sh ] && echo "$m" >> "$FAKE_HC_ROOT/calls" # 읽기(sh 조각)만 센다 — 기계 OS 묻기(uname·cmd)는 빼고
   o=$(mktemp) e=$(mktemp)
   HOME=$FAKE_HC_ROOT/$m "$@" > "$o" 2> "$e"; rc=$?
   printf '{"code":%d,"signal":null,"timed_out":false,"truncated":false,"stdout":"%s","stderr":"%s"}\n' "$rc" "$(base64 < "$o" | tr -d '\n')" "$(base64 < "$e" | tr -d '\n')"

@@ -51,7 +51,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - 실패 줄은 로그 50개씩 묶어 읽고, 4MB를 넘으면 묶음을 반으로 줄인다(로그 하나가 넘으면 그 기계는 실패).
 - 끝 줄바꿈 뒤 반쪽 줄은 받지 않는다(쓰는 중일 수 있다 — logs와 같다).
 - 기계 하나가 한 묶음이고, 못 읽은 기계·연결 안 된 기계가 있으면 그 기계는 넣지 않고 종료 1이다.
-- sh 없는 기계(Windows 등 — 판정은 `internal/hcjson` `NoSh`, herdr-sync와 같다)는 원래 기록이 없는 곳이라 `<기계>: 건너뜀 (sh 없음 — Windows 등)`으로 적고 못 넣은 대수·종료 코드에 넣지 않는다([hc-lane logs](../hc-lane/logs.md)의 「sh 없음 — 대수 밖」과 같다).
+- sh 없는 기계(읽기가 실패했는데 [기계 OS 등록부](../go/machine-os.md)가 Windows라 하는 기계 — 오류 글로 가리지 않는다, herdr-sync와 같다)는 원래 기록이 없는 곳이라 `<기계>: 건너뜀 (sh 없음 — Windows 등)`으로 적고 못 넣은 대수·종료 코드에 넣지 않는다([hc-lane logs](../hc-lane/logs.md)의 「sh 없음 — 대수 밖」과 같다).
 - 다시 불러도 줄이 늘지 않는다.
 - 기록 위치 파일 `logs-cursor.tsv`는 읽지도 쓰지도 않는다(자가 점검 모으기가 쓴다).
 

@@ -2,12 +2,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	"herdr-tools/internal/proc"
 )
 
@@ -39,12 +41,11 @@ func (e *ev) pick() {
 // evrd: 원격에서 도는 사건 읽기(셸 판과 같은 글 — 원격 기계는 sh로 돈다)
 const evrd = `f=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane/events.tsv; [ -f "$f" ] || exit 0; if [ "$1" = 0 ]; then cat "$f"; else tail -n "$1" "$f"; fi`
 
-// nosh: 그 기계가 프로그램을 띄우지 못함(spawn_failed + 「cannot start」)
-func nosh(s string) bool {
-	return strings.Contains(s, `"spawn_failed"`) && strings.Contains(s, "cannot start ")
-}
+// rcWindows: rexec가 실패했는데 그 기계가 sh 없는 기계(기계 OS 등록부 internal/machineos가 Windows)일 때의 종료 값 — 실제 종료 코드(0~255)와
+// 겹치지 않는다(옛 판은 9라 원격이 9로 끝나도 sh 없음으로 읽혔다). 오류 글로 가리지 않는다(ht-machine-os — 옛 nosh는 spawn_failed 글 짐작)
+const rcWindows = -9
 
-// rexec: hc exec --on(60초). 실패했는데 nosh면 종료 9
+// rexec: hc exec --on(60초). 실패했는데 그 기계가 Windows로 등록돼 있으면 rcWindows
 func rexec(m string, args ...string) (string, int) {
 	o, rc, _ := rexecE(m, args...)
 	return o, rc
@@ -55,8 +56,8 @@ func rexecE(m string, args ...string) (string, int, string) {
 	var eb strings.Builder
 	a := append([]string{"exec", "--on", m, "--timeout", "60", "--"}, args...)
 	out, rc := captErr(90, &eb, "hc", a...) // --timeout 60은 원격 명령의 상한 — hc 자신이 멈춰도 끝나게(gofix M4)
-	if rc != 0 && nosh(eb.String()) {
-		rc = 9
+	if rc != 0 && machineos.Of(context.Background(), m) == machineos.Windows {
+		rc = rcWindows
 	}
 	return out, rc, eb.String()
 }

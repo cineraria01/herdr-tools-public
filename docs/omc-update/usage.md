@@ -13,7 +13,7 @@
   6. 경고만(고치지 않음): `~/.claude/CLAUDE.md`의 `<!-- OMC:VERSION:x -->`가 목표 판과 다를 때, PATH에 omc가 둘 이상일 때(실제 경로로 중복 제거, 경로·판을 찍고 지우지 않음).
 - **출력**: 기계마다 `<기계>  플러그인 <판>  CLI <전>→<후> (같음|npm|묶음[+링크])  CLAUDE.md <판>`, 실패면 그 줄 끝이나 `<기계>  실패: <까닭>`, 경고는 `<기계>  경고: …` 줄.
   `--check`는 `CLI <판> (같음|다름)`이고 플러그인 올리기·설치·링크를 하지 않으며, 플러그인은 지금 깔린 판을 목표로 본다(마켓의 새 판은 모른다).
-  연결 안 된 기계와 sh를 못 띄우거나 Darwin·Linux가 아닌 기계는 `건너뜀`(종료에 안 셈). 종료: 0 · 1 실패 있음(`--check`는 CLI가 다른 기계도) · 2 잘못 부름.
+  연결 안 된 기계와 sh 없는 기계([기계 OS 등록부](../go/machine-os.md)가 Windows — 띄우기 실패 글이어도 Windows가 아니면 실패)·Darwin·Linux가 아닌 기계는 `건너뜀`(종료에 안 셈). 종료: 0 · 1 실패 있음(`--check`는 CLI가 다른 기계도) · 2 잘못 부름.
 - **하지 않는 것**: `omc update`·`omc setup`·`omc update-reconcile`(settings.json·CLAUDE.md·HUD를 다시 써 사람 손질을 덮는다), 플러그인 캐시·마켓 클론을 직접 고치기, sudo.
 - **알려진 한계**: 리눅스 갈래 `bash -l`은 비대화라 흔한 `.bashrc`(맨 위에서 비대화 셸은 `return`)의 nvm PATH를 못 본다 — nvm에만 깔린 omc·npm은 「CLI 없음」으로 보이고 기본 npm 설치가 실패해 종료 1이 된다(해는 없음). 리눅스 줄이 「없음」이면 이 까닭부터 본다.
 - 시험 `cmd/omc-update/main_test.go`(가짜 hc·claude·npm 접두사 둘·zsh·bash·uname).

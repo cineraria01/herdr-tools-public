@@ -309,15 +309,16 @@ func TestNasParse(t *testing.T) {
 	}
 }
 
-// 대기열 밖 기계 하나 재기(ht-web-board-all): sh 조각이 되면 부하·수치, hc가 sh 없음이라 답하면(이름이 아니라 hc exec 결과로) PowerShell 조각의
-// 「sys …」 한 줄(CRLF), PowerShell도 실패면 모름 + 까닭, 그 밖 실패는 PowerShell을 안 부름
+// 대기열 밖 기계 하나 재기(ht-web-board-all): sh 조각이 되면 부하·수치, 안 되면 기계 OS 등록부(machineos)가 Windows일 때만 PowerShell 조각의 「sys …」 한 줄(CRLF),
+// PowerShell도 실패면 모름 + 까닭, 그 밖 실패(sh 없음 꼴 오류 글이어도 리눅스·모름 — ht-machine-os)는 PowerShell을 안 부름
 func TestSysMeasureNoQueue(t *testing.T) {
-	ol, of := LOCAL, sysExecF
-	t.Cleanup(func() { LOCAL, sysExecF = ol, of })
+	ol, of, oo := LOCAL, sysExecF, sysOSF
+	t.Cleanup(func() { LOCAL, sysExecF, sysOSF = ol, of, oo })
 	LOCAL = "here"
 	nosh := `{"error":{"hint":"","kind":"spawn_failed","message":"cannot start sh: program not found"}}` + "\n"
 	for _, c := range []struct {
 		why               string
+		os                string
 		sh, she, ps       string
 		shrc, psrc        int
 		wantLoad, wantSys bool
@@ -326,12 +327,15 @@ func TestSysMeasureNoQueue(t *testing.T) {
 		up, memT, diskF   int64
 		cpu               float64
 	}{
-		{"리눅스·macOS sh", "load 0.50 4\nsys 3600 12.5 8000 3000 50000 20000\n", "", "", 0, 0, true, true, "", false, 3600, 8000, 20000, 12.5},
-		{"Windows 꼴", "", nosh, "sys 86400 7.0 34359738368 17179869184 1000202039296 500101019648\r\n", 3, 0, false, true, "", true, 86400, 34359738368, 500101019648, 7},
-		{"Windows PowerShell 실패", "", nosh, "", 3, 1, false, false, "sh 없음 — PowerShell로도 못 잼(종료 1)", true, 0, 0, 0, 0},
-		{"Windows 꼴 틀림", "", nosh, "sys 1 2\r\n", 3, 0, false, false, "sh 없음 — PowerShell로도 못 잼(종료 0)", true, 0, 0, 0, 0},
-		{"연결 실패(sh 없음 아님)", "", `{"error":{"kind":"connect_failed","message":"x"}}`, "", 3, 0, false, false, "재기 실패(hc exec 종료 3)", false, 0, 0, 0, 0},
+		{"리눅스·macOS sh", "Linux", "load 0.50 4\nsys 3600 12.5 8000 3000 50000 20000\n", "", "", 0, 0, true, true, "", false, 3600, 8000, 20000, 12.5},
+		{"Windows 꼴", "Windows", "", nosh, "sys 86400 7.0 34359738368 17179869184 1000202039296 500101019648\r\n", 3, 0, false, true, "", true, 86400, 34359738368, 500101019648, 7},
+		{"Windows PowerShell 실패", "Windows", "", nosh, "", 3, 1, false, false, "sh 없음 — PowerShell로도 못 잼(종료 1)", true, 0, 0, 0, 0},
+		{"Windows 꼴 틀림", "Windows", "", nosh, "sys 1 2\r\n", 3, 0, false, false, "sh 없음 — PowerShell로도 못 잼(종료 0)", true, 0, 0, 0, 0},
+		{"연결 실패(OS 모름)", "", "", `{"error":{"kind":"connect_failed","message":"x"}}`, "", 3, 0, false, false, "재기 실패(hc exec 종료 3)", false, 0, 0, 0, 0},
+		{"sh 없음 꼴 오류인데 리눅스로 등록", "Linux", "load 0.5", nosh, "", 1, 0, false, false, "재기 실패(hc exec 종료 1)", false, 0, 0, 0, 0},
+		{"sh 없음 꼴 오류인데 OS 모름", "", "", nosh, "", 1, 0, false, false, "재기 실패(hc exec 종료 1)", false, 0, 0, 0, 0},
 	} {
+		sysOSF = func(string) string { return c.os } // 기계 이름은 sysExecF가 본다
 		ps := false
 		sysExecF = func(m string, argv ...string) (string, string, int) {
 			if m != "srv" {
@@ -452,8 +456,11 @@ func TestSysSnipDashNoArgs(t *testing.T) {
 // 끊긴 지 하루(noQueueKeep) 넘은 줄은 load.tsv에서 빠진다
 func TestSysTickNoQueueInterval(t *testing.T) {
 	setData(t)
-	ol, oc, od, ocf, ox, ot, ols := LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS
-	t.Cleanup(func() { LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS = ol, oc, od, ocf, ox, ot, ols })
+	ol, oc, od, ocf, ox, ot, ols, oo := LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS, sysOSF
+	t.Cleanup(func() {
+		LOCAL, CONN, dry, confLines, sysExecF, SYSTRY, LOADS, sysOSF = ol, oc, od, ocf, ox, ot, ols, oo
+	})
+	sysOSF = func(string) string { return "" } // OS 모름 — 등록부·hc에 묻지 않는다
 	LOCAL, dry = "here", false
 	confLines = []string{"local here", "machine here 3 - -", "repo p here /x"} // 이 기계(LOCAL)는 로컬 sh로 재서 sysExecF를 안 거친다(calls["here"] 0)
 	CONN = []string{"srv", "win"}                                              // gone은 연결 안 됨

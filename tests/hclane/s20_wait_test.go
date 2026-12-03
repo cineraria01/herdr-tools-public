@@ -70,12 +70,16 @@ func s20Wait(k *K) {
 	k.check("events --all: 시각 순", s20col(evs, 4) == "lane-l lane-b lane-c lane-a ")
 	k.check("events --all: 원격 줄은 hc 기계 이름과 <기계>/<터미널> 주소", strings.Contains(evs, "\tm1\tm1/t7\tlane-a\t") && strings.Contains(evs, "\tm2\tm2/t9\t"))
 	k.check("events --all: 연결 안 된 기계·exec 실패는 「모름 <기계>」 한 줄", outx("모름 m3") && outx("모름 m4"))
-	// lane-nosh: sh를 띄우지 못하는 기계(Windows — hc exec가 spawn_failed·「cannot start sh」, 종료 1)는 레인 기록이 없는 기계로 보고
-	// 조용히 건너뛴다. 그 밖의 오류(machine_unknown 등)는 그대로 「모름」
+	// lane-nosh: sh 없는 기계(기계 OS 등록부 internal/machineos가 Windows — cmd /c ver가 답함)는 레인 기록이 없는 기계로 보고
+	// 조용히 건너뛴다. 그 밖의 오류(machine_unknown 등)는 그대로 「모름」. ht-machine-os: 띄우기 실패 글(os error 2)이어도 uname이 답하는
+	// 기계(m6)는 sh 없음이 아니라 「모름」 — 오류 글로 가리지 않는다
 	write(k.t, MH+"/m5/.nosh", "")
-	k.runE([]string{`HC_FAKE_MACHINES={"machines":[{"name":"m1","state":"connected"},{"name":"m3","state":"connected"},{"name":"m5","state":"connected"}]}`}, "events", "--all")
+	write(k.t, MH+"/m6/.spawnfail", "")
+	k.runE([]string{`HC_FAKE_MACHINES={"machines":[{"name":"m1","state":"connected"},{"name":"m3","state":"connected"},{"name":"m5","state":"connected"},{"name":"m6","state":"connected"}]}`}, "events", "--all")
 	k.check("events --all: sh 없는 기계는 「모름」 없이 0줄, 다른 오류는 그대로 「모름」(lane-nosh)", k.rc == 0 && !has("m5") && outx("모름 m3") && has("\tm1\tm1/t7\t"))
+	k.check("events --all: 띄우기 실패 글인데 Windows 아닌 기계는 「모름」(ht-machine-os)", outx("모름 m6"))
 	os.RemoveAll(MH + "/m5")
+	os.RemoveAll(MH + "/m6")
 	k.run("events", "--on", "m2")
 	k.check("events --on: 이 기계와 그 기계만", k.rc == 0 && s20col(k.out, 4) == "lane-l lane-c ")
 	k.run("events", "--all", "--since", "2026-11-16T02:00:02Z")

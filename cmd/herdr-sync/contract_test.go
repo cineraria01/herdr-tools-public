@@ -46,8 +46,11 @@ case $1 in
     h=$HCT/m/$m
     echo "$m" >> "$HCT/calls"   # 기계마다 hc 호출 수를 센다
     { [ -d "$h" ] && [ ! -e "$h/OFFLINE" ]; } || { echo "connect failed: $m" >&2; exit 1; }
-    # NOSH: PATH에 sh가 없는 기계(Windows 등) — 진짜 hc의 오류 글 그대로
-    [ ! -e "$h/NOSH" ] || { echo '{"error":{"hint":"","kind":"spawn_failed","message":"cannot start sh: program not found"}}' >&2; exit 1; }
+    # NOSH: Windows 기계 — cmd /c ver만 답하고(기계 OS 묻기, internal/machineos) 그 밖(sh·uname)은 진짜 hc의 띄우기 실패 글 그대로
+    if [ -e "$h/NOSH" ]; then
+      [ "$*" = "cmd /c ver" ] && { printf '\r\nMicrosoft Windows [Version 10.0.26100.4349]\r\n'; exit 0; }
+      echo '{"error":{"hint":"","kind":"spawn_failed","message":"cannot start sh: program not found"}}' >&2; exit 1
+    fi
     # SPAWN: sh를 띄우지 못함 — 까닭(파일 내용, 예: 「Permission denied (os error 13)」)을 진짜 hc 꼴로 (ops/R-3A13)
     [ ! -e "$h/SPAWN" ] || { printf '{"error":{"hint":"check the program","kind":"spawn_failed","message":"cannot start sh: %s"}}\n' "$(cat "$h/SPAWN")" >&2; exit 1; }
     [ $in = 1 ] || exec < /dev/null

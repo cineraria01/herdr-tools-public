@@ -43,12 +43,15 @@ case "$1" in
     case "$*" in
       *--spec-idle*) l=$(cat "$d/idle" 2>/dev/null || echo "load=0.10 cpus=8 verifies=0 gates=0"); code=0
         [ "$l" = fail ] && { l=; code=1; }
-        case "$l" in nocmd|spawnerr) # hc가 그 기계에서 hc-lane을 못 띄움(실물 꼴 — 종료 1, 표준 오류 오류 JSON 하나): 부재 os error 2 · 그 밖 권한 os error 13
-          w="No such file or directory (os error 2)"; [ "$l" = spawnerr ] && w="Permission denied (os error 13)"
-          printf '{"error":{"hint":"","kind":"spawn_failed","message":"cannot start hc-lane: %s"}}\n' "$w" >&2; exit 1 ;;
+        case "$l" in
+          nocmd) l=no-hc-lane ;; # 그 기계 sh가 hc-lane을 못 찾음(command -v) — 조각이 한 줄·종료 0
+          spawnerr) l=; code=126 ;; # sh는 떴는데 hc-lane을 못 띄움(권한) — sh exec 종료 126
+          nosh|liar) # hc가 그 기계에서 sh를 못 띄움(실물 꼴 — 종료 1, 표준 오류 오류 JSON 하나). nosh는 Windows(cmd /c ver가 답함), liar는 uname이 답하는 기계
+            printf '{"error":{"hint":"","kind":"spawn_failed","message":"cannot start sh: No such file or directory (os error 2)"}}\n' >&2; exit 1 ;;
         esac
         if [ -f "$d/idlen" ]; then k=$(($(cat "$d/idlen") - 1)); echo $k >"$d/idlen"; [ $k -le 0 ] && rm -f "$d/idle" "$d/idlen"; fi
         printf '{"code":%d,"signal":null,"stdout":"%s","stderr":"","timed_out":false,"truncated":false}\n' "$code" "$(printf '%s\n' "$l" | base64 | tr -d '\n')" ;;
+      *"cmd /c ver") [ "$(cat "$d/idle" 2>/dev/null)" = nosh ] && { printf '\r\nMicrosoft Windows [Version 10.0.26100.1]\r\n'; exit 0; }; exit 1 ;;
       *) cat "$d/os" ;;
     esac ;;
 esac
@@ -298,7 +301,7 @@ func TestUpdateBusyLaneVerify(t *testing.T) {
 	}
 }
 
-// 감사 atpfw8e 중간 2: hc-lane이 없는 기계(Herdr 코어만 있는 리눅스 서버 — hc가 「cannot start hc-lane: … (os error 2)」)는 그 기계에서 검증이
+// 감사 atpfw8e 중간 2: hc-lane이 없는 기계(Herdr 코어만 있는 리눅스 서버 — 그 기계 sh가 command -v로 「없음」이라 답함)는 그 기계에서 검증이
 // 돌 수 없다 — 「검증 0(hc-lane 없음)」으로 업데이트한다(옛 판처럼). 닿지 않음·시간 넘김·꼴 다름·그 밖 띄우기 실패는 지금처럼 실패
 func TestUpdateCoreOnlyMachine(t *testing.T) {
 	f := newFake(t)
@@ -307,6 +310,29 @@ func TestUpdateCoreOnlyMachine(t *testing.T) {
 	out, rc := f.run("--update", "srv")
 	if rc != 0 || !strings.Contains(out, "srv\t성공") || !strings.Contains(out, "검증 중: 없음(hc-lane 없음)") {
 		t.Fatalf("코어만 있는 기계 → 업데이트 rc=%d\n%s", rc, out)
+	}
+}
+
+// ht-machine-os: sh를 못 띄운 기계는 기계 OS 등록부(machineos)가 Windows라 할 때만 「없음(hc-lane 없음)」 — 같은 꼴 오류 글이어도 uname이
+// 답하는 기계(리눅스)는 모름(검증 중인지 모른다)이다. 오류 글로 가리지 않는다
+func TestVerifyingWindowsByMachineOS(t *testing.T) {
+	f := newFake(t)
+	f.mach("win", "0.1.0", "", "t1 shell")
+	f.set("win", "idle", "nosh")
+	f.mach("lx", "0.1.0", "Linux", "t1 shell")
+	f.set("lx", "idle", "liar")
+	out, _ := f.run("--update", "--dry-run", "win", "lx")
+	line := func(m string) string {
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, m+"\t판 ") {
+				return l
+			}
+		}
+		return ""
+	}
+	if !strings.HasSuffix(line("win"), "\t검증 중: 없음(hc-lane 없음)") || !strings.Contains(line("lx"), "\t검증 중: 모름(") ||
+		!strings.Contains(out, "lx\t실패\t검증 중인지 모른다") {
+		t.Fatalf("등록부로 가름:\n%s", out)
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/machineos"
 )
 
 func TestReleaseUsesRememberedOS(t *testing.T) {
@@ -16,6 +18,7 @@ func TestReleaseUsesRememberedOS(t *testing.T) {
 	}
 	hct, _ := ghEnv(t)
 	REPO, STATE = newRepo(t), t.TempDir()
+	t.Setenv("HOME", t.TempDir()) // 기계 OS 등록부(machineos.Path)를 이 시험만의 자리로
 	for p, c := range map[string]string{"go.mod": "module herdr-tools\n\ngo 1.24\n", "cmd/hello/main.go": "package main\n\nfunc main() {}\n"} {
 		os.MkdirAll(filepath.Dir(REPO+"/"+p), 0o755)
 		os.WriteFile(REPO+"/"+p, []byte(c), 0o644)
@@ -44,8 +47,12 @@ func TestReleaseUsesRememberedOS(t *testing.T) {
 	if s := readOr(hct + "/rel/bin-" + checked[:12] + "/SHA256SUMS"); !strings.Contains(s, "hello-linux-amd64") {
 		t.Errorf("기억한 리눅스 기계 자산이 명세에 없다: %q", s)
 	}
-	// 옛 판(기억 파일 없음)·깨진 줄은 모름으로 — 지금 닿은 값이 기억보다 앞선다
-	os.WriteFile(osMemFile(), []byte("lx\tLinux\nbroken\n"), 0o644)
+	// 깨진 줄은 모름으로 — 지금 닿은 값이 기억보다 앞선다
+	reg, err := machineos.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(reg, []byte("lx\tLinux\nbroken\n"), 0o644)
 	if got := knownOS(map[string]string{"lx": "Darwin"}); got["lx"] != "Darwin" || got["broken"] != "" {
 		t.Errorf("지금 값이 앞서야: %v", got)
 	}

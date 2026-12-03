@@ -9,6 +9,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	"herdr-tools/internal/proc"
 )
 
@@ -87,7 +89,7 @@ func backfillCmd(a []string, _ io.Reader, out, errw io.Writer) int {
 			continue
 		}
 		rows, err := readMachineErr(m, remoteReader{m})
-		if errors.Is(err, errNoSh) { // 대수 밖(herdr-sync 「건너뜀」·hc-lane logs 「sh 없음 — 대수 밖」과 같다)
+		if errors.Is(err, errWindows) { // 대수 밖(herdr-sync 「건너뜀」·hc-lane logs 「sh 없음 — 대수 밖」과 같다)
 			fmt.Fprintf(out, "%s: 건너뜀 (sh 없음 — Windows 등)\n", m)
 			continue
 		}
@@ -202,8 +204,9 @@ func (localReader) fails(dir string) (map[string]string, error) {
 // remoteReader: hc exec --json --on <기계> sh -c …(로그인 셸 아님 — 집 아래 파일만 읽는다)
 type remoteReader struct{ m string }
 
-// errNoSh: 그 기계에 sh가 없다(Windows 등 — 판정은 hcjson.NoSh, herdr-sync·hc-fill과 같다). 원래 기록이 없는 곳이라 실패가 아니다
-var errNoSh = errors.New("sh 없음")
+// errWindows: 그 기계에 sh가 없다(기계 OS 등록부 internal/machineos가 Windows — herdr-sync·hc-fill과 같은 판정, 오류 글은 보지 않는다).
+// 원래 기록이 없는 곳이라 실패가 아니다
+var errWindows = errors.New("sh 없음")
 
 // hcSh: 원격 sh 글 하나를 돌려 표준 출력(그 글의 종료 0만). 잘림·시간 넘김·닿지 않음은 오류
 func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
@@ -214,8 +217,8 @@ func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
 	err := proc.Run(c)
 	x, perr := hcjson.ParseExec(o.Bytes(), e.Bytes(), proc.Code(err))
 	switch {
-	case perr != nil && hcjson.NoSh(e.String()):
-		return nil, errNoSh
+	case perr != nil && machineos.Of(context.Background(), r.m) == machineos.Windows:
+		return nil, errWindows
 	case perr != nil:
 		return nil, fmt.Errorf("hc exec: %w", perr)
 	case x.Truncated:

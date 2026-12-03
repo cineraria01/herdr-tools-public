@@ -48,6 +48,12 @@ echo "hc $*" >>"$LOG"
 case $1 in
 machine) cat "$ROOT/machines.json" ;;
 exec) shift; m=; while [ "$1" != -- ]; do [ "$1" = --on ] && m=$2; shift; done; shift
+  sf='{"error":{"hint":"","kind":"spawn_failed","message":"cannot start '$1': No such file or directory (os error 2)"}}'
+  if [ -e "$ROOT/$m/.nosh" ]; then # Windows: cmd /c ver만 답한다(기계 OS 묻기)
+    [ "$*" = "cmd /c ver" ] && { printf '\r\nMicrosoft Windows [Version 10.0.26100.1]\r\n'; exit 0; }
+    echo "$sf" >&2; exit 1
+  fi
+  [ ! -e "$ROOT/$m/.spawnfail" ] || [ "$1" = uname ] || { echo "$sf" >&2; exit 1; } # uname은 답하고 sh만 못 띄움
   HOME=$ROOT/$m exec "$@" ;;
 *) exit 9 ;;
 esac
@@ -209,6 +215,20 @@ func TestLink(t *testing.T) {
 	want(t, out, rc, 1, "경고: "+h+"/.local/bin/omc 는 링크가 아닌 파일 — 덮지 않음", "— 실패: 깐 뒤 로그인 셸의 omc --version이 없음 (바람 5.8.6)")
 	if clitest.Read(h+"/.local/bin/omc") != "사람 파일\n" || !clitest.IsLink(h+"/.local/bin/oh-my-claudecode") {
 		t.Error("링크 아닌 파일을 덮었거나 다른 이름을 링크하지 않았다")
+	}
+}
+
+// ht-machine-os: sh를 못 띄운 기계는 기계 OS 등록부(internal/machineos)가 Windows라 할 때만 건너뜀 — 같은 띄우기 실패 글이어도 uname이
+// 답하는 기계는 실패(종료 1)다. 오류 글로 가리지 않는다
+func TestAllSkipOnlyWindows(t *testing.T) {
+	k := newKit(t)
+	k.put(k.root+"/machines.json", `{"machines":[{"name":"win","state":"connected"},{"name":"mac","state":"connected"}]}`, 0o644)
+	k.omc(k.home("local", "5.8.6", "5.8.6", "brew/bin"), "brew", "5.8.6")
+	k.put(k.root+"/win/.nosh", "", 0o644)
+	k.put(k.root+"/mac/.spawnfail", "", 0o644)
+	out, rc := k.run(nil, "--all")
+	if rc != 1 || !strings.Contains(out, "win  건너뜀 (sh를 못 띄움·OS)") || strings.Contains(out, "mac  건너뜀") || !strings.Contains(out, "mac  실패") {
+		t.Fatalf("종료 %d\n%s", rc, out)
 	}
 }
 

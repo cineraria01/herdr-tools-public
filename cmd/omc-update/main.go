@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/version"
 )
@@ -163,8 +165,8 @@ func run(m string, args ...string) (string, string, int) {
 		e = e[i+1:]
 	}
 	rc := proc.Code(err)
-	if m != "" && rc != 0 && (strings.Contains(eb.String(), "spawn_failed") || strings.Contains(eb.String(), "cannot start ")) {
-		rc = skipCode // herdr-sync와 같다: sh를 못 띄우는 기계(Windows 등)
+	if m != "" && rc != 0 && machineos.Of(context.Background(), m) == machineos.Windows {
+		rc = skipCode // herdr-sync와 같다: sh 없는 기계(기계 OS 등록부가 Windows — 오류 글로 가리지 않는다, ht-machine-os)
 	}
 	return string(out), e, rc
 }

@@ -20,27 +20,30 @@ import (
 
 	"herdr-tools/internal/busy"
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	wm "herdr-tools/internal/workermac"
 )
 
 // verifying <기계>: 그 기계가 검증 중인가 — 한 장과 바쁨 판정 하나(busy.ProbeSheet·busy.Busy, 병합기 검증 기계 고르기·대기열 배치와 같은 재기
 // hc-lane merger --spec-idle). 병합 검증(추측·착지 실행·병합기 기계 착지)과 레인 자신의 검증·시험을 모두 센다(2026-12-03 ht-busy-sheet-users J-4 —
 // 옛 판은 추측 일꾼 라벨 터미널만 봐 착지 실행·레인 검증 중인 기계를 다시 띄웠다). 검증 중이면 그 글(「검증 2(레인 1 · 병합 1)」), 아니면 빈 값.
-// 검증 중이 아니면 v는 빈 값이고 none이 그 글(「없음」, hc-lane이 없는 기계 — Herdr 코어만 있는 리눅스 서버 등, hc가 그 명령을 못 띄움(부재 —
-// hcjson.NoSh)는 「없음(hc-lane 없음)」 — 그 기계에서는 검증이 돌 수 없다, 감사 atpfw8e 중간 2).
+// 검증 중이 아니면 v는 빈 값이고 none이 그 글(「없음」). hc-lane이 없는 기계(Herdr 코어만 있는 리눅스 서버 등)는 그 기계 sh가 「없음」이라
+// 답하고(command -v — 양성 확인), sh 없는 기계(기계 OS 등록부 internal/machineos가 Windows)는 sh를 못 띄운다 — 둘 다 「없음(hc-lane 없음)」,
+// 그 기계에서는 검증이 돌 수 없다(감사 atpfw8e 중간 2). 오류 글 꼴로 가리지 않는다(ht-machine-os).
 // 못 재면(닿지 않음·그 밖 띄우기 실패·옛 판·꼴이 다름) err — 한가함으로 읽지 않는다
 func verifying(ctx context.Context, m string) (v, none string, err error) {
 	var stderr bytes.Buffer
-	out, rc := wm.Output(ctx, 30, &stderr, "hc", "exec", "--on", m, "--json", "--timeout", "15", "--", "hc-lane", "merger", "--spec-idle")
-	if rc != 0 && hcjson.NoSh(stderr.String()) {
-		return "", "없음(hc-lane 없음)", nil
-	}
+	out, rc := wm.Output(ctx, 30, &stderr, "hc", "exec", "--on", m, "--json", "--timeout", "15", "--", "sh", "-c", specIdleSh)
 	r, err := hcjson.ParseExec([]byte(out), stderr.Bytes(), rc)
 	switch {
+	case err != nil && machineos.Of(ctx, m) == machineos.Windows:
+		return "", "없음(hc-lane 없음)", nil
 	case err != nil:
 		return "", "", fmt.Errorf("hc exec 실패(종료 %d): %w", rc, err)
 	case r.Code != 0 || r.TimedOut:
 		return "", "", fmt.Errorf("hc-lane merger --spec-idle 종료 %d", r.Code)
+	case strings.TrimSpace(string(r.Stdout)) == noLane:
+		return "", "없음(hc-lane 없음)", nil
 	}
 	p, ok := busy.ParseProbe(strings.TrimSpace(string(r.Stdout)))
 	if !ok {
@@ -52,6 +55,12 @@ func verifying(ctx context.Context, m string) (v, none string, err error) {
 	}
 	return "", "없음", nil
 }
+
+// noLane: 그 기계에 hc-lane이 없을 때 specIdleSh가 내는 한 줄
+const noLane = "no-hc-lane"
+
+// specIdleSh: 그 기계 sh가 hc-lane을 찾으면 hc-lane merger --spec-idle 그대로, 없으면 noLane 한 줄·종료 0(hc exec가 띄우는 PATH와 같은 PATH로 찾는다)
+const specIdleSh = `command -v hc-lane >/dev/null 2>&1 || { echo ` + noLane + `; exit 0; }; exec hc-lane merger --spec-idle`
 
 type machine struct {
 	Name    string  `json:"name"`

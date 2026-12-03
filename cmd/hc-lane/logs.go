@@ -180,7 +180,7 @@ func logsRun(w io.Writer, a []string) int {
 			continue // --on 이 기계 — 위에서 받았다(같은 위치 줄을 두 번 앞당기지 않게)
 		}
 		o, rc := rexec(m, append([]string{"sh"}, logsArgs(cur, m, max)...)...)
-		if rc == 9 { // sh를 못 띄우는 기계 — 대수에 넣지 않는다(stats와 같다)
+		if rc == rcWindows { // sh 없는 기계(기계 OS 등록부 Windows) — 대수에 넣지 않는다(stats와 같다)
 			bad = append(bad, m+"(sh 없음 — 대수 밖)")
 			continue
 		}

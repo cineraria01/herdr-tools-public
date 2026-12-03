@@ -48,7 +48,7 @@
   - 늘어난 시간: macOS는 CPU 표본 1초(조각 약 1.05초), 리눅스는 `/proc/stat` 사이 0.2초(시험 `TestSysSnipReal`이 2초 넘으면 실패). 기계마다 동시에 부르니 바퀴는 2분에 한 번 가장 느린 기계 몫(약 1초)만 늘고, 나머지 바퀴는 그대로다.
 - 설정 `machine` 줄이 없는 연결된 hc 기계(루프 기계·리눅스 서버·Windows — 대기열 바퀴가 다른 일로 부르지 않는다)도 `sysTick`이 같은 `hc exec` 조각으로 2분마다(마지막 시도부터 — 실패해도 바퀴마다 부르지 않는다) 잰다. 새 통로는 없다.
   - 리눅스·macOS: 위 sh 조각 그대로(원격 머리 `X`는 인자가 없으면 shift하지 않는다 — dash는 인자 없는 shift에 셸을 끝낸다, 감사 atpa73i).
-  - sh가 없는 기계(Windows): 이름으로 가리지 않고 hc exec 결과로 가린다 — hc가 「sh를 못 띄움(프로그램 없음)」이라 답하면(`hcjson.NoSh`, herdr-sync가 쓰는 판정과 같은 함수) PowerShell 한 조각으로 같은 여섯 값:
+  - sh가 없는 기계(Windows): 이름·오류 글로 가리지 않는다 — sh 조각이 실패했는데 [기계 OS 등록부](../go/machine-os.md)가 그 기계를 Windows라 하면(`machineos.Of`, herdr-sync가 쓰는 판정과 같은 곳) PowerShell 한 조각으로 같은 여섯 값:
     `Win32_OperatingSystem`의 LastBootUpTime(가동)·TotalVisibleMemorySize·FreePhysicalMemory(메모리), `Win32_Processor` LoadPercentage 평균(CPU), 홈 드라이브 `Win32_LogicalDisk`의 Size·FreeSpace(볼륨).
     조각은 따옴표가 바뀌지 않게 `-EncodedCommand`(UTF-16LE base64)로 넘기고, 숫자는 InvariantCulture. 부하(load)는 Windows에 없어 모름.
   - 못 재면 수치는 모름이고 까닭(`machines[].sys_why` — 「재기 실패(hc exec 종료 n)」·「sh 없음 — PowerShell로도 못 잼(종료 n)」 등)을 카드에 보인다.
@@ -145,10 +145,10 @@
   2판(ht-board-fix): macOS CPU iostat 꼴(`TestSysSnipMacCPU`), 며칠 전 끝난 레인이 숨음(`TestStateOldDoneHidden`), 단계 종류(`TestStKind`), 오늘 착지(`TestLandedOn`), 화면 꼴(`TestWebPageV2`), 단위(`TestSysNoteUnits`), `host_only`(`TestHostOnly`).
   착지 장부(ht-landed-count): `cmd/hc-fill/state_landed_test.go`(착지 → 정리됨 뒤에도 남음·이 기계 병합기 일지 없이 셈·장부 없음과 병합기 사건 못 읽음은 `landed` 모름·`landed` 모름은 다른 항목을 안 붙잡음·화면 「모름」·dry-run 안 씀), `internal/opsstate/landed_test.go`(사건에서 착지 뽑기·장부 왕복과 이틀 정리·반송 뒤 다시 착지는 한 번 마지막 시각·자정).
   자동 처리(ht-auto-handle): `cmd/hc-fill/attn_test.go`(`attention[]` = advise + 기계 항목·hc-sweep 한 줄·화면이 따로 안 잼) — 나머지는 [자동 처리](auto-handle.md) 「시험」.
-  대기열 밖 기계(`TestSysMeasureNoQueue` — sh 조각·sh 없음이면 PowerShell(CRLF 출력 여섯 값)·PowerShell 실패는 모름 + 까닭·그 밖 실패는 PowerShell 안 부름·인코딩 왕복, `TestStateNoQueueMachines` — 설정에 없는 hc 기계 카드·수치·끊김·Windows 까닭·지문과 advise 밖·시도 간격), 짧은 칩(`TestMachAdjTagsShort`).
+  대기열 밖 기계(`TestSysMeasureNoQueue` — sh 조각·등록부 Windows면 PowerShell(CRLF 출력 여섯 값)·PowerShell 실패는 모름 + 까닭·그 밖 실패(sh 없음 꼴 오류 글이어도 등록부가 리눅스·모름)는 PowerShell 안 부름·인코딩 왕복, `TestStateNoQueueMachines` — 설정에 없는 hc 기계 카드·수치·끊김·Windows 까닭·지문과 advise 밖·시도 간격), 짧은 칩(`TestMachAdjTagsShort`).
 - `cmd/hc-fill/webwrite_test.go`(기계 조정): 거절 표(`TestWebWriteGate` — 누가·Host·Origin·Sec-Fetch-Site·머리말·Content-Type 403, 모르는 기계·대기열 밖·설정 파일 받기 상태·동작·범위·기간·칸 400, 본문 413, 405, 실패 409 — 모두 machine을 안 부름),
   127.0.0.1은 whois 안 부름(`TestWebWriteNoWhoisLocal`), 화면 쓰기 됨·안 됨(`TestWebPageCanWrite`), 화면 꼴(`TestWebPageCtl`), 「최근 바꾼 것」·되돌리기 값·긴 일지(`TestMachLog`),
   진짜 실행 파일로 명령줄과 같은 손잡이·일지·조정 기록, 같은 단추 두 번, 되돌리기, 기한(`TestWebWriteSameAsCLI`).
-- `internal/hcjson/nosh_test.go`: sh 없음 판정(herdr-sync와 같이 쓴다).
+- `internal/machineos/machineos_test.go`: 기계 OS 등록부(sh 없음 판정 — herdr-sync·hc-history·hc-core-relaunch와 같이 쓴다).
 - `cmd/hc-sweep/nasusage_test.go`: NAS 사용량 한 장(할당량 지킴 뒤 크기·지움·올림), 목록 실패·미리 보기는 안 씀.
 - `internal/opsstate/state_test.go` ⑤: json 칸이 [상태 한 장](state.md) 표와 맞음.

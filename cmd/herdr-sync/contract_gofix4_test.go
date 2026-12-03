@@ -33,33 +33,34 @@ func (s *sx) gofix4() {
 	s.run()
 	s.ok("gofix4 앞: 깨끗하게 끝남", s.r.RC == 0)
 
-	// ops/R-3A13: hc는 sh 부재(os error 2)와 그 밖의 띄우기 실패(자원 35·파일 한도 24·권한 13)에 같은 kind·머리말을 낸다.
-	// 부재만 「sh 없음」 건너뜀이고, 잠깐의 띄우기 실패는 연결 실패(종료 1)다
-	for _, e := range []string{"Resource temporarily unavailable (os error 35)", "Too many open files (os error 24)", "Permission denied (os error 13)"} {
+	// ht-machine-os: 「sh 없음 — 건너뜀」은 기계 OS 등록부(internal/machineos)가 Windows라 할 때뿐 — 오류 글은 보지 않는다. hc 띄우기 실패 글이
+	// 무엇이든(부재 os error 2 포함 — 옛 판은 이것만 건너뜀으로 짐작했다, ops/R-3A13) 등록부에 Windows가 아니면 연결 실패(종료 1)다
+	reg := M + "/.local/state/herdr-tools/machine-os.tsv"
+	reg0, regErr := os.ReadFile(reg)
+	for _, e := range []string{"Resource temporarily unavailable (os error 35)", "Too many open files (os error 24)", "Permission denied (os error 13)", "No such file or directory (os error 2)"} {
 		s.put(W1+"/SPAWN", e)
 		s.run("--check")
 		s.ok("sh 띄우기 실패 「"+e+"」: --check 종료 1, 다름 (연결)", s.r.RC == 1 && s.has("w1: 다름 (연결)") && !s.contains("w1: 건너뜀"))
 		s.run("--pull", "w1:.claude/docs/a.md")
 		s.ok("sh 띄우기 실패 「"+e+"」: --pull은 연결 실패로 멈춘다", s.r.RC != 0 && s.contains("w1 연결 실패") && !s.contains("건너뜀 (sh 없음"))
 	}
-	s.put(W1+"/SPAWN", "No such file or directory (os error 2)")
-	s.run("--check")
-	s.ok("sh 부재(os error 2): 건너뜀, 종료 0", s.r.RC == 0 && s.has("w1: 건너뜀 (sh 없음 — Windows 등)"))
-	// 감사 atpg4my 중간 1: --status도 sync와 같은 판정 — sh 없는 기계는 「건너뜀」 줄(「모름」 줄이면 반쪽 배포 줄의 「판 모름」에도 들었다)
+	// ht-dfx-4498a2: --status도 같은 판정 — 띄우기 실패 꼴 오류인데 Windows로 등록되지 않은 기계는 「모름」(건너뜀 아님)
 	s.run("--status")
-	s.ok("sh 부재: --status는 건너뜀 줄", s.has("w1: 건너뜀 (sh 없음 — Windows 등)") && !s.contains("w1: 모름"))
-	// J-14(ht-smalls-truth): 예전에 닿아 리눅스로 안 기계(machine-os.tsv)는 sh가 있다 — 같은 꼴 오류도 띄우기 실패(연결)지 건너뜀이 아니다
-	mem := M + "/.local/state/herdr-sync/machine-os.tsv"
-	mem0, hadMem := os.ReadFile(mem)
-	s.put(mem, "w1\tLinux\n")
+	s.ok("띄우기 실패 꼴, 등록부에 Windows 아님: --status는 모름", s.has("w1: 모름 (닿지 않음·읽지 못함)") && !s.contains("w1: 건너뜀"))
+	// 등록부가 Windows라 하면(hc 기계 id 그대로) 건너뜀 — 감사 atpg4my 중간 1: --status도 「건너뜀」 줄(「모름」이면 반쪽 배포 줄의 「판 모름」에 들었다)
+	s.put(reg, "w1\tWindows\t\t1\n")
 	s.run("--check")
-	s.ok("sh 부재 꼴인데 OS를 아는 기계: 다름 (연결), 종료 1", s.r.RC == 1 && s.has("w1: 다름 (연결)") && !s.contains("w1: 건너뜀"))
+	s.ok("등록부 Windows: 건너뜀, 종료 0", s.r.RC == 0 && s.has("w1: 건너뜀 (sh 없음 — Windows 등)"))
 	s.run("--status")
-	s.ok("sh 부재 꼴인데 OS를 아는 기계: --status는 모름(건너뜀 아님)", s.has("w1: 모름 (닿지 않음·읽지 못함)") && !s.contains("w1: 건너뜀"))
-	if hadMem == nil {
-		s.put(mem, string(mem0))
+	s.ok("등록부 Windows: --status는 건너뜀 줄", s.has("w1: 건너뜀 (sh 없음 — Windows 등)") && !s.contains("w1: 모름"))
+	// hc 기계 id가 바뀌면(같은 이름의 다른 기계) 등록부를 믿지 않고 다시 묻는다 — 답이 없으면 모름 = 연결 실패
+	s.put(reg, "w1\tWindows\told-id\t1\n")
+	s.runEnv([]string{`HC_FAKE_MACHINES={"name":"w1","id":"new-id"},{"name":"lx"}`}, "--check")
+	s.ok("등록부 Windows인데 id 바뀜: 다시 묻고 답 없음 → 다름 (연결)", s.r.RC == 1 && s.has("w1: 다름 (연결)") && !s.contains("w1: 건너뜀"))
+	if regErr == nil {
+		s.put(reg, string(reg0))
 	} else {
-		os.Remove(mem)
+		os.Remove(reg)
 	}
 	os.Remove(W1 + "/SPAWN")
 	s.run("--check")

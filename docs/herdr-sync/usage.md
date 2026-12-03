@@ -27,7 +27,7 @@ herdr-sync --status             # 기계마다 깔린 판·밀린 커밋·병합
   개인 저장소(`sync.list`)가 없으면 종료 2, 아무것도 쓰지 않는다.
 - 대상 이름: `all`(모든 기계) · `macos`(uname이 Darwin) · `local`(맥만) · 기계 이름을 쉼표로. 옛 이름 `all9`·`mac7`·`mac-only`가 보이면 새 이름을 알리고 종료 2(옛 판은 그것을 기계 이름으로 읽어 아무 데도 안 깔고 「같음」으로 보였다).
 - 순서: 두 저장소 main 앞당김(fetch + `merge --ff-only`) → `sync.list` 읽기(`sync-lint` — 걷힌 셸 판 줄·틀린 바이너리 줄·딸린 줄 빠짐이면 종료 2) → `--pull` 처리 → 개인 설정 `sync.prebuild`(있으면 `sh -c`로, 예: 맥 지침에서 Codex 공통 구역 다시 만들기. 실패하면 멈춤) → 맥 ↔ 두 저장소 → 공개 내보내기(곁 `~/.local/bin/herdr-tools-publish`) → 기계 조회 → 릴리스 → 맥 바이너리 → 기계마다 파일 → 바이너리 → 설정(`~/.local/bin/herdr-settings-merge`) → 지울 것 → 마지막에 기계마다 한 줄 `같음` / `다름 (묶음…)` / `충돌 n건`. 저장소에서 지침 본문을 깔았으면 prebuild와 맥 ↔ 저장소를 한 번 더 돈다.
-- sh를 못 띄우는 기계(Windows 등, hc 오류 `spawn_failed`·`cannot start `)는 `<기계>: 건너뜀 (sh 없음 — Windows 등)`, uname이 Darwin·Linux가 아닌 기계(Git sh의 `MINGW64_NT-…`·`MSYS_NT-…` 등)는 `<기계>: 건너뜀 (OS <uname>)` 한 줄만 찍고 아무것도 쓰지 않는다(`--take`·`--pull`로 집어도).
+- sh 없는 기계(조회가 실패했는데 [기계 OS 등록부](../go/machine-os.md)가 Windows라 하는 기계 — hc 오류 글로 가리지 않는다)는 `<기계>: 건너뜀 (sh 없음 — Windows 등)`, uname이 Darwin·Linux가 아닌 기계(Git sh의 `MINGW64_NT-…`·`MSYS_NT-…` 등)는 `<기계>: 건너뜀 (OS <uname>)` 한 줄만 찍고 아무것도 쓰지 않는다(`--take`·`--pull`로 집어도).
   둘 다 종료 코드에 넣지 않는다.
   진짜 연결 실패·시간 초과는 지금처럼 `다름 (연결)`·종료 1이다.
 - 모름은 멈춤이다(2026-11-22 gofix-ops): git 조회(`status`·`rev-list` 등)가 실패하거나 시간을 넘기면, 맥·저장소·기계의 파일을 못 읽으면(권한 등), 기계 조회가 끝 줄(OS)까지 오지 않으면 그것을 깨끗함·없음·성공으로 읽지 않고 멈추거나 그 기계를 연결 실패로 친다.

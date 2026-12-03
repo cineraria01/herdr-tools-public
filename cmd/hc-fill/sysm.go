@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/machineos"
 	"herdr-tools/internal/proc"
 )
 
@@ -219,7 +220,7 @@ func sysRow(r Row) sysM {
 // sysEvery: 수치만 재는 간격(초) — 격리 점검 조각(저장소 읽기)과 같은 2분
 const sysEvery = 120
 
-// winSnip: sh가 없는 기계(Windows — hc exec가 sh를 못 띄움, hcjson.NoSh)에서 같은 「sys …」 한 줄을 내는 PowerShell 조각. 가동은 LastBootUpTime,
+// winSnip: sh가 없는 기계(기계 OS 등록부 internal/machineos가 Windows라 한 기계)에서 같은 「sys …」 한 줄을 내는 PowerShell 조각. 가동은 LastBootUpTime,
 // CPU는 Win32_Processor LoadPercentage 평균, 메모리는 TotalVisibleMemorySize·FreePhysicalMemory(KB), 볼륨은 홈 드라이브 Win32_LogicalDisk.
 // 못 읽은 값은 -1·0(sysParse가 그 칸만 모름으로), 숫자는 InvariantCulture(소수점 쉼표 지역 설정에서도 같은 꼴). 인자 따옴표가 hc·Windows 명령 줄을
 // 거치며 바뀌지 않게 -EncodedCommand(UTF-16LE base64)로 넘긴다(winArgs)
@@ -241,7 +242,7 @@ func winArgs() []string {
 	return []string{"powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(b)}
 }
 
-// sysExecF: hc exec --on <기계> -- <argv>의 표준 출력·표준 오류·종료 코드(proc 상한). onm은 표준 오류를 흘려보내 sh 없음을 못 가른다.
+// sysExecF: hc exec --on <기계> -- <argv>의 표준 출력·표준 오류·종료 코드(proc 상한). 표준 오류는 판정에 쓰지 않는다(sh 없음은 sysOSF).
 // 함수 칸 — 시험이 가짜 hc를 끼운다
 var sysExecF = func(m string, argv ...string) (string, string, int) {
 	a := append([]string{"exec", "--on", m, "--"}, argv...)
@@ -253,8 +254,11 @@ var sysExecF = func(m string, argv ...string) (string, string, int) {
 	return o.String(), e.String(), rc
 }
 
-// sysMeasure: 대기열 밖 기계 하나의 부하·수치와 못 잰 까닭(잼 = 빈 값). sh 조각이 먼저, 그 기계에 sh가 없다고 hc가 답하면(이름으로 가리지 않는다)
-// PowerShell 조각 — 부하(load 줄)는 없고 수치만
+// sysOSF: 기계 OS(machineos.Of — 등록부, 없으면 그 기계에 묻는다). 함수 칸 — 시험이 바꿔 끼운다
+var sysOSF = func(m string) string { return machineos.Of(context.Background(), m) }
+
+// sysMeasure: 대기열 밖 기계 하나의 부하·수치와 못 잰 까닭(잼 = 빈 값). sh 조각이 먼저, 안 되면 기계 OS 등록부가 Windows라 할 때만(이름·오류 글로
+// 가리지 않는다) PowerShell 조각 — 부하(load 줄)는 없고 수치만
 func sysMeasure(m string) (mLoad, string) {
 	if m == LOCAL {
 		out, rc := onm(nil, m, sysOnlySnip)
@@ -263,14 +267,14 @@ func sysMeasure(m string) (mLoad, string) {
 		}
 		return mLoad{}, fmt.Sprintf("재기 실패(종료 %d)", rc)
 	}
-	out, e, rc := sysExecF(m, "sh", "-c", X+sysOnlySnip, "_")
+	out, _, rc := sysExecF(m, "sh", "-c", X+sysOnlySnip, "_")
 	if rc == 0 {
 		if l := loadParse(out); l.OK {
 			return l, sysWhyOf(l)
 		}
 		return mLoad{}, "재기 출력의 꼴이 틀림"
 	}
-	if !hcjson.NoSh(strings.TrimSpace(e)) {
+	if sysOSF(m) != machineos.Windows {
 		return mLoad{}, fmt.Sprintf("재기 실패(hc exec 종료 %d)", rc)
 	}
 	out, _, rc = sysExecF(m, winArgs()...)

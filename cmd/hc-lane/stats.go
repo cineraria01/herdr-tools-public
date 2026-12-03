@@ -93,7 +93,7 @@ func statsCmd(a []string) int {
 	}
 	for _, m := range e.ems {
 		o, rc := rexec(m, "sh", "-c", stRemote)
-		if rc == 9 { // sh를 못 띄우는 기계(레인 기록이 없다) — 대수에 넣지 않는다
+		if rc == rcWindows { // sh 없는 기계(기계 OS 등록부 Windows — 레인 기록이 없다) — 대수에 넣지 않는다
 			bad = append(bad, m+"(sh 없음 — 대수 밖)")
 			continue
 		}

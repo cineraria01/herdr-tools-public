@@ -12,13 +12,16 @@ import (
 	"herdr-tools/internal/helptext"
 )
 
-// fakeHCNoSh: fakeHC 앞에 선다 — --on win은 hc가 sh를 못 띄운 꼴(spawn_failed·program not found, 종료 1),
+// fakeHCWin: fakeHC 앞에 선다 — --on win은 Windows(cmd /c ver만 답하고 그 밖은 hc가 sh·uname을 못 띄운 꼴 spawn_failed, 종료 1),
 // --on flaky는 닿지 않은 꼴(connect_failed, 종료 1), 그 밖은 fakeHC 그대로
-const fakeHCNoSh = `#!/bin/sh
+const fakeHCWin = `#!/bin/sh
 for a; do
   case $a in
-  win) echo '{"error":{"hint":"check the program","kind":"spawn_failed","message":"cannot start sh: program not found"}}' >&2; exit 1 ;;
+  win) case "$*" in *"-- cmd /c ver") printf '\r\nMicrosoft Windows [Version 10.0.26100.4349]\r\n'; exit 0 ;; esac
+    echo '{"error":{"hint":"check the program","kind":"spawn_failed","message":"cannot start sh: program not found"}}' >&2; exit 1 ;;
   flaky) echo '{"error":{"hint":"","kind":"connect_failed","message":"connection reset by peer"}}' >&2; exit 1 ;;
+  lxspawn) case "$*" in *"-- uname -s") echo Linux; exit 0 ;; esac
+    echo '{"error":{"hint":"check the program","kind":"spawn_failed","message":"cannot start sh: No such file or directory (os error 2)"}}' >&2; exit 1 ;;
   esac
 done
 exec "$(dirname "$0")/hc-real" "$@"
@@ -28,7 +31,7 @@ func fakeHCBin(t *testing.T, machinesJSON string) {
 	t.Helper()
 	root, bin := t.TempDir(), t.TempDir()
 	writeFile(t, bin+"/hc-real", fakeHC)
-	writeFile(t, bin+"/hc", fakeHCNoSh)
+	writeFile(t, bin+"/hc", fakeHCWin)
 	for _, f := range []string{"/hc-real", "/hc"} {
 		if err := os.Chmod(bin+f, 0o755); err != nil {
 			t.Fatal(err)
@@ -40,8 +43,8 @@ func fakeHCBin(t *testing.T, machinesJSON string) {
 	writeFile(t, root+"/m1/"+fEv, "2026-12-02T09:00:00Z\tm1\tt1\tlane-x\t완료\tabc\t끝\n")
 }
 
-// sh 없는 기계(Windows 등)는 원래 기록이 없는 곳 — 「건너뜀」으로 적고 못 넣은 대수·종료 코드에 넣지 않는다(herdr-sync·hc-lane logs와 같은 판정 hcjson.NoSh)
-func TestBackfillNoShSkipped(t *testing.T) {
+// sh 없는 기계(기계 OS 등록부가 Windows)는 원래 기록이 없는 곳 — 「건너뜀」으로 적고 못 넣은 대수·종료 코드에 넣지 않는다(herdr-sync·hc-fill과 같은 판정 machineos)
+func TestBackfillWindowsSkipped(t *testing.T) {
 	setup(t)
 	fakeHCBin(t, `{"machines":[{"name":"m1","state":"connected"},{"name":"ctl","state":"connected"},{"name":"win","state":"connected"}]}`)
 	o, e, rc := call(t, "", "backfill")
@@ -58,6 +61,16 @@ func TestBackfillConnectFailStillBad(t *testing.T) {
 	o, e, rc := call(t, "", "backfill")
 	if rc != 1 || !strings.Contains(o, "flaky: 못 넣음") || !strings.Contains(o, "connect_failed") ||
 		!strings.Contains(o, "win: 건너뜀") || !strings.Contains(e, "1곳을 못 넣었다") {
+		t.Fatalf("backfill: 종료 %d\n%s\n%s", rc, o, e)
+	}
+}
+
+// ht-machine-os: sh 없음 꼴 오류 글이어도 기계 OS 등록부가 Windows가 아닌 기계(uname이 Linux)는 건너뜀이 아니라 못 넣음·종료 1
+func TestBackfillSpawnFailOnLinuxIsBad(t *testing.T) {
+	setup(t)
+	fakeHCBin(t, `{"machines":[{"name":"lxspawn","state":"connected"}]}`)
+	o, e, rc := call(t, "", "backfill")
+	if rc != 1 || !strings.Contains(o, "lxspawn: 못 넣음") || strings.Contains(o, "lxspawn: 건너뜀") {
 		t.Fatalf("backfill: 종료 %d\n%s\n%s", rc, o, e)
 	}
 }

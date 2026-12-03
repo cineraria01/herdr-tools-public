@@ -48,7 +48,8 @@ echo END
 `
 
 // machineBins: 기계(이 기계는 LOCAL)의 bin.tsv 상태. ok 거짓 = 모름(닿지 못함·출력이 온전하지 않음)
-// nosh: 못 읽은 까닭이 그 기계에 sh가 없음(noShOn — sync가 「건너뜀」으로 다루는 기계)
+// nosh: 못 읽은 그 기계가 sh 없는 기계(noShOn — 기계 OS 등록부가 Windows, sync가 「건너뜀」으로 다루는 기계). 출력이 일부 왔든 오류 글이
+// 무엇이든 등록부가 Windows가 아니면 모름이다(ht-dfx-4498a2 — 옛 판은 오류 글 꼴로 짐작해 「출력 온전하지 않음」과 섞였다)
 func machineBins(m string) (rows [][3]string, ok, nosh bool) {
 	var c *exec.Cmd
 	if m == LOCAL {
@@ -61,7 +62,7 @@ func machineBins(m string) (rows [][3]string, ok, nosh bool) {
 	out, rc := output(c)
 	ls := splitLines(out)
 	if rc != 0 || len(ls) == 0 || ls[len(ls)-1] != "END" {
-		return nil, false, rc != 0 && m != LOCAL && noShOn(m, strings.TrimRight(e.String(), "\n"))
+		return nil, false, rc != 0 && m != LOCAL && noShOn(m)
 	}
 	for _, l := range ls[:len(ls)-1] {
 		f := strings.Split(l, "\t")
