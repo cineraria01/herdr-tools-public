@@ -63,11 +63,17 @@ const (
 	Land     = "land"      // 병합기 기계에서 착지
 	LandOn   = "land-on"   // 워커에서 착지 실행
 	PrevLand = "prev-land" // 앞 병합기 실행이 남긴 착지 자식이 아직 돎
+	Resolve  = "resolve"   // 병합 쪽 충돌 풀이·풀이 감사(바퀴가 다른 단계를 정하지 않았을 때 — Why에 「충돌 풀이 중(<레인>)」·「풀이 감사 중(<레인>)」)
 )
+
+// HoldHuman: Wait.Hold — 풀이 에이전트가 손잡이 resolve_stuck분 넘게 blocked·error(사람 확인 창 등). 병합기가 멈춤 사건을 이미 보냈다 —
+// 사람 할 일이라 「병합 줄이 안 움직임」을 겹쳐 내지 않는다(ht-merge-stall-words)
+const HoldHuman = "사람 확인 기다림"
 
 // Wait: 기다리는 대상 하나 — 기계, 터미널 주소(못 찾았으면 빈 값), 역할(사람이 읽는 글), 띄운 시각.
 // Name: 띄울 때 준 터미널 이름(Rec.Agents만 — 읽는 쪽이 주소와 함께 맞춘다, 이름 꼴은 몰라도 된다).
-// Hold: 그 일꾼이 검증을 시작하기 전에 기다리는 것 한 마디(「검증 자리 대기(레인 검증 n)」 — 일꾼이 쓴 대기 줄의 머리, 단계 load-wait).
+// Hold: 그 일꾼이 검증을 시작하기 전에 기다리는 것 한 마디(「검증 자리 대기(레인 검증 n)」 — 일꾼이 쓴 대기 줄의 머리, 단계 load-wait),
+// 단계 resolve에서는 멈춘 풀이 에이전트의 HoldHuman.
 // 빈 값이면 검증 중이거나 모름(옛 판 병합기 — ht-merge-time-words, 2026-12-03)
 type Wait struct {
 	Machine string `json:"machine"`

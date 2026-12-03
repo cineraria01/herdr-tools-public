@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,8 @@ type recState struct {
 	loaded bool           // 앞 기록을 읽음(stLoad)
 	beats  sync.WaitGroup // 도는 stBeat 고루틴 — 병합기는 기다리지 않고 시험만 끝나기 전에 기다린다(임시 폴더·가짜 hc를 다음 시험까지 끌지 않게)
 	// 간격은 이 M의 칸이다(ht-staterec-test-race — 패키지 변수면 시험이 되돌리는 순간 멈춘 뒤 한 번 더 도는 맥박과 겹쳤다). 0이면 기본
+	// seen: 이번 바퀴에 풀이 감시(rwatch)가 본 풀이 터미널 — 풀이 상태 폴더 → 본 것(seen* 또는 에이전트 status). 바퀴 고루틴만 쓴다
+	seen       map[string]string
 	beatEvery  time.Duration // 착지 중 기록 다시 쓰기 간격(기본 30초)
 	probeEvery int64         // 기다리는 일꾼의 진행을 재는 간격(초, 기본 60 — 바퀴(약 10초)마다 원격을 재지 않게). 음수면 매번 잰다
 }
@@ -131,6 +134,11 @@ func (m *M) stLandOn(s string) {
 // stPhase: 단계를 정하고 쓴다. 같은 단계·같은 맨 앞이면 단계 시작·마지막 진행·안쪽 단계·기다리는 대상의 주소와 띄운 때를 앞 기록에서
 // 잇는다(다시 띄운 병합기도). adv = 이번에 나아감, probed = 이번에 일꾼을 잰 안쪽 단계 줄(nil이면 이번에 안 잼 — 앞 것을 잇는다)
 func (m *M) stPhase(phase, why string, waits []mergerstate.Wait, adv bool, probed *string) {
+	m.stPhaseAt(phase, why, waits, adv, probed, 0)
+}
+
+// stPhaseAt: stPhase에 단계 시작을 정해 준다(since > 0 — 단계 resolve: 그 풀이 걸음을 띄운 때. 0이면 stPhase처럼 지금·앞 기록에서 잇기)
+func (m *M) stPhaseAt(phase, why string, waits []mergerstate.Wait, adv bool, probed *string, since int64) {
 	m.rs.mu.Lock()
 	defer m.rs.mu.Unlock()
 	m.stLoad()
@@ -153,7 +161,7 @@ func (m *M) stPhase(phase, why string, waits []mergerstate.Wait, adv bool, probe
 		}
 		for i := range r.Waits {
 			for _, w := range p.Waits {
-				if w.Machine == r.Waits[i].Machine && w.Role == r.Waits[i].Role {
+				if w.Machine == r.Waits[i].Machine && w.Role == r.Waits[i].Role && w.Name == r.Waits[i].Name { // Name은 resolve만(그 밖은 빈 값끼리)
 					r.Waits[i].Addr = cmpOr(r.Waits[i].Addr, w.Addr)
 					if r.Waits[i].At == 0 {
 						r.Waits[i].At = w.At
@@ -164,6 +172,9 @@ func (m *M) stPhase(phase, why string, waits []mergerstate.Wait, adv bool, probe
 				}
 			}
 		}
+	}
+	if since > 0 {
+		r.Since = since
 	}
 	if probed != nil {
 		r.Probe = now
@@ -226,6 +237,9 @@ func (m *M) stEnd(rc int) {
 		return
 	}
 	adv := rc == 76 || landed // 착지가 끝남 = 나아감
+	if m.stResolve(adv) {
+		return
+	}
 	switch {
 	case q != nil && len(q) == 0:
 		m.stPhase(mergerstate.Idle, "줄 빔", nil, adv, nil)
@@ -238,6 +252,91 @@ func (m *M) stEnd(rc int) {
 	default:
 		m.stPhase(mergerstate.Round, "바퀴 — 할 일 없음", nil, adv, nil)
 	}
+}
+
+// 풀이 감시가 본 것(rsee) — 에이전트 status(working·blocked·idle·done…) 밖의 값
+const (
+	seenUnknown = "?"    // 살폈으나 모름(주소 없음·hc get 실패)
+	seenGone    = "gone" // 터미널 없음·끝남
+	seenLive    = "live" // 살아 있고 에이전트 status가 아직 없음(막 띄움)
+)
+
+// rsee: 이번 바퀴에 풀이 감시가 그 풀이 터미널을 본 것을 적는다
+func (m *M) rsee(dir, st string) {
+	if m.rs.seen == nil {
+		m.rs.seen = map[string]string{}
+	}
+	m.rs.seen[dir] = st
+}
+
+// seenWord: 진행이 아닌 본 것을 사람 글로
+func seenWord(st string) string {
+	switch st {
+	case seenGone:
+		return "터미널 없음"
+	case seenUnknown:
+		return "상태 모름(hc get 못 함)"
+	case "blocked":
+		return "blocked(멈춤 감시 끔 — resolve_stuck 0)"
+	}
+	return st
+}
+
+// stResolve: 이 바퀴가 다른 단계를 정하지 않았는데 병합 쪽 풀이가 돌면 단계 resolve — 참(ht-merge-stall-words, 2026-12-03: 풀이 중인
+// 제출은 바퀴 줄에서 빠져(resolveTick) 「줄 빔」·진행 없음으로 적혀 hc-fill이 「병합 줄이 안 움직임」을 알렸다). 까닭은 걸음마다 지금 하는
+// 일 「충돌 풀이 중(<레인>)」·「풀이 감사 중(<레인>)」, 단계 시작은 가장 오래된 걸음을 띄운 때, 기다리는 대상은 그 에이전트.
+// 진행은 이 바퀴가 그 풀이를 실제로 살핀 결과(rwatch → seen)로만 — 걸음이 상한(resolve_max — 넘으면 rstep이 반송한다) 안이고
+// 에이전트가 working, 막 띄움(status 없음·이 바퀴에 처음 띄워 아직 안 봄), 또는 멈춤 문턱 전의 blocked(손잡이 resolve_stuck이 0이면
+// blocked는 진행이 아니다 — 멈춤 사건도 없다). idle·done·터미널 없음·모름은 진행이 아니고 까닭 끝에 「— 에이전트 <본 것>」.
+// 바퀴가 풀이를 살피기 전에 끝났으면(원격 못 읽음·켬 표식 없음 등 m.mer·쉼 — 감사 atpg6zs M-1) 거짓 — 기존 「쉼 — …」 갈래가 적는다.
+// 멈춘 에이전트(rstuck)는 hold HoldHuman이고 진행이 아니다 — 멈춤 사건(resolvewatch)이 사람 할 일로 간다. 반송을 다시 하는 중(fail)인
+// 풀이는 뺀다(rlive와 같다)
+func (m *M) stResolve(adv bool) bool {
+	if len(m.rs.seen) == 0 && (m.mer || m.deferred != "") {
+		return false
+	}
+	des, err := os.ReadDir(m.mj + "/resolve")
+	if err != nil {
+		return false
+	}
+	var rs []*rstate
+	for _, d := range des {
+		if r, ok := loadR(m.mj + "/resolve/" + d.Name()); ok && !fileExists(m.mj+"/fail/"+r.name()) {
+			rs = append(rs, r)
+		}
+	}
+	if len(rs) == 0 {
+		return false
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].t0 < rs[j].t0 })
+	now := time.Now().Unix()
+	whys := make([]string, 0, len(rs))
+	ws := make([]mergerstate.Wait, 0, len(rs))
+	for _, r := range rs {
+		w := mergerstate.Wait{Machine: m.mme, Name: r.term(), Role: "풀이", At: r.t0} // Name — 같은 역할의 풀이 둘의 주소를 섞지 않게(L-3)
+		what := "충돌 풀이 중"
+		if r.phase == "audit" {
+			w.Role, what = "풀이 감사", "풀이 감사 중"
+		}
+		if r.addr != "" && r.addr[0] != '-' {
+			w.Addr = r.addr
+		}
+		st, seen := m.rs.seen[r.dir]
+		work := !seen || st == "working" || st == seenLive || st == "blocked" && m.resolveStuck() > 0
+		what += "(" + r.ln + ")"
+		switch {
+		case m.rstuck(r):
+			w.Hold, what = mergerstate.HoldHuman, w.Role+" 에이전트 멈춤 — "+mergerstate.HoldHuman+"("+r.ln+")"
+		case !work:
+			what += " — 에이전트 " + seenWord(st)
+		case now-r.t0 <= m.resolveMax():
+			adv = true
+		}
+		whys, ws = append(whys, what), append(ws, w)
+	}
+	measured := "" // 이번 바퀴에 멈춤을 쟀다 — 앞 기록의 hold를 잇지 않는다(안쪽 단계는 없음)
+	m.stPhaseAt(mergerstate.Resolve, strings.Join(whys, " · "), ws, adv, &measured, rs[0].t0)
+	return true
 }
 
 // stSpecWait: 맨 앞 추측 검증을 기다리는 바퀴(round — specWaitNote 다음). 기다리는 일꾼(추측·몫 i/K·마무리)과, probeEvery마다 그

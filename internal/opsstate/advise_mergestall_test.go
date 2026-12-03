@@ -8,6 +8,8 @@ package opsstate
 import (
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 var msth = Thresholds{WaitMin: 15, SlowMin: 30}
@@ -133,5 +135,36 @@ func TestMergeStallSpecAlive(t *testing.T) {
 	// 추측 기다림이 아님(기다리는 대상 없음) — 지금 그대로
 	if it := mergeItems(mline(ip(25*60), ip(40*60))); len(it) != 1 || strings.Contains(it[0].Evidence, "추측") {
 		t.Errorf("기다림 아님: %+v", it)
+	}
+}
+
+// ht-merge-stall-words(2026-12-03 10:55 실물): 병합기가 충돌 풀이·풀이 감사 중인데 「병합 줄이 안 움직임 … 단계 줄 빔 16분째」가 갔다.
+// 병합기 기록의 단계 resolve(지금 하는 일·그 걸음 나이)와 진행(걸음이 상한 안이고 에이전트가 안 멈춤 — 병합기가 잰다)으로 본다
+func TestMergeStallResolving(t *testing.T) {
+	m := mline(ip(30*60), ip(10))
+	m.Phase, m.PhaseWhy, m.PhaseAgeS = mergerstate.Resolve, "풀이 감사 중(ht-x)", ip(20*60)
+	m.Waits = []MergeWait{{Machine: "box", Addr: "box/t1", Role: "풀이 감사", Live: "live"}}
+	// ① 풀이 감사 중 20분 — 진행 중이라 항목 없음, 상태 글은 지금 하는 일
+	if it := mergeItems(m); len(it) != 0 {
+		t.Errorf("① 풀이 감사 중인데 항목: %+v", it)
+	}
+	var b strings.Builder
+	Human(&b, State{Schema: 1, At: t0, Queue: Queue{Counts: map[string]int{}}, Merge: []MergeLine{m}})
+	if !strings.Contains(b.String(), "풀이 감사 중(ht-x) 20분째") || strings.Contains(b.String(), "줄 빔") {
+		t.Errorf("① 상태 글: %s", b.String())
+	}
+	// ② 풀이 에이전트가 사람 확인 창에서 멈춤(병합기가 멈춤 사건을 이미 보냄 — 사람 할 일) — 진행이 멎어도 안 움직임은 겹쳐 내지 않는다
+	h := m
+	h.LastRoundAgeS = ip(20 * 60)
+	h.Waits = []MergeWait{{Machine: "box", Addr: "box/t1", Role: "풀이", Live: "live", Hold: mergerstate.HoldHuman}}
+	if it := mergeItems(h); len(it) != 0 {
+		t.Errorf("② 사람 확인 기다림인데 안 움직임: %+v", it)
+	}
+	// ③ 정말 아무 진행이 없음(병합기가 죽어 기록이 묵음 등) — 지금처럼 알림, 근거에 그 단계
+	s := m
+	s.LastRoundAgeS = ip(20 * 60)
+	it := mergeItems(s)
+	if len(it) != 1 || it[0].Kind != "merge-stall" || !strings.Contains(it[0].Evidence, "단계 풀이 감사 중(ht-x) 20분째") {
+		t.Errorf("③ 진행 없는 풀이: %+v", it)
 	}
 }

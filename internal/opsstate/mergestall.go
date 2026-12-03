@@ -5,6 +5,8 @@ package opsstate
 import (
 	"fmt"
 	"sort"
+
+	"herdr-tools/internal/mergerstate"
 )
 
 // MergeWait: 병합기가 기다리는 대상 — 기계·주소(병합기가 못 찾았으면 빈 값)·역할(병합기가 쓴 글)·띄운 나이, 살아 있나(live·gone·?
@@ -15,6 +17,7 @@ type MergeWait struct {
 	Role    string `json:"role"`
 	AgeS    *int   `json:"age_s"`
 	Live    string `json:"live"`
+	Hold    string `json:"hold,omitempty"` // 그 대상이 기다리는 것(병합기 기록 waits[].hold — 검증 자리 대기·사람 확인 기다림)
 }
 
 // WithdrawFails:같은 제출이 든 묶음이 이만큼 실패하면 「거둘 수 있음」(두 번 넘게 — ht-merger-withdraw)
@@ -53,6 +56,20 @@ func withdrawItems(m MergeLine) []Item {
 	return o
 }
 
+// humanWait: 병합 쪽 풀이의 에이전트가 모두 사람 확인을 기다림(병합기 기록 단계 resolve, waits[].hold HoldHuman) — 병합기가 멈춤 사건을
+// 이미 사람 할 일로 보냈으니 「안 움직임」을 겹쳐 내지 않는다(ht-merge-stall-words). 하나라도 일하는 중이면 병합기가 진행으로 적는다
+func humanWait(m MergeLine) bool {
+	if m.Phase != mergerstate.Resolve || len(m.Waits) == 0 {
+		return false
+	}
+	for _, w := range m.Waits {
+		if w.Hold != mergerstate.HoldHuman {
+			return false
+		}
+	}
+	return true
+}
+
 // mergeStall: 줄이 찬 병합 줄의 「안 움직임」·「느림」. 재료는 병합기가 쓴 상태 한 장(hc-fill이 MergeLine에 옮김 — docs/hc-lane/merger-state.md)
 // 뿐이다(ht-merger-state-record — 밖에서 이름·일지로 짐작하던 것을 다섯 번 고쳤다). 시계는 가장 오래된 제출의 나이, 병합기의 마지막 진행
 // 시각은 그 제출 뒤에 병합기가 나아간 것이 있나의 보조 — 조용한 시간 = min(가장 오래 나이, 마지막 진행 나이)(2026-11-24 advise-merge-stall-age
@@ -86,7 +103,7 @@ func mergeStall(m MergeLine, th Thresholds) (Item, bool) {
 	if m.LastRoundAgeS != nil && (q == nil || *m.LastRoundAgeS < *q) {
 		q = m.LastRoundAgeS
 	}
-	if th.WaitMin <= 0 || q == nil || m.Phase == "" || *q < th.WaitMin*60 {
+	if th.WaitMin <= 0 || q == nil || m.Phase == "" || *q < th.WaitMin*60 || humanWait(m) {
 		return Item{}, false
 	}
 	ev += " · 단계 " + or(m.PhaseWhy, m.Phase) + " " + age(m.PhaseAgeS) + "째"

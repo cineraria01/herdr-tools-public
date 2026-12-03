@@ -147,7 +147,7 @@ func stateRec(g *opsstate.MergeLine, x maRow, terms []hcjson.Terminal, termsOK b
 				lv = "live"
 			}
 		}
-		g.Waits = append(g.Waits, opsstate.MergeWait{Machine: w.Machine, Addr: a, Role: w.Role, AgeS: ago(w.At), Live: lv})
+		g.Waits = append(g.Waits, opsstate.MergeWait{Machine: w.Machine, Addr: a, Role: w.Role, AgeS: ago(w.At), Live: lv, Hold: w.Hold})
 	}
 	if r.Inner != nil && r.Inner.Line != "" {
 		g.Inner, g.InnerAgeS = r.Inner.Line, ago(r.Inner.At)

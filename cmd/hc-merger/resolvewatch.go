@@ -33,6 +33,7 @@ func (m *M) resolveStuck() int {
 
 // rwatch: 푸는 중인 터미널 한 바퀴 감시
 func (m *M) rwatch(r *rstate) {
+	m.rsee(r.dir, seenUnknown) // 이번 바퀴에 살핌 — 본 것은 아래에서(상태 한 장의 진행 판단: staterec.go stResolve)
 	if r.addr == "" || r.addr[0] == '-' {
 		return
 	}
@@ -42,9 +43,13 @@ func (m *M) rwatch(r *rstate) {
 		}
 	}
 	t, found, err := hcGet(r.addr, r.addr)
+	if err == nil && (!found || t.State != "live") {
+		m.rsee(r.dir, seenGone)
+	}
 	if err != nil || !found || t.State != "live" {
 		return
 	}
+	m.rsee(r.dir, cmpOr(t.Status, seenLive))
 	if (t.Status == "" || t.Status == "blocked") && strings.TrimSpace(readS(r.dir+"/trusted")) != r.addr {
 		m.rtrust(r, t)
 	}
