@@ -75,6 +75,39 @@ func TestResolveWatchTrustOff(t *testing.T) {
 	}
 }
 
+// ht-trust-dialog: Claude 2.1.335 「저장소 전체를 믿겠냐」 창(2026-12-03 mini-m6-4 실물 — merge-ht-stage-who-acts가 여기서 멈춰 3분 뒤
+// 일반 멈춤만 갔다). 키는 아무것도 안 보내고(auto_trust on이어도) 「사람 할 일 · 폴더 믿음」 운영 사건 한 번 — 같은 터미널은 다시 안 감,
+// 그 멈춤에 일반 「풀이 에이전트 멈춤」은 겹쳐 내지 않는다
+const repoTrustScreen = " Accessing workspace:\n\n /w/herdr-tools.merger-resolve/1-x\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code)\n\n" +
+	" This folder is part of the repository at:\n /w/herdr-tools\n Saying yes trusts that whole repository, including anything added there later, and its settings can run commands.\n\n" +
+	" ❯ No, exit\n   Yes, I trust this folder and its repository\n\n Enter to confirm · Esc to cancel\n"
+
+func TestResolveWatchTrustRepo(t *testing.T) {
+	r, q := resolveFx(t, "none", "")
+	hf := os.Getenv("HCFAKE")
+	os.WriteFile(hf+"/get", []byte(hcGetJSON("box:t-merge-cx", "blocked")), 0o666)
+	os.WriteFile(hf+"/screen", []byte(repoTrustScreen), 0o666)
+	os.WriteFile(r.dir+"/herdr-tools-config", []byte("#!/bin/sh\necho on\n"), 0o777)
+	r.rounds(3)
+	if n := r.hcCalls("keys "); n != 0 {
+		t.Fatalf("저장소 믿음 창에는 키를 보내지 않는다: %d번", n)
+	}
+	want := "사람 할 일: 폴더 믿음 확인 — "
+	if n := strings.Count(r.evs(), want); n != 1 || !strings.Contains(r.evs(), " /w/herdr-tools — 그 터미널(box:t-merge-cx)") ||
+		!strings.Contains(r.evs(), "--name|hc-trust-repo|--key|hc-trust-repo:box:t-merge-cx") {
+		t.Fatalf("사람 할 일 한 번(저장소 경로·운영 사건 hc-trust-repo·키): %d\n%s", n, r.evs())
+	}
+	// 문턱을 넘겨도 일반 멈춤 사건은 겹쳐 내지 않는다
+	sf := r.clone + "/.git/hc-merger/resolve/" + strings.TrimPrefix(q, "refs/merge-queue/") + "/stuck"
+	if f := strings.Fields(readS(sf)); len(f) == 3 {
+		os.WriteFile(sf, []byte(f[0]+" "+strconv.FormatInt(time.Now().Unix()-600, 10)+" "+f[2]+"\n"), 0o666)
+	}
+	r.rounds(2)
+	if strings.Contains(r.evs(), "풀이 에이전트 멈춤") || strings.Count(r.evs(), want) != 1 {
+		t.Fatalf("같은 멈춤에 일반 멈춤 사건·사람 할 일 되풀이 없음:\n%s", r.evs())
+	}
+}
+
 // blocked가 손잡이 resolve_stuck분 이어지면 운영 사건(merger) 한 번 — 다음 바퀴에 또 내지 않는다, 풀리면 다시 센다
 func TestResolveWatchStuck(t *testing.T) {
 	r, q := resolveFx(t, "none", "")

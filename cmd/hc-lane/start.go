@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"herdr-tools/internal/events"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/trustq"
 )
@@ -121,8 +122,9 @@ func startCheck(a string) int {
 		if pr == spUnknown {
 			unk = true
 		}
-		// Claude는 신뢰 창에서도 status(blocked)를 낸다(2026-11-28 실측) — 잡혔어도 신뢰 질문을 아직 안 봤으면 화면을 한 번 본다
-		if pr == spStatus && tr == "" && strust == "on" && trustq.Seen(hcRead(a)) {
+		// Claude는 신뢰 창에서도 status(blocked)를 낸다(2026-11-28 실측) — 잡혔어도 신뢰 질문을 아직 안 봤으면 화면을 한 번 본다.
+		// lane.auto_trust off여도 본다: 저장소 전체 믿음 창의 「사람 할 일」은 넘기기 설정과 상관없다(ht-trust-dialog — off는 아래에서 tr=off로 지나간다)
+		if pr == spStatus && tr == "" && trustq.Seen(hcRead(a)) {
 			pr = spNoStatus
 		}
 		if pr == spStatus {
@@ -148,7 +150,10 @@ func startCheck(a string) int {
 			break
 		}
 		if tr == "" && trustq.Seen(scr) {
-			if v, keys := trustq.Look(scr); strust == "off" {
+			if v, keys := trustq.Look(scr); v == trustq.Repo {
+				tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
+				trustHuman(a, scr)
+			} else if strust == "off" {
 				tr = "off"
 			} else if v != trustq.Odd {
 				if keys == nil {
@@ -186,6 +191,8 @@ func startCheck(a string) int {
 		why += ", 신뢰 질문 모름"
 	case "off":
 		why += ", 신뢰 질문(lane.auto_trust off)"
+	case "repo":
+		why += ", 폴더 믿음 확인(사람 할 일) — 저장소 전체 믿음 창"
 	}
 	switch im {
 	case "unknown":
@@ -232,6 +239,16 @@ func startCheck(a string) int {
 	}
 	errf("hc-lane: 시작 안 됨 %s: %s%s. 터미널은 남겼다(hc read %s). 다른 기계로 옮기려면 이 레인 작업 폴더를 정리하고 다시 띄운다\n", a, why, blk, a)
 	return r
+}
+
+// trustHuman: 저장소 전체 믿음 창(trustq.Repo — ht-trust-dialog) — 운영 사건 hc-trust-repo 「사람 할 일 · 폴더 믿음」(키 trustq.Key —
+// 같은 터미널에 한 번, report가 같은 키를 다시 적지 않는다). 못 적으면 한 줄 경고(시작 실패 까닭에도 폴더 믿음이 실린다)
+func trustHuman(a, scr string) {
+	msg := trustq.Human(a, machineName(), trustq.RepoPath(scr), cwd)
+	errf("hc-lane: %s\n", msg)
+	if reportCmd(nil, os.Stderr, "막힘", "-", msg, "--name", events.OpsTrustRepo, "--key", trustq.Key(a)) != 0 {
+		errf("hc-lane: 폴더 믿음 사건을 적지 못했다(%s)\n", a)
+	}
 }
 
 // importsQ: 「Allow external CLAUDE.md file imports?」 — 목록 경로가 모두 작업 폴더의 git 저장소 안일 때만 허용을 고른다.

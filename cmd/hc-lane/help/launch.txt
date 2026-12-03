@@ -45,6 +45,8 @@
                 없으면 알림 뒤 그대로. 기계는 --on, 없으면 hc-fill.tsv local 줄. docs/hc-lane/launch.md 「낮은 우선순위로 띄우기」)
   띄운 뒤       화면에 Claude 폴더 신뢰 질문(「❯ No, exit」·「Yes, I trust this folder」)이 보이면 그 터미널에만 신뢰를 고른다
                 (설정 lane.auto_trust off면 안 함). 글자가 다르면 건드리지 않고 「모름 — 시작 화면 확인」.
+                「저장소 전체를 믿겠냐」 창(Yes, I trust this folder and its repository)은 고르지 않고 운영 사건
+                hc-trust-repo 「사람 할 일: 폴더 믿음 확인 — <기계> <저장소>」 한 번
                 외부 가져오기 질문(「Allow external CLAUDE.md file imports?」)은 목록 경로가 모두 작업 폴더의 git 저장소
                 안일 때만 허용을 고른다(lane.auto_trust off면 안 함). 밖이 하나라도 있으면 「모름 — 외부 가져오기 질문(<경로>)」, 종료 5
                 --start-wait <초>(이 호출만) 또는 설정 lane.start_wait초(기본 60, 0이면 이 단계를 끔. status를 내지 않는

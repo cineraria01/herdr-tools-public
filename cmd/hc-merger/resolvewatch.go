@@ -6,6 +6,7 @@ package main
 // 바퀴마다 푸는 중인 제출의 터미널(r.addr — 풀이 또는 풀이 감사)을 본다:
 //   - 신뢰 질문: status가 아직 없거나 blocked이면 화면(hc read)을 보고, internal/trustq가 질문이라 하면 설정 lane.auto_trust(on 기본)일 때
 //     그 키(Down·Enter)를 한 번 보낸다(<상태 폴더>/trusted에 그 주소 — 같은 터미널에 두 번 안 보냄). 글자가 다름·커서 없음·설정 모름은 건드리지 않는다.
+//     「저장소 전체를 믿겠냐」 창(trustq.Repo — 2026-12-03 ht-trust-dialog)은 키 없이 운영 사건 hc-trust-repo 「사람 할 일」 한 번(rhuman).
 //   - 멈춤: status blocked·error가 손잡이 resolve_stuck분(기본 3, 0이면 끔) 이어지면 운영 사건 merger 한 번(「병합 쪽 풀이 에이전트 멈춤
 //     <주소> — hc read <주소>」, 키 hc-merger-resolve-stuck:<주소>:<처음 본 초>). 풀리면 다시 센다(<상태 폴더>/stuck).
 // hc 조회가 실패하면 모름 — 아무것도 하지 않는다(다음 바퀴에).
@@ -94,6 +95,9 @@ func (m *M) rtrust(r *rstate, t hcjson.Terminal) {
 	switch v {
 	case trustq.None:
 		return
+	case trustq.Repo: // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
+		m.rhuman(r, scr)
+		return
 	case trustq.Keys:
 	default:
 		fmt.Fprintf(os.Stderr, "hc-lane merger: 모름 — 풀이 터미널 %s 신뢰 질문 글자가 다르거나 커서가 안 보여 건드리지 않았다(hc read %s)\n", r.addr, r.addr)
@@ -115,6 +119,25 @@ func (m *M) rtrust(r *rstate, t hcjson.Terminal) {
 	}
 	writeVia(r.dir+"/trusted", r.addr+"\n") //nolint:errcheck // 못 쓰면 다음 바퀴에 화면을 다시 본다(질문이 없으면 안 보냄)
 	fmt.Printf("hc-lane merger: 풀이 터미널 신뢰 질문 넘김(%s)\n", r.addr)
+}
+
+// rhuman: 저장소 전체 믿음 창(trustq.Repo) — 운영 사건 hc-trust-repo 「사람 할 일 · 폴더 믿음」 한 번(키 trustq.Key). 적으면 그 주소를
+// trusted에(다시 안 봄), stuck에 「알림 감」으로(같은 멈춤에 일반 멈춤 사건을 겹쳐 내지 않음 — 풀리면 rwatch가 지워 다시 센다).
+// 못 적으면 아무것도 안 적고 다음 바퀴에 같은 키로
+func (m *M) rhuman(r *rstate, scr string) {
+	msg := trustq.Human(r.addr, machine(), trustq.RepoPath(scr), r.wt)
+	args := []string{"report", "막힘", "-", msg, "--name", "hc-trust-repo", "--key", trustq.Key(r.addr)}
+	if _, rc, e := boundedRun(reportMax, gSelf, nil, args...); rc != 0 {
+		fmt.Fprintf(os.Stderr, "hc-lane merger: 폴더 믿음 사건을 적지 못했다(종료 %d): %s — 다음 바퀴에\n", rc, strings.TrimSpace(e))
+		return
+	}
+	since := strconv.FormatInt(time.Now().Unix(), 10)
+	if f := strings.Fields(readS(r.dir + "/stuck")); len(f) == 3 && f[0] == r.addr {
+		since = f[1]
+	}
+	writeVia(r.dir+"/stuck", r.addr+" "+since+" 1\n") //nolint:errcheck // 못 쓰면 일반 멈춤 사건이 한 번 더 갈 뿐
+	writeVia(r.dir+"/trusted", r.addr+"\n")           //nolint:errcheck // 못 쓰면 같은 키로 다시 — report가 한 번만 적는다
+	fmt.Fprintf(os.Stderr, "hc-lane merger: %s\n", msg)
 }
 
 // autoTrust: 설정 lane.auto_trust(on·off, 기본 on)

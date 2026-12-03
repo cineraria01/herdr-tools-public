@@ -29,3 +29,36 @@ func TestLook(t *testing.T) {
 		}
 	}
 }
+
+// RepoScreen: Claude Code 2.1.335가 다른 저장소의 작업 트리에서 띄울 때 첫 화면(2026-12-03 리눅스 워커 실측 그대로, 경로만 가짜)
+const RepoScreen = "────────────\n Accessing workspace:\n\n /tmp/x/wt\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this\n folder first.\n\n" +
+	" Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n This folder is part of the repository at:\n /tmp/x/repo\n" +
+	" Saying yes trusts that whole repository, including anything added there later, and its settings can run commands.\n\n ❯ No, exit\n   Yes, I trust this folder and its repository\n\n Enter to confirm · Esc to cancel\n"
+
+// ht-trust-dialog: 저장소 전체 믿음 창은 Repo — 키 없음(커서가 어디든), 경로는 다음 줄에서
+func TestRepo(t *testing.T) {
+	for _, scr := range []string{RepoScreen, strings.Replace(strings.Replace(RepoScreen, " ❯ No", "   No", 1), "   Yes, I trust this folder and", " ❯ Yes, I trust this folder and", 1)} {
+		if v, k := Look(scr); v != Repo || k != nil {
+			t.Fatalf("저장소 믿음 창: %d %v, 바람 Repo 키 없음", v, k)
+		}
+	}
+	if p := RepoPath(RepoScreen); p != "/tmp/x/repo" {
+		t.Fatalf("저장소 경로: %q", p)
+	}
+	if p := RepoPath(strings.Replace(RepoScreen, "at:\n /tmp/x/repo", "at /tmp/y/repo.", 1)); p != "/tmp/y/repo" {
+		t.Fatalf("같은 줄 경로: %q", p)
+	}
+	if p := RepoPath("Accessing workspace:\n This folder is part of the repository at:\n\n"); p != "" {
+		t.Fatalf("못 읽으면 빈 값: %q", p)
+	}
+	if m := Human("w1/t9", "here", "/r", "/r/wt"); !strings.HasPrefix(m, "사람 할 일: 폴더 믿음 확인 — w1 /r — ") || !strings.Contains(m, "hc read w1/t9") ||
+		!strings.Contains(m, "Yes, I trust this folder and its repository") {
+		t.Fatalf("알림 글: %s", m)
+	}
+	if m := Human("t9", "here", "", "/r/wt"); !strings.HasPrefix(m, "사람 할 일: 폴더 믿음 확인 — here /r/wt(") {
+		t.Fatalf("이 기계·경로 못 읽음: %s", m)
+	}
+	if Key("w1/t9") != "hc-trust-repo:w1/t9" {
+		t.Fatal(Key("w1/t9"))
+	}
+}

@@ -55,6 +55,15 @@
   | ④ 죽은 전경 명령 뒤 | 점검이 그 파일을 쥔 파이썬 pid만 정확히 끈 뒤(상한에 걸려 죽은 꼴) 턴이 끝나면 — 판정 quiet(파일이 지워짐·끝 표시·끝 표시 없이 남음 셋 다 quiet여야) |
   | hc get 칸 | `hcjson.ParseGet`이 받는 꼴(상태 낱말이 아는 것 가운데 하나), pid·created_ms·status_ms |
   | (참고) 화면 배경 작업 글자 | 「shell still running」 — 통과에 안 묶음, 틀리면 보고에 |
+  | 폴더 믿음 창 | 아래 「폴더 믿음 장면」의 첫 화면에 믿음 창이 없음(옛 꼴 폴더 질문은 맞음 — hc-lane이 넘긴다). 「저장소 전체를 믿겠냐」 창이면 틀림 `실물 점검 실패 — 폴더 믿음 창(claude <판>)`, 글자가 다른 믿음 창도 틀림 |
+
+- **폴더 믿음 장면**(ht-trust-dialog, 2026-12-03): Claude Code 2.1.335가 다른 저장소의 작업 트리(worktree)에서 띄우면 그 저장소를 아직 안 믿었을 때 「저장소 전체를 믿겠냐」 창을 낸다 — 실측 글 `This folder is part of the repository at:`·다음 줄 <저장소>·`Saying yes trusts that whole repository, including anything added there later, and its settings can run commands.`·`❯ No, exit`·`Yes, I trust this folder and its repository`(저장소 뿌리·git 아닌 폴더는 옛 꼴 그대로).
+  그날 mini-m6-4 병합기 풀이 에이전트가 이 창에서 멈췄는데(승인 생략으로 띄웠어도 뜬다), 아침의 실물 점검은 이미 믿은 폴더(임시 폴더 — 옛 꼴 질문을 hc-lane이 넘김)에서만 돌아 통과였다.
+  그래서 본 세션을 닫은 뒤 세션을 하나 더 띄운다(`cmd/hc-sweep/upstreamtrust.go`): 새 임시 git 저장소(`upstream-probe-trust.*/repo`, 빈 커밋 하나)의 하위 작업 트리(`…/wt`)를 cwd로 `hc run --bg --json --no-parent --no-notify --name upstream-probe-trust --cwd <작업 트리> env <실행 명령>`.
+  hc-lane을 거치지 않는 까닭: `hc-lane --read`는 커밋에 든 폴더를 새 저장소 사본(뿌리 — [읽기 사본](../hc-lane/read.md))에서 띄워 옛 꼴 질문만 보이고, 시작 확인은 옛 꼴을 넘기고 새 꼴에 사람 할 일을 알린다.
+  첫 화면을 상한(한 장면 기다림) 안에서 본다 — 판정은 `internal/trustq` 한 곳. 창에는 **키를 아무것도 보내지 않고 믿음 설정 파일(`~/.claude.json`)도 건드리지 않는다**(승인은 사람). 끝나면 그 주소만 `hc kill`로 닫고(레인 기록이 없어 끝 보고는 적지 않는다 — 한 문이 레인으로 보지 않는다), 닫았으면 그 임시 저장소를 통째로 거둔다(못 닫았으면 쥔 세션이 있어 남기고 한 줄).
+  틀림이면 결과가 실패라 지금 규칙대로 그 판 터미널 닫기가 보류되고 막힘 `실물 점검 틀림(<기계>): <묶음> — 틀린 항목 폴더 믿음 창 …`이 한 번 간다.
+  한계: 점검은 늘 새 임시 저장소를 쓰니 이 창을 내는 판은 그 뒤 판도 모두 이 항목이 틀림이다(창이 판의 기능으로 남는 한) — 그 판 터미널 닫기는 R3까지 보류된다. 무인 에이전트가 이 창에 걸리는 것 자체는 아래 운영 사건 `hc-trust-repo`가 사람에게 알린다.
 
 - 결과: 틀림이 하나라도 있으면 **실패**, 못 봄만 있으면 **모름**, 모두 맞음이면 **통과**. 그 세션의 판 묶음 기록에 표와 함께 적는다.
   통과 → 믿음, 소식 `실물 점검 통과(<기계>): <묶음> — …`(키 `hc-upstream:<기계>:<묶음>:up`) 한 번. 실패 → 틀림(보류 이어짐), 막힘 `실물 점검 틀림(<기계>): <묶음> — 틀린 항목 … — 이 기계에서 이 판 터미널 닫기 보류 중 — 사람이 볼 것: …`(키 `hc-upstream:<기계>:<묶음>`) 한 번 — 같은 묶음에 되풀이 없음, 틀린 묶음은 다시 점검하지 않는다(그 판 세션이 다 끝나면 보류도 끝 — 새 판이 오거나 손으로). 모름 → 기록 그대로·사건 없음.
@@ -75,7 +84,15 @@
 
 | 자리 | 가정 | 틀리면 |
 |---|---|---|
-| `hc-lane` 시작 확인(`internal/trustq`, `cmd/hc-lane/start.go`) | 신뢰 질문 글자(`❯ No, exit`·`Yes, I trust this folder`)·외부 가져오기 질문 | 모름 — 손대지 않고 알림(안전 쪽) |
+| `hc-lane` 시작 확인(`internal/trustq`, `cmd/hc-lane/start.go`) | 신뢰 질문 글자(`❯ No, exit`·`Yes, I trust this folder`)·외부 가져오기 질문 | 모름 — 손대지 않고 알림(안전 쪽). 저장소 전체 믿음 창은 점검 「폴더 믿음 창」이 본다 |
+
+## 운영 막힘: 폴더 믿음 (사람 할 일)
+
+- 무인 에이전트가 「저장소 전체를 믿겠냐」 창(`internal/trustq` 판정 `Repo`)에 걸리면 운영 사건 `hc-trust-repo` 막힘 한 번 — `사람 할 일: 폴더 믿음 확인 — <기계> <저장소 경로> — 그 터미널(<주소>)이 … 멈춰 있다(「Yes, I trust this folder and its repository」를 고르면 그 저장소 아래는 다시 안 묻는다 · 믿지 않으면 「No, exit」). 도구는 고르지 않는다 — hc read <주소>`(키 `hc-trust-repo:<주소>` — 같은 터미널은 다시 안 감). 저장소 경로를 화면에서 못 읽으면 그 터미널 작업 폴더.
+- 화면을 읽는 판정 자리 둘이 그 한 판정을 쓴다(키는 아무것도 보내지 않는다 — `lane.auto_trust`와 상관없이):
+  - hc-lane 띄운 직후 확인(대기열 레인·감사·운영 에이전트 — `cmd/hc-lane/start.go`): 알린 뒤 지금처럼 status가 잡히면 시작됨(사람이 고르면 첫 지시로 이어 간다), 안 잡히면 종료 5에 까닭 `폴더 믿음 확인(사람 할 일)`.
+  - 병합기 풀이·풀이 감사 터미널 감시(`cmd/hc-merger/resolvewatch.go`): 알리면 그 멈춤에 일반 「병합 쪽 풀이 에이전트 멈춤」을 겹쳐 내지 않는다(풀리면 다시 센다) — 일반 「멈춤 n분」보다 먼저, 무엇을 누를지까지.
+- 사람이 할 일: 그 기계 Herdr 창에서 그 터미널을 보고 믿을 저장소면 「Yes, I trust this folder and its repository」. 운영 사건 목록 [hc-trust-repo](../ops/events.md).
 | `hc-fill` 멈춘 레인(`hang.go`) | 진행 표시 「… (Nm Ns」·턴 끝 머리 글자·「N shell still running」·도구 셸 `shell-snapshots` | 못 알아챔(알림 늦음) 또는 잘못 알림 — Escape는 이제 보류 기계에서 안 보냄 |
 | `hc-lane watch`·`wait`(`watch.go`) | 턴 끝 줄·`shell-snapshots` | 기다림이 일찍·늦게 끝남 |
 | `hcjson.ParseGet`·`hc-sweep` | not_found 꼴(종료 3·오류 객체, 0.1.22부터 표준 오류) | 모름(닫지 않음) — 실물 점검 「hc get 칸」이 꼴은 본다 |

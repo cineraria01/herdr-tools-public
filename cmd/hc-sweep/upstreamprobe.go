@@ -401,8 +401,8 @@ func probeApply(machine, path string, before []string, id, verdict string, rows 
 	return lines
 }
 
-// probeLeftover: 이번 점검이 만든 임시 폴더(dir — 실행마다 새것)를 cwd로 쓰는 살아 있는 점검용 세션 주소(없거나 모르면 빈 값)
-func probeLeftover(r runner, dir string) string {
+// probeLeftover: 이번 점검이 만든 임시 폴더(dir — 실행마다 새것)를 cwd로 쓰는 살아 있는 그 이름(name)의 점검용 세션 주소(없거나 모르면 빈 값)
+func probeLeftover(r runner, dir, name string) string {
 	res := r(30*time.Second, nil, "hc", "ls", "--json")
 	if res.err != nil || res.rc != 0 {
 		return ""
@@ -414,7 +414,7 @@ func probeLeftover(r runner, dir string) string {
 	want, _ := filepath.EvalSymlinks(dir)
 	for _, t := range l.Terminals {
 		got, _ := filepath.EvalSymlinks(t.Cwd)
-		if t.Name == probeName && t.State == "live" && (t.Cwd == dir || got != "" && got == want) {
+		if t.Name == name && t.State == "live" && (t.Cwd == dir || got != "" && got == want) {
 			return t.Address
 		}
 	}
@@ -426,16 +426,23 @@ const probeEndMsg = "실물 점검용 세션 — 점검이 닫음"
 
 // probeClose: 이 점검이 띄운 점검용 세션(addr)만 닫는다. 닫기 전에 그 터미널의 끝 보고(완료)를 한 번 적는다 — 그 세션은 스스로 보고하지
 // 않아 한 문(cmd/hc-lane gate)이 「끝 보고도 막힘도 없이 사라진 레인」으로 판단 필요를 냈다(부모 --rm 터미널이 먼저 사라지면). 한 문의 표에
-// 이름 줄을 더하지 않고 내는 쪽이 사실을 적는다. 끝 보고를 못 적어도 닫는다(세션을 남기지 않는 쪽 — 그때는 알림이 갈 수 있다). 찍을 줄
-func probeClose(r runner, addr string) []string {
+// 이름 줄을 더하지 않고 내는 쪽이 사실을 적는다. 끝 보고를 못 적어도 닫는다(세션을 남기지 않는 쪽 — 그때는 알림이 갈 수 있다). name은
+// 그 세션의 레인 이름(본 점검 probeName, 폴더 믿음 장면 probeTrustName). 찍을 줄
+func probeClose(r runner, addr, name string) []string {
 	var o []string
-	if !laneReportOn(r, filepath.Join(binDir, "hc-lane"), addr, "완료", probeName, probeEndMsg, "") {
+	if !laneReportOn(r, filepath.Join(binDir, "hc-lane"), addr, "완료", name, probeEndMsg, "") {
 		o = append(o, "점검용 세션 끝 보고를 못 적음: "+addr+" — 닫으면 「뜻밖의 종료」 알림이 갈 수 있다")
 	}
-	if k := r(30*time.Second, nil, "hc", "kill", addr); k.err != nil || k.rc != 0 {
+	if !probeKill(r, addr) {
 		return append(o, "점검용 세션을 못 닫음: "+addr)
 	}
 	return o
+}
+
+// probeKill: 실물 점검이 스스로 띄운 점검용 세션(addr)만 닫는 한 곳 — 본 점검(probeClose)과 폴더 믿음 장면(probeTrust)이 함께 쓴다
+func probeKill(r runner, addr string) bool {
+	k := r(30*time.Second, nil, "hc", "kill", addr)
+	return k.err == nil && k.rc == 0
 }
 
 // probeMain: hc-sweep --upstream-probe -- <에이전트 실행 명령…>({probe} 자리에 점검 지시). 종료 0 통과 · 1 틀림 · 3 결과 없음(못 봄·못 띄움) · 2 잘못 부름
@@ -471,19 +478,12 @@ func probeRun(run runner, args []string) int {
 			return res.out
 		}}
 	res := run(3*time.Minute, nil, filepath.Join(binDir, "hc-lane"), append([]string{"--read", "--repo", dir, "--name", probeName, "--"}, argv...)...)
-	for _, l := range strings.Split(strings.TrimSpace(res.out), "\n") {
-		var m map[string]any
-		if json.Unmarshal([]byte(l), &m) == nil {
-			if a, ok := m["lane"].(string); ok && m["name"] == probeName {
-				p.addr = a
-			}
-		}
-	}
+	p.addr = laneAddr(res.out, probeName)
 	if p.addr == "" {
 		fmt.Printf("점검용 세션을 못 띄움(hc-lane 종료 %d): %s\n", res.rc, cutRunes(strings.TrimSpace(res.out+" "+res.errs), 300))
 		// 떴는데 출력을 못 받았을 수 있다(시작 확인 시간 넘김 등 — 감사 atp89b9 낮음 1): 이번에 만든 임시 폴더에서 도는 그 이름만 닫는다
-		if a := probeLeftover(run, dir); a != "" {
-			l := probeClose(run, a)
+		if a := probeLeftover(run, dir, probeName); a != "" {
+			l := probeClose(run, a, probeName)
 			if len(l) == 0 || !strings.HasPrefix(l[len(l)-1], "점검용 세션을 못 닫음") {
 				l = append(l, "남은 점검용 세션을 닫음: "+a)
 			}
@@ -501,11 +501,17 @@ func probeRun(run runner, args []string) int {
 		}
 		p.add("hc get 칸", pOK, "pid·state·status_ms·created_ms, 본 상태 "+strings.Join(ws, ","))
 	}
-	for _, l := range probeClose(run, p.addr) { // 통과·틀림·시간 넘김(남은 항목 못 봄) 모두 여기 한 곳
+	for _, l := range probeClose(run, p.addr, probeName) { // 통과·틀림·시간 넘김(남은 항목 못 봄) 모두 여기 한 곳
+		fmt.Println(l)
+	}
+	cli, _ := p.sess["version"].(string)
+	// 폴더 믿음 장면(upstreamtrust.go): 본 세션을 닫은 뒤 — 한 번에 세션 하나
+	row, tl := probeTrust(run, args[1:], cli)
+	p.rows = append(p.rows, row)
+	for _, l := range tl {
 		fmt.Println(l)
 	}
 	hcv := hcVersion(run)
-	cli, _ := p.sess["version"].(string)
 	id := upstream.ID(cli, hcv)
 	if id == "" { // 세션 판을 못 읽음 — 이 기계가 점검을 기다리던 묶음에(설치본 판은 모른다)
 		id, before = asked, nil

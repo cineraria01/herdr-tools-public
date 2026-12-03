@@ -137,6 +137,14 @@
 - 사람에게: 묻지 않는다(판을 고정·되돌리는 것은 사용자 결정 — 도구는 알아채고 확인만 한다).
 - 다음: `hc-sweep --upstream`
 
+## hc-trust-repo
+
+- 뜻: 사람 할 일 — 무인 에이전트(대기열 레인·감사·운영 에이전트는 hc-lane 띄운 직후 확인, 병합기 풀이·풀이 감사는 풀이 터미널 감시)가 Claude 「저장소 전체를 믿겠냐」 창(`This folder is part of the repository at: <저장소>` · `Yes, I trust this folder and its repository`)에서 멈췄다. 글은 `사람 할 일: 폴더 믿음 확인 — <기계> <저장소 경로> — 그 터미널(<주소>)…`. 같은 터미널에 한 번(키 `hc-trust-repo:<주소>`), 일반 「멈춤 n분」보다 먼저. 도구는 키를 보내지 않는다(판정 한 곳 `internal/trustq` Repo).
+- 흔한 까닭: Claude Code 2.1.335부터 다른 저장소의 작업 트리(worktree)에서 띄우면 그 저장소를 아직 안 믿었을 때 이 창이 뜬다 — 새로 clone한 저장소·병합기 사본(`<클론>.merger-resolve/…`)·새 기계. 저장소 뿌리·git 아닌 폴더는 옛 꼴 폴더 질문이라 지금처럼 hc-lane이 넘긴다.
+- 받으면: 그 기계 Herdr 창에서 그 터미널을 보고, 믿을 저장소면 사람이 「Yes, I trust this folder and its repository」를 고른다 — 그 저장소 아래는 앞으로 다시 안 묻는다. 믿지 않으면 「No, exit」. hc-lane 시작 확인에서 걸린 레인은 대기열이 다른 기계로 옮겼을 수 있다(그 터미널은 남김 — 고른 뒤 닫아도 된다).
+- 사람에게: 묻는다 — 저장소 전체를 믿는 것은 사람 승인이다(에이전트는 키를 보내거나 믿음 설정 파일을 고치지 않는다).
+- 다음: `hc read <주소>`
+
 ## hc-ego-idle
 
 - 뜻: 그 기계의 hc-sweep이 에이전트가 만들고 쥔 ego 작업 공간을 `sweep_ego_idle`분(기본 120) 넘게 그대로라 닫았다(`finish({ keep: [] })`, [ego 작업 공간 쓸기](../hc-sweep/ego-spaces.md)). 닫은 것이 있는 바퀴에 한 번. 글에 기계·공간 이름·id·그대로였던 분이 있다.

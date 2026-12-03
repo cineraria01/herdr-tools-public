@@ -76,13 +76,13 @@ func TestProbeLeftover(t *testing.T) {
 		}
 		return result{rc: 1}
 	}
-	if a := probeLeftover(r, dir); a != "t3" {
+	if a := probeLeftover(r, dir, probeName); a != "t3" {
 		t.Fatalf("이번 폴더의 점검용 세션만: %q", a)
 	}
-	if a := probeLeftover(r, t.TempDir()); a != "" {
+	if a := probeLeftover(r, t.TempDir(), probeName); a != "" {
 		t.Fatalf("다른 폴더면 없음: %q", a)
 	}
-	if a := probeLeftover(func(time.Duration, []string, string, ...string) result { return result{rc: 1} }, dir); a != "" {
+	if a := probeLeftover(func(time.Duration, []string, string, ...string) result { return result{rc: 1} }, dir, probeName); a != "" {
 		t.Fatalf("hc ls 실패면 없음: %q", a)
 	}
 }

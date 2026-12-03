@@ -77,7 +77,7 @@
   - 자동 제출만 활동을 모름과 같게 친다(2026-11-28 ht-autosubmit-busy-wake — 감사를 통과한 done 레인에 잊힌 기다림 셸 넷이 돌아 「제출 미룸」만 18바퀴, 지휘가 손으로 깨웠다): 닫기와 달리 전달은 레인에서 아무것도 거두지 않고, 배경 작업이 아직 필요한지는 그 레인만 안다. 전달 뒤 쉼이 되면 레인이 아직 받지 않았을 때만 대기열이 제출한다(수거 표시는 먼저 만든 쪽만 이긴다).
   - `hc-sweep --rest`에 다른 기계 주소(`기계/tN`)를 주면 이 기계 자료로 판정하지 않고 모름(「다른 기계 주소 — …」)이다 — 사람이 손으로 물을 때는 그 기계에서 `hc exec --on <기계> -- hc-sweep --rest <tN>`.
   - hc-job-server는 묻기 자식의 PATH 앞에 `HC_JOB_HC` 폴더를 둔다 — `--rest`가 안에서 `hc`를 PATH 이름으로 부르는데 launchd PATH에는 `~/.local/bin`이 없을 수 있다(감사 atp7a3w M1, 없으면 늘 「hc get 실패」 모름이라 멈춘 루프가 6시간 뒤에야 꺼졌다).
-- 문을 건너뛰지 못하게: `internal/rest` `TestEveryKillGoesThroughGate`가 저장소 모든 도구(`cmd/*/*.go`)에서 `hc kill`과 대기열 제출(`asubRun`)이 같은 함수 안에서 `rest.Ask` 뒤에만 있는지 본다. 판정 없이 닫아도 되는 것은 그 시험의 목록뿐이다(까닭 한 줄씩): hc-sweep `closeTerm`(settle이 낸 쉼만 받음 — `TestEveryCloseGoesThroughSettle`), hc-fill `reviveShellClose`(재시동 뒤 셸만 남은 빈 셸), 병합기 `termKill`(추측 검증 일꾼 터미널 — 에이전트 아님).
+- 문을 건너뛰지 못하게: `internal/rest` `TestEveryKillGoesThroughGate`가 저장소 모든 도구(`cmd/*/*.go`)에서 `hc kill`과 대기열 제출(`asubRun`)이 같은 함수 안에서 `rest.Ask` 뒤에만 있는지 본다. 판정 없이 닫아도 되는 것은 그 시험의 목록뿐이다(까닭 한 줄씩): hc-sweep `closeTerm`(settle이 낸 쉼만 받음 — `TestEveryCloseGoesThroughSettle`), hc-fill `reviveShellClose`(재시동 뒤 셸만 남은 빈 셸), 병합기 `termKill`(추측 검증 일꾼 터미널 — 에이전트 아님), 실물 점검 `probeKill`(점검이 스스로 띄운 점검용 세션 — 본 세션과 폴더 믿음 장면 세션, [상대 판 확인](upstream.md)).
 - 되돌리기: 이 변경 커밋을 되돌린다(`git revert`). 손잡이·스위치는 두지 않았다.
 
 ## 턴 끝과 쉼: 대기열의 판정도 한 문 (ht-rest-one-door, 2026-12-03)

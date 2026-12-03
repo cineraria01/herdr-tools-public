@@ -30,6 +30,7 @@ const (
 	OpsStallRes  = "hc-resident-stall" // 터미널은 살아 있는데 맥박 기록이 멎은 상주(cmd/hc-launchd-guard --beat)
 	OpsTestOrph  = "hc-test-orphan"
 	OpsUpstream  = "hc-upstream"
+	OpsTrustRepo = "hc-trust-repo" // 무인 에이전트가 Claude 「저장소 전체를 믿겠냐」 창에서 멈춤 — 사람 할 일(internal/trustq Repo)
 	OpsEgoIdle   = "hc-ego-idle"
 	OpsLeak      = "hc-leak" // hc-sweep이 메모리 새는 보조 프로세스를 끔(cmd/hc-sweep/leak.go)
 	OpsAdvise    = "hc-fill-advise"
@@ -78,6 +79,7 @@ var Ops = []Op{
 	{OpsStallRes, "hc read <이름>"},
 	{OpsTestOrph, "ps -o pid,ppid,etime,%cpu,command -p <pid>"},
 	{OpsUpstream, "hc-sweep --upstream"},
+	{OpsTrustRepo, "hc read <주소>"},
 	{OpsEgoIdle, "hc-sweep --dry-run"},
 	{OpsLeak, "hc-sweep --dry-run"},
 	{OpsWtUnreaped, "hc-sweep --dry-run"},
