@@ -89,7 +89,7 @@ func launchMain(args []string) int {
 	}
 	fill := os.Getenv("HC_LANE_FILL") == "1"
 	tid := os.Getenv("HC_TERMINAL_ID")
-	if queueOnly(fill, tid) {
+	if queueOnly(fill, tid) || onHeld(fill) { // 받기 상태(launchhold.go) — 작업 트리·사본·임대·터미널을 만들기 전
 		return 2
 	}
 	if revive {

@@ -108,7 +108,7 @@ func TestCordonSpecPick(t *testing.T) {
 	if v := m.specPick(c, nil, nil, "", true); v.Machine != "" {
 		t.Fatalf("모두 격리면 고르지 않음: %v", v)
 	}
-	rk = knob.Remote{"pause@v1": "1"} // 사람의 멈춤은 병합기가 모른다(원격에 안 실림 — 실려도 안 읽음)
+	rk = knob.Remote{"pause@v1": "1"} // 사람의 멈춤은 병합기가 모른다(원격에 실려도 — hc-lane --on 몫 — 안 읽음)
 	if v := m.specPick(c, nil, nil, "", true); v.Machine != "v1" {
 		t.Fatalf("pause@만 걸린 기계는 그대로: %v", v)
 	}

@@ -53,6 +53,7 @@ hc-lane fetch --on <기계> --repo <그 기계 저장소> [<참조…>]         
   대상 기계는 `--on`의 이름, 없으면 개인 설정 `hc-fill.tsv`의 `local` 줄 값(hostname과 다를 수 있다). 손잡이는 hc-lane을 부른 기계(대기열이면 지휘 기계)의 것을 읽는다(`hc-fill knob set lane_nice@<기계> 10 --why …` 또는 설정 파일 `knobs.tsv`).
   값이 있으면 대상 기계에서 `sh -c 'command -v nice'`로 먼저 보고, 못 찾으면(Windows — sh가 없다, 조회 실패) 한 줄 알리고 그대로 띄운다. 병합기의 검증·착지 실행은 바꾸지 않는다.
   끄기: `hc-fill knob set lane_nice@<기계> 0 --why …`(또는 공통 `lane_nice 0`) — 다음에 띄우는 레인부터 지금과 글자까지 같은 명령이다. 이미 떠 있는 레인은 그대로다(`renice`로 손대지 않는다).
+- 받기 상태 거르기(2026-12-03 ht-lane-on-respects-pause — 사용자 「9순위인데 왜 저 컴퓨터에서 돌렸어?」): `--on <기계>`의 손잡이 `pause@<기계>`가 1(「이번 일까지만」)·2(「뺌」)이면 쓰기·`--read` 레인 모두 아무것도 만들기 전에(작업 트리·읽기 사본·임대·터미널 없음) 기계·상태·푸는 법 한 줄과 종료 2. 판정은 대기열(hc-fill `machHold`)과 같은 손잡이 읽기(`knob.Local` — 실행 중 조정 > 설정 파일, 저장 파일 없는 지휘 기계는 원격 참조)다. 대기열이 띄우는 것(`HC_LANE_FILL=1` — hc-fill이 이미 판정)·`--dry-run`·`--print-steps`·`--on` 없는 로컬은 거르지 않고, 우회 옵션은 없다 — 상황판 그 기계 카드의 받기 「받는 중」(또는 `hc-fill machine <기계> --resume`)으로 푼다. 등급(순위)은 hc-lane이 보지 않는다(기계 고르기는 지휘·hc-fill 몫). 시험 `tests/hclane/onpause_test.go`.
 - 다른 기계 레인(`--on`, `--read` 감사·hc-fill 원격 띄우기 포함)은 `hc run --label herdr.space=<id>`로 맥 Herdr 창의 **그 기계 공간**(이름 = 기계 이름, 기계마다 하나)에 탭으로 보인다.
   창에 그 기계의 `<기계>` 공간이 있으면 그 id(창이 보이는 `<기계>/` 접두는 뗀다), 없으면 고정 id `lanes`로 붙이고 창이 만든 공간에 기계 이름을 붙인다(`space.rename`).
   창(herdr-app)이 없으면 띄우기는 그대로 성공하고 알림 한 줄. 로컬 레인은 hc-fill이 `herdr-balance --add`(지휘 옆 분할)로 붙인다.

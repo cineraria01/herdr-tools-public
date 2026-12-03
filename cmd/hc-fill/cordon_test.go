@@ -329,7 +329,8 @@ func TestCordonProbeEvery(t *testing.T) {
 	}
 }
 
-// 병합기에: 격리 줄은 원격 손잡이 참조에 기한과 함께, 사람의 pause@는 싣지 않는다(병합 검증과 상관없음)
+// 병합기에: 격리 줄은 원격 손잡이 참조에 기한과 함께, 사람의 pause@는 격리 줄로 섞지 않는다(병합 검증과 상관없음 — 병합기는 pause@를 안 읽는다,
+// cmd/hc-merger/cordon_test.go). pause@ 자체는 지휘 기계 hc-lane --on이 읽으니 제 이름으로 실린다(2026-12-03 ht-lane-on-respects-pause)
 func TestCordonRemoteLine(t *testing.T) {
 	c := ctFix(t)
 	now := time.Now()
@@ -342,7 +343,7 @@ func TestCordonRemoteLine(t *testing.T) {
 	c.tick(6 * 60)
 	msg := knob.FormatRemote(knobRemoteOf(knobEntries(), "p", now), now)
 	r := knob.ParseRemote(msg, now)
-	if r["cordon@b"] != "1" || strings.Contains(msg, "pause@") || r["cordon@a"] != "" {
+	if r["cordon@b"] != "1" || r["pause@a"] != "1" || r["cordon@a"] != "" || r["pause@b"] != "" {
 		t.Fatalf("원격 줄: %q", msg)
 	}
 	if r := knob.ParseRemote(msg, now.Add(25*time.Minute)); r["cordon@b"] != "" {

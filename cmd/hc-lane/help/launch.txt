@@ -25,6 +25,8 @@
   --on          git·설정·실행을 그 기계에서(hc exec/run --on). --repo는 그 기계의 절대 경로(로컬 ~ 펼침 주의).
                 설정 단계는 그 기계에 zsh·~/.zshrc가 있으면 그걸 읽고 돈다(hc 코어 PATH에 bun 등이 없다)
                 띄운 레인은 맥 Herdr 창의 그 기계 공간(이름 = 기계)에 탭으로 보인다(hc run --label herdr.space=<id>, 창 없으면 알림만)
+                그 기계가 상황판 받기 상태 「이번 일까지만」·「뺌」(손잡이 pause@<기계> 1·2)이면 아무것도 만들기 전에 종료 2
+                (HC_LANE_FILL=1·--dry-run·--print-steps는 거르지 않음 — 푸는 법은 상황판 「받는 중」·hc-fill machine <기계> --resume)
   --dry-run     만들지도 띄우지도 않고 할 일과 착지 절차만 출력
   --print-steps 레인 지시문에 붙일 착지·정리 절차만 출력(실행 명령 불필요)
   --brief       지시문에 착지·정리 절차(--read는 판정 알림)를 붙인 실행용 사본을 대상 기계에 두고, 실행 명령의 {brief}
