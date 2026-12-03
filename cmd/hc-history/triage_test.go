@@ -311,6 +311,20 @@ func TestTriagePlace(t *testing.T) {
 	if m, _, _ := triPlace("herdr-tools", time.Now()); m != "w1" {
 		t.Errorf("등급 작은 w1: %s", m)
 	}
+	// 가벼운 일만(light_only@)은 제외, 앞 등급 과부하(tier_busy 초과)는 다음 등급으로 건너뜀(seat_flex@는 CPU 기준이라 제외)
+	writeFile(t, cfg+"/knobs.tsv", "tier@w1 1 # 시험\nlight_only@w1 1 # 시험\ntier@w3 9 # 시험\n")
+	if m, _, _ := triPlace("herdr-tools", time.Now()); m != "w2" {
+		t.Errorf("light_only w1 제외 → w2: %s", m)
+	}
+	writeFile(t, r.root+"/machines", `[{"machine":"w1","free":2,"per_core":1.5},{"machine":"w2","free":1,"per_core":0.2}]`)
+	writeFile(t, cfg+"/knobs.tsv", "tier@w1 1 # 시험\ntier_busy 100 # 시험\n")
+	if m, _, _ := triPlace("herdr-tools", time.Now()); m != "w2" {
+		t.Errorf("앞 등급 과부하 w1 건너뜀 → w2: %s", m)
+	}
+	writeFile(t, cfg+"/knobs.tsv", "tier@w1 1 # 시험\ntier_busy 100 # 시험\nseat_flex@w1 1 # 시험\n")
+	if m, _, _ := triPlace("herdr-tools", time.Now()); m != "w1" {
+		t.Errorf("seat_flex w1은 부하 평균으로 건너뛰지 않음 → w1: %s", m)
+	}
 	if m, _, err := triPlace("other", time.Now()); m != "" || err != nil {
 		t.Errorf("저장소 줄 없음: %s %v", m, err)
 	}

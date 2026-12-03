@@ -242,7 +242,7 @@ func loadGate(ms []Machine, ld map[string]mLoad, busy float64, waited, starve ti
 		if flexHot(m.Name) == "" {
 			keep = append(keep, m)
 		}
-		if best < 0 || l.Per() < ld[ms[best].Name].Per() {
+		if best < 0 || l.OK && (!ld[ms[best].Name].OK || l.Per() < ld[ms[best].Name].Per()) {
 			best = i
 		}
 	}
@@ -319,15 +319,15 @@ func machAdjTags(m string) ([]string, string) {
 	now := time.Now()
 	o, tags := seatsAutoTag(m) // auto 기계의 계산 값과 근거(slots.go)
 	for _, k := range []string{"seats@", "pause@", "light_only@", "pinned_only@", "tier@"} {
-		e, ok := es[k+m]
-		if !ok || !e.Live(now) { // 손잡이가 없으면 설정 파일에 정해 둔 값
+		e, fromKnob := es[k+m]
+		if fromKnob = fromKnob && e.Live(now); !fromKnob { // 손잡이가 없으면 설정 파일에 정해 둔 값
 			c, ok := cf[k+m]
 			if !ok {
 				continue
 			}
 			e = knob.Entry{Value: c.Value, By: "설정 파일", Why: c.Why}
 		}
-		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" || k == "tier@" && e.Value == strconv.Itoa(tierDef) || k == "pause@" && e.Value == "0" {
+		if (k == "light_only@" || k == "pinned_only@") && e.Value != "1" || k == "tier@" && tierAdjHide(e.Value, fromKnob, e.Until, cf[k+m].Value) || k == "pause@" && e.Value == "0" {
 			continue
 		}
 		u := "계속"

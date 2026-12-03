@@ -94,13 +94,25 @@ func tierFront(ms []Machine, tierOf func(string) int) []Machine {
 	return o
 }
 
-// tierLightFirst: 가벼운 레인의 후보(등급 차례)에서 가벼운 일만 기계를 앞으로 — 등급이 먼저, 같은 등급이 이어진 덩이 안에서만 lightFirst
-// (지휘 t3yx 11-30 「등급이 먼저, 그 등급 안에서 light_only 규칙 그대로」). 과부하로 뒤로 간 기계는 그 덩이대로. 한 등급이면 lightFirst 그대로
+// tierAdjHide: 기본 등급(tierDef)은 평소 조정 칸에 안 적되, 설정 파일의 다른 등급을 덮었거나 기한부(--for)인 실행 중 손잡이는 남긴다
+func tierAdjHide(val string, fromKnob bool, until int64, fileVal string) bool {
+	if val != strconv.Itoa(tierDef) {
+		return false
+	}
+	return !fromKnob || (until == 0 && (fileVal == "" || fileVal == strconv.Itoa(tierDef)))
+}
+
+// tierLightFirst: 가벼운 레인의 후보(등급 차례)에서 가벼운 일만 기계를 앞으로 — 등급이 먼저, 같은 등급·같은 과부하 여부(load_busy 기준 calm/hot)가
+// 이어진 덩이 안에서만 lightFirst(지휘 t3yx 11-30 「등급이 먼저, 그 등급 안에서 light_only 규칙 그대로」). load_busy를 넘겨 과부하로
+// 뒤로 밀린 light_only 기계가 한가한 같은 등급 기계 앞으로 되돌아오지 않게 한다
 func tierLightFirst(cs []Machine, tierOf func(string) int) []Machine {
+	lb := float64(knobInt("load_busy")) / 100
+	hot := func(m string) bool { return busyFor(m, LOADS[m], lb) }
 	var out []Machine
 	for i := 0; i < len(cs); {
 		j := i + 1
-		for j < len(cs) && tierOf(cs[j].Name) == tierOf(cs[i].Name) {
+		ti, hi := tierOf(cs[i].Name), hot(cs[i].Name)
+		for j < len(cs) && tierOf(cs[j].Name) == ti && hot(cs[j].Name) == hi {
 			j++
 		}
 		out = append(out, lightFirst(cs[i:j])...)

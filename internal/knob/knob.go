@@ -136,7 +136,7 @@ var Defs = []Def{
 	// 부하 여유(2026-12-01 ht-seat-flex, docs/hc-fill/config.md 「부하 여유」 — 사용자 「wsl 의 경우 부하가 적은데도 자리 5개로 고정이라 더이상 진행 안하고
 	// cpu 가 9 밖에 사용 안할때도 있는데 자리수가 5개라도 시피유가 낮다면 … 더 추가로 한 5개 정도 더 한다던지 … 90% 이상이면 갯수를 뺀다던지」 → 「WSL 두 대부터 (추천)」).
 	// make -j N -l 부하 꼴 — 자리 계산 값(레인상한)이 바닥, 한가하면 천장까지 하나씩 더 받고 넘치면 새로 안 받는다(도는 레인은 그대로)
-	{Name: "seat_flex@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계는 자리(바닥 = 레인상한)가 차도 한가함이 이어지면 천장까지 하나씩 더 받고, 넘침이 이어지면 바닥 아래여도 새 보통 레인을 안 받음(사용자 「자리수가 5개라도 시피유가 낮다면 … 더 추가로 … 90% 이상이면 갯수를 뺀다던지」, 없거나 0이면 끔)"},
+	{Name: "seat_flex@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Remote: true, Desc: "1이면 그 기계는 자리(바닥 = 레인상한)가 차도 한가함이 이어지면 천장까지 하나씩 더 받고, 넘침이 이어지면 바닥 아래여도 새 보통 레인을 안 받음(사용자 「자리수가 5개라도 시피유가 낮다면 … 더 추가로 … 90% 이상이면 갯수를 뺀다던지」, 없거나 0이면 끔)"},
 	{Name: "seat_flex_ceil", Tool: "hc-fill", Default: "200", Min: 100, Max: 1000, Unit: "%", Desc: "부하 여유 천장 — 살아 있는 쓰기 레인 수가 바닥(레인상한) × 이 값 아래일 때만 더 받음"},
 	{Name: "seat_flex_low", Tool: "hc-fill", Default: "50", Min: 0, Max: 100, Unit: "%", Desc: "부하 여유 한가함 — CPU %가 이 아래(seat_flex_load를 켜면 그리고 코어당 부하가 이 값/100 아래)"},
 	{Name: "seat_flex_high", Tool: "hc-fill", Default: "90", Min: 1, Max: 100, Unit: "%", Desc: "부하 여유 넘침 — CPU %가 이 이상(seat_flex_load를 켜면 또는 코어당 부하가 그 값/100 이상, 켠 기계의 등급 건너뜀·모두 바쁨도 이 판정)"},
@@ -149,11 +149,11 @@ var Defs = []Def{
 	// 받기 상태(2026-12-01 ht-machine-out — 업계의 cordon/drain 두 단계 가운데 사용자 「새 일만 막기 (추천)」: 하던 일은 끝까지 둔다). 판정은 hc-fill machHold 한 곳
 	// hc-lane --on도 같은 손잡이를 knob.Local로 읽어 거른다(2026-12-03 ht-lane-on-respects-pause) — 저장 파일 없는 지휘 기계는 원격 참조로 읽으니 Remote
 	{Name: "pause@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1", "2"}, Remote: true, Desc: "그 기계 받기 상태 — 1 이번 일까지만(새 레인을 안 띄움, hc-fill machine <기계> --pause) · 2 뺌(새 레인에 더해 병합 검증·착지 실행도 안 받음, --out) · 0·없음 받는 중. 떠 있는 레인·그 레인의 감사·이미 도는 검증은 그대로(사용자 「급하게 그 컴퓨터를 워커 순위에서 빼거나, 워커로 이번 일까지만 하고 다음 일부터는 안하게」)"},
-	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},
+	{Name: "light_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Remote: true, Desc: "1이면 그 기계에는 가벼운 레인(과 그 감사)만 띄우고, 가벼운 레인은 그 기계를 먼저 씀(느린 기계 — docs/hc-fill/load-steer.md, 없거나 0이면 끔)"},
 	{Name: "pinned_only@", Per: "기계", Tool: "hc-fill", Enum: []string{"0", "1"}, Desc: "1이면 그 기계에는 그 기계를 지목한 레인(--only로 적음·능력이 그 기계에만)만 새로 띄움 — 감사·떠 있는 레인은 그대로(지휘 기계 — hc-fill machine <기계> --pinned-only, docs/hc-fill/machine-caps.md, 없거나 0이면 끔)"},
-	// 기계 등급(2026-11-30 ht-machine-tier, docs/hc-fill/load-steer.md 「등급」 — Slurm 노드 Weight 꼴)
-	{Name: "tier@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 9, Unit: "등급", Desc: "작을수록 먼저 — 새 레인은 후보 가운데 가장 앞 등급에서만(그 안은 부하 차례), 앞 등급이 자리 참·과부하일 때만 다음 등급(없으면 5)"},
-	{Name: "tier_busy", Tool: "hc-fill", Default: "100", Min: 0, Max: 10000, Unit: "%", Desc: "앞 등급 기계의 코어당 부하가 이 값을 넘으면 그 바퀴는 그 기계를 건너뛰고 다음 등급(0이면 끔)"},
+	// 기계 등급(2026-11-30 ht-machine-tier, docs/hc-fill/load-steer.md 「등급」 — Slurm 노드 Weight 꼴). hc-history 분류 배치도 knob.Local로 읽으니 Remote
+	{Name: "tier@", Per: "기계", Tool: "hc-fill", Min: 0, Max: 9, Unit: "등급", Remote: true, Desc: "작을수록 먼저 — 새 레인은 후보 가운데 가장 앞 등급에서만(그 안은 부하 차례), 앞 등급이 자리 참·과부하일 때만 다음 등급(없으면 5)"},
+	{Name: "tier_busy", Tool: "hc-fill", Default: "100", Min: 0, Max: 10000, Unit: "%", Remote: true, Desc: "앞 등급 기계의 코어당 부하가 이 값을 넘으면 그 바퀴는 그 기계를 건너뛰고 다음 등급(0이면 끔)"},
 	// ht-config-knobs(2026-11-26): 상수로 박혀 있던 운영 정책 — 기본은 그때 값 그대로(동작 안 바뀜)
 	// 합칠 수 있는 경로 빼기(2026-11-30 ht-overlap-attr, docs/hc-fill/overlap.md 「빼는 것」 — 사용자 「알림 + 겹침 줄이기 (추천)」)
 	{Name: "overlap_attr", Tool: "hc-fill", Default: "1", Min: 0, Max: 1, Desc: "겹침 판정이 그 프로젝트 저장소 기본 가지 .gitattributes의 merge=union·merge=ours·linguist-generated 경로를 overlap_ignore처럼 뺌(0이면 안 읽음)"},

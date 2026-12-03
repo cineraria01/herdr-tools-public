@@ -9,6 +9,7 @@ package main
 // 다음 바퀴부터 그 기계에 새 병합 검증·착지가 안 간다(이미 도는 것은 그대로). 둘째 칸이 표식에 닿았는지 — 상태 한 장·기계 줄의 「병합기에 아직 안 닿음」
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -42,6 +43,12 @@ func specVerifiersTick() {
 				want[p] = append(want[p], verified.Verifier{Machine: m, Path: path})
 			}
 		}
+	}
+	// 상황판 순위(tier@<기계>) 반영 — 작을수록 먼저, 같은 등급 안은 설정 merger_verifiers 차례 그대로(SliceStable)
+	for p := range want {
+		sort.SliceStable(want[p], func(i, j int) bool {
+			return machTier(want[p][i].Machine) < machTier(want[p][j].Machine)
+		})
 	}
 	had := map[string]string{} // 지난번 표식에 닿은 뺀 기계(못 고친 프로젝트는 그대로 둔다)
 	for _, x := range readRows(sf) {

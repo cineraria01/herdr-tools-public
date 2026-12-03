@@ -205,7 +205,7 @@ func TestWebPageCtl(t *testing.T) {
 	for _, want := range []string{`fetch("/api/machine"`, `"X-HC-Fill": "1"`, `"Content-Type": "application/json"`, `fetch("/api/machine-log"`,
 		`aria-pressed="${x.accept === w}"`, "min-height: 44px", ".ctl .cr > * { min-width: 0; }", "다음 바퀴에 적용 (1분 안)", "설정 파일에서 정함",
 		"레인 없음 — 대기열 기계가 아니라", "되돌리기", "새로 고침",
-		`<option value="${i}"`} { // 순위 기본 칸도 숫자(풀기 「-」면 설정 파일 값으로 돌아간다 — 감사 atpc4we 중간 1)
+		`<option value="${i}"`, `await Promise.all([pull(true), pullLog(true)])`, `V.pend[n] = body`} { // 순위 기본 칸도 숫자(풀기 「-」면 설정 파일 값으로 돌아간다 — 감사 atpc4we 중간 1)
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
 		}

@@ -53,4 +53,13 @@ func TestHcLaneKnobsAreRemote(t *testing.T) {
 	if len(bad) > 0 {
 		t.Errorf("hc-lane이 읽는데 Remote가 아닌 손잡이: %s — 등록 표(knob.go)에 Remote: true", strings.Join(bad, ", "))
 	}
+	for _, must := range []string{"tier@", "tier_busy", "light_only@", "seat_flex@"} {
+		d, ok := Find(must + "box")
+		if !strings.HasSuffix(must, "@") {
+			d, ok = Find(must)
+		}
+		if !ok || !d.Remote {
+			t.Errorf("원격 분류·배치가 읽는 손잡이 %s 는 Remote: true여야", must)
+		}
+	}
 }

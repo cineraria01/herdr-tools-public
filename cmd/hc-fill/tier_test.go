@@ -8,9 +8,13 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/knob"
 )
 
 // tierFix: 기계 넷 f(앞)·a·b(기본)·z(뒤 후보) — 모두 자리 3, 연결됨. 손잡이는 시험마다
@@ -318,5 +322,64 @@ func TestTierOrder(t *testing.T) {
 	allHot := map[string]mLoad{"f": {L1: 12, Cores: 8, OK: true}, "z": {L1: 16, Cores: 8, OK: true}}
 	if got, skip := tierOrder(lsMs("z", "f"), allHot, 0.1, 1, tf); lsNames(got) != "f,z" || skip != nil {
 		t.Fatalf("모두 과부하 → 등급 차례 f,z, 건너뜀 없음: %s skip %v", lsNames(got), skip)
+	}
+}
+
+// 같은 등급에서 과부하(load_busy 초과)로 뒤로 밀린 light_only 기계가 한가한 기계 앞으로 튀어나오지 않아야 한다
+func TestTierLightHotNoJump(t *testing.T) {
+	reround := tierFix(t)
+	t.Cleanup(func() { LIGHT, LIGHTWHY = false, "" })
+	tierSet(t, reround, "light_only@a", "1")
+	LIGHT = true
+	hotA := map[string]mLoad{
+		"f": tierLd["f"], "a": {L1: 28, Cores: 8, OK: true}, // a만 코어당 3.5(load_busy 3.0 넘음)
+		"b": tierLd["b"], "z": tierLd["z"],
+	}
+	if got := tierPlace(t, hotA, "-"); got != "z" {
+		t.Fatalf("같은 등급 과부하 light_only a는 한가한 z 앞으로 오면 안 됨: %q", got)
+	}
+}
+
+// 설정 파일의 다른 등급을 실행 중 손잡이로 기본 등급(5)으로 덮거나 기한부로 5를 두면 조정 글·태그에 남아야 한다
+func TestTierAdjDefaultOverride(t *testing.T) {
+	reround := tierFix(t)
+	if err := os.MkdirAll(filepath.Dir(knob.ConfPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(knob.ConfPath(), []byte("tier@f 0 # 설정\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reround()
+	tierSet(t, reround, "tier@f", "5")
+	tags, full := machAdjTags("f")
+	if !has(tags, "등급 5") || !strings.Contains(full, "등급 5(") {
+		t.Fatalf("설정 파일 0을 5로 덮음 → 태그·설명에 등급 5가 남아야: tags=%v full=%q", tags, full)
+	}
+	if err := knobSet([]string{"tier@a", "5", "--for", "30", "--why", "임시 기본"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reround()
+	tags, full = machAdjTags("a")
+	if !has(tags, "등급 5") || !strings.Contains(full, "까지") {
+		t.Fatalf("기한부 기본 등급 5 → 태그·기한이 남아야: tags=%v full=%q", tags, full)
+	}
+	tierSet(t, reround, "tier@b", "5")
+	if tags, _ := machAdjTags("b"); has(tags, "등급 5") {
+		t.Fatalf("설정 없고 무기한 기본 5는 평소처럼 숨김: %v", tags)
+	}
+}
+
+// loadGate 굶음 막기: 부하 모름(OK=false)인 과부하 기계가 부하를 아는 기계보다 Per()==0으로 우선되면 안 된다
+func TestLoadGateUnknownLoadNotBest(t *testing.T) {
+	reround := tierFix(t)
+	tierSet(t, reround, "seat_flex@f", "1")
+	tierSet(t, reround, "seat_flex_hold", "0")
+	oldSys := SYSONLY
+	SYSONLY = map[string]sysM{"f": {Got: true, CPU: 95}}
+	t.Cleanup(func() { SYSONLY = oldSys })
+	ld := map[string]mLoad{"f": {OK: false}, "a": {L1: 40, Cores: 10, OK: true}}
+	g, why := loadGate(lsMs("f", "a"), ld, 3.0, 40*time.Minute, 30*time.Minute)
+	if len(g) != 1 || g[0].Name != "a" || why == "" {
+		t.Fatalf("부하를 아는 a를 골라야(f는 OK=false): got=%v why=%q", lsNames(g), why)
 	}
 }
