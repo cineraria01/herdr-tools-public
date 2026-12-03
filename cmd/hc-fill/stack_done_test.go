@@ -114,7 +114,12 @@ func TestStackDoneMarkMissing(t *testing.T) {
 	if w := judge(); w != "선행 A 감사 전(병합 줄에 없음)" {
 		t.Fatalf("완료 보고 전: %q", w)
 	}
-	EV = []string{"2026-12-03T07:37:00Z\there\there/A\tA\t완료\t" + s.c + "\t끝"}
+	// 방금 난 완료 — 레인이 사건을 적은 뒤 표식을 올리는 중일 수 있다(감사 atpfyf7-k84zpm L-2): 아직 「감사 전」
+	EV = []string{utcnow() + "\there\there/A\tA\t완료\t" + s.c + "\t끝"}
+	if w := judge(); w != "선행 A 감사 전(병합 줄에 없음)" {
+		t.Fatalf("방금 완료: %q", w)
+	}
+	EV = []string{time.Now().Add(-time.Hour).UTC().Format("2006-01-02T15:04:05Z") + "\there\there/A\tA\t완료\t" + s.c + "\t끝"}
 	if w := judge(); w != "선행 A 완료 표식 없음(완료 보고 뒤 "+stackDoneRefs+"A 없음)" {
 		t.Fatalf("완료 보고 뒤 표식 없음: %q", w)
 	}

@@ -64,8 +64,9 @@ const restFresh = 10 * time.Minute
 // 「끝났는데 보고 없음」)
 const restWhyPending = "바퀴 확인 전"
 
-// restTick: 바퀴 앞(사건 뒤·감사 앞)에 한 번 — 대기열 줄의 주소 가운데 지금 턴 끝인 터미널(연결된 기계)을 기계마다 hc exec 한 번에 묻고
-// rest.tsv에 적는다(dry-run은 묻기만). 같은 바퀴의 판정은 restOf로, 바퀴 밖(상태 한 장·status)은 restLast로 이 값을 읽는다
+// restTick: 바퀴 앞(사건 뒤·감사 앞)에 한 번 — 대기열 줄의 주소 가운데 지금 턴 끝인 터미널을 연결된 기계는 기계마다 hc exec 한 번에 묻고,
+// 끊긴 기계는 묻지 않고 「연결 안 됨」 모름(restOffline)으로 — 둘 다 rest.tsv에 적는다(모름 시작이 끊긴 바퀴에도 이어짐, dry-run은 묻기만).
+// 같은 바퀴의 판정은 restOf로, 바퀴 밖(상태 한 장·status)은 restLast로 이 값을 읽는다
 func restTick() {
 	RESTSEEN, RESTSINCE, RESTROUND = map[string]rest.Verdict{}, map[string]int64{}, true
 	nowS := time.Now().Unix()
@@ -82,11 +83,16 @@ func restTick() {
 		}
 	}
 	var ask []string
-	var turn []Term
+	var turn []Term // 판정을 정한 턴 끝 모두(물은 것 + 끊겨 묻지 않은 것) — 모름 시작(60분 상한의 시계)을 이 모두에 잇는다(감사 atpg2s5 낮음 3)
 	for _, t := range TERMS {
-		if want[t.Addr] && turnEnd(t.Status) && (t.M == LOCAL || connHas(t.M)) {
+		if !want[t.Addr] || !turnEnd(t.Status) {
+			continue
+		}
+		turn = append(turn, t)
+		if v, off := restOffline(t.Addr); off {
+			RESTSEEN[t.Addr] = v
+		} else {
 			ask = append(ask, t.Addr)
-			turn = append(turn, t)
 		}
 	}
 	if len(ask) > 0 {
@@ -128,18 +134,25 @@ func restOf(addr string) rest.Verdict {
 		if RESTSEEN == nil {
 			RESTSEEN = map[string]rest.Verdict{}
 		}
-		m := ""
-		if i := strings.LastIndexByte(addr, '/'); i >= 0 {
-			m = addr[:i]
-		}
-		if RESTROUND && m != "" && m != LOCAL && !connHas(m) {
-			v = rest.Verdict{Sig: "연결 안 됨(" + m + ") — 묻지 않음"}
-		} else {
+		if v, ok = restOffline(addr); !ok || !RESTROUND {
 			v = rest.Ask(restRun, addr, LOCAL)
 		}
 		RESTSEEN[addr] = v
 	}
 	return restSettle(v, RESTSINCE[addr], time.Now().Unix())
+}
+
+// restOffline <주소>: 그 터미널의 기계가 이 바퀴에 연결 밖이면 묻지 않고 곧 풀리는 모름(「연결 안 됨」) — 바퀴(restTick)와 판정(restOf)이 같은
+// 값을 쓴다. 이 기계·기계 없는 주소는 아니다(기계는 주소 첫 「/」 앞 — parseTerms의 Term.M과 같은 자름)
+func restOffline(addr string) (rest.Verdict, bool) {
+	m := ""
+	if i := strings.IndexByte(addr, '/'); i >= 0 {
+		m = addr[:i]
+	}
+	if m == "" || m == LOCAL || connHas(m) {
+		return rest.Verdict{}, false
+	}
+	return rest.Verdict{Sig: "연결 안 됨(" + m + ") — 묻지 않음"}, true
 }
 
 // restLast <주소> <이름>: 바퀴 밖(상태 한 장·status)의 쉼 판정 — 이 실행이 물은 값(바퀴 안의 손댈 것), 없으면 지난 바퀴의 rest.tsv 줄.

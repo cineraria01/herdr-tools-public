@@ -17,6 +17,17 @@ type asT struct {
 
 func asSetup(t *testing.T, cap string, laAuto bool) *asT {
 	setData(t)
+	// 바꾸는 전역은 시험이 끝나면 되돌린다 — 남은 dry·HOLD·LANEADDR 등이 같은 실행의 뒤 시험(TestStackOwnPredFirstRound)을 깼다
+	o1, o2, o3, o4, o5, o6, o7, o8, o9 := HOME, OWNF, OWND, LOCAL, dry, P, CONN, AGENT, EVBAD
+	p1, p2, p3, p4, p5, p6, p7 := AGUNK, SEATS, NOW, NOWL, ROWS, OREC, HELD
+	r1, r2, r3, r4, r5, r6, r7, r8, r9 := AK, AUD, NEED, RSRC, EARLYF, HOLD, RID, stuck, SB
+	s1, s2, s3 := confLines, TERMS, LANEADDR
+	t.Cleanup(func() {
+		HOME, OWNF, OWND, LOCAL, dry, P, CONN, AGENT, EVBAD = o1, o2, o3, o4, o5, o6, o7, o8, o9
+		AGUNK, SEATS, NOW, NOWL, ROWS, OREC, HELD = p1, p2, p3, p4, p5, p6, p7
+		AK, AUD, NEED, RSRC, EARLYF, HOLD, RID, stuck, SB = r1, r2, r3, r4, r5, r6, r7, r8, r9
+		confLines, TERMS, LANEADDR = s1, s2, s3
+	})
 	d := DATA
 	HOME = d
 	OWNF, OWND = d+"/own.tsv", d+"/own"

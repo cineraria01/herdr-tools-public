@@ -8,7 +8,12 @@
   push 응답만 잃었으면 원격 값이 이 실행의 것인지로 판정한다.
   레인 환경 `HC_LANE_LEASE` = 그 값. `--read`와 origin 없음이 확인된 저장소는 임대가 없다.
   hc-fill은 11을 받으면 그 줄을 멈추고 한 번 알리며, 바퀴마다 그 임대를 보아 값이 없어지거나 바뀌면 스스로 다시 띄운다([띄운 뒤 확인](../hc-fill/launch-check.md)) — 응답을 잃고 다른 기계에 다시 시도해도 둘이 뜨지 않는다.
-  - 풀기는 `hc-lane land` 성공(아래 표식과 같은 원자 push에서 `HC_LANE_LEASE` 값일 때만 지움)·`hc-lane clean`·`hc-fill rm`(그 줄 실행의 터미널이 끝났음이 확인될 때만, 아래). 그 밖(레인이 죽음)에는 임대가 남는다 — **임대가 남아 다시 못 띄우면** `hc-lane lease drop [--on <기계>] --repo <저장소> --name <레인>`(지금 값은 `hc-lane lease show …`).
+  - 풀기는 `hc-lane land` 성공(아래 표식과 같은 원자 push에서 `HC_LANE_LEASE` 값일 때만 지움)·`hc-lane clean`·`hc-fill rm`(그 줄 실행의 터미널이 끝났음이 확인될 때만, 아래)·`hc-lane gc`의 착지 뒤 놓기(아래). 그 밖(레인이 죽음)에는 임대가 남는다 — **임대가 남아 다시 못 띄우면** `hc-lane lease drop [--on <기계>] --repo <저장소> --name <레인>`(지금 값은 `hc-lane lease show …`).
+  - **착지 뒤 놓기**(2026-12-03 ht-lease-leak — 병합기 제출은 반송되면 그 실행이 다시 내니 임대를 쥔 채 끝나고 병합기는 임대 값을 모른다. 놓을 쪽이 hc-sweep의 clean뿐이었는데 [작업 트리 거두기](../hc-sweep/wt-reap.md)는 그 임대를 주인으로 보아 clean을 부르지 않아, 착지한 레인 넷과 go-reaudit(11일)의 임대·작업 트리가 남았다): 판정은 `hc-lane gc` 끝의 한 곳(`leaseReap`)이다.
+    `git ls-remote origin refs/hc-lanes/* refs/hc-landed/*` 한 번으로, 그 레인의 가장 늦은 착지 표식 `refs/hc-landed/<레인>/<초>`가 임대 제목의 잡은 시각보다 **뒤**이고 주인 터미널(제목의 기계의 같은 이름 — 이 기계면 이름만, 「이미 돎」과 같은 `hc get` 한 번)이 **끝남**(not_found·finished)으로 확인될 때만 본 값으로(`lease drop --expect`) 놓는다.
+    놓을 때마다 `지움 refs/hc-lanes/<레인> (<sha>) 임대 놓음 — 착지 표식 <초>이 임대(<기계> <UTC>) 뒤, 터미널 <주소> 끝남` 한 줄을 gc 출력과 운영 기록(ops.tsv, `hc-lane gc` info)에 남긴다.
+    그대로 두는 것: 착지 표식 없음(도는 레인 — 묻지도 않는다)·표식이 임대 앞(옛 착지 뒤 다시 뜬 실행)·터미널 살아 있음·모름(모르는 기계·연결 실패 — 호스트 이름이 적힌 옛 임대 포함)·그 사이 값이 바뀜(종료 3). 원격을 못 읽으면 아무것도 놓지 않고 gc를 실패(종료 1)로 끝낸다.
+    hc-fill이 저장소마다 gc를 부르니(설정 `gc` 분, 기본 60) 착지한 레인의 임대는 늦어도 그 다음 바퀴에 놓이고, 그 뒤 작업 트리 거두기가 그 작업 트리를 거둔다. 시험 `TestLeaseReapLandedEnded`·`TestLeaseReapKept`·`TestLeaseReapRemoteUnknown`(cmd/hc-lane/leasereap_test.go).
     `hc-fill rm`: 뺀 줄이 떠 있음이고 그 터미널이 끝남(`hc get` not_found·finished)으로 확인되면 그 실행이 남긴 임대를 놓는다(`임대 놓음 refs/hc-lanes/<레인> …`) — 줄이 빠지면 그 실행을 이어 띄울 일(`--revive`)이 더 없고, 같은 이름을 다시 넣으면 그 임대에 걸려 못 뜬다(2026-11-28 — rm 뒤 다시 넣은 줄이 옛 실행의 임대에 걸려 51번).
     남의 임대는 빼앗지 않는다(감사 atp7x2b-3xl3b2): `lease show`로 지금 값을 읽어 제목 기계가 그 줄 기계(이 기계면 아래 기계 칸과 같은 이 기계의 hc 이름)이고, 그 기계에 같은 이름의 살아 있는 터미널(손으로 `--revive`한 실행·`--direct`로 띄운 같은 이름 등)이 없을 때만, 본 값으로만(`lease drop --expect <sha>`) 놓는다.
     줄 터미널이 살아 있음·모름, 임대를 못 읽음, 다른 기계의 임대, 같은 이름이 살아 있음·모름, 그 사이 값이 바뀜(종료 3)이면 `임대 그대로 … — <까닭>`, 임대가 없으면 `임대 없음 …`.

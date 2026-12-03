@@ -255,6 +255,7 @@ func gcMain(args []string) int {
 
 	gcRemotes()
 	gcLandedRelease()
+	leaseReap()
 	gcPrune()
 	fmt.Printf("%s지움 %d · 남김 %d\n", gcP, gcDn, gcKn)
 	if gcErr {

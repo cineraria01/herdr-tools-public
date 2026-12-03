@@ -106,20 +106,27 @@ func leaseHolder(sub string) string {
 	if len(f) != 5 || f[0] != "hc-lane" || f[1] != "lease" {
 		return fmt.Sprintf("다른 실행이 쥐고 있다(%s)", sub)
 	}
-	a := f[3] + "/" + f[2]
-	if f[3] == toolcfg.SelfOrHost() { // 이 기계가 잡은 임대(기계 칸 = leaseWho — 이 기계의 hc 이름)
-		a = f[2]
-	}
-	g, rc := hcGetRaw(10, a)
-	t, found, err := hcjson.ParseGet([]byte(g), rc, "")
+	a, ended, known := leaseTerm(f[2], f[3])
 	tm := "터미널 " + a + " 살아 있음"
 	switch {
-	case err != nil:
+	case !known:
 		tm = "터미널 " + a + " 모름"
-	case !found || t.State == "finished":
+	case ended:
 		tm = "그 이름의 살아 있는 터미널 없음(" + a + ") — 끝난 실행이 남긴 임대면 아래로 놓는다"
 	}
 	return fmt.Sprintf("%s의 실행이 %s부터 쥐고 있다(%s)", f[3], f[4], tm)
+}
+
+// leaseTerm <레인> <임대 제목의 기계 칸>: 그 임대 주인 터미널(그 기계의 같은 이름 — 이 기계면 이름만)을 hc get 한 번으로.
+// ended = 확인된 없음·finished, known = hc get이 판정됨(연결 실패·모르는 기계·꼴 틀림은 모름)
+func leaseTerm(lane, mach string) (addr string, ended, known bool) {
+	addr = mach + "/" + lane
+	if mach == toolcfg.SelfOrHost() { // 이 기계가 잡은 임대(기계 칸 = leaseWho — 이 기계의 hc 이름)
+		addr = lane
+	}
+	g, rc := hcGetRaw(10, addr)
+	t, found, err := hcjson.ParseGet([]byte(g), rc, "")
+	return addr, err == nil && (!found || t.State == "finished"), err == nil
 }
 
 // leaseCore: 이 기계에서(셸 lease_core와 같은 git 호출·출력)

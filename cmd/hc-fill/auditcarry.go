@@ -110,14 +110,14 @@ case $r in 0) if [ "$t" = "$tb" ]; then echo "$a $b same"; else echo "$a $b tree
 // (sSameChange): ① 승인 patch-id(hc-lane patch-id — 승인 착지와 같은 갈래점·gitx.PatchID)가 같고 ② 내용이 같다(합친 트리 — 착지
 // lverdictCheck와 같은 merge-tree 대조). patch-id(--stable)는 공백·줄 위치를 지우고 세니 ①만으로는 띄어쓰기만 바꾼 판·줄을 옮긴 판이 같다고
 // 나온다(2026-12-01 재감사 M7 — 그 판에 통과가 이어져 감사 없이 착지할 수 있었다). 기준은 감사 지시문의 origin/{base}와 같은 값(쌓아 띄운
-// 레인은 선행 커밋 P — stackRef). 같지 않거나 모르면 거짓(그 까닭) — 부르는 쪽은 지금처럼 새 감사로 간다(옛 판 hc-lane은 patch-id를 몰라
+// 레인은 선행 커밋 P — stackRefAt).같지 않거나 모르면 거짓(그 까닭) — 부르는 쪽은 지금처럼 새 감사로 간다(옛 판 hc-lane은 patch-id를 몰라
 // -h 도움말로 먼저 가린다 — 모르는 첫 인자는 레인 띄우기로 읽히니 부르지 않는다)
 func auSameChange(m, cw, p, n, a, b string) (bool, string) {
 	ref, ok := abase(p, m)
 	if !ok {
 		return false, "기본 가지 조회 실패"
 	}
-	ref = stackRef(n, ref)
+	ref = stackRefAt(m, cw, n, ref, b)
 	o, rc := onm(nil, m, sSameChange, cw, a, b, ref)
 	f := strings.Fields(sub(o))
 	switch {

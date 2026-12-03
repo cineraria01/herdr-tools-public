@@ -168,6 +168,15 @@ func TestStackPickSubmitted(t *testing.T) {
 	if got := stackRef("A", "origin/main"); got != "origin/main" {
 		t.Errorf("쌓지 않은 레인의 감사 범위가 바뀜: %q", got)
 	}
+	// 감사할 커밋이 P 위면 P, 선행 착지 뒤 기본 가지 위로 rebase해 P가 조상이 아니면 기본 가지(hc-lane stackNow와 같은 물음 —
+	// P부터 세면 그 사이 기본 가지 커밋이 감사 범위에 섞였다, 감사 atpfyf7-y48edx 낮음 2)
+	if got := stackRefAt("here", s.fr, "B", "origin/main", s.commit(a, "B: 뒤 일", 2, "b")); got != a {
+		t.Errorf("P 위 커밋의 감사 범위 시작 = %q, 바람 P %s", got, a)
+	}
+	mo := s.commit(s.base, "다른 레인 착지", 3, "m")
+	if got := stackRefAt("here", s.fr, "B", "origin/main", s.commit(mo, "B: 기본 가지 위로", 2, "b")); got != "origin/main" {
+		t.Errorf("기본 가지 위로 rebase한 커밋의 감사 범위 시작 = %q, 바람 origin/main", got)
+	}
 	if n := stackNote("B"); n != "쌓아 띄움(선행 A "+a[:8]+" 제출됨)" {
 		t.Errorf("ls 덧말: %q", n)
 	}

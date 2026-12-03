@@ -127,6 +127,20 @@ func stackRef(lane, ref string) string {
 	return ref
 }
 
+// stackRefAt <기계> <작업 트리> <레인> <기준 참조> <감사할 sha>: 감사 범위의 시작 — stackRef의 P가 그 sha의 조상일 때만 P(hc-lane
+// stackNow와 같은 물음). 선행 착지 뒤 기본 가지 위로 rebase한 레인은 P가 조상이 아니어서 P부터 세면 그 사이 기본 가지 커밋이 범위에
+// 섞인다(감사 atpfyf7-y48edx 낮음 2) — 그때는 기준 참조. 물어보지 못하면(기계 닿지 않음 등) P 그대로
+func stackRefAt(m, wt, lane, ref, sha string) string {
+	p := stackRef(lane, "")
+	if p == "" {
+		return ref
+	}
+	if _, rc := onm(nil, m, `git -C "$d" merge-base --is-ancestor "$1" "$2"`, wt, p, sha); rc == 1 {
+		return ref
+	}
+	return p
+}
+
 // stackQueue <저장소> [<더 볼 참조>…]: 원격 큐 표식·기록 「참조 → sha」. ok=false면 모름
 func stackQueue(repo string, more ...string) (map[string]string, bool) {
 	o, rc := Cmd{Name: "git", Args: append([]string{"-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-queue-meta/*", "refs/heads/lane/*", "refs/merge-parked/*", "refs/merge-parked-meta/*"}, more...), Err: errDrop}.Run()
@@ -226,7 +240,7 @@ func stackChain(m map[string]string, name, kind, f string, done bool) (stackLink
 			if !done || d == "" || q == nil || q.F(qState) != "up" {
 				if at == f {
 					// 완료 보고는 났는데 표식이 원격에 없다 — 레인 쪽 올리기가 조용히 빠진 것(12-03 ht-stack-done-dead: 레인 환경 누락으로 이틀간 0줄)
-					if done && d == "" && q != nil && q.F(qState) == "up" && !EVBAD && evF(lastev(f, q.F(qAddr), ""), evState) == "완료" {
+					if done && d == "" && q != nil && q.F(qState) == "up" && !EVBAD && doneLong(lastev(f, q.F(qAddr), "")) {
 						say("쌓아 띄움 안 함 %s: %s %s 가 완료 보고를 냈는데 원격 %s%s 가 없다(그 레인 hc-lane report 출력의 완료 커밋 표식 경고)", name, kind, f, stackDoneRefs, f)
 						return c, kind + " " + f + " 완료 표식 없음(완료 보고 뒤 " + stackDoneRefs + f + " 없음)"
 					}
@@ -505,4 +519,10 @@ func stackNote(lane string) string {
 		return "쌓아 띄움(선행 " + r.F(skPred) + " " + ref + " 착지)"
 	}
 	return "쌓아 띄움(선행 " + r.F(skPred) + " " + head(r.F(skP), 8) + " 제출됨)"
+}
+
+// doneLong <마지막 사건>: 마지막 보고가 1분 넘게 전의 완료 — 1분 안이면 레인이 사건을 적은 뒤(prePost) 표식을 올리는(donePost)
+// 중일 수 있어 아직 표식 없음으로 치지 않는다(감사 atpfyf7-k84zpm L-2)
+func doneLong(le string) bool {
+	return evF(le, evState) == "완료" && evF(le, evTime) < time.Now().Add(-time.Minute).UTC().Format("2006-01-02T15:04:05Z")
 }

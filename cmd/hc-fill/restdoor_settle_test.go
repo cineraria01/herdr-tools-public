@@ -170,3 +170,46 @@ func TestRestOfDisconnectedNoAsk(t *testing.T) {
 		t.Fatalf("묻지 않아야: %s", b)
 	}
 }
+
+// 감사 atpg2s5 낮음 3: 60분 상한의 시계는 바퀴가 판정을 정한 턴 끝 모두에 간다 — 끊긴 기계의 터미널(묻지 않음 · 「연결 안 됨」 모름)도 rest.tsv에
+// 줄과 시작을 남겨, 한 바퀴 끊겼다 다시 이어져도 시계가 처음부터 다시 가지 않고 상한을 넘으면 판정은 쉼
+func TestRestTickDisconnectedSince(t *testing.T) {
+	rdKit(t)
+	wr(t, Q, strings.Join([]string{"l-b", "app", "b", "-", "-", "up", "w1", "w1/b1", "-", "t", "-", "-", "normal", "-", "-", "-", "r"}, "\t")+"\n")
+	TERMS = []Term{{"w1", "w1/b1", "claude-code", "l-b", "done", "/"}}
+	restSay(t, DATA, "b1", restOldLine)
+	restTick() // 이어진 바퀴 — 물어서 모름, 시작 적음
+	r := readRows(DATA + "/rest.tsv")
+	if len(r) != 1 || !isDigits(r[0].F(rsSince)) {
+		t.Fatalf("첫 바퀴: 모름 시작을 적어야 %q", r)
+	}
+	start := r[0].F(rsSince)
+	os.Remove(DATA + "/hc.log")
+	CONN = []string{"w2"} // w1이 한 바퀴 끊김
+	restTick()
+	if b, _ := os.ReadFile(DATA + "/hc.log"); len(b) != 0 {
+		t.Fatalf("끊긴 기계는 묻지 않아야: %s", b)
+	}
+	if v := restOf("w1/b1"); v.State != rest.Unknown || !strings.HasPrefix(v.Sig, "연결 안 됨(w1)") {
+		t.Fatalf("끊긴 바퀴: 곧 풀리는 모름 %+v", v)
+	}
+	if r = readRows(DATA + "/rest.tsv"); len(r) != 1 || r[0].F(rsSince) != start || r[0].F(rsSt) != "unknown" {
+		t.Fatalf("끊긴 바퀴도 줄과 시작을 이어야(%s): %q", start, r)
+	}
+	CONN = []string{"w1", "w2"} // 다시 이어짐 — 시계는 처음부터가 아님
+	restTick()
+	if r = readRows(DATA + "/rest.tsv"); len(r) != 1 || r[0].F(rsSince) != start {
+		t.Fatalf("다시 이어진 바퀴: 시작 %s를 이어야 %q", start, r)
+	}
+	// 끊긴 채로 상한을 넘김 → 판정은 쉼(바퀴 안·밖 같은 값)
+	wr(t, DATA+"/rest.tsv", r[0].Set(rsSince, strconv.FormatInt(int64(atoi10(start))-int64(restUnknownMax/time.Second)-5, 10)).Line()+"\n")
+	CONN = []string{"w2"}
+	restTick()
+	if v := restOf("w1/b1"); v.State != rest.Quiet || !strings.Contains(v.Sig, "연결 안 됨(w1)") {
+		t.Fatalf("상한 넘은 끊김 모름: 쉼 %+v", v)
+	}
+	RESTSEEN = nil
+	if v := restLast("w1/b1", "l-b"); v.State != rest.Quiet {
+		t.Fatalf("바퀴 밖도 같은 값: %+v", v)
+	}
+}
