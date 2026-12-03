@@ -260,10 +260,12 @@ func syncMachines(machines []string, mq *qres) {
 				if !shown[q.L[i]] {
 					say("건너뜀 %s %s (링크 — 따라가지 않음)", m, q.L[i])
 					shown[q.L[i]] = true
+					unCmp[m]++
 				}
 				continue
 			case "G":
 				say("건너뜀 %s %s (7MB 넘음)", m, k)
+				unCmp[m]++
 				continue
 			}
 			if c == mv {
@@ -462,7 +464,7 @@ func syncMachines(machines []string, mq *qres) {
 				old = append(old, m)
 			}
 		}
-		if l := halfLine(rel.c12, old); l != "" {
+		if l := halfLine(rel.c12, old, nil); l != "" {
 			fmt.Println(l)
 		}
 	}

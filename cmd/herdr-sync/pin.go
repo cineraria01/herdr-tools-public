@@ -19,6 +19,7 @@ var (
 	pinned     string                  // 이번 실행이 까는 범용 저장소 커밋(40자, 모르면 "")
 	pubChecked string                  // 게시기가 검사·내보낸 커밋(binsPrepare가 릴리스에 쓴다)
 	pubRepo    string                  // 설정 publish.repo
+	unCmp      = map[string]int{}      // 기계 → 견주지 못하고 건너뛴 파일 수(링크·7MB 넘음) — row가 「같음(못 견줌 n)」으로(S-10)
 	binLost    = map[string][]string{} // 기계 → 그 판을 못 깐 까닭(installBins가 채우고 row가 끝 요약 줄에 붙인다 — 「다름 (바이너리)」만으로는 무엇을 왜 못 받았는지 몰랐다)
 	hex40      = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )

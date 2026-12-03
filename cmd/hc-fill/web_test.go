@@ -191,7 +191,7 @@ func TestWebPage(t *testing.T) {
 	}
 	for _, want := range []string{`prefers-color-scheme: dark`, `[data-theme="dark"]`, `name="viewport"`, `width=device-width`, `"모름"`, `overflow-x: hidden`,
 		`fetch("/api/state"`, "연결 끊김 · 마지막 갱신", "전에 잼",
-		"S.queue.waits", `title="이 까닭으로 ${dur(s)}째"`, "qw.slice(0, QW_MAX)", "… 외 ${qw.length - QW_MAX}줄"} { // 대기 줄마다 까닭 나이(재감사 운영 1-사 — 웹이 queue.waits를 안 읽었다)
+		"S.queue.waits", `title="이 까닭으로 ${t}"`, "qw.slice(0, QW_MAX)", "… 외 ${qw.length - QW_MAX}줄"} { // 대기 줄마다 까닭 나이(재감사 운영 1-사 — 웹이 queue.waits를 안 읽었다)
 		if !strings.Contains(webPage, want) {
 			t.Errorf("화면에 %q 없음", want)
 		}
@@ -547,7 +547,7 @@ func TestStatePausedMergeVerifierTag(t *testing.T) {
 	for _, m := range stateCollect(now).Machines {
 		by[m.Name] = m
 	}
-	if g := by["x"].SteerTags; len(g) != 1 || g[0] != "병합 검증 전용" || !strings.Contains(by["x"].Steer, "이번 일까지만(") {
+	if g := by["x"].SteerTags; len(g) != 1 || g[0] != "병합 검증 전용" || !strings.Contains(by["x"].Steer, "병합 검증 전용(") || !strings.Contains(machAdj("x"), "병합 검증 전용(") { // S-7: status 조정 글(machAdj)도 같은 낱말
 		t.Errorf("병합 검증 기계의 멈춤: %q (원문 %q)", g, by["x"].Steer)
 	}
 	if g := by["w"].SteerTags; len(g) != 1 || g[0] != "이번 일까지만" {

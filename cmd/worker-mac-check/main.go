@@ -92,8 +92,8 @@ func (s settings) pre() string {
 }
 
 type checker struct {
-	w       io.Writer
-	p, f, u int
+	w          io.Writer
+	p, f, u, n int
 }
 
 func (c *checker) line(st, item, detail string) {
@@ -103,13 +103,19 @@ func (c *checker) line(st, item, detail string) {
 		c.p++
 	case "실패":
 		c.f++
+	case "참고": // 실패도 모름도 아님(판 다름)
+		c.n++
 	default:
 		c.u++
 	}
 }
 
 func (c *checker) footer(m string) {
-	fmt.Fprintf(c.w, "-- %s: 통과 %d · 실패 %d · 모름 %d\n", m, c.p, c.f, c.u)
+	ref := ""
+	if c.n > 0 {
+		ref = fmt.Sprintf(" · 참고 %d", c.n)
+	}
+	fmt.Fprintf(c.w, "-- %s: 통과 %d · 실패 %d · 모름 %d%s\n", m, c.p, c.f, c.u, ref)
 }
 
 // rd: hc 문맥에서 worker.repo 저장소 폴더를 읽는 점검(옛 「문서 폴더(hc 문맥)」 — 일에 필요 없는 ~/Documents를 읽었다)
@@ -172,10 +178,13 @@ func (c *checker) remoteLines(ctx context.Context, out string) {
 		case "R":
 			c.line(f[1], f[2], f[3])
 		case "V":
-			if m := macVer(ctx, f[1]); f[2] == m {
+			switch m := macVer(ctx, f[1]); {
+			case f[2] == m:
 				c.line("통과", "판 "+f[1], f[2]+" (맥과 같음)")
-			} else {
+			case f[2] == "없음": // 그 도구가 워커에 없다 — 일을 못 한다
 				c.line("실패", "판 "+f[1], f[2]+" (맥 "+or(m, "없음")+")")
+			default: // 판만 다르다 — 지휘 맥과 다르다고 워커가 고장은 아니다(S-10·K-4)
+				c.line("참고", "판 "+f[1], f[2]+" (맥 "+or(m, "없음")+" — 다름, 실패 아님)")
 			}
 		}
 	}
@@ -312,7 +321,9 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 		c.line("실패", "gh 로그인", "gh 없음 또는 응답 없음")
 	}
 	if s.px != "" {
-		tc := squeeze(hcx(30, wm.Quote(s.px)+` status 2>&1 | grep -m2 -i -E "running|stopped|not running|usable now"`))
+		// 상태 첫 줄 + 「Usable now:」로 시작하는 첫 줄(앞 두 줄만 보면 「running」 줄이 둘일 때 계정 줄을 놓쳤다 — S-10). 계정마다 붙는
+		// 「Status: limit (not usable now)」는 그 줄이 아니다(2026-12-03 실제 풀 프록시 status 꼴)
+		tc := squeeze(hcx(30, wm.Quote(s.px)+` status 2>&1 | awk 'u==""&&tolower($0)~/^[ \t]*usable now:/{u=$0} s==""&&tolower($0)~/running|stopped/{s=$0} END{if(s!="")print s; if(u!="")print u}'`))
 		switch n, _ := wm.PoolUsable(tc); { // hc-fill 격리 점검(에이전트 풀)과 같은 판정
 		case n > 0:
 			c.line("통과", s.px+" status", tc)

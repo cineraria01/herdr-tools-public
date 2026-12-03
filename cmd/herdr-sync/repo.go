@@ -133,6 +133,9 @@ func row(name string, diffs []string, conf int) {
 		rc = 1
 	} else {
 		s = "같음"
+		if n := unCmp[name]; n > 0 { // 건너뛴 것은 같다고 말할 수 없다
+			s += fmt.Sprintf("(못 견줌 %d)", n)
+		}
 	}
 	if l := binLost[name]; len(l) > 0 {
 		s += " — 못 받은 판: " + strings.Join(l, "; ")

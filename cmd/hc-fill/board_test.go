@@ -114,7 +114,7 @@ func TestWebPageV2(t *testing.T) {
 		`const inFlow = (l) => stuck(l.kind) || (l.kind !== "done" && (l.open || !!l.wait));`,
 		`const stuck = (k) => k === "blocked" || k === "human";`, // 막힘 둘(지휘 판단·사람 할 일 — ht-stage-who-acts)
 		"ended = L.filter((l) => !inFlow(l))", "`끝난 레인 ${ended.length}줄 보기`", `V.ended ? ended.map`,
-		`const run = flow.filter((l) => stageOf(l) !== "wait");`, "레인 <b>${run.length}</b> 진행", "쉬는 ${rest.length}",
+		`const run = flow.filter((l) => stageOf(l) !== "wait");`, "레인 <b>${run.length - runUnk}</b> 진행", "쉬는 ${rest.length}",
 		`const gb = (b) => size(b, 1000), gib = (b) => size(b, 1024);`, "gib(x.mem_free)", "gb(x.disk_free)", "gib(nas.total)",
 		"S.landed_today", `put("hb.sort"`, "[hidden] { display: none !important; }", "@media (max-width: 760px)",
 	} {

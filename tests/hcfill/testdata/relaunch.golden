@@ -149,6 +149,7 @@ $ hc-fill run --dry-run (종료 0)
 자리 box-1 box-1/pl pl: working → 셈
 자리 box-2 box-2/ad ad: working → 셈
 실제 변경 못 읽음 ea(작업 트리 없음 /home/me/src/app.wt/ea; 제출·주차 가지 없음),pl(작업 트리 없음 /home/me/src/app.wt/pl; 제출·주차 가지 없음),ad(작업 트리 없음 /home/me/src/app.wt/ad; 제출·주차 가지 없음) — 그 레인은 예약만으로 판정
+[dry-run] 부하 안 잼 — 실제 바퀴와 다른 기계를 고를 수 있음(이 바퀴에 읽은 기계 말고는 부하 모름)
 주차 정리 기다림 ea: 같은 이름 주차 터미널 살아 있음 box-1/ea (working, 안 닫음: 상태 working)
 선행 ne ← pz: 아직 (origin/main)
 -- 대기열
@@ -486,6 +487,7 @@ $ hc-fill run --dry-run (종료 0)
 자리 box-1 box-1/o7 o7: working → 셈
 자리 box-2 box-2/o8 o8: working → 셈
 실제 변경 못 읽음 o3(작업 트리 없음 /home/me/src/app.wt/o3; 제출·주차 가지 없음),o5(작업 트리 없음 /home/me/src/app.wt/o5; 제출·주차 가지 없음),o7(작업 트리 없음 /home/me/src/app.wt/o7; 제출·주차 가지 없음),o8(작업 트리 없음 /home/me/src/app.wt/o8; 제출·주차 가지 없음) — 그 레인은 예약만으로 판정
+[dry-run] 부하 안 잼 — 실제 바퀴와 다른 기계를 고를 수 있음(이 바퀴에 읽은 기계 말고는 부하 모름)
 [dry-run] 띄울 o1 → box-2 (/home/me/src/app)
 선행 o2 ← pz: 아직 (origin/main)
 선행 o4 ← pz: 아직 (origin/main)

@@ -12,15 +12,21 @@ import (
 
 func osMemFile() string { return STATE + "/machine-os.tsv" }
 
-// knownOS: now(이번에 닿은 기계)가 앞서고, 기억에만 있는 기계는 그 OS. 합친 값을 다시 적는다(못 적어도 이번 실행은 그대로)
-func knownOS(now map[string]string) map[string]string {
+// memOS: 예전에 닿아 안 기계 OS(Darwin·Linux만) — 없으면(옛 판·처음) 빈 지도
+func memOS() map[string]string {
 	r := map[string]string{}
-	b, _ := os.ReadFile(osMemFile()) // 없으면(옛 판·처음) 기억 없음
+	b, _ := os.ReadFile(osMemFile())
 	for _, l := range strings.Split(string(b), "\n") {
 		if m, o, ok := strings.Cut(l, "\t"); ok && m != "" && (o == "Darwin" || o == "Linux") {
 			r[m] = o
 		}
 	}
+	return r
+}
+
+// knownOS: now(이번에 닿은 기계)가 앞서고, 기억에만 있는 기계는 그 OS. 합친 값을 다시 적는다(못 적어도 이번 실행은 그대로)
+func knownOS(now map[string]string) map[string]string {
+	r := memOS()
 	for m, o := range now {
 		r[m] = o
 	}

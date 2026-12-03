@@ -497,5 +497,12 @@ func stackNote(lane string) string {
 	case "restack-main":
 		return "다시 쌓는 중(앞 레인 " + r.F(skPred) + " 빠짐 — 완료 보고 뒤 기본 가지 위로 이어 띄움)"
 	}
+	if e, ok := rowEnd(qrow(r.F(skPred))); ok && e.Kind == endLanded { // 선행 줄 끝(rowend.go)이 착지 — 착지 커밋(모르면 쌓은 커밋)
+		ref := e.Ref
+		if ref == "-" {
+			ref = head(r.F(skP), 8)
+		}
+		return "쌓아 띄움(선행 " + r.F(skPred) + " " + ref + " 착지)"
+	}
 	return "쌓아 띄움(선행 " + r.F(skPred) + " " + head(r.F(skP), 8) + " 제출됨)"
 }

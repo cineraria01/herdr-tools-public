@@ -113,10 +113,22 @@ func adviseWait(r Row, now time.Time) opsstate.Wait {
 	return w
 }
 
-// nudgeAges <지금>: 레인마다 마지막 nudge 뒤 초(nudge.tsv — 대기열·지휘 누가 했든) — opsstate.Facts.Nudged(끝났는데 보고 없음의 단계)
-func nudgeAges(now time.Time) map[string]int {
-	o := map[string]int{}
+// nudgeAges <지금> <레인 → 지금 run 주소>: 레인마다 지금 실행에 보낸 마지막 nudge 뒤 초(nudge.tsv — 대기열·지휘 누가 했든) —
+// opsstate.Facts.Nudged(끝났는데 보고 없음의 단계). 주소가 같고, 줄과 try.tsv 둘 다 실행 열쇠가 있으면 그것도 같은 줄만 — 레인 이름으로만
+// 맞추면 같은 이름으로 다시 뜬 실행이 앞 실행의 깨움을 「깨운 뒤 기다림」으로 읽었다(J-14)
+func nudgeAges(now time.Time, addr map[string]string) map[string]int {
+	o, run := map[string]int{}, map[string]string{}
 	for _, r := range readRows(DATA + "/nudge.tsv") {
+		n, a := r.F(nuLane), addr[r.F(nuLane)]
+		if a == "" || r.F(nuAddr) != a {
+			continue
+		}
+		if _, ok := run[n]; !ok {
+			run[n] = attemptRun(n, a)
+		}
+		if run[n] != "" && auRunKeyRe.MatchString(r.F(nuRun)) && r.F(nuRun) != run[n] {
+			continue
+		}
 		if v, err := strconv.ParseInt(r.F(nuAt), 10, 64); err == nil && now.Unix() >= v {
 			if a, ok := o[r.F(nuLane)]; !ok || int(now.Unix()-v) < a {
 				o[r.F(nuLane)] = int(now.Unix() - v)

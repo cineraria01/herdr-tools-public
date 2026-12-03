@@ -157,7 +157,9 @@ esac
 		w(d+"/node", `echo v99.0.0`)
 		w(d+"/fooz", `echo "fooz 1.2.3"; echo "둘째 줄"`)
 	}
-	w(R+"/example-proxy", `[ "$1" = status ] && { echo "proxy running"; echo "usable now: 2"; }`)
+	// 상태 줄이 둘(「running」이 앞 두 줄) 뒤에 계정 줄 — 앞 두 줄만 보면 계정 줄을 놓쳐 실패로 찍었다(S-10)
+	// 계정마다 「Status: limit (not usable now)」 줄이 뒤에 붙는다(실제 풀 프록시 status 꼴) — 그 줄을 계정 줄로 읽지 않는다
+	w(R+"/example-proxy", `[ "$1" = status ] && { echo "proxy running"; echo "dashboard running"; echo "usable now: 2"; echo "    Status:   limit (not usable now)"; }`)
 	w(R+"/other-proxy", `[ "$1" = status ] && echo "usable now: 0"`)
 
 	var out string

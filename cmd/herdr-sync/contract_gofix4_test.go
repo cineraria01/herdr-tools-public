@@ -45,6 +45,22 @@ func (s *sx) gofix4() {
 	s.put(W1+"/SPAWN", "No such file or directory (os error 2)")
 	s.run("--check")
 	s.ok("sh 부재(os error 2): 건너뜀, 종료 0", s.r.RC == 0 && s.has("w1: 건너뜀 (sh 없음 — Windows 등)"))
+	// 감사 atpg4my 중간 1: --status도 sync와 같은 판정 — sh 없는 기계는 「건너뜀」 줄(「모름」 줄이면 반쪽 배포 줄의 「판 모름」에도 들었다)
+	s.run("--status")
+	s.ok("sh 부재: --status는 건너뜀 줄", s.has("w1: 건너뜀 (sh 없음 — Windows 등)") && !s.contains("w1: 모름"))
+	// J-14(ht-smalls-truth): 예전에 닿아 리눅스로 안 기계(machine-os.tsv)는 sh가 있다 — 같은 꼴 오류도 띄우기 실패(연결)지 건너뜀이 아니다
+	mem := M + "/.local/state/herdr-sync/machine-os.tsv"
+	mem0, hadMem := os.ReadFile(mem)
+	s.put(mem, "w1\tLinux\n")
+	s.run("--check")
+	s.ok("sh 부재 꼴인데 OS를 아는 기계: 다름 (연결), 종료 1", s.r.RC == 1 && s.has("w1: 다름 (연결)") && !s.contains("w1: 건너뜀"))
+	s.run("--status")
+	s.ok("sh 부재 꼴인데 OS를 아는 기계: --status는 모름(건너뜀 아님)", s.has("w1: 모름 (닿지 않음·읽지 못함)") && !s.contains("w1: 건너뜀"))
+	if hadMem == nil {
+		s.put(mem, string(mem0))
+	} else {
+		os.Remove(mem)
+	}
 	os.Remove(W1 + "/SPAWN")
 	s.run("--check")
 	s.ok("SPAWN 걷은 뒤: 같음", s.r.RC == 0 && s.has("w1: 같음"))

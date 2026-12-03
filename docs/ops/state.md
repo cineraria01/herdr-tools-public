@@ -261,6 +261,7 @@
 | `recent_acts[].why` | 왜(`--why`) |
 | `recent_acts[].result` | 결과 |
 | `recent_acts[].undo` | 되돌리는 명령 |
+| `deploy_hold` | 배포 밀림을 아직 따지지 않을 까닭(배포 도는 중·착지 뒤 명령 차례 남음·마지막 착지 뒤 `deploy_grace`분 안 — 손댈 것과 같은 값), 밀린 기계가 없거나 보류가 아니면 빈 글. 웹 「도구 판」은 이 값이 있으면 밀림을 노랑 대신 「보류」로 보인다. 지문에 안 든다 |
 | `hidden` | 기본 출력이 숨긴 개수, `--all`이면 `null` |
 | `hidden.lanes` | 숨긴 끝난 레인(더 할 일 없음, 끝난 지 `state_done`분 넘음) 수 |
 | `hidden.watch` | 숨긴 안 도는 지휘 감시 흔적 수 |

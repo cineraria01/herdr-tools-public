@@ -38,13 +38,13 @@ type State struct {
 	Notable     []string    `json:"notable"`
 	Hidden      *Hidden     `json:"hidden"`
 	NAS         NAS         `json:"nas"` // NAS 사용량(sys.go)
-	// LandedToday: 오늘(이 기계 날짜) main에 들어간 레인(이 기계 병합기 일지 착지 + 레인 스스로 착지 보고), 이른 것 먼저. 웹 상황판 흐름 칸만 —
-	// 지문 밖(착지는 사건·대기열 수에 이미 남는다)
+	// LandedToday: 오늘(이 기계 날짜) main에 들어간 레인(이 기계 병합기 일지 착지 + 레인 스스로 착지 보고), 이른 것 먼저. 웹 상황판 흐름 칸만 — 지문 밖(착지는 사건·대기열 수에 이미 남는다)
 	LandedToday []Landed `json:"landed_today"`
 	// Attention: 봐야 할 것 한 목록(attention.go — 손댈 것 + 기계 항목, 처리 상태와 함께). RecentActs: 일지 마지막 8줄(웹 상황판 「최근 자동 조치」).
-	// 둘 다 지문 밖 — 손댈 것은 Notable로 이미 들고, 나머지는 잰 값·시각이다
+	// DeployHold: 배포 밀림을 아직 따지지 않을 까닭(Facts.DeployHold 그대로, 없으면 빈 글 — 웹 「밀림 n대」가 따로 어림하지 않게). 셋 다 지문 밖
 	Attention  []Attn  `json:"attention"`
 	RecentActs []Act   `json:"recent_acts"`
+	DeployHold string  `json:"deploy_hold"`
 	goneWatch  []Watch // Trim이 숨긴 안 도는 감시 — Advise가 본다(숨기기 전 상태로 판정)
 }
 

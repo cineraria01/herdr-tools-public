@@ -54,12 +54,17 @@ func TestRemoteLines(t *testing.T) {
 	var b bytes.Buffer
 	c := &checker{w: &b}
 	c.remoteLines(context.Background(), "R\t통과\t자동 로그인\tt\nR\t모름\tFileVault\t?\nV\tfooz\tfooz 1.2.3\nV\tgit\t1.0\nV\tnope-xyz\t없음\n잡음\n")
-	want := "통과\t자동 로그인\tt\n모름\tFileVault\t?\n통과\t판 fooz\tfooz 1.2.3 (맥과 같음)\n실패\t판 git\t1.0 (맥 9.9.9)\n실패\t판 nope-xyz\t없음 (맥 없음)\n"
+	// S-10: 판만 다르면 참고(실패 아님), 워커에 없으면 실패
+	want := "통과\t자동 로그인\tt\n모름\tFileVault\t?\n통과\t판 fooz\tfooz 1.2.3 (맥과 같음)\n참고\t판 git\t1.0 (맥 9.9.9 — 다름, 실패 아님)\n실패\t판 nope-xyz\t없음 (맥 없음)\n"
 	if b.String() != want {
 		t.Errorf("줄\n%s바람\n%s", b.String(), want)
 	}
-	if c.p != 2 || c.f != 2 || c.u != 1 {
-		t.Errorf("개수 %d %d %d", c.p, c.f, c.u)
+	if c.p != 2 || c.f != 1 || c.u != 1 || c.n != 1 {
+		t.Errorf("개수 %d %d %d %d", c.p, c.f, c.u, c.n)
+	}
+	b.Reset()
+	if c.footer("w1"); b.String() != "-- w1: 통과 2 · 실패 1 · 모름 1 · 참고 1\n" {
+		t.Errorf("끝 줄 %q", b.String())
 	}
 }
 
@@ -227,6 +232,9 @@ func TestTCCScreenCapture(t *testing.T) {
 		{"없음", fda, "R\t실패\tTCC 화면 기록\therdr=없음 — UI 레인"},
 		{"제한", "kTCCServiceScreenCapture|/x/herdr|3\n", "R\t실패\tTCC 화면 기록\therdr=제한 — UI 레인"},
 		{"허용", fda + "kTCCServiceScreenCapture|/x/herdr|2\n", "R\t통과\tTCC 화면 기록\t기록만: Terminal=없음 herdr=허용 node=없음 sshd-keygen-wrapper=없음 (워커 맥 필수 아님)\n"},
+		// S-10: 같은 클라이언트 줄이 여럿(옛 경로의 거부 줄이 앞) — 허용 줄이 하나라도 있으면 허용
+		{"여러 줄 허용", fda + "kTCCServiceScreenCapture|/old/herdr|0\nkTCCServiceScreenCapture|/x/herdr|2\n", "R\t통과\tTCC 화면 기록\t기록만: Terminal=없음 herdr=허용"},
+		{"여러 줄 허용 없음", "kTCCServiceScreenCapture|/old/herdr|2x\nkTCCServiceScreenCapture|/x/herdr|0\n", "R\t실패\tTCC 화면 기록\therdr=거부 — UI 레인"},
 	} {
 		out := run(c.rows, 0)
 		if !strings.Contains(out, c.want) {

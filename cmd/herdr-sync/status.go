@@ -7,6 +7,7 @@ package main
 // (기록 전 배포)·닿지 못한 기계·읽지 못한 것은 모름. 본체가 기록의 sha와 다르면 「따로 바뀜」을 붙인다.
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -47,17 +48,20 @@ echo END
 `
 
 // machineBins: 기계(이 기계는 LOCAL)의 bin.tsv 상태. ok 거짓 = 모름(닿지 못함·출력이 온전하지 않음)
-func machineBins(m string) (rows [][3]string, ok bool) {
+// nosh: 못 읽은 까닭이 그 기계에 sh가 없음(noShOn — sync가 「건너뜀」으로 다루는 기계)
+func machineBins(m string) (rows [][3]string, ok, nosh bool) {
 	var c *exec.Cmd
 	if m == LOCAL {
 		c = exec.Command("sh", "-c", binStateSh)
 	} else {
 		c = exec.Command("hc", "exec", "--on", m, "--", "sh", "-c", binStateSh)
 	}
+	var e bytes.Buffer
+	c.Stderr = &e
 	out, rc := output(c)
 	ls := splitLines(out)
 	if rc != 0 || len(ls) == 0 || ls[len(ls)-1] != "END" {
-		return nil, false
+		return nil, false, rc != 0 && m != LOCAL && noShOn(m, strings.TrimRight(e.String(), "\n"))
 	}
 	for _, l := range ls[:len(ls)-1] {
 		f := strings.Split(l, "\t")
@@ -66,10 +70,10 @@ func machineBins(m string) (rows [][3]string, ok bool) {
 			rows = append(rows, [3]string{f[1], f[2], f[3]})
 		case l == "N":
 		default:
-			return nil, false
+			return nil, false, false
 		}
 	}
-	return rows, true
+	return rows, true, false
 }
 
 // srcCommit: 소스 판 → 커밋 12자(되돌림 at:<커밋>, 아니면 배포 기록의 마지막 같은 소스 판 줄), 모르면 ""
@@ -143,11 +147,23 @@ func machineCommit(rows [][3]string, log []logRow) (c12, desc string) {
 }
 
 // halfLine: 반쪽 배포 한 줄 — 맥 판(mac)보다 옛 판인 워커(old)가 있으면. 배포 끝 요약과 --status가 같은 글을 쓴다
-func halfLine(mac string, old []string) string {
-	if mac == "" || len(old) == 0 {
+// unk는 판을 모르는 워커(섞임·닿지 않음·기록 없음) — 옛 판 대수에서 빼지 않고 따로 센다(S-10: 섞인 기계가 줄에서 빠져 「옛 판 0대」로 보였다)
+func halfLine(mac string, old, unk []string) string {
+	if mac == "" || len(old) == 0 && len(unk) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s만 새 판 %s — 워커 %d대 옛 판 (%s) · herdr-sync로 맞춘다", LOCAL, mac, len(old), strings.Join(old, " "))
+	var p []string
+	if len(old) > 0 {
+		p = append(p, fmt.Sprintf("워커 %d대 옛 판 (%s)", len(old), strings.Join(old, " ")))
+	}
+	if len(unk) > 0 {
+		p = append(p, fmt.Sprintf("판 모름 %d대 (%s)", len(unk), strings.Join(unk, " ")))
+	}
+	who := LOCAL + "만 새 판"
+	if len(old) == 0 {
+		who = LOCAL + " 판"
+	}
+	return fmt.Sprintf("%s %s — %s · herdr-sync로 맞춘다", who, mac, strings.Join(p, " · "))
 }
 
 // behind: from..origin/main 커밋 수와 제목 머리(오래된 것부터, 겹침 없이). from을 모르면 n=-1
@@ -229,7 +245,7 @@ func fetchMain() string {
 
 // macCommit: 맥에 깔린 판(맥이 먼저 깔고 기계는 그 판을 받는다) — 모르면 ""
 func macCommit(log []logRow) string {
-	rows, ok := machineBins(LOCAL)
+	rows, ok, _ := machineBins(LOCAL)
 	if !ok {
 		return ""
 	}
@@ -256,12 +272,19 @@ func showStatus(machines []string) int {
 		run = "없음"
 	}
 	fmt.Printf("origin/main %s%s · 지금 도는 배포 %s\n", om, note, run)
-	var lines, old []string
+	var lines, old, unk []string
 	from, macK := "", -1
 	for _, m := range append([]string{LOCAL}, machines...) {
-		rows, ok := machineBins(m)
-		if !ok {
+		rows, ok, nosh := machineBins(m)
+		switch {
+		case nosh: // sync가 건너뛰는 기계 — 맞출 수 없으니 「판 모름」(맞춘다)에 세지 않는다(감사 atpg4my 중간 1)
+			lines = append(lines, m+": 건너뜀 (sh 없음 — Windows 등)")
+			continue
+		case !ok:
 			lines = append(lines, m+": 모름 (닿지 않음·읽지 못함)")
+			if m != LOCAL {
+				unk = append(unk, m)
+			}
 			continue
 		}
 		c, d := machineCommit(rows, log)
@@ -273,6 +296,8 @@ func showStatus(machines []string) int {
 		}
 		if m == LOCAL {
 			from, macK = c, k
+		} else if c == "" || k < 0 { // 섞임·기록 전 판·밀린 수 모름
+			unk = append(unk, m)
 		} else if macK >= 0 && k > macK {
 			old = append(old, m)
 		}
@@ -281,7 +306,7 @@ func showStatus(machines []string) int {
 	p, _ := pendingLine(from)
 	fmt.Println(p + " (" + LOCAL + " 기준)")
 	fmt.Println(strings.Join(lines, "\n"))
-	if l := halfLine(from, old); l != "" {
+	if l := halfLine(from, old, unk); l != "" {
 		fmt.Println(l)
 	}
 	for _, l := range statusResident(resident.Dir(), time.Now()) {

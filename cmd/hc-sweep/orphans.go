@@ -455,10 +455,10 @@ func sweepOrphans(termsAny any, dry bool, minAge float64, only string) (int, err
 			continue
 		}
 		_, hasCwd := t["cwd"].(string)
-		if hasCwd {
-			liveCwds = append(liveCwds, str(t, "cwd"))
-		}
-		if !strings.Contains(str(t, "address"), "/") {
+		if !strings.Contains(str(t, "address"), "/") { // 「쓰는 터미널」은 이 기계 터미널만 — 다른 기계의 cwd는 그 기계 폴더다(맥끼리는 경로가 같아 진짜 고아를 뺐다, J-14)
+			if hasCwd {
+				liveCwds = append(liveCwds, str(t, "cwd"))
+			}
 			if !hasCwd {
 				fmt.Println("고아 쓸기 건너뜀: cwd를 모르는 이 기계 터미널이 있다")
 				return 0, nil

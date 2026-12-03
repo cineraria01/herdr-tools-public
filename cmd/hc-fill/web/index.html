@@ -141,7 +141,9 @@ function chips(x) {
 const flexOf = (x) => +((/부하 여유 (\d+)/.exec((x.steer_tags || []).find((t) => /^자리 /.test(t)) || "") || [])[1] || 0);
 function seatDots(x) {
   if (x.no_queue || !has(x.seats)) return `<span class="seat">${x.no_queue ? "레인 없음" : ""}</span>`;
-  const fx = flexOf(x), cap = x.seats + fx, used = has(x.live) ? x.live : 0, n = Math.min(Math.max(cap, used), 12), lab = `자리 ${has(x.live) ? x.live : "?"}/${cap}${fx ? ` (바닥 ${x.seats} + 부하 여유 ${fx})` : ""}`;
+  const fx = flexOf(x), cap = x.seats + fx, lab = `자리 ${has(x.live) ? x.live : "?"}/${cap}${fx ? ` (바닥 ${x.seats} + 부하 여유 ${fx})` : ""}`;
+  if (!has(x.live)) return `<span class="seat" title="${esc(lab)}">${esc(lab)}</span>`; // 쓴 자리 모름(null)을 빈 점(0)으로 그리지 않는다(S-8)
+  const used = x.live, n = Math.min(Math.max(cap, used), 12);
   return `<span class="seat" role="img" aria-label="${esc(lab)}" title="${esc(lab)}">${[...Array(n).keys()].map((i) =>
     `<i class="${i < used ? "on" : ""} ${i >= x.seats && i < cap ? "x" : ""}"></i>`).join("")}</span>`;
 }
@@ -257,7 +259,7 @@ function machine(x) {
 }
 
 // 레인: 흐름에 남는 것 = 끝나지 않았고(kind ≠ done) 움직이는 것(터미널이 살아 있음·대기열이 세운 기다림) 또는 막힘. 나머지는 「끝난 레인」으로 접는다
-const stageOf = (l) => ({ wait:"wait", audit:"audit", merge:"merge", done:"done" }[l.kind] || "work");
+const stageOf = (l) => ({ wait:"wait", audit:"audit", merge:"merge", done:"done", unknown:"unknown" }[l.kind] || "work"); // 모름(끊긴 기계 등 — 서버 kind)은 「작업」이 아니다
 const inFlow = (l) => stuck(l.kind) || (l.kind !== "done" && (l.open || !!l.wait));
 const ORD = { human:0, blocked:0, work:1, unknown:1, audit:2, merge:3, wait:4 };
 let SINCE = {}; // 레인 이름 → 그 터미널을 띄운 때(기계 work[].since) — 사건이 아직 없어 단계 나이를 모르는 레인의 걸린 시간
@@ -305,7 +307,8 @@ function render() {
   const worst = look.some((a) => a.lv === "crit") ? "crit" : look.some((a) => a.lv === "warn") ? "warn" : look.length ? "unk" : "ok";
   $("#word").className = "word " + worst;
   $("#word").textContent = worst === "ok" ? "모두 정상" : `봐야 할 것 ${look.length}`;
-  $("#facts").innerHTML = `<span>레인 <b>${run.length}</b> 진행</span><span>오늘 착지 ${landedWhy ? `<b title="${esc(landedWhy)}">모름</b> (${D.length}개 이상)` : `<b>${D.length}</b>`}</span>`;
+  const runUnk = run.filter((l) => stageOf(l) === "unknown").length; // 상태 모름 레인은 「진행」에 안 센다
+  $("#facts").innerHTML = `<span>레인 <b>${run.length - runUnk}</b> 진행${runUnk ? ` · 모름 ${runUnk}` : ""}</span><span>오늘 착지 ${landedWhy ? `<b title="${esc(landedWhy)}">모름</b> (${D.length}개 이상)` : `<b>${D.length}</b>`}</span>`;
   $("#attn").innerHTML = attn.map((a) => `<li><button class="${a.lv}" data-go="${esc(a.go)}"><span class="sv">${LV[a.lv]}</span><span class="tx">${a.sb ? `<span class="sb">${esc(a.sb)}</span>` : ""}${esc(a.tx)}</span><span class="go" aria-hidden="true">${a.go ? "보기 ▸" : ""}</span>${hdText(a.hd) ? `<span class="hd ${esc(a.hd.state)}">${esc(hdText(a.hd))}</span>` : ""}</button></li>`).join("");
   $("#attn").hidden = !attn.length;
   const R = S.recent_acts || [];
@@ -338,8 +341,8 @@ function render() {
   // 대기 줄마다 「이 까닭으로 n분째」(state queue.waits — 선행 대기는 손댈 것에 안 내고 여기 나이만, docs/ops/advise.md). 까닭 글은 줄바꿈
   const qw = (S.queue && S.queue.waits) || [];
   const wRows = flow.filter((l) => stageOf(l) === "wait").map((l) => laneRow(l, false)).join("")
-    + qw.slice(0, QW_MAX).map((w) => { const s = has(w.why_s) ? w.why_s : w.age_s;
-      return `<div class="ln qw"><div class="lr"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${dur(s)}째">${dur(s)}째</span></div></div>`; }).join("")
+    + qw.slice(0, QW_MAX).map((w) => { const s = w.why_s, t = has(s) ? dur(s) + "째" : "모름"; // 까닭 나이를 모르면 넣은 뒤 나이(age_s)로 갈음하지 않는다(S-8)
+      return `<div class="ln qw"><div class="lr"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${t}">${t}</span></div></div>`; }).join("")
     + (qw.length > QW_MAX ? `<div class="ln qw"><div class="lr"><span class="b">… 외 ${qw.length - QW_MAX}줄 (hc-fill state)</span></div></div>` : "");
   const wBlock = nW ? `<div class="ln"><button class="btn lr" data-x="wq" aria-expanded="${wOpen}"><span class="a"><span class="chev" aria-hidden="true">▸</span><span>대기 <b class="mono">${nW}</b>줄</span></span><span class="el">${o ? `<span class="pj">가장 오래</span> ` + dur(o.age_s) : ""}</span></button>`
     + (wOpen ? `<div class="wq">${wRows || `<p class="empty">아직 안 띄움 — 까닭 기록 없음</p>`}</div>` : "") + `</div>` : "";
@@ -361,8 +364,9 @@ function render() {
   const dp = S.deploy || [];
   const same = dp.filter((d) => d.version && d.behind === 0), behind = dp.filter((d) => d.version && d.behind > 0), unk = dp.filter((d) => !d.version || !has(d.behind));
   const vers = [...new Set(dp.filter((d) => d.version).map((d) => d.version))];
-  $("#depSum").className = "sub" + (behind.length ? " warn" : "");
-  $("#depSum").textContent = !dp.length ? "대상 없음" : behind.length ? `밀림 ${behind.length}대` : `${same.length}대 같음${unk.length ? ` · 모름 ${unk.length}` : ""}`;
+  const hold = S.deploy_hold || ""; // 배포 보류(상태 한 장 — 배포 도는 중·착지 직후 등) 동안의 밀림은 노랑이 아니다(S-8)
+  $("#depSum").className = "sub" + (behind.length && !hold ? " warn" : "");
+  $("#depSum").textContent = !dp.length ? "대상 없음" : behind.length ? `밀림 ${behind.length}대${hold ? ` — 보류(${hold})` : ""}` :`${same.length}대 같음${unk.length ? ` · 모름 ${unk.length}` : ""}`;
   $("#deploy").innerHTML = dp.length ? `<p><span class="mono">${esc(vers.join(", ") || "판 모름")}</span> · ${same.length}대 같음${unk.length ? ` · 모름 ${unk.length}대 <span class="sub">(${unk.map((d) => esc(d.machine)).join(", ")})</span>` : ""}</p>`
     + (behind.length ? `<p class="sub">밀림 ${behind.map((d) => esc(d.machine) + " " + d.behind + "커밋").join(", ")}</p>` : "") : `<p class="sub">배포 대상 없음</p>`;
 

@@ -73,7 +73,7 @@ func nudgeCmd(args []string) {
 		jot("nudge", name, why, "실패", "-", state)
 		die("%s: hc send %s 실패 — 보냈는지 모른다", name, addr)
 	}
-	if err := appendLine(DATA+"/nudge.tsv", Row{name, addr, strconv.FormatInt(now, 10)}.Line()); err != nil {
+	if err := appendLine(DATA+"/nudge.tsv", Row{name, addr, strconv.FormatInt(now, 10), addr[strings.LastIndexByte(addr, '/')+1:] + "@" + strconv.FormatInt(t.Created, 10)}.Line()); err != nil {
 		fmt.Printf("알림: 보낸 기록을 못 남겼다(%v) — 다음 nudge가 간격을 모른다\n", err)
 	}
 	say("보냄 %s → %s: %s", name, addr, msg)

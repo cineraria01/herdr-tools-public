@@ -27,14 +27,7 @@ import (
 // (바퀴와 따로 sysTick이 2분마다 재니 바퀴 끝이 아니라 지금 기준 5분 안의 값). end는 마지막 바퀴 끝(초), lanes는 이번 hc ls로 센 레인 수(모름 nil)
 func stateMachine(mc Machine, nq bool, recs map[string]loadRec, conn []string, connKnown bool, lanes *int, end int64, now time.Time) opsstate.Machine {
 	m := mc.Name
-	tags, steer := machAdjTags(m)
-	if mergeVerifier(m) { // 레인은 멈추고 병합 검증만 받는 기계 — 「멈춤」은 고장으로 읽혔다(2026-11-30 사용자 「병합 검증 전용 유지, 표시만 고침」)
-		for i, t := range tags {
-			if t == opsstate.AcceptDrain { // 이번 일까지만(뺌은 병합 검증도 안 받아 그대로)
-				tags[i] = "병합 검증 전용"
-			}
-		}
-	}
+	tags, steer := machAdjTags(m) // 병합 검증 전용 낱말도 그 안(status 조정 글과 한 표)
 	switch {
 	case m != LOCAL && !connKnown:
 		x := opsstate.MachineUnknown(m, "연결 모름(hc machine ls 못 읽음)")

@@ -93,7 +93,8 @@ else
   for pair in "kTCCServiceSystemPolicyAllFiles:전체 디스크 접근" "kTCCServiceAccessibility:손쉬운 사용" "kTCCServiceScreenCapture:화면 기록"; do
     sv=${pair%%:*}; nm=${pair#*:}; out=""
     for c in Terminal herdr node sshd-keygen-wrapper; do
-      v=$(echo "$q" | awk -F'|' -v s="$sv" -v c="$c" '$1==s && index($2,c){print $3; exit}')
+      # 같은 클라이언트 줄이 여럿이면(옛 경로·다른 판) 허용(2)이 하나라도 있으면 허용, 아니면 마지막 줄 — 첫 줄만 보면 옛 거부 줄이 허용을 가렸다(S-10)
+      v=$(echo "$q" | awk -F'|' -v s="$sv" -v c="$c" '$1==s && index($2,c){v=$3; if(v==2){print v; f=1; exit}} END{if(!f && v!="") print v}')
       case "$v" in 2) v=허용;; 0) v=거부;; 3) v=제한;; '') v=없음;; esac; out="$out $c=$v"
       [ "$c" = herdr ] && hv=$v
     done

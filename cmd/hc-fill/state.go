@@ -185,7 +185,7 @@ func stateCollect(now time.Time) opsstate.State {
 // stateCollectF: stateCollect와 손댈 것 재료(대기 줄마다 까닭·레인 주소·멈춘 기계·상주 판 점검) — 같은 읽기에서
 func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{}, Moving: map[string]string{},
-		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Nudged: nudgeAges(now), Stalled: stallAges(now)}
+		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Stalled: stallAges(now)}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
 		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},
@@ -280,7 +280,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		predQueued(f.Pred, ln, r.F(qProj), true)
 	}
 	s.Queue.Oldest = oldest
-	predLanded(&f, now) // 겹침 앞 레인 단계 재료(statepred.go)
+	f.Nudged = nudgeAges(now, f.Addr) // 지금 run의 깨움만(J-14)
+	predLanded(&f, now)               // 겹침 앞 레인 단계 재료(statepred.go)
 
 	// 기계: 설정 machine 차례, 부하·쓴 자리·까닭은 바퀴 기록, 조정은 지금 손잡이
 	// 설정 machine 줄이 없는 기계(이 기계 + 등록된 hc 기계 — 루프 기계·리눅스 서버·Windows 등)는 그 뒤에 보이기만(no_queue — 자리·레인 칸 없음,
@@ -367,6 +368,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	s.LandedToday, ld = stateLandedToday(rows, now)
 	dep := stateDeploy(&s, now)
 	f.DeployHold = deployHoldIf(s.Deploy, now)
+	s.DeployHold = f.DeployHold // 웹 「밀림 n대」도 이 값(S-8)
 	s.Sources = []opsstate.Source{tick, hc, dep, jr, ld}
 	return s, f
 }

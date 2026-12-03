@@ -159,7 +159,10 @@ func loadTick() {
 			wait = true
 		}
 	}
-	if !wait || dry { // dry-run은 hc exec를 하지 않는다 — 미리 보기는 actTick이 읽은 기계 말고는 모름(설정 차례)
+	if !wait || dry { // dry-run은 hc exec를 하지 않는다 — 미리 보기는 actTick이 읽은 기계 말고는 모름(설정 차례), 그 사실을 글로(S-11)
+		if wait {
+			say("%s부하 안 잼 — 실제 바퀴와 다른 기계를 고를 수 있음(이 바퀴에 읽은 기계 말고는 부하 모름)", P)
+		}
 		return
 	}
 	var wg sync.WaitGroup
@@ -337,6 +340,8 @@ func machAdjTags(m string) ([]string, string) {
 			n, _ := strconv.Atoi(e.Value)
 			if t = opsstate.AcceptWord(n); n == holdOut && !outReached(m) {
 				t += " · " + outPendingWord
+			} else if t == opsstate.AcceptDrain && mergeVerifier(m) { // 레인은 멈추고 병합 검증만 받는 기계 — status 글·웹 칩이 같은 낱말(2026-11-30 사용자 「병합 검증 전용 유지, 표시만 고침」, 뺌은 병합 검증도 안 받아 그대로)
+				t = "병합 검증 전용"
 			}
 		case "light_only@":
 			t = "가벼운 일만"

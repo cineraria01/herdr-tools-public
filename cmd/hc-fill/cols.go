@@ -368,6 +368,7 @@ const (
 	nuLane = 1
 	nuAddr = 2
 	nuAt   = 3
+	nuRun  = 4 // nudge.tsv만: 보낸 실행 열쇠 <ID>@<created_ms>(try.tsv 실행 칸과 같은 꼴, 옛 줄은 없음) — 같은 이름으로 다시 뜬 실행이 앞 실행의 깨움을 제 것으로 읽지 않게
 
 	// 멈춘 레인 의심 hang.tsv(hang.go) 「레인 주소 종류(a|b) 처음 본 초 화면 지문」
 	hgLane  = 1
