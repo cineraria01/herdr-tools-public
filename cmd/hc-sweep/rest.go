@@ -56,7 +56,7 @@ func restMain(addrs ...string) int {
 		if t, err := hc("get", addr); err == nil {
 			return quiet(t, float64(time.Now().UnixNano())/1e6, float64(lim.r3)*minute, r)
 		}
-		return rested{Sig: "hc get 실패"}
+		return rested{Sig: rest.WhyHcGet}
 	}
 	if len(addrs) == 1 {
 		fmt.Println(rest.Line(one(addrs[0])))

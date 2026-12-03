@@ -33,6 +33,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -172,6 +173,7 @@ func span(t time.Time) string {
 func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	lockLabel = termLabel(os.Getenv("HC_TERMINAL_ID"))
 	root, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "verify:", err)
@@ -430,6 +432,26 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 // lockBlocked: 시험 고리 — verifyLock이 남이 쥔 잠금에 막혀 기다리기 직전마다 부른다(시험이 「둘째가 막힌 뒤에만 놓기」로 순서를 묶게)
 var lockBlocked = func() {}
 
+// lockLabel: 잠금을 기다리는 동안 이 터미널에 꼬리표 verify_lock=<기다림 시작>:<잰 때>(유닉스 초, 빈 값 = 떼기)를 단다 — hc-fill이 「같은
+// 단계에 오래」를 검증 잠금 기다림(정상 기다림)으로 가른다(vlText·laneWaitVerify, 조사 J-7). main이 채운다(시험은 아무것도 안 함)
+var lockLabel = func(string) {}
+
+// lockLabelEvery: 꼬리표를 다시 다는 사이 — hc-fill은 잰 때가 3분(vwFresh) 넘은 꼬리표를 묵음으로 버린다(관문 verify_wait와 같은 15초)
+const lockLabelEvery = 15 * time.Second
+
+// termLabel: 그 터미널(HC_TERMINAL_ID)에 꼬리표 verify_lock을 다는 함수(터미널 밖이면 아무것도 안 함). 보이는 글만이라 실패는 버린다
+// (잠금 기다림을 막지 않는다 — hc-lane vgLabel과 같다)
+func termLabel(term string) func(string) {
+	return func(v string) {
+		if term == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "hc", "label", term, "verify_lock="+v).Run()
+	}
+}
+
 // lockLimit: 검증 잠금을 기다리는 상한 — 넘기면 경고 한 줄 뒤 잠금 없이 진행(잠금이 검증을 영영 막지 않게)
 const lockLimit = 30 * time.Minute
 
@@ -466,6 +488,12 @@ func verifyLock(path string, limit time.Duration, stop <-chan os.Signal, w *os.F
 		return nop, 0
 	}
 	t0 := time.Now()
+	var said time.Time // 꼬리표를 마지막으로 단 때(0 = 안 닮) — 끝날 때(얻음·상한·끊김) 뗀다
+	defer func() {
+		if !said.IsZero() {
+			lockLabel("")
+		}
+	}()
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		waited := int(time.Since(t0).Seconds())
@@ -485,6 +513,10 @@ func verifyLock(path string, limit time.Duration, stop <-chan os.Signal, w *os.F
 			return nop, 0
 		}
 		lockBlocked()
+		if n := time.Now(); n.Sub(said) >= lockLabelEvery {
+			lockLabel(fmt.Sprintf("%d:%d", t0.Unix(), n.Unix()))
+			said = n
+		}
 		select {
 		case s := <-stop:
 			f.Close()

@@ -332,7 +332,7 @@ func vwText(v string, now time.Time) string {
 	return fmt.Sprintf("검증 대기(부하 %.1f/%d코어 — %d분째)", l, c, max(0, now.Unix()-t0)/60)
 }
 
-// stVWait: 떠 있는 레인 터미널(주소·이름이 함께 맞을 때)이 검증 부하 관문에서 기다리면 그 글(vwText), 아니면 빈 값. 꼬리표는 hc get으로 읽는다 —
+// stVWait: 떠 있는 레인 터미널(주소·이름이 함께 맞을 때)이 검증 부하 관문(vwText)이나 검증 잠금(vlText)에서 기다리면 그 글, 아니면 빈 값. 꼬리표는 hc get으로 읽는다 —
 // hc ls는 원격 터미널의 꼬리표를 싣지 않는다(한 번에 십수 ms). 관문은 레인 터미널($HC_TERMINAL_ID)에 다니 대기열이 대신 돌린 착지도 같다
 func stVWait(addr, name, live string, now time.Time) string {
 	if live == "" || strings.HasPrefix(live, "?") {
@@ -342,7 +342,10 @@ func stVWait(addr, name, live string, now time.Time) string {
 	if err != nil || !found || g.Name != name {
 		return ""
 	}
-	return vwText(g.Labels["verify_wait"], now)
+	if w := vwText(g.Labels["verify_wait"], now); w != "" {
+		return w
+	}
+	return vlText(g.Labels["verify_lock"], now) // stall.go
 }
 
 // stPad: 화면 폭으로 채움(ls의 padB는 셸 printf처럼 바이트라 한글 칸이 어긋난다 — status는 Go 판만이라 맞출 셸 출력이 없다)

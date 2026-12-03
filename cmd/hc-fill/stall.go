@@ -163,7 +163,8 @@ func laneWait(q, ar Row, run string, ma maRow, maOK bool, bat string) *opsstate.
 }
 
 // laneWaitVerify <주소> <이름> <hc 상태> <단계 나이> <지금>: 정상 기다림의 검증 갈래(laneWait와 같은 한 곳 — 레인 터미널을 hc get 한 번 읽어야 해서
-// 따로 부른다): 같은 단계가 state_stage분 넘은 일하는 레인이 검증 부하 관문에서 기다리면(꼬리표 verify_wait — status와 같은 글 stVWait) 그 기다림, 아니면 nil
+// 따로 부른다): 같은 단계가 state_stage분 넘은 일하는 레인이 검증 부하 관문(꼬리표 verify_wait)이나 검증 잠금(verify_lock)에서 기다리면
+// (status와 같은 글 stVWait) 그 기다림, 아니면 nil
 func laneWaitVerify(addr, name, live string, age *int, now time.Time) *opsstate.WaitOn {
 	if th := knobInt("state_stage"); live != "working" || th <= 0 || age == nil || *age < th*60 {
 		return nil
@@ -172,6 +173,22 @@ func laneWaitVerify(addr, name, live string, age *int, now time.Time) *opsstate.
 		return &opsstate.WaitOn{Kind: opsstate.WaitVerify, On: w}
 	}
 	return nil
+}
+
+// vlText: 꼬리표 verify_lock 「<기다림 시작>:<잰 때>」(유닉스 초 — 검증 본문이 같은 기계의 다른 검증이 쥔 잠금을 기다리는 동안 15초마다,
+// tests/repo/verify verifyLock) → 「검증 잠금 대기(n분째)」. 없음·꼴 틀림·묵음(vwFresh)이면 빈 값 — stVWait가 부하 관문 다음으로 읽어
+// 이 문(laneWaitVerify)과 단계 글이 같이 쓴다(감사 atpg2s5 낮음 1, 조사 J-7)
+func vlText(v string, now time.Time) string {
+	f := strings.Split(v, ":")
+	if len(f) != 2 {
+		return ""
+	}
+	t0, e1 := strconv.ParseInt(f[0], 10, 64)
+	at, e2 := strconv.ParseInt(f[1], 10, 64)
+	if e1 != nil || e2 != nil || now.Unix()-at > vwFresh {
+		return ""
+	}
+	return fmt.Sprintf("검증 잠금 대기(%d분째)", max(0, now.Unix()-t0)/60)
 }
 
 // laneWaitEnd <감사 차수 줄>: 그 차수에서 대기열이 세운 기다림이 끝난 늦은 시각(유닉스 초, 없으면 0) — 보류가 풀린 때(16칸 hwe=,

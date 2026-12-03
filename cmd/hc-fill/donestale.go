@@ -19,8 +19,8 @@ import (
 // doneEnd <줄> <그 줄의 마지막 보고(last.tsv, 이 줄 것만 — 아니면 nil)> <터미널 지금(tickLive)> <재료>: 마지막 보고가 「완료」인 줄이
 // 끝났나. 터미널이 표에 없을 때만(살아 있거나 모르면 레인이 아직 이어 갈 수 있다 — 지금처럼 기다림).
 // ① 완료 sha가 기본 가지에 듦 → 착지(바깥 길). 참조 「<sha8>(바깥 길)」. on-land는 안 돌린다(onlandTick은 착지 표식·커밋 제목만 본다 —
-// 이 레인 이름으로 들어간 것이 없다). 「오늘 착지」 수에도 안 든다(새 커밋이 아니다)
-// ② 커밋 없는 완료(「-」) + 터미널 끝남 확정(hc get) + 임대 없음(f.Quiet) → 끝남(참조 「커밋 없는 완료」)
+// 이 레인 이름으로 들어간 것이 없다). 「오늘 착지」 수에도 안 든다(새 커밋이 아니다). 그 sha가 줄 접수 전 커밋(doneBase — 바탕)이면 ②로
+// ② 커밋 없는 완료(「-」·바탕 커밋) + 터미널 끝남 확정(hc get) + 임대 없음(f.Quiet) → 끝남(참조 「커밋 없는 완료」)
 // 끝 시각은 그 완료 시각(모르면 지금)
 func doneEnd(r, last Row, live string, f endFacts) (rowEndV, bool) {
 	if last == nil || last.F(lsState) != "완료" || live != "" {
@@ -31,15 +31,43 @@ func doneEnd(r, last Row, live string, f endFacts) (rowEndV, bool) {
 		at = time.Now().Unix()
 	}
 	if sha := dash(last.F(lsSHA)); sha != "-" {
-		if f.InMain != nil && f.InMain(r.F(qProj), sha) == tri.Yes {
+		if f.InMain == nil || f.InMain(r.F(qProj), sha) != tri.Yes {
+			return rowEndV{}, false
+		}
+		if !doneBase(r, sha, f.Born) {
 			return rowEndV{endLanded, at, head(sha, 8) + outTag}, true
 		}
-		return rowEndV{}, false
+		// 바탕 커밋의 완료 — 아래 커밋 없는 완료와 같은 끝
 	}
 	if f.Quiet != nil && f.Quiet(r) {
 		return rowEndV{endCleaned, at, "커밋 없는 완료"}, true
 	}
 	return rowEndV{}, false
+}
+
+// doneBase <줄> <완료 sha> <커밋 시각 읽기>: 완료 sha가 그 줄 접수 전에 만든 커밋인가 — 레인이 만든 것이 아니라 띄울 때의 바탕(보고만 한
+// 레인의 「완료 HEAD」, 감사 atpg8f2 L-1: 「착지(바깥 길)」로 닫고 착지 사건 글까지 냈다). 모르면 아님(지금처럼 착지(바깥 길)).
+// shortcut: 접수 뒤·띄우기 전에 기본 가지에 든 바탕은 못 가른다 — 띄운 때를 줄에 적게 되면 그 시각과 견준다
+func doneBase(r Row, sha string, born func(p, sha string) int64) bool {
+	st, ok := sinceOf(r)
+	if born == nil || !ok {
+		return false
+	}
+	b := born(r.F(qProj), sha)
+	return b > 0 && b < int64(num(st))
+}
+
+// doneBorn <프로젝트> <sha>: 그 커밋의 커밋 시각(유닉스 초, 모르면 0) — doneInMain이 그 sha를 기본 가지에서 찾은 뒤라 같은 클론(FR)에 있다.
+// 커밋 시각은 rebase·cherry-pick으로 새로 적히니 레인이 만든 커밋은 접수 뒤가 된다
+func doneBorn(p, sha string) int64 {
+	if lcFetch(p, true) != 0 {
+		return 0
+	}
+	o, rc := run("git", "-C", FR, "log", "-1", "--format=%ct", sha)
+	if rc != 0 || !isDigits(strings.TrimSpace(o)) {
+		return 0
+	}
+	return int64(atoi10(strings.TrimSpace(o)))
 }
 
 // doneInMain <프로젝트> <sha>: 그 커밋이 이 기계 클론의 기본 가지에 들었나 — 이 클론에 없는 sha(남의 기계에만 있는 커밋)는 없음.

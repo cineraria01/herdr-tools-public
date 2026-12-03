@@ -39,10 +39,17 @@ func TestDoneEndJudge(t *testing.T) {
 		name, sha, msg, live string
 		inMain               tri.State
 		quiet                bool
+		born                 int64 // 완료 커밋을 만든 때(0 = 모름)
 		want                 rowEndV
 	}{
 		{name: "완료 sha가 main에 듦 — land-turn-short 꼴", sha: "ed8a4b12", msg: "정리 끝 — 워크트리·브랜치 지움(clean --archive)",
 			inMain: tri.Yes, want: rowEndV{endLanded, done, "ed8a4b12(바깥 길)"}},
+		{name: "main에 듦 — 줄 접수 뒤 만든 커밋", sha: "ed8a4b12", msg: "끝", inMain: tri.Yes, born: add.Unix() + 3600,
+			want: rowEndV{endLanded, done, "ed8a4b12(바깥 길)"}},
+		// 보고만 한 레인의 「완료 HEAD」 — sha가 줄 접수 전부터 main에 있던 바탕 커밋(감사 atpg8f2 L-1: 「착지(바깥 길)」로 닫고 착지 사건 글까지 냈다)
+		{name: "main에 듦 — 줄 접수 전 바탕 커밋 + 터미널·임대 없음", sha: "ed8a4b12", msg: "보고만", inMain: tri.Yes, born: add.Unix() - 3600, quiet: true,
+			want: rowEndV{endCleaned, done, "커밋 없는 완료"}},
+		{name: "main에 듦 — 줄 접수 전 바탕 커밋 + 임대 남음", sha: "ed8a4b12", msg: "보고만", inMain: tri.Yes, born: add.Unix() - 3600},
 		{name: "main에 없음", sha: "ed8a4b12", msg: "끝", inMain: tri.No},
 		{name: "main에 들었는지 모름", sha: "ed8a4b12", msg: "끝", inMain: tri.Unknown},
 		{name: "main에 들었어도 터미널이 살아 있음", sha: "ed8a4b12", msg: "끝", inMain: tri.Yes, live: "idle"},
@@ -58,6 +65,7 @@ func TestDoneEndJudge(t *testing.T) {
 			f.Last["land-turn-short"] = last(c.sha, c.msg)
 			f.Live = func(string, string) string { return c.live }
 			f.InMain, f.Quiet = in(c.inMain), func(Row) bool { return c.quiet }
+			f.Born = func(p, sha string) int64 { return c.born }
 			e, ok := rowEndJudge(r, f)
 			if ok != (c.want.Kind != "") || ok && e != c.want {
 				t.Fatalf("판정 %+v %v, 바람 %+v", e, ok, c.want)
@@ -99,6 +107,14 @@ func TestDoneStaleTick(t *testing.T) {
 	o, cl := DATA+"/o.git", DATA+"/c"
 	g(DATA, "init", "-q", "--bare", "-b", "main", o)
 	g(DATA, "clone", "-q", o, cl)
+	// 줄 접수(15일 전) 전에 만든 바탕 커밋 — 보고만 한 레인이 「완료 HEAD」로 낸 sha
+	old := time.Now().Add(-20 * 24 * time.Hour).Format(time.RFC3339)
+	oc := exec.Command("git", "-C", cl, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "옛 바탕")
+	oc.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+old, "GIT_AUTHOR_DATE="+old)
+	if out, err := oc.CombinedOutput(); err != nil {
+		t.Fatalf("옛 바탕: %v %s", err, out)
+	}
+	oldBase := g(cl, "rev-parse", "HEAD")
 	g(cl, "commit", "-q", "--allow-empty", "-m", "바탕")
 	g(cl, "push", "-q", "origin", "HEAD:main")
 	g(cl, "remote", "set-head", "origin", "main")
@@ -138,6 +154,7 @@ func TestDoneStaleTick(t *testing.T) {
 	put("not-in-main", "w/t30", "3", head(notMain, 8), "끝")
 	put("lease-held", "w/t31", "4", "-", "보고만")
 	put("still-live", "w/t32", "5", "-", "보고만")
+	put("head-only", "w/t33", "6", head(oldBase, 8), "보고만")
 	for f, s := range map[string]string{"queue.tsv": q.String(), "last.tsv": last.String()} {
 		if err := os.WriteFile(DATA+"/"+f, []byte(s), 0o644); err != nil {
 			t.Fatal(err)
@@ -153,6 +170,7 @@ func TestDoneStaleTick(t *testing.T) {
 	want := map[string]string{
 		"land-turn-short":  endLanded + " " + head(inMain, 8) + "(바깥 길)",
 		"travel-ux-review": endCleaned + " 커밋 없는 완료",
+		"head-only":        endCleaned + " 커밋 없는 완료", // 바탕 커밋의 「완료 HEAD」 — 착지 사건 없음(아래 사건은 land-turn-short 한 줄)
 		"not-in-main":      "- -", "lease-held": "- -", "still-live": "- -",
 	}
 	for n, w := range want {

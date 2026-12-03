@@ -119,6 +119,7 @@ type endFacts struct {
 	Bnc    func(r Row) bool               // git을 부를 수 있는 반송 판정(bnGit)을 이 바퀴에 해도 되나 — 아니면 그 줄은 모름(nil = 모두 함)
 	InMain func(p, sha string) tri.State  // 완료 sha가 기본 가지에 들었나(doneInMain, nil = 모름) — 완료로 멈춘 줄(doneEnd)
 	Quiet  func(r Row) bool               // 터미널 끝남 확정·임대 없음(doneQuiet, nil = 아님) — 커밋 없는 완료 줄(doneEnd)
+	Born   func(p, sha string) int64      // 완료 커밋을 만든 때(doneBorn — 커밋 시각 유닉스 초, 0 = 모름, nil = 모름) — 바탕 커밋의 완료(doneEnd)
 }
 
 // rowEndJudge <줄> <재료>: 줄이 끝났나 — 끝을 정하는 유일한 함수. 모르면 끝 아님(적지 않는다). 대기 줄은 늘 끝 아님
@@ -314,7 +315,7 @@ func rowEndTick() {
 		bnc[r.F(qName)+"\x00"+r.F(qRID)] = true
 	}
 	f.Bnc = func(r Row) bool { return bnc[r.F(qName)+"\x00"+r.F(qRID)] }
-	f.InMain, f.Quiet = doneInMain, doneQuiet
+	f.InMain, f.Quiet, f.Born = doneInMain, doneQuiet, doneBorn
 
 	type judged struct {
 		e    rowEndV

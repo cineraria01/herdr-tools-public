@@ -31,19 +31,17 @@ var (
 // restUnknownMax: 곧 풀리는 모름도 이보다 오래 이어지면 판정은 옛 동작(턴 끝 = 쉼)으로 — 끝없이 미루지 않게(hc-sweep R3 상한과 같은 뜻)
 const restUnknownMax = 60 * time.Minute
 
-// restPassing <판정>: 곧 풀리는 모름인가 — 판 실물 점검 전(Pending)·바퀴 확인 전·묻기 실패·답 없음·잘림·연결 안 됨·hc get·ps·파일 읽기 실패.
-// 그 밖(설치본과 다른 옛 판 「잴 수 없음」·점검에서 틀린 판·판 모름·Claude인데 세션 자료 없음·앱 모름 — 그 세션이 끝날 때까지 안 풀림)은 아니다
+// restPassing <판정>: 곧 풀리는 모름인가 — 쉼 판정이 정한 갈래(rest.Verdict.Passing — 판 실물 점검 전·묻기·hc get·ps·읽기 실패, 까닭 글은
+// 그 꾸러미 한 곳, 감사 atpg2s5 낮음 2), 그리고 이 파일이 지은 모름(바퀴 확인 전·연결 안 됨·쉼 판정 기록 묵음 — 다음 바퀴에 풀림)
 func restPassing(v restV) bool {
-	if v.Pending() || strings.Contains(v.Sig, "못 읽음") {
-		return true
-	}
-	for _, p := range []string{restWhyPending, "묻기 ", "연결 안 됨", "hc get 실패", "ps 실패", "쉼 판정 기록"} {
-		if strings.HasPrefix(v.Sig, p) {
-			return true
-		}
-	}
-	return false
+	return v.Passing() || v.State == rest.Unknown && (v.Sig == restWhyPending || strings.HasPrefix(v.Sig, restWhyConn) || v.Sig == restWhyStale)
 }
+
+// 이 파일이 짓는 모름의 까닭(restPassing이 같은 값으로 가른다)
+const (
+	restWhyConn  = "연결 안 됨"                              // 바퀴 안에서 끊긴 기계의 터미널은 묻지 않음(restOffline)
+	restWhyStale = "쉼 판정 기록이 없거나 묵음(rest.tsv — 바퀴가 안 돎)" // 바퀴 밖 읽기(restLast)
+)
 
 // restSettle <판정> <모름이 시작된 때(초, 0 = 모름)> <지금(초)>: 판정이 쓰는 값 — 안 풀리는 모름, 또는 restUnknownMax 넘게 이어진 모름은
 // 쉼(Sig 「쉼 모름(<까닭>) — 턴 끝을 쉼으로 침」 — 화면에는 모름을 그대로 보인다). 활동·쉼·곧 풀리는 모름은 그대로
@@ -152,7 +150,7 @@ func restOffline(addr string) (rest.Verdict, bool) {
 	if m == "" || m == LOCAL || connHas(m) {
 		return rest.Verdict{}, false
 	}
-	return rest.Verdict{Sig: "연결 안 됨(" + m + ") — 묻지 않음"}, true
+	return rest.Verdict{Sig: restWhyConn + "(" + m + ") — 묻지 않음"}, true
 }
 
 // restLast <주소> <이름>: 바퀴 밖(상태 한 장·status)의 쉼 판정 — 이 실행이 물은 값(바퀴 안의 손댈 것), 없으면 지난 바퀴의 rest.tsv 줄.
@@ -167,7 +165,7 @@ func restLast(addr, name string) rest.Verdict {
 	}
 	p := DATA + "/rest.tsv"
 	if fi, err := os.Stat(p); err != nil || time.Since(fi.ModTime()) > restFresh {
-		return rest.Verdict{Sig: "쉼 판정 기록이 없거나 묵음(rest.tsv — 바퀴가 안 돎)"}
+		return rest.Verdict{Sig: restWhyStale}
 	}
 	for _, r := range readRows(p) {
 		if r.F(rsAddr) != addr || r.F(rsName) != dash(name) {

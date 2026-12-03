@@ -314,8 +314,9 @@ func (rd *round) resting(a, k, cw string) bool {
 		return false
 	}
 	// 턴 끝은 쉼이 아니다 — 그 기계의 쉼 한 문(rest.Ask — ht-rest-one-door, 조사 S-9 첫째): 안에서 일이 돌면 wait_busy_max와 상관없이
-	// 알리지 않는다(활동의 끝은 그 판정의 r3 상한). 쉼·모름이면 아래 그대로(모름은 옛 화면·프로세스 검사로 wait_busy_max까지 미룸)
-	if rest.Ask(restRun, a, "").State == rest.Busy {
+	// 알리지 않는다(활동의 끝은 그 판정의 r3 상한). 곧 풀리는 모름(rest.Verdict.Passing — hc-fill restSettle과 같은 갈래, 감사 atpg2s5
+	// 낮음 2)은 wait_busy_max까지 미룬다. 쉼·안 풀리는 모름이면 아래 그대로(옛 화면·프로세스 검사)
+	if v := rest.Ask(restRun, a, ""); v.State == rest.Busy || v.Passing() && ag < e.wbmax*60 {
 		return false
 	}
 	if ag >= e.wbmax*60 {

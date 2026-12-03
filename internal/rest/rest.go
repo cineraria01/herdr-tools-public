@@ -59,7 +59,7 @@ type PS func() (out string, ok bool)
 // 있을 때만 한 번 부른다(hc-sweep은 openPaths)
 type Held func() map[string]bool
 
-var errHeld = errors.New("배경 작업을 쥔 프로세스 못 읽음")
+var errHeld = errors.New("배경 작업을 쥔 프로세스 " + WhyUnread)
 
 func str(m map[string]any, k string) string { s, _ := m[k].(string); return s }
 
@@ -82,7 +82,7 @@ func AgentEnded(meta string) (bool, error) {
 	b, err := os.ReadFile(meta)
 	var m map[string]any
 	if err != nil || json.Unmarshal(b, &m) != nil {
-		return false, fmt.Errorf("하위 기록 못 읽음")
+		return false, errors.New("하위 기록 " + WhyUnread)
 	}
 	return agentEnded(m, strings.TrimSuffix(meta, ".meta.json")+".jsonl")
 }
@@ -117,12 +117,12 @@ func sessionOf(pid int, ps PS) (map[string]any, error) {
 			return m, nil
 		}
 		if !os.IsNotExist(err) {
-			return nil, fmt.Errorf("세션 파일 못 읽음")
+			return nil, errors.New("세션 파일 " + WhyUnread)
 		}
 		if children == nil { // 뿌리에 없을 때만 ps 한 번
 			out, ok := ps()
 			if !ok {
-				return nil, fmt.Errorf("ps 실패")
+				return nil, errors.New(WhyPS)
 			}
 			children = map[int][]int{}
 			for _, l := range strings.Split(out, "\n") {
@@ -168,7 +168,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 		return Verdict{Sig: err.Error()}
 	}
 	if sess != nil && gate {
-		hold := "판 기록 못 읽음"
+		hold := "판 기록 " + WhyUnread
 		if rec, err := upstream.Load(UpFile); err == nil {
 			hold = rec.Hold(str(sess, "version"))
 		}
@@ -197,7 +197,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 	q := Verdict{State: Quiet, Sid: sid}
 	ents, err := os.ReadDir(ProjDir)
 	if err != nil && !os.IsNotExist(err) {
-		return Verdict{Sid: sid, Sig: "대화 기록 폴더 못 읽음"}
+		return Verdict{Sid: sid, Sig: "대화 기록 폴더 " + WhyUnread}
 	}
 	busy, counted := 0, map[string]bool{} // 옛 폴더 이름을 가리키는 링크로 같은 기록이 두 번 보여도 한 번만 센다
 	seeMax := func(m float64) { q.Last = max(q.Last, m) }
@@ -209,12 +209,12 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 		if fi, err := os.Stat(filepath.Join(base, sid+".jsonl")); err == nil {
 			seeMax(msOf(fi))
 		} else if !os.IsNotExist(err) {
-			return Verdict{Sid: sid, Sig: "대화 기록 못 읽음"}
+			return Verdict{Sid: sid, Sig: "대화 기록 " + WhyUnread}
 		}
 		sub := filepath.Join(base, sid, "subagents")
 		metas, err := filepath.Glob(filepath.Join(sub, "agent-*.meta.json"))
 		if err != nil {
-			return Verdict{Sid: sid, Sig: "하위 기록 못 읽음"}
+			return Verdict{Sid: sid, Sig: "하위 기록 " + WhyUnread}
 		}
 		if fis, err := os.ReadDir(sub); err == nil {
 			for _, x := range fis {
@@ -223,13 +223,13 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 				}
 			}
 		} else if !os.IsNotExist(err) {
-			return Verdict{Sid: sid, Sig: "하위 기록 못 읽음"}
+			return Verdict{Sid: sid, Sig: "하위 기록 " + WhyUnread}
 		}
 		for _, m := range metas {
 			b, err := os.ReadFile(m)
 			var meta map[string]any
 			if err != nil || json.Unmarshal(b, &meta) != nil {
-				return Verdict{Sid: sid, Sig: "하위 기록 못 읽음"}
+				return Verdict{Sid: sid, Sig: "하위 기록 " + WhyUnread}
 			}
 			touched := 0.0
 			for _, p := range []string{m, strings.TrimSuffix(m, ".meta.json") + ".jsonl"} {
@@ -245,7 +245,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 			}
 			ended, err := agentEnded(meta, strings.TrimSuffix(m, ".meta.json")+".jsonl")
 			if err != nil {
-				return Verdict{Sid: sid, Sig: "대화 기록 못 읽음"}
+				return Verdict{Sid: sid, Sig: "대화 기록 " + WhyUnread}
 			}
 			if !ended {
 				busy++
@@ -258,7 +258,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 		return Verdict{Sid: sid, Sig: err.Error()}
 	}
 	if err != nil {
-		return Verdict{Sid: sid, Sig: "배경 작업 못 읽음"}
+		return Verdict{Sid: sid, Sig: "배경 작업 " + WhyUnread}
 	}
 	var why []string
 	if busy > 0 {

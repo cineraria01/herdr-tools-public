@@ -370,10 +370,17 @@ func TestVerifyLock(t *testing.T) {
 	held := hold(t, p)
 	unhook := releaseOnBlock(t, held)
 	f, read := outFile(t)
+	// 기다리는 동안 이 터미널 꼬리표 verify_lock=<시작>:<잰 때>, 얻으면 뗌(빈 값) — hc-fill이 「같은 단계에 오래」를 잠금 기다림으로 가른다
+	var labels []string
+	lockLabel = func(v string) { labels = append(labels, v) }
+	t.Cleanup(func() { lockLabel = func(string) {} })
 	release, rc := verifyLock(p, time.Minute, make(chan os.Signal), f)
 	unhook()
 	if rc != 0 || !waitedRe.MatchString(read()) {
 		t.Errorf("풀리면 얻음: 기다린 초 한 줄이어야 rc=%d\n%s", rc, read())
+	}
+	if len(labels) < 2 || !regexp.MustCompile(`^[0-9]+:[0-9]+$`).MatchString(labels[0]) || labels[len(labels)-1] != "" {
+		t.Errorf("잠금 기다림 꼬리표: 「시작:잰 때」 뒤 떼기여야 %q", labels)
 	}
 	if f2, err := os.OpenFile(p, os.O_RDWR, 0); err != nil || syscall.Flock(int(f2.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
 		t.Errorf("얻은 잠금은 남을 막아야 err=%v", err)

@@ -33,7 +33,7 @@ func Line(v Verdict) string {
 // Parse: hc-sweep --rest의 출력(종료 0일 때만)에서 마지막 REST 줄. 없거나 꼴이 틀리면 모름(Sig에 까닭)
 func Parse(out string, rc int) Verdict {
 	if rc != 0 {
-		return Verdict{Sig: "묻기 실패(종료 " + strconv.Itoa(rc) + " — 옛 판·연결 안 됨·시간 넘김)"}
+		return Verdict{Sig: WhyAsk + "실패(종료 " + strconv.Itoa(rc) + " — 옛 판·연결 안 됨·시간 넘김)"}
 	}
 	var line string
 	for _, l := range strings.Split(out, "\n") {
@@ -43,7 +43,7 @@ func Parse(out string, rc int) Verdict {
 	}
 	f := strings.Split(line, "\t")
 	if len(f) != 5 || f[4] != "end" {
-		return Verdict{Sig: "묻기 답 꼴이 틀림(REST 줄 없음·잘림)"}
+		return Verdict{Sig: WhyAsk + "답 꼴이 틀림(REST 줄 없음·잘림)"}
 	}
 	undash := func(s string) string {
 		if s == "-" {
@@ -59,7 +59,7 @@ func Parse(out string, rc int) Verdict {
 		v.State = Busy
 	case "unknown":
 	default:
-		return Verdict{Sig: "묻기 답 꼴이 틀림(상태 " + f[1] + ")"}
+		return Verdict{Sig: WhyAsk + "답 꼴이 틀림(상태 " + f[1] + ")"}
 	}
 	if v.State != Quiet && v.Sig == "" {
 		v.Sig = "까닭 없음"
@@ -101,7 +101,7 @@ func ParseMany(out string, rc int, terms []string) map[string]Verdict {
 		case rc != 0:
 			vs[t] = Parse(out, rc)
 		case !ok:
-			vs[t] = Verdict{Sig: "묻기 답에 그 터미널 없음(옛 판·잘림)"}
+			vs[t] = Verdict{Sig: WhyAsk + "답에 그 터미널 없음(옛 판·잘림)"}
 		default:
 			vs[t] = Parse(l, 0)
 		}
@@ -172,6 +172,26 @@ func AskMany(run Runner, addrs []string, local string) map[string]Verdict {
 // Pending: 모름의 까닭이 그 판의 실물 점검 전(곧 풀린다 — 점검이 틀림으로 끝나면 까닭이 바뀐다)
 func (v Verdict) Pending() bool {
 	return v.State == Unknown && strings.HasPrefix(v.Sig, upstream.PendingWhy)
+}
+
+// 곧 풀리는 모름의 까닭 — 한 번의 읽기·묻기가 실패한 것이라 다음 물음에 풀릴 수 있다. 까닭을 짓는 자리(이 꾸러미·hc-sweep --rest)가
+// 이 글로 짓고 Passing이 같은 글로 가른다(까닭 글을 고쳐도 갈래가 따라간다 — 감사 atpg2s5 낮음 2: hc-fill이 글 머리를 따로 비교했다)
+const (
+	WhyAsk    = "묻기 "       // 머리: 묻기 실패·답 꼴이 틀림·답에 그 터미널 없음(Parse·ParseMany)
+	WhyHcGet  = "hc get 실패" // hc-sweep --rest가 그 터미널을 못 읽음
+	WhyPS     = "ps 실패"     // 세션 파일을 찾는 프로세스 나무를 못 읽음(sessionOf)
+	WhyUnread = "못 읽음"      // 꼬리: 세션 파일·판 기록·대화 기록·하위 기록·배경 작업·배경 작업을 쥔 프로세스
+)
+
+// Passing: 곧 풀리는 모름인가 — 판 실물 점검 전(Pending)이나 위 까닭. 그 밖의 모름(설치본과 다른 옛 판·점검에서 틀린 판·판 모름·Claude인데
+// 세션 자료 없음·앱 모름·세션 파일 JSON 아님·세션 id 꼴·다른 기계 주소·까닭 없음)은 그 세션이 끝날 때까지 안 풀린다. 쓰는 쪽은 곧 풀리는
+// 모름만 (상한까지) 미루고 안 풀리는 모름은 옛 동작(턴 끝 = 쉼)으로 친다 — hc-fill restSettle·hc-lane resting
+func (v Verdict) Passing() bool {
+	if v.State != Unknown {
+		return false
+	}
+	return v.Pending() || strings.HasPrefix(v.Sig, WhyAsk) || strings.HasPrefix(v.Sig, WhyHcGet) ||
+		strings.HasPrefix(v.Sig, WhyPS) || strings.Contains(v.Sig, WhyUnread)
 }
 
 func Why(v Verdict) string {
