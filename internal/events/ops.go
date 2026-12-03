@@ -43,6 +43,7 @@ const (
 	OpsNasUnknown = "hc-nas-unknown"
 	OpsNasExpire  = "hc-nas-expire"
 	OpsNasQuota   = "hc-nas-quota"
+	OpsWtUnreaped = "hc-wt-unreaped"
 	mergerKeyPre  = "hf:merger:" // merger-<프로젝트> 사건의 키 머리 — 진짜 레인 merger-alive 같은 이름과 가르는 것은 이름이 아니라 이것
 	// AdviseAgentKey: 조치 방식 운영 에이전트가 맡을 손댈 것만 든 hc-fill-advise 사건의 키 머리(뒤에 초) — watch가 지휘에 묶음으로(coord-digest)
 	AdviseAgentKey = "hf:advise:agent:"
@@ -76,6 +77,7 @@ var Ops = []Op{
 	{OpsUpstream, "hc-sweep --upstream"},
 	{OpsEgoIdle, "hc-sweep --dry-run"},
 	{OpsLeak, "hc-sweep --dry-run"},
+	{OpsWtUnreaped, "hc-sweep --dry-run"},
 	{OpsAdvise, "hc-fill advise"},
 	{OpsFillPR, "hc-fill knob ls"},
 	{OpsAgent, "hc-fill agent status"},
