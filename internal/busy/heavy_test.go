@@ -37,18 +37,24 @@ func TestVerifyCountLaneHeavy(t *testing.T) {
 // 감사 atpfyf7 낮음 1: 늘 떠 있는 감시 모드는 검증이 아니고, 실행기 앞 플래그·uv run 뒤의 시험은 검증이다 — 명령 줄 하나만으로 본다
 func TestHeavyMarkWatchAndWrappers(t *testing.T) {
 	for args, want := range map[string]bool{
-		"vitest":                        true, // 비대화(레인 Bash)에서는 한 번 돈다
-		"vitest run":                    true,
-		"vitest --watch":                false,
-		"vitest watch":                  false,
-		"jest --watch":                  false,
-		"jest --watchAll":               false,
-		"jest --watch=false":            true,
-		"npm run test:watch":            false,
-		"node /u/a/.bin/vitest --watch": false,
+		"vitest":                              true, // 비대화(레인 Bash)에서는 한 번 돈다
+		"vitest run":                          true,
+		"vitest --watch":                      false,
+		"vitest watch":                        false,
+		"jest --watch":                        false,
+		"jest --watchAll":                     false,
+		"jest --watch=false":                  true,
+		"jest --watchAll=false":               true,
+		"jest --watchman=false":               true,
+		"jest --watchPathIgnorePatterns=dist": true,
+		"pytest tests/watch":                  true,
+		"npm run test:watch":                  false,
+		"node /u/a/.bin/vitest --watch":       false,
 		"node --max-old-space-size=4096 /u/a/.bin/vitest run": true,
 		"python3 -u -m pytest -q":                             true,
 		"uv run pytest -q":                                    true,
+		"uv run --frozen pytest -q":                           true,
+		"uv run --no-sync pytest":                             true,
 		"uv run ruff check":                                   false,
 		"node --inspect server.js":                            false,
 	} {

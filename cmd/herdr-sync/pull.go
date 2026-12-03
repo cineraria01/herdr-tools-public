@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 
 	"herdr-tools/internal/toolcfg"
@@ -132,9 +131,7 @@ func pullTree(m string, pl []string) (ok []string, bad [][2]string) {
 		}
 		t := on(m, true, "T")
 		t.Stdin = bytes.NewReader(joinLines(keys))
-		x := exec.Command("tar", "-xf", "-")
-		x.Dir, x.Stderr = d, os.Stderr
-		if p, c := pipeline(nil, t, x, nil); p != 0 || c != 0 {
+		if p, c := pipeline(nil, t, untarCmd(d), nil); p != 0 || c != 0 {
 			fail(ch, fmt.Sprintf("받기가 실패로 끝났다 — 보냄 %d · 받음 %d", p, c))
 			continue
 		}

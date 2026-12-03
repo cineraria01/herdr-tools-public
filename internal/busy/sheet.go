@@ -128,8 +128,11 @@ func heavyMark(f []string) bool {
 		}
 		return ""
 	}
-	if arg(1) == "watch" || slices.ContainsFunc(f[1:], func(a string) bool {
-		return strings.HasPrefix(a, "--watch") && !strings.HasSuffix(a, "=false")
+	if len(f) > 1 && f[1] == "watch" || slices.ContainsFunc(f[1:], func(a string) bool {
+		if a == "--watch" || a == "--watchAll" {
+			return true
+		}
+		return (strings.HasPrefix(a, "--watch=") || strings.HasPrefix(a, "--watchAll=")) && !strings.HasSuffix(a, "=false")
 	}) {
 		return false
 	}
@@ -141,7 +144,14 @@ func heavyMark(f []string) bool {
 	case "npm", "pnpm", "yarn":
 		return arg(1) == "test" || arg(1) == "run" && strings.HasPrefix(arg(2), "test") && !strings.HasSuffix(arg(2), "watch")
 	case "uv":
-		return arg(1) == "run" && heavyMark(f[2:])
+		if arg(1) != "run" {
+			return false
+		}
+		i := 2
+		for i < len(f) && strings.HasPrefix(f[i], "-") {
+			i++
+		}
+		return heavyMark(f[i:])
 	case "node", "python", "python3":
 		i := 1
 		for i < len(f) && strings.HasPrefix(f[i], "-") && f[i] != "-m" {

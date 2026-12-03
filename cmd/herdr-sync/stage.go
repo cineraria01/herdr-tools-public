@@ -25,6 +25,14 @@ func stageDir(repo string) (string, error) {
 	return d, os.MkdirAll(d, 0o700)
 }
 
+// untarCmd: tar -xf -가 끝 표식을 읽고 먼저 빠져나가며 보내는 쪽 tar -cf -의 꼬리 패딩(10KB 블록) 쓰기에 EPIPE(tar: Write error)를
+// 내지 않게, 정상 풀기 뒤 남은 패딩 바이트를 끝까지 비운다(TestContractE 간헐 실패 수정). tar가 실패하면 &&가 끊겨 그 종료 코드를 그대로 낸다
+func untarCmd(dir string) *exec.Cmd {
+	x := exec.Command("sh", "-c", "tar -xf - && cat >/dev/null")
+	x.Dir, x.Stderr = dir, os.Stderr
+	return x
+}
+
 // collectTree: 나무 하나의 맥 파일 묶음(produce가 내는 tar, 나무 안 상대 경로 rels)을 저장소 폴더 dst에 옮긴다.
 // want = 상대 경로 → 쓸 값의 서명(일지와 같은 값), tkey = 맥 나무 키(서명 계산용). 묶음·서명·바꿔 넣기 가운데 하나라도 실패면 오류 —
 // 그때까지 바꿔 넣은 파일은 새 값 그대로다(부른 쪽이 일지로 되돌린다)
@@ -34,9 +42,7 @@ func collectTree(repo, dst, tkey string, rels []string, want map[string]string, 
 		return err
 	}
 	defer os.RemoveAll(st)
-	x := exec.Command("tar", "-xf", "-")
-	x.Dir, x.Stderr = st, os.Stderr
-	if p, c := pipeline(nil, produce, x, nil); p != 0 || c != 0 {
+	if p, c := pipeline(nil, produce, untarCmd(st), nil); p != 0 || c != 0 {
 		return fmt.Errorf("묶음이 끝까지 오지 않았다 (보냄 %d · 받음 %d)", p, c)
 	}
 	for _, r := range rels { // 다 확인한 뒤에야 하나라도 바꿔 넣는다
