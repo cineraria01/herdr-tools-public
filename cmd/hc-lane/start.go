@@ -41,7 +41,24 @@ const (
 	spNoStatus              // 확인된 안 잡힘(살아 있고 status null)
 	spFinished              // 확인된 끝남
 	spAuth                  // 확인된 로그인·인증 막힘(status.state=="blocked"이고 kind=="auth" 또는 msg가 loginRe 일치)
+	spTrust                 // 확인된 폴더 신뢰 막힘(status.state=="blocked"이고 status.msg가 trustq.Seen 일치)
 )
+
+// statusTrust: blocked 상태의 status.msg가 폴더 신뢰 질문("Trust this folder?" 등)인가.
+// TUI 화면이 그려지기 전이나 첫 enter가 씹힌 뒤에도 신뢰 막힘을 시작 성공(ok)으로 오인하지 않게 한다
+func statusTrust(t hcjson.Terminal) bool {
+	if t.Status != "blocked" {
+		return false
+	}
+	r, ok := t.Raw["status"]
+	if !ok || len(r) == 0 || r[0] != '{' {
+		return false
+	}
+	var s struct {
+		Msg string `json:"msg"`
+	}
+	return json.Unmarshal(r, &s) == nil && trustq.Seen(s.Msg)
+}
 
 // statusAuthMsg: blocked 상태가 로그인·인증 막힘이면 고정 판정 글(R-21: 자유 형식 원문은 그대로 넣지 않는다)
 func statusAuthMsg(t hcjson.Terminal) string {
@@ -92,6 +109,9 @@ func startPoll(a string) (spoll, string) {
 	}
 	if auth := statusAuthMsg(t); auth != "" {
 		return spAuth, auth
+	}
+	if statusTrust(t) {
+		return spTrust, ""
 	}
 	g, err := json.Marshal(t.Raw)
 	if err != nil {
@@ -147,7 +167,7 @@ func startCheck(a string) int {
 	sw, _ := strconv.ParseInt(swait, 10, 64)
 	end := now() + sw
 	tr, im, ik, itopSet = "", "", 0, false
-	why, authHit, last, unk := "", "", false, false
+	why, authHit, last, unk, trTry := "", "", false, false, 0
 	for {
 		pr, g := startPoll(a)
 		if pr == spUnknown {
@@ -184,10 +204,12 @@ func startCheck(a string) int {
 			why = "외부 가져오기 질문에 작업 폴더 저장소 밖 경로가 있다"
 			break
 		}
-		if tr == "" && trustq.Seen(scr) {
+		if (tr == "" || (tr == "passed" && pr == spTrust && trTry < 3)) && trustq.Seen(scr) {
 			if v, keys := trustq.Look(scr); v == trustq.Repo {
-				tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
-				trustHuman(a, scr)
+				if tr != "repo" {
+					tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
+					trustHuman(a, scr)
+				}
 			} else if strust == "off" {
 				tr = "off"
 			} else if v != trustq.Odd {
@@ -196,7 +218,10 @@ func startCheck(a string) int {
 					errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문에 커서(❯)가 안 보여 건드리지 않았다\n", a)
 				} else if hcKeys(append([]string{a}, keys...)...) {
 					tr = "passed"
-					fmt.Printf("hc-lane: 신뢰 질문 넘김(%s)\n", a)
+					trTry++
+					if trTry == 1 {
+						fmt.Printf("hc-lane: 신뢰 질문 넘김(%s)\n", a)
+					}
 				} else {
 					tr = "unknown"
 					errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문 키를 보내지 못했다\n", a)
