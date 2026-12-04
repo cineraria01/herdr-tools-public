@@ -43,6 +43,7 @@ type oaRun struct {
 	Started  int64    `json:"started"`
 	Deadline int64    `json:"deadline"`
 	Keys     []string `json:"keys"`
+	Trusted  bool     `json:"trusted,omitempty"`
 }
 
 type oaKey struct {
@@ -527,6 +528,8 @@ func oaFinish(st *oaState, now time.Time) {
 			// 대화형 CLI는 턴을 끝내도 터미널이 남는다 — 자동 감사(run2.go)처럼 done·idle을 끝으로(감사 atozu10 낮음: 상한까지 다음 실행이 막혔다).
 			// 다만 정말 쉴 때만(ht-rest-one-gate — 배경 일이 돌면·모르면 상한까지 기다린다)
 			kind = "턴 끝남(결과 없음)"
+		case (t.Status == "" || t.Status == "blocked") && !r.Trusted:
+			oaTrust(r, t)
 		}
 	}
 	if kind == "" {
@@ -579,14 +582,6 @@ func oaFinish(st *oaState, now time.Time) {
 	}
 	st.Run = nil
 	oaClose(st, r.Addr, r.ID) // 대화형 CLI는 턴을 끝내도 터미널이 남아, 같은 이름으로 띄우는 다음 실행이 name_taken으로 실패했다
-}
-
-// oaJournalBy: 그 실행의 조치가 일지에 남는 「누가」(에이전트 터미널 주소)
-func oaJournalBy(r *oaRun) string {
-	if r.Addr != "" {
-		return r.Addr
-	}
-	return "운영 에이전트 " + r.ID
 }
 
 // oaFlat: 사건 글은 탭 구분 한 줄 — 탭·줄바꿈을 펴고 500바이트에서 자른다

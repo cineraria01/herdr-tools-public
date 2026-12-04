@@ -215,3 +215,30 @@ func TestUnder(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusAuth(t *testing.T) {
+	cases := []struct {
+		name, statusJSON, want string
+	}{
+		{"blocked_kind_auth", `{"app":"cli","kind":"auth","msg":"Sign in to CLI","state":"blocked"}`, "Sign in to CLI"},
+		{"blocked_kind_auth_no_msg", `{"app":"cli","kind":"auth","state":"blocked"}`, "auth"},
+		{"blocked_kind_auth_upper", `{"app":"cli","kind":"AUTH","msg":"Sign in","state":"blocked"}`, "Sign in"},
+		{"blocked_permission", `{"app":"cli","kind":"permission","msg":"Allow?","state":"blocked"}`, ""},
+		{"blocked_no_kind", `{"app":"cli","state":"blocked"}`, ""},
+		{"working_kind_auth", `{"app":"cli","kind":"auth","msg":"Sign in to CLI","state":"working"}`, ""},
+		{"string_status", `"blocked"`, ""},
+		{"null_status", `null`, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			raw := `{"address":"m1/t1","cwd":"/r","name":"w","state":"live","status":` + c.statusJSON + `}`
+			tm, found, err := ParseGet([]byte(raw), 0, "m1/t1")
+			if err != nil || !found {
+				t.Fatalf("ParseGet: found=%v err=%v", found, err)
+			}
+			if got := StatusAuth(tm); got != c.want {
+				t.Fatalf("StatusAuth = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

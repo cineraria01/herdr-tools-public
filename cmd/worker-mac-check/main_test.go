@@ -250,4 +250,45 @@ func TestTCCScreenCapture(t *testing.T) {
 	}
 }
 
+// 원격 풀 클라이언트(status --json accounts[].usable)와 기존 평문 폴백 점검 — 계정 이름은 출력에 싣지 않는다
+func TestHcChecksPoolJSON(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "hc"), []byte(`#!/bin/sh
+if [ "$1" = machine ] && [ "$2" = ls ]; then
+  echo '{"name":"w1","state":"connected"}'
+  exit 0
+fi
+cmd="$*"
+case "$cmd" in
+  *"show-keychain-info"*) echo 0 ;;
+  *"echo \"\$PATH\""*) echo "/opt/homebrew/bin" ;;
+  *"gh auth status"*) echo "Logged in to github.com account tester" ;;
+  *"pxok"*"status --json"*) echo '{"pool":"p","ok":true,"running":true,"accounts":[{"name":"secret-acct","usable":true},{"name":"s2","usable":false}]}' ;;
+  *"pxzero"*"status --json"*) echo '{"pool":"p","ok":true,"running":true,"accounts":[{"name":"secret-acct","usable":false}]}' ;;
+  *"pxignore"*"status --json"*) echo "proxy running"; echo "usable now: 2" ;;
+  *"pxignore"*"status "*) echo "proxy running usable now: 2" ;;
+  *"pxplain"*"status --json"*) exit 2 ;;
+  *"pxplain"*"status "*) echo "Server: running Usable now: 3/4 accounts" ;;
+esac
+`), 0o755)
+	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
+	var b bytes.Buffer
+	c := &checker{w: &b}
+	c.hcChecks(context.Background(), settings{px: "pxok pxzero pxignore pxplain", brew: "/opt/homebrew/bin"}, "w1")
+	out := b.String()
+	for _, want := range []string{
+		"통과\tpxok status\t쓸 계정 1\n",
+		"실패\tpxzero status\t쓸 계정 0\n",
+		"통과\tpxignore status\tproxy running usable now: 2",
+		"통과\tpxplain status\tServer: running Usable now: 3/4 accounts",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("누락 %q\n전체:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "secret-acct") {
+		t.Errorf("계정 이름이 출력에 노출됨:\n%s", out)
+	}
+}
+
 func readF(p string) string { b, _ := os.ReadFile(p); return string(b) }

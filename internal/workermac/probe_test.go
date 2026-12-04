@@ -8,12 +8,26 @@ func TestPoolUsable(t *testing.T) {
 		"Server:         running (pid 1, port 1)\nUsable now:     2/6 accounts\n    Status:   limit (not usable now)\n": 2,
 		"Usable now:\t0/6 accounts\n": 0,
 		"usable now: 13":              13,
+		`{"ok":true,"running":true,"usableCount":2,"totalCount":4}`:                                                                  2,
+		`{"ok":true,"running":true,"usableCount":0,"totalCount":4}`:                                                                  0,
+		`{"pool":"claude","ok":true,"running":true,"accounts":[{"n":1,"usable":false},{"n":2,"usable":true},{"n":3,"usable":true}]}`: 2,
+		`{"pool":"claude","accounts":[{"n":1,"usable":false},{"n":2,"usable":false}]}`:                                               0,
+		`{"pool":"claude","ok":true,"accounts":[]}`:                                                                                  0,
+		"warning line\n" + `{"ok":true,"running":true,"usableCount":3}`:                                                              3,
 	} {
 		if n, ok := PoolUsable(out); !ok || n != want {
 			t.Errorf("%q → %d %v, 바라는 것 %d", out, n, ok, want)
 		}
 	}
-	for _, out := range []string{"", "Server: stopped", "    Status:   limit (not usable now)", "Usable now: -"} {
+	for _, out := range []string{
+		"",
+		"Server: stopped",
+		"    Status:   limit (not usable now)",
+		"Usable now: -",
+		`{"ok":true,"running":false,"usableCount":0,"totalCount":4}`,
+		`{"ok":false,"error":"remote_error","message":"unreachable"}`,
+		`{"accounts":[{"n":1}]}`,
+	} {
 		if n, ok := PoolUsable(out); ok {
 			t.Errorf("%q → %d, 모름이어야", out, n)
 		}
@@ -42,6 +56,11 @@ func TestParsePoolSummary(t *testing.T) {
 	}
 	if ParsePoolSummary("쓸 계정 3") != nil {
 		t.Errorf("단일 풀은 nil이어야")
+	}
+	// 괄호 안 모름(…)에 중첩 괄호나 ·가 들어 있어도 이웃 풀 파싱이 깨지지 않아야 한다
+	nested := ParsePoolSummary("쓸 계정 3 (pxa 1·pxb 모름(오류·상세 (exit 2))·pxc 2)")
+	if len(nested) != 3 || nested["pxa"].Usable != 1 || nested["pxb"].State != "unknown" || nested["pxb"].Note != "모름(오류·상세 (exit 2))" || nested["pxc"].Usable != 2 {
+		t.Errorf("중첩 괄호·점 파싱: %+v", nested)
 	}
 }
 

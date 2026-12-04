@@ -247,6 +247,29 @@ func status(m map[string]json.RawMessage) (string, error) {
 	return s, nil
 }
 
+// StatusAuth: status 객체가 로그인·인증 막힘(state=="blocked"이고 kind=="auth")이면 그 msg(없으면 "auth").
+// 비-Claude CLI가 로그인 화면에서도 OSC 7501 blocked(kind=auth)를 내므로 시작 성공으로 오인하지 않게 한다
+func StatusAuth(t Terminal) string {
+	if t.Status != "blocked" {
+		return ""
+	}
+	r, ok := t.Raw["status"]
+	if !ok || len(r) == 0 || r[0] != '{' {
+		return ""
+	}
+	var s struct {
+		Kind string `json:"kind"`
+		Msg  string `json:"msg"`
+	}
+	if json.Unmarshal(r, &s) != nil || !strings.EqualFold(s.Kind, "auth") {
+		return ""
+	}
+	if msg := strings.TrimSpace(s.Msg); msg != "" {
+		return msg
+	}
+	return "auth"
+}
+
 func machines(r json.RawMessage) ([]Machine, error) {
 	a, err := arr(r)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"herdr-tools/internal/events"
+	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/trustq"
 )
@@ -24,7 +25,7 @@ var (
 	impY       = regexp.MustCompile(`^ *( +)([0-9]+\. )?Yes, allow external imports *$`)
 	impEnd     = regexp.MustCompile(`^[[:space:]]*$|Important:|(Yes, allow|No, disable) external imports`)
 	keychainRe = regexp.MustCompile(`(?i)keychain|errSec`)
-	loginRe    = regexp.MustCompile(`(?i)login expired|/login|not logged in|log ?in again|invalid api key|oauth token|authentication_error|unauthorized|no accounts configured|not authenticated|quota exceeded|(^|[^0-9])401([^0-9]|$)`)
+	loginRe    = regexp.MustCompile(`(?i)login expired|/login|not logged in|log ?in again|sign in to|invalid api key|oauth token|authentication_error|unauthorized|no accounts configured|not authenticated|quota exceeded|(^|[^0-9])401([^0-9]|$)`)
 )
 
 // startUnsure: 시작 확인 미확정 — 마감까지 hc get으로 시작도 확인된 실패도 못 정했다(조회 실패·잘린 응답·status 칸 없음·주소·이름 다름·
@@ -39,7 +40,34 @@ const (
 	spStatus                // status 잡힘
 	spNoStatus              // 확인된 안 잡힘(살아 있고 status null)
 	spFinished              // 확인된 끝남
+	spAuth                  // 확인된 로그인·인증 막힘(status.state=="blocked"이고 kind=="auth" 또는 msg가 loginRe 일치)
 )
+
+// statusAuthMsg: blocked 상태가 로그인·인증 막힘이면 고정 판정 글(R-21: 자유 형식 원문은 그대로 넣지 않는다)
+func statusAuthMsg(t hcjson.Terminal) string {
+	if msg := hcjson.StatusAuth(t); msg != "" {
+		if m := loginRe.FindString(msg); m != "" {
+			return m
+		}
+		return "status.kind=auth"
+	}
+	if t.Status != "blocked" {
+		return ""
+	}
+	r, ok := t.Raw["status"]
+	if !ok || len(r) == 0 || r[0] != '{' {
+		return ""
+	}
+	var s struct {
+		Msg string `json:"msg"`
+	}
+	if json.Unmarshal(r, &s) == nil {
+		if m := loginRe.FindString(s.Msg); m != "" {
+			return m
+		}
+	}
+	return ""
+}
 
 // startPoll: 시작 확인 hc get 한 번. status가 잡히면 g는 그 응답 JSON
 func startPoll(a string) (spoll, string) {
@@ -61,6 +89,9 @@ func startPoll(a string) (spoll, string) {
 	}
 	if t.Status == "" {
 		return spNoStatus, ""
+	}
+	if auth := statusAuthMsg(t); auth != "" {
+		return spAuth, auth
 	}
 	g, err := json.Marshal(t.Raw)
 	if err != nil {
@@ -116,7 +147,7 @@ func startCheck(a string) int {
 	sw, _ := strconv.ParseInt(swait, 10, 64)
 	end := now() + sw
 	tr, im, ik, itopSet = "", "", 0, false
-	why, last, unk := "", false, false
+	why, authHit, last, unk := "", "", false, false
 	for {
 		pr, g := startPoll(a)
 		if pr == spUnknown {
@@ -142,6 +173,10 @@ func startCheck(a string) int {
 		}
 		if pr == spFinished {
 			why, unk = "터미널이 끝났다", false
+			break
+		}
+		if pr == spAuth {
+			why, unk, authHit = "로그인·인증 막힘", false, g
 			break
 		}
 		scr := hcRead(a)
@@ -227,6 +262,9 @@ func startCheck(a string) int {
 				break
 			}
 		}
+	}
+	if k == "" && authHit != "" {
+		start, r, k, hit = "login", 6, "로그인·인증", authHit
 	}
 	// 막힘 줄에는 화면 원문 대신 판정 무늬에 맞은 고정 구절만 — 자유 형식 인증 화면(짧은 비밀값 포함)을 사건·바퀴 기록에 넣지 않는다(R-21)
 	hit = redactHit(strings.TrimSpace(hit))

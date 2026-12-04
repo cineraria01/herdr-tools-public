@@ -19,6 +19,10 @@ var (
 	trustY    = regexp.MustCompile(`(?m)^ *([❯>] | +)Yes, I trust this folder *$`)
 	trustCurN = regexp.MustCompile(`(?m)^ *[❯>] No, exit *$`)
 	trustCurY = regexp.MustCompile(`(?m)^ *[❯>] Yes, I trust this folder *$`)
+	codexY    = regexp.MustCompile(`(?m)^ *([›❯>] | +)(?:[0-9]+\. )?Trust and continue *$`)
+	codexN    = regexp.MustCompile(`(?m)^ *([›❯>] | +)(?:[0-9]+\. )?Quit *$`)
+	codexCurY = regexp.MustCompile(`(?m)^ *[›❯>] (?:[0-9]+\. )?Trust and continue *$`)
+	codexCurN = regexp.MustCompile(`(?m)^ *[›❯>] (?:[0-9]+\. )?Quit *$`)
 )
 
 // 저장소 전체 믿음 창 글자(2.1.335 실측)
@@ -40,16 +44,31 @@ const (
 // Seen: 신뢰 질문으로 보이는 화면인가(글자가 정확한지는 Look)
 func Seen(scr string) bool {
 	return strings.Contains(scr, "Accessing workspace") || strings.Contains(scr, "trust this folder") ||
+		strings.Contains(scr, "Trust this folder?") ||
 		strings.Contains(scr, "Do you trust") || strings.Contains(scr, "one you trust?")
 }
 
-// Look: 화면 판정과 보낼 키(hc keys 이름 — down·enter)
+// Look: 화면 판정과 보낼 키(hc keys 이름 — down·up·enter)
 func Look(scr string) (int, []string) {
 	if !Seen(scr) {
 		return None, nil
 	}
 	if strings.Contains(scr, repoSays) || strings.Contains(scr, repoYes) {
 		return Repo, nil
+	}
+	if strings.Contains(scr, "Trust this folder?") && codexY.MatchString(scr) && codexN.MatchString(scr) {
+		switch {
+		case codexCurY.MatchString(scr):
+			return Keys, []string{"enter"}
+		case codexCurN.MatchString(scr):
+			locY := codexY.FindStringIndex(scr)
+			locN := codexN.FindStringIndex(scr)
+			if locY != nil && locN != nil && locY[0] < locN[0] {
+				return Keys, []string{"up", "enter"}
+			}
+			return Keys, []string{"down", "enter"}
+		}
+		return NoCursor, nil
 	}
 	isClaudeQ := strings.Contains(scr, "Is this a project you created or one you trust?")
 	isAgyQ := strings.Contains(scr, "Do you trust the contents of this project?")

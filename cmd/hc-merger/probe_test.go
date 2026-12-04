@@ -61,6 +61,11 @@ func TestProbePool(t *testing.T) {
 		`echo 'Server: stopped'`:       "probe pool unknown 쓸 계정 수를 못 읽음(0)",
 		`sleep 5`:                      "probe pool unknown 500ms 안에 안 끝남",
 		`echo 'Usable now: x'; exit 3`: "probe pool unknown 쓸 계정 수를 못 읽음(exit status 3)",
+		`[ "$2" = "--json" ] && printf '{"pool":"p","ok":true,"running":true,"accounts":[{"n":1,"name":"acct-secret","usable":true},{"n":2,"usable":false}]}\n'`: "probe pool ok 쓸 계정 1",
+		`[ "$2" = "--json" ] && printf '{"pool":"p","ok":true,"running":true,"accounts":[{"n":1,"usable":false}]}\n'`:                                            "probe pool bad 쓸 계정 0",
+		`[ "$2" = "--json" ] && printf '{"ok":true,"running":false,"usableCount":0,"totalCount":2}\n'`:                                                           "probe pool unknown 쓸 계정 수를 못 읽음(0)",
+		`[ "$2" = "--json" ] && printf '{"ok":false,"error":"remote_error"}\n' && exit 1`:                                                                        "probe pool unknown 쓸 계정 수를 못 읽음(exit status 1)",
+		`[ "$2" = "--json" ] && exit 2; printf 'Usable now: 3/6 accounts\n'`:                                                                                     "probe pool ok 쓸 계정 3",
 	} {
 		if got := probePool(prFake(t, body)); got != want {
 			t.Errorf("%s → %q, 바라는 것 %q", body, got, want)

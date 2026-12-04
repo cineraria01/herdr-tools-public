@@ -11,6 +11,7 @@ func TestSandboxed(t *testing.T) { sandbox.Check(t) }
 
 const q = "Accessing workspace:\n\n /x/y\n\n Is this a project you created or one you trust?\n\n"
 const agyQ = "Accessing workspace:\n\n/x/y\n\nDo you trust the contents of this project?\n\nAntigravity CLI requires permission to read, edit, and execute files here.\n\n"
+const codexQ = "  Folder access\n  /x/y\n\n  Trust this folder? Codex can read, edit, and run files here.\n\n"
 
 func TestLook(t *testing.T) {
 	for _, c := range []struct {
@@ -26,6 +27,10 @@ func TestLook(t *testing.T) {
 		{"agy Yes에 커서", agyQ + "> Yes, I trust this folder\n  No, exit\n", Keys, "enter"},
 		{"agy No에 커서", agyQ + "  Yes, I trust this folder\n> No, exit\n", Keys, "up enter"},
 		{"agy 커서 없음", agyQ + "  Yes, I trust this folder\n  No, exit\n", NoCursor, ""},
+		{"codex Yes에 커서", codexQ + "› 1. Trust and continue\n  2. Quit\n", Keys, "enter"},
+		{"codex Quit에 커서", codexQ + "  1. Trust and continue\n› 2. Quit\n", Keys, "up enter"},
+		{"codex 커서 없음", codexQ + "  1. Trust and continue\n  2. Quit\n", NoCursor, ""},
+		{"codex 글자 다름", "Trust this folder?\n› 1. Allow\n", Odd, ""},
 	} {
 		v, k := Look(c.scr)
 		if v != c.v || strings.Join(k, " ") != c.keys {

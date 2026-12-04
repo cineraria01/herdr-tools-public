@@ -10,8 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"herdr-tools/internal/events"
+	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/toolcfg"
+	"herdr-tools/internal/trustq"
 )
 
 // oaProfiles: 손잡이 ops_agent_profile의 프로필 폴백 목록(없거나 -면 nil → 기존 ops_agent_launch 사용)
@@ -83,4 +86,66 @@ func oaLaunchProfile(profs []string, id, work, brief string) (addr, out, errOut,
 		}
 	}
 	return addr, out, errOut, prof, rc
+}
+
+// oaJournalBy: 그 실행의 조치가 일지에 남는 「누가」(에이전트 터미널 주소)
+func oaJournalBy(r *oaRun) string {
+	if r.Addr != "" {
+		return r.Addr
+	}
+	return "운영 에이전트 " + r.ID
+}
+
+// oaTrust: 운영 에이전트 터미널이 폴더 신뢰 질문에 걸렸으면(lane.auto_trust on 기본) 키를 한 번 보낸다.
+// 저장소 전체 믿음 창(trustq.Repo)은 키 없이 운영 사건 hc-trust-repo 한 번. 같은 실행에 두 번 안 보낸다(r.Trusted)
+func oaTrust(r *oaRun, t hcjson.Terminal) {
+	if hcjson.SendBlocked(t, true, nil) != "" {
+		return
+	}
+	scr, rc := run("hc", "read", r.Addr)
+	if rc != 0 {
+		return
+	}
+	v, keys := trustq.Look(scr)
+	switch v {
+	case trustq.None:
+		return
+	case trustq.Repo:
+		msg := trustq.Human(r.Addr, LOCAL, trustq.RepoPath(scr), oaDir()+"/work")
+		if hcLaneReport("막힘", oaFlat(msg), events.OpsTrustRepo, "", trustq.Key(r.Addr)) == 0 {
+			r.Trusted = true
+		}
+		return
+	case trustq.Keys:
+		if len(keys) == 0 {
+			r.Trusted = true
+			say("운영 에이전트: 모름 — %s 신뢰 질문 커서가 안 보여 건드리지 않았다(hc read %s)", r.Addr, r.Addr)
+			return
+		}
+	default:
+		r.Trusted = true
+		say("운영 에이전트: 모름 — %s 신뢰 질문 글자가 다르거나 커서가 안 보여 건드리지 않았다(hc read %s)", r.Addr, r.Addr)
+		return
+	}
+	at, found, err := toolcfg.Get(toolcfg.Dir(), "lane.auto_trust")
+	if err != nil {
+		return
+	}
+	at = strings.TrimSpace(at)
+	if !found || at == "" {
+		at = "on"
+	}
+	if at == "off" {
+		r.Trusted = true
+		return
+	}
+	if at != "on" {
+		return
+	}
+	if _, rc := run("hc", append([]string{"keys", r.Addr}, keys...)...); rc != 0 {
+		say("운영 에이전트: %s 신뢰 질문 키를 보내지 못했다(종료 %d)", r.Addr, rc)
+		return
+	}
+	r.Trusted = true
+	say("운영 에이전트: 신뢰 질문 넘김(%s)", r.Addr)
 }

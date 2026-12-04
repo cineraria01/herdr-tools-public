@@ -321,6 +321,16 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 		c.line("실패", "gh 로그인", "gh 없음 또는 응답 없음")
 	}
 	for _, px := range strings.Fields(s.px) {
+		if js := strings.TrimSpace(hcx(30, wm.Quote(px)+` status --json 2>/dev/null`)); strings.HasPrefix(js, "{") {
+			if n, ok := wm.PoolUsable(js); ok {
+				if n > 0 {
+					c.line("통과", px+" status", fmt.Sprintf("쓸 계정 %d", n))
+				} else {
+					c.line("실패", px+" status", "쓸 계정 0")
+				}
+				continue
+			}
+		}
 		// 상태 첫 줄 + 「Usable now:」로 시작하는 첫 줄(앞 두 줄만 보면 「running」 줄이 둘일 때 계정 줄을 놓쳤다 — S-10). 계정마다 붙는
 		// 「Status: limit (not usable now)」는 그 줄이 아니다(2026-12-03 실제 풀 프록시 status 꼴)
 		tc := squeeze(hcx(30, wm.Quote(px)+` status 2>&1 | awk 'u==""&&tolower($0)~/^[ \t]*usable now:/{u=$0} s==""&&tolower($0)~/running|stopped/{s=$0} END{if(s!="")print s; if(u!="")print u}'`))

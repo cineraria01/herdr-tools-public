@@ -269,6 +269,9 @@ func startOnce(addr, lane string) sonce {
 	if t.Status == "" {
 		return soNoStatus
 	}
+	if hcjson.StatusAuth(t) != "" {
+		return soFinished // 확인된 로그인·인증 막힘 — 시작 성공으로 치지 않고 확정 실패(tri.No)
+	}
 	START_RUN = addr[strings.LastIndexByte(addr, '/')+1:] + "@" + strconv.FormatInt(t.Created, 10)
 	return soStatus
 }

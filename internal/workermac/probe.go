@@ -4,6 +4,7 @@ package workermac
 // 건강 점검(바퀴마다 그 기계에서)·hc-lane merger --spec-idle(hc-fill 격리 점검 조각, docs/hc-fill/cordon.md)
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -21,14 +22,103 @@ func KeychainArgs(home string) []string {
 
 var poolUsableRe = regexp.MustCompile(`(?i)usable now:[ \t]*([0-9]+)`)
 
-// PoolUsable: 풀 프록시 `<명령> status` 출력의 「Usable now: <n>」(지금 쓸 수 있는 계정 수). 줄이 없으면 ok 거짓(모름) — 계정 이름은 읽지 않는다
+type poolStatusJSON struct {
+	OK          *bool  `json:"ok"`
+	Running     *bool  `json:"running"`
+	Pool        string `json:"pool"`
+	UsableCount *int   `json:"usableCount"`
+	Accounts    []struct {
+		Usable *bool `json:"usable"`
+	} `json:"accounts"`
+}
+
+func poolUsableJSON(out string) (n int, ok, isJSON bool) {
+	try := func(s string) (int, bool, bool) {
+		s = strings.TrimSpace(s)
+		if len(s) < 2 || s[0] != '{' || s[len(s)-1] != '}' {
+			return 0, false, false
+		}
+		var st poolStatusJSON
+		if json.Unmarshal([]byte(s), &st) != nil {
+			return 0, false, false
+		}
+		if st.OK != nil && !*st.OK {
+			return 0, false, true
+		}
+		if st.Running != nil && !*st.Running {
+			return 0, false, true
+		}
+		if st.UsableCount != nil && *st.UsableCount >= 0 {
+			return *st.UsableCount, true, true
+		}
+		if st.Accounts != nil {
+			if len(st.Accounts) == 0 {
+				if (st.OK != nil && *st.OK) || st.Pool != "" {
+					return 0, true, true
+				}
+				return 0, false, true
+			}
+			cnt, seen := 0, false
+			for _, a := range st.Accounts {
+				if a.Usable != nil {
+					seen = true
+					if *a.Usable {
+						cnt++
+					}
+				}
+			}
+			if seen {
+				return cnt, true, true
+			}
+		}
+		return 0, false, true
+	}
+	if n, ok, isJSON = try(out); isJSON {
+		return n, ok, true
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if n, ok, isJSON = try(line); isJSON {
+			return n, ok, true
+		}
+	}
+	return 0, false, false
+}
+
+// PoolUsable: 풀 프록시 `<명령> status [--json]` 출력의 지금 쓸 수 있는 계정 수.
+// JSON(로컬 usableCount · 원격 accounts[].usable)을 먼저 보고, 아니면 평문 「Usable now: <n>」을 본다.
+// 프록시 멈춤(running:false)·원격 오류(ok:false)·판독 불가는 ok 거짓(모름) — 계정 이름은 읽지 않는다
 func PoolUsable(out string) (n int, ok bool) {
+	if n, ok, isJSON := poolUsableJSON(out); isJSON {
+		return n, ok
+	}
 	m := poolUsableRe.FindStringSubmatch(out)
 	if m == nil {
 		return 0, false
 	}
 	n, err := strconv.Atoi(m[1])
 	return n, err == nil
+}
+
+// splitTopDot: 괄호 깊이 0인 자리의 「·」로만 나눈다(모름(…) 안에 ·가 들어도 잘리지 않게)
+func splitTopDot(s string) []string {
+	var parts []string
+	depth, start := 0, 0
+	for i, r := range s {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case '·':
+			if depth == 0 {
+				parts = append(parts, s[start:i])
+				start = i + len("·")
+			}
+		}
+	}
+	return append(parts, s[start:])
 }
 
 // PoolItem: 멀티 풀 점검 출력의 풀 하나 상태(ok · zero · missing · unknown)
@@ -47,7 +137,7 @@ func ParsePoolSummary(msg string) map[string]PoolItem {
 		return nil
 	}
 	out := map[string]PoolItem{}
-	for _, part := range strings.Split(msg[l+1:r], "·") {
+	for _, part := range splitTopDot(msg[l+1 : r]) {
 		part = strings.TrimSpace(part)
 		name, rest, ok := strings.Cut(part, " ")
 		if !ok || name == "" || rest == "" {

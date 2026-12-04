@@ -176,3 +176,115 @@ func TestOpsAgentProfileFallback(t *testing.T) {
 		t.Fatalf("pxb로 폴백해야: %s", b)
 	}
 }
+
+func TestOpsAgentTrustAutoConfirm(t *testing.T) {
+	now := time.Now()
+	setup := func(t *testing.T, autoTrust, screen string) (keysLog, reportLog string, st oaState) {
+		t.Helper()
+		oaFx(t, "ops_agent 조치", "ops_agent_profile p1")
+		cfgDir := t.TempDir()
+		cfg := "agent.p1 p1-cli {brief}\n"
+		if autoTrust != "" {
+			cfg += "lane.auto_trust " + autoTrust + "\n"
+		}
+		wr(t, filepath.Join(cfgDir, "config"), cfg)
+		t.Setenv("HERDR_TOOLS_CONFIG", cfgDir)
+
+		bin := t.TempDir()
+		keysLog = DATA + "/oa-keys.log"
+		reportLog = DATA + "/oa-rep.log"
+		scrFile := DATA + "/oa-screen.txt"
+		wr(t, scrFile, screen)
+		wr(t, bin+"/hc", "#!/bin/sh\n"+
+			"case \"$1\" in\n"+
+			"  get) printf '{\"address\":\"t77\",\"name\":\"hc-fill-agent\",\"cwd\":\"/tmp/work\",\"state\":\"live\",\"status\":{\"app\":\"antigravity\",\"state\":\"blocked\"}}\\n' ;;\n"+
+			"  read) cat "+scrFile+" ;;\n"+
+			"  keys) echo \"$*\" >>"+keysLog+" ;;\n"+
+			"esac\n")
+		wr(t, bin+"/hc-lane", "#!/bin/sh\necho \"$*\" >>"+reportLog+"\n")
+		for _, n := range []string{"hc", "hc-lane"} {
+			if err := os.Chmod(bin+"/"+n, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		dir := oaDir() + "/oa-1"
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		oaSave(oaState{
+			Run:  &oaRun{ID: "oa-1", Addr: "t77", Mode: "조치", Dir: dir, Hash: oaHash(), Started: now.Unix(), Deadline: now.Add(15 * time.Minute).Unix(), Keys: []string{"k1"}},
+			Keys: map[string]*oaKey{"k1": {Tries: 1}},
+		})
+		opsAgentTick(now.Add(time.Minute))
+		var err error
+		st, err = oaLoad()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keysLog, reportLog, st
+	}
+
+	t.Run("agy_enter_once", func(t *testing.T) {
+		klog, _, st := setup(t, "", "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n")
+		b, err := os.ReadFile(klog)
+		if err != nil || strings.TrimSpace(string(b)) != "keys t77 enter" {
+			t.Fatalf("agy 신뢰 넘김 키: %q err=%v", string(b), err)
+		}
+		if st.Run == nil || !st.Run.Trusted {
+			t.Fatalf("Trusted 기록되어야: %+v", st.Run)
+		}
+		// 두 번째 바퀴에는 다시 보내지 않는다
+		opsAgentTick(now.Add(2 * time.Minute))
+		b2, _ := os.ReadFile(klog)
+		if string(b2) != string(b) {
+			t.Fatalf("두 번 보냄: %q", string(b2))
+		}
+	})
+
+	t.Run("claude_down_enter", func(t *testing.T) {
+		klog, _, st := setup(t, "on", "Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n")
+		b, err := os.ReadFile(klog)
+		if err != nil || strings.TrimSpace(string(b)) != "keys t77 down enter" {
+			t.Fatalf("claude 신뢰 넘김 키: %q err=%v", string(b), err)
+		}
+		if st.Run == nil || !st.Run.Trusted {
+			t.Fatalf("Trusted 기록되어야: %+v", st.Run)
+		}
+	})
+
+	t.Run("codex_enter", func(t *testing.T) {
+		klog, _, st := setup(t, "on", "  Folder access\n  /tmp/work\n\n  Trust this folder? Codex can read, edit, and run files here.\n\n› 1. Trust and continue\n  2. Quit\n")
+		b, err := os.ReadFile(klog)
+		if err != nil || strings.TrimSpace(string(b)) != "keys t77 enter" {
+			t.Fatalf("codex 신뢰 넘김 키: %q err=%v", string(b), err)
+		}
+		if st.Run == nil || !st.Run.Trusted {
+			t.Fatalf("Trusted 기록되어야: %+v", st.Run)
+		}
+	})
+
+	t.Run("auto_trust_off", func(t *testing.T) {
+		klog, _, st := setup(t, "off", "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n")
+		if _, err := os.Stat(klog); !os.IsNotExist(err) {
+			t.Fatalf("off일 때는 키를 보내지 않아야")
+		}
+		if st.Run == nil || !st.Run.Trusted {
+			t.Fatalf("off일 때도 다시 보지 않게 Trusted여야: %+v", st.Run)
+		}
+	})
+
+	t.Run("repo_trust_human", func(t *testing.T) {
+		klog, rlog, st := setup(t, "on", "Accessing workspace:\n This folder is part of the repository at:\n /tmp/work\n Saying yes trusts that whole repository.\n ❯ No, exit\n   Yes, I trust this folder and its repository\n")
+		if _, err := os.Stat(klog); !os.IsNotExist(err) {
+			t.Fatalf("저장소 전체 믿음은 키를 보내지 않아야")
+		}
+		b, err := os.ReadFile(rlog)
+		if err != nil || !strings.Contains(string(b), "hc-trust-repo") {
+			t.Fatalf("hc-trust-repo 사건 필요: %q err=%v", string(b), err)
+		}
+		if st.Run == nil || !st.Run.Trusted {
+			t.Fatalf("사건 기록 뒤 Trusted여야: %+v", st.Run)
+		}
+	})
+}

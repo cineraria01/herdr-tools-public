@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -186,17 +187,43 @@ func probePool(cmd string) string {
 	}
 }
 
+func probePoolRun(cmd string, args ...string) (out, errOut string, err error) {
+	var ob, eb bytes.Buffer
+	c := exec.Command(cmd, args...)
+	c.Stdout, c.Stderr = &ob, &eb
+	err = proc.RunMax(c, probeMax)
+	return ob.String(), eb.String(), err
+}
+
 func probePoolStat(cmd string) (n int, st, note string) {
-	var ob bytes.Buffer
-	c := exec.Command(cmd, "status")
-	c.Stdout, c.Stderr = &ob, &ob
-	err := proc.RunMax(c, probeMax)
-	n, ok := workermac.PoolUsable(ob.String())
-	switch {
-	case errors.Is(err, proc.ErrTimeout):
+	out, errOut, err := probePoolRun(cmd, "status", "--json")
+	if errors.Is(err, proc.ErrTimeout) {
 		return 0, "unknown", probeMax.String() + " 안에 안 끝남"
-	case errors.Is(err, exec.ErrNotFound):
+	}
+	if errors.Is(err, exec.ErrNotFound) {
 		return 0, "missing", "명령 없음"
+	}
+	n, ok := workermac.PoolUsable(out)
+	if !ok && !json.Valid([]byte(strings.TrimSpace(out))) {
+		if n2, ok2 := workermac.PoolUsable(errOut); ok2 {
+			n, ok = n2, true
+		} else {
+			out2, errOut2, err2 := probePoolRun(cmd, "status")
+			if errors.Is(err2, proc.ErrTimeout) {
+				return 0, "unknown", probeMax.String() + " 안에 안 끝남"
+			}
+			if errors.Is(err2, exec.ErrNotFound) {
+				return 0, "missing", "명령 없음"
+			}
+			err = err2
+			if n2, ok2 := workermac.PoolUsable(out2); ok2 {
+				n, ok = n2, true
+			} else if n2, ok2 := workermac.PoolUsable(errOut2); ok2 {
+				n, ok = n2, true
+			}
+		}
+	}
+	switch {
 	case !ok:
 		rc := "0"
 		if err != nil {
