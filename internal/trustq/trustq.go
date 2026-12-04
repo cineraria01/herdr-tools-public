@@ -15,10 +15,10 @@ import (
 )
 
 var (
-	trustQ    = regexp.MustCompile(`(?m)^ *(❯ | +)No, exit *$`)
-	trustY    = regexp.MustCompile(`(?m)^ *(❯ | +)Yes, I trust this folder *$`)
-	trustCurN = regexp.MustCompile(`(?m)^ *❯ No, exit *$`)
-	trustCurY = regexp.MustCompile(`(?m)^ *❯ Yes, I trust this folder *$`)
+	trustQ    = regexp.MustCompile(`(?m)^ *([❯>] | +)No, exit *$`)
+	trustY    = regexp.MustCompile(`(?m)^ *([❯>] | +)Yes, I trust this folder *$`)
+	trustCurN = regexp.MustCompile(`(?m)^ *[❯>] No, exit *$`)
+	trustCurY = regexp.MustCompile(`(?m)^ *[❯>] Yes, I trust this folder *$`)
 )
 
 // 저장소 전체 믿음 창 글자(2.1.335 실측)
@@ -51,11 +51,18 @@ func Look(scr string) (int, []string) {
 	if strings.Contains(scr, repoSays) || strings.Contains(scr, repoYes) {
 		return Repo, nil
 	}
-	if !strings.Contains(scr, "Is this a project you created or one you trust?") || !trustQ.MatchString(scr) || !trustY.MatchString(scr) {
+	isClaudeQ := strings.Contains(scr, "Is this a project you created or one you trust?")
+	isAgyQ := strings.Contains(scr, "Do you trust the contents of this project?")
+	if (!isClaudeQ && !isAgyQ) || !trustQ.MatchString(scr) || !trustY.MatchString(scr) {
 		return Odd, nil
 	}
 	switch {
 	case trustCurN.MatchString(scr):
+		locY := trustY.FindStringIndex(scr)
+		locN := trustQ.FindStringIndex(scr)
+		if locY != nil && locN != nil && locY[0] < locN[0] {
+			return Keys, []string{"up", "enter"}
+		}
 		return Keys, []string{"down", "enter"}
 	case trustCurY.MatchString(scr):
 		return Keys, []string{"enter"}
