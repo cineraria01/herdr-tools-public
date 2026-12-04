@@ -196,39 +196,42 @@ func startCheck(a string) int {
 			break
 		}
 		if pr == spAuth {
-			why, unk, authHit = "로그인·인증 막힘", false, g
-			break
-		}
-		scr := hcRead(a)
-		if strings.Contains(scr, "Allow external CLAUDE.md file imports?") && ik < 3 && !importsQ(a, scr) {
-			why = "외부 가져오기 질문에 작업 폴더 저장소 밖 경로가 있다"
-			break
-		}
-		if (tr == "" || (tr == "passed" && pr == spTrust && trTry < 3)) && trustq.Seen(scr) {
-			if v, keys := trustq.Look(scr); v == trustq.Repo {
-				if tr != "repo" {
-					tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
-					trustHuman(a, scr)
-				}
-			} else if strust == "off" {
-				tr = "off"
-			} else if v != trustq.Odd {
-				if keys == nil {
-					tr = "unknown"
-					errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문에 커서(❯)가 안 보여 건드리지 않았다\n", a)
-				} else if hcKeys(append([]string{a}, keys...)...) {
-					tr = "passed"
-					trTry++
-					if trTry == 1 {
-						fmt.Printf("hc-lane: 신뢰 질문 넘김(%s)\n", a)
+			// 초기화 직후 인증 상태를 확인하는 몇 초 동안 일시적으로 blocked(kind=auth)를 내고
+			// 곧 신뢰 질문·working으로 넘어가는 CLI가 있다 — 즉시 끊지 않고 swait 마감까지 지켜본다
+			authHit = g
+		} else {
+			authHit = ""
+			scr := hcRead(a)
+			if strings.Contains(scr, "Allow external CLAUDE.md file imports?") && ik < 3 && !importsQ(a, scr) {
+				why = "외부 가져오기 질문에 작업 폴더 저장소 밖 경로가 있다"
+				break
+			}
+			if (tr == "" || (tr == "passed" && pr == spTrust && trTry < 3)) && trustq.Seen(scr) {
+				if v, keys := trustq.Look(scr); v == trustq.Repo {
+					if tr != "repo" {
+						tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
+						trustHuman(a, scr)
+					}
+				} else if strust == "off" {
+					tr = "off"
+				} else if v != trustq.Odd {
+					if keys == nil {
+						tr = "unknown"
+						errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문에 커서(❯)가 안 보여 건드리지 않았다\n", a)
+					} else if hcKeys(append([]string{a}, keys...)...) {
+						tr = "passed"
+						trTry++
+						if trTry == 1 {
+							fmt.Printf("hc-lane: 신뢰 질문 넘김(%s)\n", a)
+						}
+					} else {
+						tr = "unknown"
+						errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문 키를 보내지 못했다\n", a)
 					}
 				} else {
 					tr = "unknown"
-					errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문 키를 보내지 못했다\n", a)
+					errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문 같은데 글자가 달라 건드리지 않았다(hc read %s)\n", a, a)
 				}
-			} else {
-				tr = "unknown"
-				errf("hc-lane: 모름 — 시작 화면 확인(%s): 신뢰 질문 같은데 글자가 달라 건드리지 않았다(hc read %s)\n", a, a)
 			}
 		}
 		// 마감이 지나도 한 번은 더 본다: 이 바퀴에 키를 보냈으면 status는 다음 hc get에야 잡힌다
@@ -239,6 +242,9 @@ func startCheck(a string) int {
 			last = true
 		}
 		sleepPoll()
+	}
+	if why == "" && authHit != "" {
+		why, unk = "로그인·인증 막힘", false
 	}
 	if why == "" {
 		why = swait + "초 안에 hc get status가 안 잡혔다"

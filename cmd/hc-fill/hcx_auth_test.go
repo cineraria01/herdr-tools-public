@@ -36,4 +36,30 @@ func TestStartStateAuthBlocked(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("transient_auth_recovers_to_working", func(t *testing.T) {
+		WAIT, POLL = 4, 1
+		d := t.TempDir()
+		cntFile := d + "/cnt"
+		hc := "#!/bin/sh\n" +
+			"case $1 in\n" +
+			"get)\n" +
+			"  n=0; [ -f '" + cntFile + "' ] && n=$(cat '" + cntFile + "')\n" +
+			"  n=$((n + 1)); printf '%d' \"$n\" > '" + cntFile + "'\n" +
+			"  if [ \"$n\" -le 1 ]; then\n" +
+			"    printf '{\"address\":\"m1/t1\",\"created_ms\":1796414449873,\"cwd\":\"/r\",\"name\":\"w\",\"pid\":12,\"state\":\"live\",\"status\":{\"app\":\"cli\",\"kind\":\"auth\",\"msg\":\"Sign in required\",\"state\":\"blocked\"}}\\n'\n" +
+			"  else\n" +
+			"    printf '{\"address\":\"m1/t1\",\"created_ms\":1796414449873,\"cwd\":\"/r\",\"name\":\"w\",\"pid\":12,\"state\":\"live\",\"status\":{\"app\":\"cli\",\"state\":\"working\"}}\\n'\n" +
+			"  fi\n" +
+			"  ;;\n" +
+			"esac\nexit 0\n"
+		if err := os.WriteFile(d+"/hc", []byte(hc), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", d+":"+os.Getenv("PATH"))
+		START_RUN = ""
+		if got := startState("m1/t1", "w"); got != tri.Yes {
+			t.Fatalf("startState() = %v, want tri.Yes", got)
+		}
+	})
 }
