@@ -198,16 +198,23 @@ func addCmd(args []string) {
 	siblingNote(name, prj, coord, time.Now())
 	thenHint(after, prj)
 	if ovk == "-" {
-		claimNote(bf)
+		claimNote(prj, bf)
 	}
 	exit(0)
 }
 
-// claimNote <지시문>: 쓰기 줄 지시문에 값 있는 「파일:」·「쓰기:」 예약 줄(겹침 lkeys와 같은 ovExRe)이 없으면 알림 한 줄 — 막지 않는다
-// (2026-11-28 ht-fill-smalls-1128 — 같은 폴더를 고치는 두 레인이 나란히 떠 뒤 것이 합친 뒤 컴파일 실패로 반송됐다, 한쪽에 그 줄이 없었다)
-func claimNote(brief string) {
+// claimNote <프로젝트> <지시문>: 쓰기 줄 지시문에 값 있는 「파일:」·「쓰기:」 예약 줄(겹침 lkeys와 같은 ovExRe)이 없으면 알림 한 줄 — 막지 않는다
+// (2026-11-28 ht-fill-smalls-1128 — 같은 폴더를 고치는 두 레인이 나란히 떠 뒤 것이 합친 뒤 컴파일 실패로 반송됐다, 한쪽에 그 줄이 없었다).
+// 있으면 예약 키 가운데 폴더(끝 / — 겹침이 그 아래 전부로 본다)마다 표준 오류에 경고 한 줄, 막지 않음
+// (2026-12-05 hcfill-files-dir-warn — 「파일:」에 폴더째 적어 레인 다섯이 가짜 겹침 대기)
+func claimNote(p, brief string) {
 	for _, l := range readLines(brief) {
 		if m := ovExRe.FindStringSubmatch(l); m != nil && strings.TrimSpace(m[3]) != "" {
+			for _, r := range lkeysRaw(p, brief) {
+				if r.F(kyKind) == "R" && strings.HasSuffix(r.F(kyKey), "/") {
+					fmt.Fprintf(os.Stderr, "경고: 「파일:」의 %s은 폴더라 그 아래 파일 전부를 예약합니다 — 같은 폴더를 쓰는 다른 레인이 겹침으로 기다릴 수 있습니다. 파일 경로로 적으세요.\n", r.F(kyKey))
+				}
+			}
 			return
 		}
 	}
@@ -218,7 +225,7 @@ func claimNote(brief string) {
 func claimNoteEdit(name string, changed bool) {
 	r := qrow(name)
 	if ov := dash(r.F(qOverlap)); changed && r != nil && ov != "overlap-ok" && ov != "solo" && dash(r.F(qReply)) == "-" && !strings.HasPrefix(r.F(qAudit), "audit=") {
-		claimNote(r.F(qBrief))
+		claimNote(r.F(qProj), r.F(qBrief))
 	}
 }
 

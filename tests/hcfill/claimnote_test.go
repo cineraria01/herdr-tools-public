@@ -71,4 +71,25 @@ func secClaimNote(k *K) {
 	}
 	w, d, s, n := idx("경고: 지시문의 .qa/none.txt"), idx("더함 dup-b"), idx("알림: 비슷한 레인"), idx(claimNote)
 	k.check("⑤ 차례: .qa 경고 → 더함 → 비슷한 레인 → 이 알림(맨 끝)", w >= 0 && w < d && d < s && s < n && n == len(ls)-1 && notes() == 1, k.out)
+
+	// ⑥ 2026-12-05 hcfill-files-dir-warn: 「파일:」 항목이 폴더면 그 아래 전부를 예약한다 — 항목마다 경고 한 줄(막지 않음, 예약 그대로)
+	k.fresh()
+	write(k.t, R+"/internal/project/p.go", "package project\n")
+	write(k.t, R+"/cmd/x.go", "package main\n")
+	dirW := func(it string) string {
+		return "경고: 「파일:」의 " + it + "은 폴더라 그 아래 파일 전부를 예약합니다 — 같은 폴더를 쓰는 다른 레인이 겹침으로 기다릴 수 있습니다. 파일 경로로 적으세요."
+	}
+	dws := func() int { return strings.Count(k.out, "은 폴더라 그 아래 파일 전부를 예약합니다") }
+	add("dw1", brief("dw1", "파일: `docs/prd/fr/`, internal/project, docs/spec/ 해당 FR(FR-AB 등) · cmd/x.go"))
+	k.check("⑥ 폴더 항목(끝 /·실제 폴더·뒤에 낱말): 항목마다 경고·넣기는 됨(종료 0)",
+		k.rc == 0 && k.state("dw1") == "wait" && in(k.out, dirW("docs/prd/fr/")) && in(k.out, dirW("internal/project/")) &&
+			in(k.out, dirW("docs/spec/")) && dws() == 3 && notes() == 0, k.out)
+	add("dw2", brief("dw2", "파일: cmd/x.go · internal/project/p.go"))
+	k.check("⑥ 파일만: 경고 없음", k.rc == 0 && dws() == 0, k.out)
+	add("dw3", brief("dw3", "파일: internal/project/new.go, cmd/new2.go"))
+	k.check("⑥ 새 파일(아직 없는 경로): 경고 없음", k.rc == 0 && dws() == 0, k.out)
+	add("dw4", brief("dw4", "파일: internal/project/"), "--overlap-ok")
+	k.check("⑥ --overlap-ok(겹침 안 봄): 경고 없음", k.rc == 0 && dws() == 0, k.out)
+	k.run("edit", "dw2", "--brief", brief("dw2b", "- 쓰기: internal/project"))
+	k.check("⑥ edit --brief 폴더 항목: 경고", k.rc == 0 && dws() == 1 && in(k.out, dirW("internal/project/")), k.out)
 }
