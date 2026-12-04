@@ -87,18 +87,21 @@ func launchSettings(fill bool) []string {
 	return nn
 }
 
-// hasBriefSlot: 실행 명령에 {brief} 자리가 있나
+// hasBriefSlot: 실행 명령에 {brief} 또는 {task} 자리가 있나
 func hasBriefSlot(rest []string) bool {
 	for _, a := range rest {
-		if strings.Contains(a, "{brief}") {
+		if strings.Contains(a, "{brief}") || strings.Contains(a, "{task}") {
 			return true
 		}
 	}
 	return false
 }
 
-// briefCommand: --brief면 지시문을 확인하고 실행 명령(없으면 설정 lane.run 틀)과 사본 자리(전역 runBrief)를 정한다. {brief} 자리와 --brief가 짝이 맞아야
+// briefCommand: --brief면 지시문을 확인하고 실행 명령(없으면 --agent 프로필 또는 설정 lane.run 틀)과 사본 자리(전역 runBrief)를 정한다. {brief} 자리와 --brief가 짝이 맞아야
 func briefCommand(rest []string) []string {
+	if agentProf != "" {
+		rest = agentRunTpl(rest)
+	}
 	if brief != "" {
 		if st, err := os.Stat(brief); err != nil || !st.Mode().IsRegular() {
 			refuse("지시문 파일이 없다: %s", brief)
@@ -222,8 +225,10 @@ func placeBrief(rest []string) []string {
 		}
 		runBrief = got
 	}
+	task := runBrief + " 지시문을 읽고 진행하라."
 	for i, a := range rest {
-		rest[i] = strings.ReplaceAll(a, "{brief}", runBrief)
+		a = strings.ReplaceAll(a, "{brief}", runBrief)
+		rest[i] = strings.ReplaceAll(a, "{task}", task)
 	}
 	return rest
 }

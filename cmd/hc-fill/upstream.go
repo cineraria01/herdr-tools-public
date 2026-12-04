@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/tri"
+	"herdr-tools/internal/workermac"
 )
 
 // upCap: 한 판 묶음에 점검을 띄우는 상한 · upWait: 띄운 점검을 기다리는 초(hc-sweep 점검 상한 15분 + 여유)
@@ -57,8 +59,22 @@ func upRow(prev Row, m, line string) Row {
 	return r
 }
 
-// upPoolOK: 그 기계에 에이전트를 띄울 수 있나 — 풀 점검을 하는 설정이면 마지막 풀 판정이 좋음일 때만
-func upPoolOK(m string) bool { return poolCmd() == "" || cdPool.load()[m].St == "ok" }
+// upPoolOK: 그 기계에 실물 점검 에이전트를 띄울 수 있나 — 풀 점검 설정이 있으면 실행 틀이 쓰는 풀(또는 전체 풀)이 좋음일 때만
+func upPoolOK(m string) bool {
+	if poolCmd() == "" {
+		return true
+	}
+	tmpl := conf("upstream_launch")
+	if tmpl == "" {
+		tmpl = LAUNCH
+	}
+	if px := workermac.ProxyFromTemplate(tmpl, strings.Fields(poolCmd())); px != "" {
+		if st := poolAvail(m, px); st != tri.Unknown {
+			return st == tri.Yes
+		}
+	}
+	return cdPool.load()[m].St == "ok"
+}
 
 // upLaunchArgv: 점검 명령(그 기계 hc run 뒤)
 func upLaunchArgv(m string) ([]string, bool) {

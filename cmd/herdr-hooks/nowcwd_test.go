@@ -59,3 +59,28 @@ esac
 		}
 	}
 }
+
+func TestHcWhoMultiAgent(t *testing.T) {
+	R, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Mkdir(R+"/.git", 0o755)
+	H := t.TempDir()
+	if err := os.WriteFile(H+"/hc", []byte("#!/bin/sh\ncat \"$HCW/ls.json\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", H+":"+os.Getenv("PATH"))
+	t.Setenv("HCW", H)
+	t.Chdir(t.TempDir())
+
+	for _, ag := range []string{"claude-code", "codex", "antigravity", "grok", "cursor", "teambuild", "teamagy"} {
+		os.WriteFile(H+"/ls.json", []byte(`{"terminals":[{"address":"t9","agent":"`+ag+`","name":"w9","state":"live","cwd":"`+R+`"}]}`), 0o644)
+		hookBudget(4 * time.Second)
+		g := &cg{root: R}
+		g.hcWho()
+		if !strings.Contains(g.who, "w9[t9]") {
+			t.Errorf("agent=%q 동거 감지 실패: %q", ag, g.who)
+		}
+	}
+}

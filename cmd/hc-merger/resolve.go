@@ -225,9 +225,15 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 // rlaunch: 틀을 채워 지시문을 쓰고 띄울 명령(손잡이 resolve_launch)을 sh -c 로 부른다 — 환경 HC_MERGE_NAME·HC_MERGE_DIR(작업 트리)·
 // HC_MERGE_BRIEF(지시문 경로). 표준 출력 첫 줄은 띄운 터미널 주소로 적어 둔다. 못 띄우면 까닭
 func (m *M) rlaunch(r *rstate, name, tmpl string, extra map[string]string) (addr, why string) {
-	cmd := m.knobStr("resolve_launch", "HC_LANE_MERGER_RESOLVE_LAUNCH")
-	if cmd == "" {
-		return "", "띄울 명령이 없다(손잡이 resolve_launch — " + m.mj + "/resolve_launch 또는 HC_LANE_MERGER_RESOLVE_LAUNCH)"
+	profArgs, useProf, pwhy := m.rlaunchProfile(r.phase, name, r.wt, r.dir+"/"+strings.TrimSuffix(tmpl, ".md")+"-brief.md")
+	cmd := ""
+	if !useProf {
+		cmd = m.knobStr("resolve_launch", "HC_LANE_MERGER_RESOLVE_LAUNCH")
+		if cmd == "" {
+			return "", "띄울 명령이 없다(손잡이 resolve_launch — " + m.mj + "/resolve_launch 또는 HC_LANE_MERGER_RESOLVE_LAUNCH)"
+		}
+	} else if pwhy != "" {
+		return "", pwhy
 	}
 	tp := confDir() + "/" + tmpl
 	t, err := os.ReadFile(tp)
@@ -246,7 +252,13 @@ func (m *M) rlaunch(r *rstate, name, tmpl string, extra map[string]string) (addr
 	if why := m.rfree(r, name); why != "" {
 		return "", why
 	}
-	o, rc, e := boundedRun(launchMax, "sh", []string{"HC_MERGE_NAME=" + name, "HC_MERGE_DIR=" + r.wt, "HC_MERGE_BRIEF=" + bp}, "-c", cmd)
+	var o, e string
+	var rc int
+	if useProf {
+		o, rc, e = hcRun(launchMax, profArgs...)
+	} else {
+		o, rc, e = boundedRun(launchMax, "sh", []string{"HC_MERGE_NAME=" + name, "HC_MERGE_DIR=" + r.wt, "HC_MERGE_BRIEF=" + bp}, "-c", cmd)
+	}
 	if rc != 0 { // 띄울 명령의 출력(Traceback 등)은 로그에만 — 사건 글에는 로그 경로(ht-reland-quiet)
 		lg := fmt.Sprintf("%s/%s-launch-%s-%d.log", m.ml, r.ln, time.Now().Format("20060102-150405"), os.Getpid())
 		if os.WriteFile(lg, []byte(o+e), 0o666) != nil {

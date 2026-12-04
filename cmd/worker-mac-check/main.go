@@ -261,8 +261,8 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 		items = append(items, rd)
 	}
 	items = append(items, "gh 로그인")
-	if s.px != "" {
-		items = append(items, s.px+" status")
+	for _, px := range strings.Fields(s.px) {
+		items = append(items, px+" status")
 	}
 	ls, rc := wm.Output(ctx, 20, nil, "hc", "machine", "ls")
 	if rc != 0 || !connectedRe(m).MatchString(ls) {
@@ -320,17 +320,17 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 	} else {
 		c.line("실패", "gh 로그인", "gh 없음 또는 응답 없음")
 	}
-	if s.px != "" {
+	for _, px := range strings.Fields(s.px) {
 		// 상태 첫 줄 + 「Usable now:」로 시작하는 첫 줄(앞 두 줄만 보면 「running」 줄이 둘일 때 계정 줄을 놓쳤다 — S-10). 계정마다 붙는
 		// 「Status: limit (not usable now)」는 그 줄이 아니다(2026-12-03 실제 풀 프록시 status 꼴)
-		tc := squeeze(hcx(30, wm.Quote(s.px)+` status 2>&1 | awk 'u==""&&tolower($0)~/^[ \t]*usable now:/{u=$0} s==""&&tolower($0)~/running|stopped/{s=$0} END{if(s!="")print s; if(u!="")print u}'`))
+		tc := squeeze(hcx(30, wm.Quote(px)+` status 2>&1 | awk 'u==""&&tolower($0)~/^[ \t]*usable now:/{u=$0} s==""&&tolower($0)~/running|stopped/{s=$0} END{if(s!="")print s; if(u!="")print u}'`))
 		switch n, _ := wm.PoolUsable(tc); { // hc-fill 격리 점검(에이전트 풀)과 같은 판정
 		case n > 0:
-			c.line("통과", s.px+" status", tc)
+			c.line("통과", px+" status", tc)
 		case tc != "":
-			c.line("실패", s.px+" status", tc)
+			c.line("실패", px+" status", tc)
 		default:
-			c.line("실패", s.px+" status", "응답 없음 (프록시·계정 없음?)")
+			c.line("실패", px+" status", "응답 없음 (프록시·계정 없음?)")
 		}
 	}
 }

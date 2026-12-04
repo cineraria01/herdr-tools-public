@@ -9,7 +9,7 @@
 #          (없으면 「맥」 — 망·hc 이름과 같게 두면 기계마다 한 이름, docs/herdr-sync/local-name.md).
 #          곧 제어 기계(대기열이 도는 기계)다 — 이 이름이 hc machine ls의 원격 기계면 그 기계에서 hc-fill을 부른 것으로 넘기고
 #          watch·run·web은 거절한다(docs/ops/control-host.md). 기계 하나면 이 기계 이름 그대로
-# agent    셀 에이전트 종류(hc ls --json 의 agent 값)
+# agent    셀 에이전트 종류(hc ls --json 의 agent 값 — 쉼표·공백으로 여러 종류 가능, 예: claude-code,codex,antigravity,grok,cursor)
 # coord    지휘 터미널 주소. 주인 없는 대기열 줄을 이 기계에 띄울 때 herdr-balance --main <주소> --add 로 붙인다(주인 지휘가
 #          있으면 그 옆). 빼면 붙이지 않는다. 감시(hc-lane watch)·알림 대상은 이 값이 아니라 대기열 줄의 주인 지휘(hc-fill add를
 #          부른 지휘), 주인이 없으면 hc-lane coord(지휘가 레인을 띄우거나 wait를 걸 때 남긴 지휘 정보)다

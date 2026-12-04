@@ -105,6 +105,7 @@ var (
 	SWHY      string
 	EARLYF    string
 	LAUTO     string
+	LPROF     string // 이번 띄우기에 고른 에이전트 프로필(agentprof.go — 빈 값이면 lcResolveArgs가 기계 기준으로 고름)
 	pst_      string // 띄우기 시작 UTC
 )
 

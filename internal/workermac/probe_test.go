@@ -19,3 +19,57 @@ func TestPoolUsable(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePoolSummary(t *testing.T) {
+	got := ParsePoolSummary("쓸 계정 3 (pxa 1·pxb 0·pxc 없음·pxd 모름(5s 안에 안 끝남)·pxe 2)")
+	if len(got) != 5 {
+		t.Fatalf("항목 수: %+v", got)
+	}
+	if got["pxa"].State != "ok" || got["pxa"].Usable != 1 {
+		t.Errorf("pxa: %+v", got["pxa"])
+	}
+	if got["pxb"].State != "zero" || got["pxb"].Usable != 0 {
+		t.Errorf("pxb: %+v", got["pxb"])
+	}
+	if got["pxc"].State != "missing" {
+		t.Errorf("pxc: %+v", got["pxc"])
+	}
+	if got["pxd"].State != "unknown" {
+		t.Errorf("pxd: %+v", got["pxd"])
+	}
+	if got["pxe"].State != "ok" || got["pxe"].Usable != 2 {
+		t.Errorf("pxe: %+v", got["pxe"])
+	}
+	if ParsePoolSummary("쓸 계정 3") != nil {
+		t.Errorf("단일 풀은 nil이어야")
+	}
+}
+
+func TestProxyFromTemplateAndAgentKind(t *testing.T) {
+	proxies := []string{"px-alpha", "px-beta", "pxcodex"}
+	if got := ProxyFromTemplate(`zsh -c 'source ~/.zshrc; exec px-beta run -- "$1"' _ {task}`, proxies); got != "px-beta" {
+		t.Fatalf("px-beta 추출: %q", got)
+	}
+	if got := ProxyFromTemplate(`/usr/local/bin/pxcodex run -- --no-daemon {brief}`, proxies); got != "pxcodex" {
+		t.Fatalf("절대경로 추출: %q", got)
+	}
+	if got := ProxyFromTemplate(`other-cli {brief}`, proxies); got != "" {
+		t.Fatalf("미일치: %q", got)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"zsh", "-c", "exec claude --model m \"$1\"", "_", "/tmp/b.md"}, "claude"},
+		{[]string{"zsh", "-c", "exec pxcodex run -- --no-daemon \"$1\""}, "codex"},
+		{[]string{"zsh", "-c", "exec pxagy run -- -i \"$1\""}, "agy"},
+		{[]string{"zsh", "-c", "exec pxgrok run -- \"$1\""}, "grok"},
+		{[]string{"zsh", "-c", "exec cursor-agent --yolo \"$1\""}, "cursor"},
+		{[]string{"zsh", "-c", "exec teambuild run -- \"$1\""}, "cursor"},
+		{[]string{"example-cli", "/path/CLAUDE.md"}, ""},
+	} {
+		if got := AgentKind(c.args); got != c.want {
+			t.Errorf("AgentKind(%v) = %q, want %q", c.args, got, c.want)
+		}
+	}
+}

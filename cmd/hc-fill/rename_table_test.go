@@ -20,6 +20,7 @@ import (
 // rnNoCols: 기계 이름·터미널 주소 칸이 없는 상태 파일(DATA 밖 이름도) — 이름 → 까닭
 var rnNoCols = map[string]string{
 	"after-landed.tsv":  "프로젝트 레인 표식 출처 표식",
+	"agents.tsv":        "레인 에이전트 프로필",
 	"aseat.tsv":         "감사 줄 바퀴 수 처음 알림",
 	"audit-proj.tsv":    "차수 프로젝트",
 	"early-chain.tsv":   "레인 줄ID 앞레인 키",

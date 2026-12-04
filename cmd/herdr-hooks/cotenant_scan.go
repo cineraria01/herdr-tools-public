@@ -281,8 +281,11 @@ func (g *cg) hcWho() {
 		if strings.Contains(t.Address, "/") || t.Address == g.hcTerm {
 			continue
 		}
-		if !(strings.HasPrefix(t.Agent, "claude") || strings.HasPrefix(t.Agent, "codex") || t.Agent == "agy" || strings.HasPrefix(t.Agent, "grok") ||
-			t.Agent == "cursor-agent" || strings.HasPrefix(t.Agent, "gemini") || t.Agent == "opencode") {
+		if !(strings.HasPrefix(t.Agent, "claude") || strings.HasPrefix(t.Agent, "codex") ||
+			t.Agent == "agy" || strings.HasPrefix(t.Agent, "antigravity") ||
+			strings.HasPrefix(t.Agent, "grok") || strings.HasPrefix(t.Agent, "cursor") ||
+			t.Agent == "teambuild" || strings.HasPrefix(t.Agent, "team") ||
+			strings.HasPrefix(t.Agent, "gemini") || t.Agent == "opencode") {
 			continue
 		}
 		if g.intree(t.CwdText) {

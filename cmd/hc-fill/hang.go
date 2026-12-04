@@ -114,6 +114,9 @@ func hangTick(now time.Time) {
 		if q.F(qState) != "up" || strings.HasPrefix(q.F(qAudit), "audit=") || n == "" || dash(a) == "-" || !lalive(a, n) {
 			continue
 		}
+		if !hangIsClaude(termAgent(a)) {
+			continue
+		}
 		if m != LOCAL && !connHas(m) {
 			continue
 		}
@@ -159,6 +162,9 @@ func hangLane(q Row, st string, p Row, now time.Time, lim int) Row {
 	t, found, err := hcGet(a)
 	if err != nil || !found || t.Name != n || t.PID <= 0 {
 		return row
+	}
+	if !hangIsClaude(t.Agent) {
+		return nil
 	}
 	sh, cmd, ok := hangShells(m, t.PID)
 	switch {
@@ -227,4 +233,23 @@ func hangEsc(n, a string, spin int, now time.Time, t hcjson.Terminal) string {
 	}
 	jotBy("hc-fill 스스로", "hang-esc", n, "생각 중 멈춤", "보냄", "-", "주소 "+a)
 	return "Escape 한 번과 「" + msg + "」를 보냄"
+}
+
+// termAgent <주소>: 이번 바퀴 TERMS에서 그 주소의 agent 종류(없으면 빈 값)
+func termAgent(addr string) string {
+	for _, t := range TERMS {
+		if t.Addr == addr {
+			return t.Agent
+		}
+	}
+	return ""
+}
+
+// hangIsClaude: Claude Code 전용 화면/도구 셸(shell-snapshots) 판정을 적용할 에이전트인가.
+// 종류가 비었거나 「-」(옛 응답·시험 고정)면 기존대로 적용, 다른 에이전트(codex·antigravity·grok·cursor 등)로 확인되면 건너뛴다.
+func hangIsClaude(agent string) bool {
+	if agent == "" || agent == "-" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(agent), "claude")
 }

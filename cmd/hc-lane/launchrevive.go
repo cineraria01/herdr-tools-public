@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"herdr-tools/internal/workermac"
 )
 
 var (
@@ -101,6 +103,18 @@ ls -t "$d" | while IFS= read -r f; do
   case $f in *.jsonl) ;; *) continue ;; esac
   if grep -m1 '"type":"user"' "$d/$f" | grep -qF -- "\"content\":\"$2"; then printf '%s\n' "${f%.jsonl}"; break; fi
 done`
+
+// reviveUsesClaude: Claude JSONL 대화 이어 가기(--resume)를 쓸 명령인가.
+// 비-Claude CLI(codex·agy·grok·cursor)로 확인되고 명령에 HC_LANE_CONTINUE가 없으면 대화 이어 가기를 건너뛴다.
+func reviveUsesClaude(rest []string) bool {
+	for _, a := range rest {
+		if strings.Contains(a, "HC_LANE_CONTINUE") {
+			return true
+		}
+	}
+	kind := workermac.AgentKind(rest)
+	return kind == "" || kind == "claude"
+}
 
 // reviveSession: 대상 기계에서 이어 갈 레인 세션 id(없으면 빈 값 — 같은 지시문으로 새로). 모르면 띄우지 않는다. runBrief가 정해진 뒤에 부른다.
 // shortcut: Claude는 아주 긴 폴더 이름(약 200자 넘음)을 잘라 해시를 붙인다 — 그 꼴은 찾지 못해 새로 시작한다(레인 경로가 그만큼 길어지면 고친다)

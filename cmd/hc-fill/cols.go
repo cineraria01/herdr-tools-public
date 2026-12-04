@@ -395,6 +395,17 @@ const (
 	// 첫 칸이 열쇠인 「열쇠 값」 줄(knobs-remote.tsv, 받은편지 요청 머리, spec-verifiers.tsv 등) — lsFirst는 어느 파일이든 첫 칸으로 찾는다
 	kvKey = 1
 	kvVal = 2
+
+	// 에이전트 프로필 지정 agents.tsv(agentprof.go) 「레인 프로필[,…]」
+	agLane = 1
+	agProf = 2
+
+	// 기계별 에이전트 풀 상태 pool-status.tsv(poolstat.go) 「기계 풀 상태 쓸수 잰초」
+	psMach   = 1
+	psPool   = 2
+	psState  = 3
+	psUsable = 4
+	psAt     = 5
 )
 
 // 사람 리뷰 장부 pr-human.tsv(prhuman.go, docs/hc-fill/pr.md 「사람 리뷰」) — 첫 칸이 줄 종류, 둘째 칸이 PR(「<호스트/주인/이름>#<번호>」, on 줄은 프로젝트)

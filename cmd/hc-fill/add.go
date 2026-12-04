@@ -16,13 +16,13 @@ import (
 func init() { register("add", addCmd) }
 
 func addCmd(args []string) {
-	name, prj, brief, after, only, coord, prof := "", "", "", "-", "-", "", ""
+	name, prj, brief, after, only, coord, prof, ag := "", "", "", "-", "-", "", "", ""
 	cx, prio, early, aud, ovk, thn, xo, onl, anyp := false, "normal", "-", "-", "-", "", "", "", false
 	wt := "" // 무게 18칸(weight.go) — 빈 값이면 17칸 줄(지시문으로 추정)
 	for len(args) > 0 {
 		a := args[0]
 		switch a {
-		case "--no-early", "--no-audit", "--overlap-ok", "--solo", "--after", "--only", "--priority", "--coord", "--on-land", "--after-any-project", "--pr-of", "--light", "--weight":
+		case "--no-early", "--no-audit", "--overlap-ok", "--solo", "--after", "--only", "--priority", "--coord", "--on-land", "--after-any-project", "--pr-of", "--light", "--weight", "--agent":
 			xo += " " + a // --then과 함께 못 씀
 		}
 		switch a {
@@ -74,6 +74,8 @@ func addCmd(args []string) {
 			onl = v
 		case "--pr-of":
 			prof = v
+		case "--agent":
+			ag = v
 		case "--weight":
 			wt = weightArg(wt, v, "light", "normal")
 		case "--priority":
@@ -138,6 +140,7 @@ func addCmd(args []string) {
 	if onl != "" {
 		onlandCheck(onl, prj)
 	}
+	agentCheck(ag, false)
 	if only != "-" {
 		for _, m := range words(only) {
 			if !machineKnown(m) {
@@ -183,6 +186,7 @@ func addCmd(args []string) {
 			onlandPut(name, onl, prj, coord)
 		}
 		prOfAdd(name, prof) // 원래 PR 잇기(prof.go)
+		agentAdd(name, ag)  // 에이전트 프로필(agentprof.go)
 		f := []string{name, prj, bf, after, only, "wait", "-", "-", "-", nowMin(), "-", dash(coord), prio, early, aud, ovk}
 		if wt != "" {
 			f = append(f, wt)
@@ -193,7 +197,7 @@ func addCmd(args []string) {
 		exit(1)
 	}
 	carryKeep(name, ext, true)
-	say("더함 %s (%s%s)", name, prj, addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk))
+	say("더함 %s (%s%s)", name, prj, addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk, ag))
 	dupWarn(name, prj, bf)
 	siblingNote(name, prj, coord, time.Now())
 	thenHint(after, prj)
@@ -230,7 +234,7 @@ func claimNoteEdit(name string, changed bool) {
 }
 
 // addNote: 「더함」 줄의 괄호 안(프로젝트 뒤) — 기본값이 아닌 칸만
-func addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk string) string {
+func addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk, ag string) string {
 	note := ""
 	if after != "-" {
 		note = ", 선행 " + after
@@ -255,6 +259,9 @@ func addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk string) st
 	note += prOfNote(prof)
 	if wt != "" {
 		note += ", 무게 " + weightLabel[wt]
+	}
+	if ag != "" {
+		note += ", 에이전트 " + ag
 	}
 	switch ovk {
 	case "overlap-ok":

@@ -266,7 +266,7 @@ func readTables() {
 	}
 	found := false
 	for _, t := range TERMS {
-		if t.Agent == AGENT {
+		if agentMatches(t.Agent) {
 			found = true
 		}
 	}
@@ -396,7 +396,7 @@ func countSeats() {
 		}
 		// 쉬기 시작한 때 — 선행 판정(쉰 앞 레인, overlap2.go predState)이 읽는다. 대기열 터미널은 정말 쉴 때만(턴 끝인데 안에서 일이 돌거나
 		// 모르면 쉰 시간을 세지 않는다 — 「쉰 지 n분」 멈춤 판정을 하지 않음)
-		if t.Agent == AGENT && ended && (!mine || rv.State == rest.Quiet) {
+		if agentMatches(t.Agent) && ended && (!mine || rv.State == rest.Quiet) {
 			hs := HELD[ta]
 			if !isDigits(hs) {
 				hs = strconv.FormatInt(HNOW, 10)

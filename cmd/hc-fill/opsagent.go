@@ -133,13 +133,13 @@ func oaMode() string {
 
 func oaTmplPath() string { return filepath.Dir(CONF) + "/" + oaTmpl }
 
-// oaHash: 띄울 명령·틀의 지문(틀을 못 읽으면 빈 값)
+// oaHash: 띄울 명령·프로필·틀의 지문(틀을 못 읽으면 빈 값)
 func oaHash() string {
 	t, ok := readFile(oaTmplPath())
 	if !ok {
 		return ""
 	}
-	return sha256hex([]byte(confRaw(oaLaunchK) + "\n" + t))
+	return sha256hex([]byte(confRaw(oaLaunchK) + "\n" + oaProfileHash() + "\n" + t))
 }
 
 // opsAgentTick: run 바퀴 단계 — 도는 실행의 끝을 보고, 없으면 새 손댈 것이 있을 때 한 번 띄운다. 무엇이 실패해도 바퀴를 막지 않는다
@@ -184,11 +184,12 @@ func opsAgentTick(now time.Time) {
 // 띄우려다 못 띄웠으면 오류(안 띄울 까닭이 있어 안 띄운 것은 nil)
 func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 	launch := confRaw(oaLaunchK)
+	profs := oaProfiles()
 	tp := oaTmplPath()
 	tmpl, ok := readFile(tp)
-	if launch == "" || !ok {
+	if (launch == "" && len(profs) == 0) || !ok {
 		if manual {
-			die("운영 에이전트를 띄울 설정이 없다 — 설정 %s 줄과 틀 %s(본보기 config.example/)", oaLaunchK, tp)
+			die("운영 에이전트를 띄울 설정이 없다 — 설정 %s 줄(또는 손잡이 ops_agent_profile)과 틀 %s(본보기 config.example/)", oaLaunchK, tp)
 		}
 		return nil
 	}
@@ -282,9 +283,7 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 		jotBy(run.By, "agent 띄우기", target, why, "실패: 지시문", "-", err.Error())
 		return fmt.Errorf("지시문을 쓰지 못했다: %w", err)
 	}
-	out, errOut, rc := oaLaunch(launch, []string{oaEnvRun + "=" + id, "HC_FILL_AGENT_NAME=" + oaName, "HC_FILL_AGENT_DIR=" + work, "HC_FILL_AGENT_BRIEF=" + brief})
-	addr, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	addr = strings.TrimSpace(addr)
+	addr, out, errOut, usedProf, rc := oaRunLaunch(launch, profs, id, work, brief)
 	if rc != 0 || addr == "" {
 		// 못 띄움은 시도(oaKey.Tries — 떠서 못 푼 것)로 세지 않는다: 띄울 명령이 고장 나면 모든 새 항목이 곧바로 사람에게 넘어간다.
 		// 대신 이어진 수를 세어 운영 사건 한 번(뜰 때까지 되풀이 없음). 시간당 상한은 위에서 못 띄운 것도 센다(폭주 막기)
@@ -313,8 +312,8 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 	oaUpFlush(st)
 	run.Addr = addr
 	st.Run = &run
-	say("운영 에이전트 띄움 %s → %s (방식 %s, 손댈 것 %d개, 상한 %d분)", id, addr, mode, len(hand), timeout)
-	jotBy(run.By, "agent 띄우기", target, why, "띄움 "+addr, "-", "실행 "+id+" · 방식 "+mode)
+	say("운영 에이전트 띄움 %s → %s (방식 %s, 손댈 것 %d개, 상한 %d분%s)", id, addr, mode, len(hand), timeout, profNote(usedProf))
+	jotBy(run.By, "agent 띄우기", target, why, "띄움 "+addr, "-", "실행 "+id+" · 방식 "+mode+profNote(usedProf))
 	return nil
 }
 

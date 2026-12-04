@@ -1,0 +1,90 @@
+//go:build !windows
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMergerResolveAgentProfile(t *testing.T) {
+	cfgDir := t.TempDir()
+	os.WriteFile(filepath.Join(cfgDir, "config"), []byte("agent.alpha alpha-cli --prompt {brief}\nagent.beta beta-cli {brief}\n"), 0o644)
+	t.Setenv("HERDR_TOOLS_CONFIG", cfgDir)
+	t.Setenv("HC_LANE_MERGER_RESOLVE_AGENT", "alpha")
+	t.Setenv("HC_LANE_MERGER_RESOLVE_AUDIT_AGENT", "beta")
+
+	m := &M{mj: t.TempDir()}
+	args, used, why := m.rlaunchProfile("resolve", "merge-x", "/wt", "/dir/brief.md")
+	if !used || why != "" || strings.Join(args, "|") != "run|--bg|--name|merge-x|--cwd|/wt|--|alpha-cli|--prompt|/dir/brief.md" {
+		t.Fatalf("resolve 프로필: used=%v why=%q args=%v", used, why, args)
+	}
+	args, used, why = m.rlaunchProfile("audit", "audit-merge-x", "/wt", "/dir/audit-brief.md")
+	if !used || why != "" || strings.Join(args, "|") != "run|--bg|--name|audit-merge-x|--cwd|/wt|--|beta-cli|/dir/audit-brief.md" {
+		t.Fatalf("audit 프로필: used=%v why=%q args=%v", used, why, args)
+	}
+}
+
+func TestProbePoolMultiProxy(t *testing.T) {
+	bin := t.TempDir()
+	mk := func(name string, usable int) {
+		body := "#!/bin/sh\necho 'Proxy running'\necho 'Usable now: " + string(rune('0'+usable)) + "'\n"
+		os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755)
+	}
+	mk("pxa", 0)
+	mk("pxb", 3)
+	mk("pxc", 0)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	// 하나라도 쓸 계정이 있으면 ok (총합 + 풀별 수)
+	if got := probePool("pxa pxb"); !strings.HasPrefix(got, "probe pool ok 쓸 계정 3") || !strings.Contains(got, "pxa 0·pxb 3") {
+		t.Fatalf("하나라도 살아 있으면 ok: %q", got)
+	}
+	// 모든 풀이 0일 때만 bad
+	if got := probePool("pxa pxc"); !strings.HasPrefix(got, "probe pool bad 쓸 계정 0") || !strings.Contains(got, "pxa 0·pxc 0") {
+		t.Fatalf("모두 0이면 bad: %q", got)
+	}
+	// 단일 풀은 기존 꼴 그대로
+	if got := probePool("pxb"); got != "probe pool ok 쓸 계정 3" {
+		t.Fatalf("단일 풀 꼴 유지: %q", got)
+	}
+}
+
+func TestMergerResolveAgentFallback(t *testing.T) {
+	cfgDir := t.TempDir()
+	os.WriteFile(filepath.Join(cfgDir, "config"), []byte(
+		"worker.proxy pxa pxb pxc\n"+
+			"agent.a1 pxa run -- {brief}\n"+
+			"agent.b2 pxb run -- {task}\n"+
+			"agent.c3 pxc run -- {brief}\n"), 0o644)
+	t.Setenv("HERDR_TOOLS_CONFIG", cfgDir)
+	t.Setenv("HC_LANE_MERGER_RESOLVE_AGENT", "a1,b2,c3")
+
+	oldFn := probePoolStatFn
+	t.Cleanup(func() { probePoolStatFn = oldFn })
+	probePoolStatFn = func(cmd string) (int, string, string) {
+		switch cmd {
+		case "pxa":
+			return 0, "bad", "쓸 계정 0"
+		case "pxb":
+			return 2, "ok", ""
+		default:
+			return 0, "missing", "명령 없음"
+		}
+	}
+
+	m := &M{mj: t.TempDir()}
+	args, used, why := m.rlaunchProfile("resolve", "merge-x", "/wt", "/dir/b.md")
+	if !used || why != "" || !strings.Contains(strings.Join(args, "|"), "pxb|run|--|/dir/b.md 지시문을 읽고 진행하라.") {
+		t.Fatalf("pxa=0 → pxb 폴백 실패: used=%v why=%q args=%v", used, why, args)
+	}
+
+	// 모두 0/missing이면 명확한 사유 반환
+	probePoolStatFn = func(cmd string) (int, string, string) { return 0, "bad", "쓸 계정 0" }
+	_, used, why = m.rlaunchProfile("resolve", "merge-x", "/wt", "/dir/b.md")
+	if !used || !strings.Contains(why, "쓸 수 있는 에이전트 풀이 없다") {
+		t.Fatalf("모두 소진 시 오류: used=%v why=%q", used, why)
+	}
+}

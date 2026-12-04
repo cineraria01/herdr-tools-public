@@ -258,6 +258,7 @@ func cordonTick() {
 	for _, c := range cordonCks {
 		CORDON[c.key] = c.save(c.judge(prev[c], now))
 	}
+	poolStatSave(now)
 }
 
 // save: 기록을 쓴다(dry-run·처음부터 빈 기록은 안 씀) — 받은 기록을 그대로 돌려준다

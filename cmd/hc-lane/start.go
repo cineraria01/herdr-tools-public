@@ -24,7 +24,7 @@ var (
 	impY       = regexp.MustCompile(`^ *( +)([0-9]+\. )?Yes, allow external imports *$`)
 	impEnd     = regexp.MustCompile(`^[[:space:]]*$|Important:|(Yes, allow|No, disable) external imports`)
 	keychainRe = regexp.MustCompile(`(?i)keychain|errSec`)
-	loginRe    = regexp.MustCompile(`(?i)login expired|/login|not logged in|log ?in again|invalid api key|oauth token|authentication_error|unauthorized|(^|[^0-9])401([^0-9]|$)`)
+	loginRe    = regexp.MustCompile(`(?i)login expired|/login|not logged in|log ?in again|invalid api key|oauth token|authentication_error|unauthorized|no accounts configured|not authenticated|quota exceeded|(^|[^0-9])401([^0-9]|$)`)
 )
 
 // startUnsure: 시작 확인 미확정 — 마감까지 hc get으로 시작도 확인된 실패도 못 정했다(조회 실패·잘린 응답·status 칸 없음·주소·이름 다름·

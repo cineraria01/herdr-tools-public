@@ -155,10 +155,9 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		}
 	}
 	task := strings.ReplaceAll(TASK, "{run}", rf)
-	args, ok := lcLaunchArgs(lane, brief, m, repo, dest, owner, task)
-	if !ok {
-		say("실패 %s @%s: 설정 launch 틀을 인자로 나누지 못함", lane, mm)
-		return 1
+	args, arc := lcResolveArgs(lane, brief, m, mm, repo, dest, owner, rf, task, proj, rd != "")
+	if arc != 0 {
+		return arc
 	}
 	// 지휘 주소: 주인 지휘가 있으면 그 지휘, 없으면 hc-lane coord가 확인한 지휘(launchCoord). 모르면 넘기지 않고 다음 바퀴에
 	wco := own
@@ -394,8 +393,13 @@ func place(lane, p, brief, only, reply, owner, after string) {
 	// 자리가 남는 후보(machine 차례) → 부하 차례·모두 바쁨 관문(자동 감사 줄은 빼고) → 차례대로 띄우기(placeCands, loadsteer.go)
 	cands, repos, fm := placeCands(lane, p, only, isa)
 	full = fm
-	for _, mc := range cands {
+	skipMach := map[string]bool{}
+	for _, pr := range placePairs(lane, p, isa, cands) {
+		mc, prof := pr.mc, pr.prof
 		m, repo := mc.Name, repos[mc.Name]
+		if skipMach[m] {
+			continue
+		}
 		mwhy(m, "")
 		if dry {
 			pre, suf := "", ""
@@ -404,6 +408,9 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			}
 			if LIGHT && !isa {
 				suf += " " + LIGHTWHY
+			}
+			if prof != "" {
+				suf += " 에이전트 " + prof
 			}
 			say("%s%s띄울 %s → %s (%s)%s", P, pre, lane, m, repo, suf)
 			NOW = append(NOW, m)
@@ -414,11 +421,12 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			}
 			break
 		}
-		ADDR, pst_, EARLYF = "", utcnow(), ""
+		ADDR, pst_, EARLYF, LPROF = "", utcnow(), "", prof
 		if after != "" {
 			EARLYF = mEarly.val()
 		}
 		lr := launch(lane, brief, m, repo, reply, owner)
+		LPROF = ""
 		if lr == 4 { // 다시 해도 같음: 다른 기계로 넘기지 않고 줄을 멈춘다
 			rejHold(lane, m, repo, REJWHY, REJLEASE, owner, reply)
 			bad = true
@@ -435,6 +443,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			break
 		}
 		if lr != 0 && lr != 5 && lr != 6 {
+			skipMach[m] = true
 			continue
 		}
 		ss := tri.No // 5: 띄웠지만 시작 확인 실패
@@ -475,7 +484,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			if bc == 0 {
 				stackSave(lane, RID)
 				if after != "" {
-					say("먼저 띄움 %s → %s %s (%s, 선행 %s)", lane, m, ADDR, repo, after)
+					say("먼저 띄움 %s → %s %s (%s, 선행 %s%s)", lane, m, ADDR, repo, after, profNote(prof))
 				} else {
 					rs := ""
 					if RSRC == srcPark {
@@ -484,7 +493,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 					if LIGHT { // 무게 근거(weight.go) — 보통은 지금 줄 그대로
 						rs += ", " + LIGHTWHY
 					}
-					say("띄움 %s → %s %s (%s%s)", lane, m, ADDR, repo, rs)
+					say("띄움 %s → %s %s (%s%s)", lane, m, ADDR, repo, rs+profNote(prof))
 				}
 			} else {
 				say("줄 바뀜 %s: 띄우는 동안 대기열 줄이 빠지거나 다시 들어왔다 — 띄운 %s %s 은 옛 줄의 실행이라 새 줄에 적지 않음(지휘가 정리)", lane, m, ADDR)
@@ -493,6 +502,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			placed, UPNOW = true, UPNOW+","+lane
 			break
 		}
+		skipMach[m] = true
 		tryMark(lane, m, ADDR) // 미확정(?) 아님 — 터미널은 stuck으로 다룬다
 		if stuck == "-" {
 			stuck = m + "=" + ADDR

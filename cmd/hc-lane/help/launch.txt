@@ -1,4 +1,4 @@
-사용법: hc-lane [--on <기계>] [--read | --direct] [--branch <이름>] [--dry-run] [--print-steps] [--brief <지시문>]
+사용법: hc-lane [--on <기계>] [--read | --direct] [--branch <이름>] [--dry-run] [--print-steps] [--brief <지시문>] [--agent <프로필>]
                --name <레인> --repo <저장소 경로> [-- <실행 명령…>]
   기본          fetch → <저장소>.wt/<브랜치>에 origin/<기본> 기준 워크트리 → .claude/herdr-setup.sh(있으면) → hc run --bg
                 쓰기 레인은 hc run 직전에 레인 임대 refs/hc-lanes/<레인>을 없을 때만 잡는다(아래 lease): 이미 있으면 「이미 돎」 종료 10,

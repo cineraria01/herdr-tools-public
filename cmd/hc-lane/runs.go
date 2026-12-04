@@ -8,6 +8,8 @@ package main
 import (
 	"regexp"
 	"strings"
+
+	"herdr-tools/internal/workermac"
 )
 
 // runCols: runs.tsv 칸 차례(hc-history ingest runRow가 같은 차례로 읽는다)
@@ -72,8 +74,8 @@ func recordRun(rest []string) {
 	if mach == "" {
 		mach = machineName()
 	}
-	vals := []string{utc(), mach, addr, cms, name, runRole(read, name), loOwner, repo, cwd, argVal(rest, "--model"), argVal(rest, "--effort"),
-		runBrief, "~/.claude/projects/" + claudeProj(cwd) + "/"}
+	vals := []string{utc(), mach, addr, cms, name, runRole(read, name), loOwner, repo, cwd, runModel(rest), runEffort(rest),
+		runBrief, runTranscript(rest, cwd)}
 	for i, v := range vals {
 		if v = flat(v); v == "" {
 			v = "-"
@@ -82,5 +84,44 @@ func recordRun(rest []string) {
 	}
 	if err := appendLine(evdir()+"/runs.tsv", strings.Join(vals, "\t")+"\n"); err != nil {
 		errf("hc-lane: 실행 기록을 쓰지 못했다: %s/runs.tsv\n", evdir())
+	}
+}
+
+func runModel(rest []string) string {
+	if v := argVal(rest, "--model"); v != "-" {
+		return v
+	}
+	return argVal(rest, "-m")
+}
+
+func runEffort(rest []string) string {
+	if v := argVal(rest, "--effort"); v != "-" {
+		return v
+	}
+	for _, a := range rest {
+		for _, w := range strings.Fields(a) {
+			if v, ok := strings.CutPrefix(w, "model_reasoning_effort="); ok {
+				v = strings.Trim(v, `'"`)
+				if argValRe.MatchString(v) {
+					return v
+				}
+			}
+		}
+	}
+	return "-"
+}
+
+func runTranscript(rest []string, dir string) string {
+	switch workermac.AgentKind(rest) {
+	case "codex":
+		return "~/.codex/sessions/"
+	case "agy":
+		return "~/.gemini/antigravity-cli/brain/"
+	case "grok":
+		return "~/.grok/"
+	case "cursor":
+		return "~/.cursor/chats/"
+	default:
+		return "~/.claude/projects/" + claudeProj(dir) + "/"
 	}
 }

@@ -142,6 +142,8 @@
 # ops_agent_close	1
 # — 운영 에이전트가 볼 프로젝트(쉼표, - = 전부 — 프로젝트를 모르는 항목은 늘 본다) (범위 -|이름,이름… 프로젝트)
 # ops_agent_scope	-
+# — 운영 에이전트를 띄울 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, 로컬 풀 가용 기준, - = 기존 ops_agent_launch 그대로) (범위 -|이름,이름… 프로필)
+# ops_agent_profile	-
 # — auto 기계 레인 하나에 드는 코어 수(레인 수 ≤ 코어 ÷ 이 값) (범위 1~256 코어)
 # seat_cores	3
 # — auto 기계 레인 하나에 드는 메모리(레인 수 ≤ (메모리 − seat_mem_reserve_gb) ÷ 이 값) (범위 1~1024 GB)
@@ -204,6 +206,10 @@
 # audit_close	5
 # — 감사 터미널이 판정 사건 없이 쉴 때 첫 바퀴에 한 번 hc send로 판정 보고를 깨움(1 켬 · 0 끔) (범위 0|1)
 # audit_noverdict_wake	1
+# — 쓰기 레인을 띄울 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, - = 기존 launch 틀 그대로, lane_agent@<프로젝트>가 그 프로젝트 몫) (범위 -|이름,이름… 프로필)
+# lane_agent	-
+# — 자동 감사 레인을 띄울 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, - = 기존 launch 틀 그대로, audit_agent@<프로젝트>가 그 프로젝트 몫) (범위 -|이름,이름… 프로필)
+# audit_agent	-
 # — 감사 몫 자리가 이만큼 바퀴 넘게 안 나면 주인 지휘에 막힘 (범위 1~100 바퀴)
 # audit_seat_rounds	5
 # — 낮음 후속 레인 시간당 상한 (범위 0~100 개)
@@ -324,6 +330,12 @@
 # — 병합 쪽 충돌 풀이 뒤 풀이 감사(audit-merge) 실행 — on(감사 통과 뒤 재제출) · off(깨끗한 rebase 확인 뒤 바로 재제출, 뒤 병합 검증이 확인, HC_LANE_MERGER_RESOLVE_AUDIT) (범위 on|off)
 # merger_resolve_audit	on
 # merger_resolve_audit@<프로젝트>	on
+# — 충돌 풀이(merge-<레인>)에 쓸 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, - = 기존 resolve_launch 그대로, HC_LANE_MERGER_RESOLVE_AGENT) (범위 -|이름,이름… 프로필)
+# merger_resolve_agent	-
+# merger_resolve_agent@<프로젝트>	-
+# — 풀이 감사(audit-merge-<레인>)에 쓸 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, - = 기존 resolve_launch 그대로, HC_LANE_MERGER_RESOLVE_AUDIT_AGENT) (범위 -|이름,이름… 프로필)
+# merger_resolve_audit_agent	-
+# merger_resolve_audit_agent@<프로젝트>	-
 
 ## hc-sweep
 # — R1: 턴 0인 채 띄운 지 이만큼이면 닫음 (범위 1~10080 분)

@@ -65,6 +65,7 @@ var rnFiles = []rnFile{
 	{"watchdead.tsv", 0, []rnFix{{kvKey, rnAddr}}, nil}, // 「주인 지휘 지문」
 	{"upstream.tsv", 0, []rnFix{{usMach, rnEq}}, nil},
 	{"cordon*.tsv", 0, []rnFix{{cdMach, rnEq}}, nil},
+	{"pool-status.tsv", 0, []rnFix{{psMach, rnEq}}, nil},
 	{"seatflex.tsv", 0, []rnFix{{sfMach, rnEq}}, nil},
 	{"host.tsv", 0, []rnFix{{hoMach, rnEq}}, nil},
 	{"spec-verifiers.tsv", 0, []rnFix{{kvVal, rnList}}, nil}, // 「프로젝트 뺀 기계,…」

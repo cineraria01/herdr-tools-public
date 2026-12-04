@@ -166,7 +166,7 @@ func snipDue(prev map[*cordonCk]map[string]cordonRow, m string, now int64) bool 
 
 // poolDue: 그 기계에 풀을 물을 차례
 func poolDue(m string) bool {
-	return poolCmd() != "" && len(repoPaths(m)) > 0 && cdPool.due(cdPool.load(), m, nowUnix())
+	return poolCmd() != "" && len(repoPaths(m)) > 0 && (cdPool.due(cdPool.load(), m, nowUnix()) || poolStatNeedsRefresh(m))
 }
 
 // DEPLOYAT: 기계 → 배포 기록(배포 기계의 herdr-sync deploy.tsv — statedeploy.go deployLog와 같은 길)상 마지막으로 새 판을 깐(씀) 때 — 이번 실행에 한 번 읽는다

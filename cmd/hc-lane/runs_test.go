@@ -74,6 +74,33 @@ func TestRunRole(t *testing.T) {
 	}
 }
 
+func TestMultiAgentRunsAndRevive(t *testing.T) {
+	if got := runModel([]string{"codex", "-m", "gpt-5.4", "hi"}); got != "gpt-5.4" {
+		t.Fatalf("runModel -m: %q", got)
+	}
+	if got := runEffort([]string{"codex", "-c", "model_reasoning_effort=high", "hi"}); got != "high" {
+		t.Fatalf("runEffort codex -c: %q", got)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+		cl   bool
+	}{
+		{[]string{"claude", "hi"}, "~/.claude/projects/-wt/", true},
+		{[]string{"codex", "--no-daemon", "hi"}, "~/.codex/sessions/", false},
+		{[]string{"agy", "-i", "hi"}, "~/.gemini/antigravity-cli/brain/", false},
+		{[]string{"grok", "hi"}, "~/.grok/", false},
+		{[]string{"teambuild", "run", "--", "hi"}, "~/.cursor/chats/", false},
+	} {
+		if got := runTranscript(tc.args, "/wt"); got != tc.want {
+			t.Errorf("runTranscript(%v) = %q, 바람 %q", tc.args, got, tc.want)
+		}
+		if got := reviveUsesClaude(tc.args); got != tc.cl {
+			t.Errorf("reviveUsesClaude(%v) = %v, 바람 %v", tc.args, got, tc.cl)
+		}
+	}
+}
+
 // runsFake: 띄우기에 필요한 만큼만 답하는 가짜 hc — run은 $D/runfail이 있으면 거절, get은 띄운 주소 t7만 살아 있다(created_ms 있음)
 const runsFake = `#!/bin/sh
 echo "$*" >>"$D/hc.log"

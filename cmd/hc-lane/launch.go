@@ -107,7 +107,7 @@ func launchMain(args []string) int {
 		wfrom = stackFrom(wfrom) // 쌓아 띄움: 선행 제출 P에서(stack.go)
 	}
 	rest = placeBrief(rest)
-	if revive {
+	if revive && reviveUsesClaude(rest) {
 		reviveSess = reviveSession() // 사본 경로(runBrief)로 레인 자신의 대화를 고른다
 	}
 	// 작업별 임시 폴더(docs/hc-sweep/job-tmp.md): 레인·감사 안의 TMPDIR을 그 작업 것으로 — 에이전트가 그대로 터미널의 프로그램(exec 꼴), 지우기는 hc-sweep

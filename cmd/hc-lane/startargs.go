@@ -31,7 +31,7 @@ func valS(args []string) string {
 }
 
 // startKnown: 띄우기·clean·gc·fetch가 받는 인자(모르는 인자 권함용)
-var startKnown = []string{"--on", "--branch", "--name", "--repo", "--brief", "--carry", "--start-wait", "--min-age", "--verdict", "--read", "--direct",
+var startKnown = []string{"--on", "--branch", "--name", "--repo", "--brief", "--agent", "--carry", "--start-wait", "--min-age", "--verdict", "--read", "--direct",
 	"--resume", "--revive", "--continue-from", "--dry-run", "--print-steps", "--integ", "--remote-branches", "--archive"}
 
 // parseStart: 옵션을 전역에 읽고, 남은 것(-- 뒤 실행 명령, fetch의 참조)을 돌려준다
@@ -59,6 +59,17 @@ func parseStart(cmd string, args []string) []string {
 			continue
 		case "--brief":
 			brief = valS(args)
+			args = args[2:]
+			continue
+		case "--agent":
+			v := valS(args)
+			if cmd != "launch" {
+				die("--agent는 레인 띄우기에서만 쓴다")
+			}
+			if !okAgentName(v) {
+				die("--agent 프로필 이름(a-z 0-9 _): %s", v)
+			}
+			agentProf = v
 			args = args[2:]
 			continue
 		case "--continue-from":
@@ -222,7 +233,7 @@ func checkArgs(cmd string, rest []string) {
 	if len(name) > 32 {
 		die("--name은 32자까지: %s", name)
 	}
-	if launch && !steps && len(rest) == 0 && brief == "" {
+	if launch && !steps && len(rest) == 0 && brief == "" && agentProf == "" {
 		die("-- 뒤에 실행 명령이 없다")
 	}
 }

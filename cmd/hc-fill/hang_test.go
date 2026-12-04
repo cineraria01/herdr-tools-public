@@ -194,3 +194,16 @@ func TestHangTick(t *testing.T) {
 		})
 	}
 }
+
+func TestHangSkipsNonClaudeAgent(t *testing.T) {
+	for _, ag := range []string{"codex", "antigravity", "grok", "cursor"} {
+		if hangIsClaude(ag) {
+			t.Errorf("비-Claude 에이전트 %q는 건너뛰어야", ag)
+		}
+	}
+	for _, ag := range []string{"", "-", "claude-code", "claude"} {
+		if !hangIsClaude(ag) {
+			t.Errorf("Claude·빈 값 %q는 판정 대상이어야", ag)
+		}
+	}
+}

@@ -217,6 +217,9 @@ func lsCmd(args []string) {
 		if only != "-" {
 			note += " 기계 " + only
 		}
+		if ag := agentGet(name); ag != "" {
+			note += " 에이전트 " + ag
+		}
 		ew := "선행 " + after
 		if em == mEarly && live != "" {
 			if e, ok := lsEls(proj, after); ok {

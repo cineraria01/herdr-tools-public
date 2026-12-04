@@ -26,8 +26,8 @@ func editCmd(args []string) {
 		usage()
 	}
 	name, args := args[0], args[1:]
-	// prof: 원래 PR(--pr-of, -는 지움 — prof.go)
-	after, only, brief, prio, anyp, prof := "", "", "", "", false, ""
+	// prof: 원래 PR(--pr-of, -는 지움 — prof.go), ag: 에이전트 프로필(--agent, -는 지움 — agentprof.go)
+	after, only, brief, prio, anyp, prof, ag := "", "", "", "", false, "", ""
 	ovk, early := "", "" // 바꿀 겹침칸(overlap-ok·-)·먼저 띄움 칸(-·no-early), 빈 값은 그대로
 	wt := ""             // 바꿀 무게 18칸(light·normal·- = 지시문으로 추정, weight.go)
 	for len(args) > 0 {
@@ -70,6 +70,8 @@ func editCmd(args []string) {
 			brief = v
 		case "--pr-of":
 			prof = v
+		case "--agent":
+			ag = v
 		case "--weight": // -는 지시문으로 추정
 			wt = weightArg(wt, v, "light", "normal", "-")
 		case "--priority":
@@ -83,10 +85,11 @@ func editCmd(args []string) {
 		}
 		args = args[2:]
 	}
-	if after == "" && only == "" && brief == "" && prio == "" && ovk == "" && early == "" && prof == "" && wt == "" {
+	if after == "" && only == "" && brief == "" && prio == "" && ovk == "" && early == "" && prof == "" && wt == "" && ag == "" {
 		usage()
 	}
 	prOfCheck(name, prof)
+	agentCheck(ag, true)
 	if anyp && after == "" {
 		die("--after-any-project는 --after와 함께 쓴다")
 	}
@@ -118,13 +121,7 @@ func editCmd(args []string) {
 			noLane(name)
 		}
 		undo = editUndo(r, after != "", only != "", brief != "", prio != "", ovk != "", early != "", wt != "")
-		if prof != "" {
-			old := prOfGet(name)
-			if undo == "-" {
-				undo = "hc-fill edit " + name
-			}
-			undo += " --pr-of " + shq(dash(old))
-		}
+		undo = editSideUndo(name, undo, prof != "", ag != "")
 		r = editParked(r, brief != "" || ovk != "" || early != "" || wt != "") // 주차를 보고하고 끝난 줄은 바퀴 전에도 주차로(editparked.go)
 		st, prj = r.F(qState), r.F(qProj)
 		if ovk != "" || early != "" || wt != "" { // 무게도 띄울 곳을 고를 때 한 번 본다 — 아직 안 뜬 줄만
@@ -197,13 +194,7 @@ func editCmd(args []string) {
 			DRC = 1
 			die("대기열을 쓰지 못했다: %s", Q)
 		}
-		if prof != "" {
-			if err := prOfPut(name, prof); err != nil {
-				DRC = 1
-				die("%v", err)
-			}
-			note += ", 원래 PR " + prof
-		}
+		note += editSideSave(name, prof, ag)
 	})
 	if rc != 0 {
 		exit(rc)
@@ -271,6 +262,7 @@ func rmCmd(args []string) {
 			st, undo = r.F(qState), rmUndo(r)
 		}
 		qRm(name)
+		agentDel(name)
 		jot("rm", name, why, "됨", undo, "상태 "+st) // 잠금 안 — 소유 맞추기가 줄 없음과 이 기록을 함께 본다(overlap2.go — rm된 줄의 쓰기 소유를 풂)
 	})
 	if rc != 0 {
@@ -458,7 +450,45 @@ func rmUndo(r Row) string {
 	if w := r.F(qWeight); w == "light" || w == "normal" {
 		s += " --weight " + w
 	}
+	if ag := agentGet(r.F(qName)); ag != "" {
+		s += " --agent " + shq(ag)
+	}
 	return s
+}
+
+func editSideUndo(name, undo string, chProf, chAg bool) string {
+	add := func(flag, old string) {
+		if undo == "-" {
+			undo = "hc-fill edit " + name
+		}
+		undo += " " + flag + " " + shq(dash(old))
+	}
+	if chProf {
+		add("--pr-of", prOfGet(name))
+	}
+	if chAg {
+		add("--agent", agentGet(name))
+	}
+	return undo
+}
+
+func editSideSave(name, prof, ag string) string {
+	note := ""
+	if prof != "" {
+		if err := prOfPut(name, prof); err != nil {
+			DRC = 1
+			die("%v", err)
+		}
+		note += ", 원래 PR " + prof
+	}
+	if ag != "" {
+		if err := agentPut(name, ag); err != nil {
+			DRC = 1
+			die("%v", err)
+		}
+		note += ", 에이전트 " + dash(agentNorm(ag))
+	}
+	return note
 }
 
 // afterFix <레인> <프로젝트> <선행 목록> <다른 프로젝트 허용>: 선행 이름을 검사하고(잘못이면 die) 고친 목록. 다른 프로젝트 레인

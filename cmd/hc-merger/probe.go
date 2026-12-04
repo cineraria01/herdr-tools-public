@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,9 +133,60 @@ func probeUpstream() string {
 	return "probe upstream " + st + " " + id
 }
 
-// probePool: <명령> status의 쓸 계정 수(worker-mac-check와 같은 판정 — workermac.PoolUsable). 0이라고 분명히 말할 때만 나쁨,
-// 명령 없음·안 끝남·수를 못 읽음은 모름. 출력은 싣지 않는다(계정 이름)
+// probePool: <명령> status의 쓸 계정 수(worker-mac-check와 같은 판정 — workermac.PoolUsable).
+// 공백으로 여러 풀을 적으면 동시에 모두 점검해 하나라도 쓸 계정이 있으면 ok, 응답한 풀이 모두 0일 때만 bad. 출력은 싣지 않는다(계정 이름)
 func probePool(cmd string) string {
+	cmds := strings.Fields(cmd)
+	if len(cmds) <= 1 {
+		return probePoolOne(cmd)
+	}
+	type res struct {
+		n    int
+		st   string
+		note string
+	}
+	rs := make([]res, len(cmds))
+	var wg sync.WaitGroup
+	for i, c := range cmds {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, st, note := probePoolStat(c)
+			rs[i] = res{n, st, note}
+		}()
+	}
+	wg.Wait()
+	total, known, zero := 0, 0, 0
+	var parts []string
+	for i, c := range cmds {
+		r := rs[i]
+		switch r.st {
+		case "ok":
+			known++
+			total += r.n
+			parts = append(parts, fmt.Sprintf("%s %d", c, r.n))
+		case "bad":
+			known++
+			zero++
+			parts = append(parts, c+" 0")
+		case "missing":
+			parts = append(parts, c+" 없음")
+		default:
+			parts = append(parts, c+" 모름("+r.note+")")
+		}
+	}
+	summary := strings.Join(parts, "·")
+	switch {
+	case total > 0:
+		return fmt.Sprintf("probe pool ok 쓸 계정 %d (%s)", total, summary)
+	case known > 0 && zero == known:
+		return fmt.Sprintf("probe pool bad 쓸 계정 0 (%s)", summary)
+	default:
+		return fmt.Sprintf("probe pool unknown 풀 확인 못 함 (%s)", summary)
+	}
+}
+
+func probePoolStat(cmd string) (n int, st, note string) {
 	var ob bytes.Buffer
 	c := exec.Command(cmd, "status")
 	c.Stdout, c.Stderr = &ob, &ob
@@ -142,17 +194,29 @@ func probePool(cmd string) string {
 	n, ok := workermac.PoolUsable(ob.String())
 	switch {
 	case errors.Is(err, proc.ErrTimeout):
-		return "probe pool unknown " + probeMax.String() + " 안에 안 끝남"
+		return 0, "unknown", probeMax.String() + " 안에 안 끝남"
 	case errors.Is(err, exec.ErrNotFound):
-		return "probe pool unknown 명령 없음"
+		return 0, "missing", "명령 없음"
 	case !ok:
 		rc := "0"
 		if err != nil {
 			rc = flat(err.Error())
 		}
-		return "probe pool unknown 쓸 계정 수를 못 읽음(" + rc + ")"
+		return 0, "unknown", "쓸 계정 수를 못 읽음(" + rc + ")"
 	case n == 0:
-		return "probe pool bad 쓸 계정 0"
+		return 0, "bad", "쓸 계정 0"
 	}
-	return fmt.Sprintf("probe pool ok 쓸 계정 %d", n)
+	return n, "ok", ""
+}
+
+func probePoolOne(cmd string) string {
+	n, st, note := probePoolStat(cmd)
+	switch st {
+	case "ok":
+		return fmt.Sprintf("probe pool ok 쓸 계정 %d", n)
+	case "bad":
+		return "probe pool bad 쓸 계정 0"
+	default:
+		return "probe pool unknown " + note
+	}
 }

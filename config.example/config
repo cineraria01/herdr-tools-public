@@ -47,6 +47,10 @@ sweep.tailscale_up_per_hour 3
 # hc가 레인 종료·막힘을 지휘 입력에 넣을지(yes·no, 없으면 yes. no는 지휘에게 hc-lane watch가 돌 때만 — 레인을 띄우면 저절로 뜬다)
 lane.brief_dir     ~/.local/share/hc-lane/briefs
 lane.run           example-agent --model example-model "{brief} 를 읽고 진행하라"
+# 에이전트 프로필(hc-lane --agent <이름> · hc-fill add --agent <이름> · 손잡이 lane_agent·audit_agent·merger_resolve_*_agent):
+# {brief} 자리에 지시문 사본 경로가 들어간다. 여러 풀·CLI를 역할별로 섞어 쓸 때 한 곳에 정의한다.
+agent.alpha        example-agent-a --model alpha "{brief} 를 읽고 진행하라"
+agent.beta         example-agent-b --model beta "{brief} 를 읽고 진행하라"
 lane.start_wait    60
 lane.auto_trust    on
 lane.first_turn_wait 60
@@ -77,7 +81,7 @@ worker.trust       src src/example-app
 worker.slots_file  .config/example-app/verify-slots
 worker.tools       git node
 worker.ssh_key     ~/.ssh/id_ed25519_workers
-# 풀 프록시 명령(<명령> status의 「Usable now: <n>」) — worker-mac-check와 hc-fill 격리 점검 「에이전트 풀」(없으면 그 점검 안 함)
+# 풀 프록시 명령(<명령> status의 「Usable now: <n>」) — 빈칸으로 여러 풀을 적으면 모두 점검한다(없으면 그 점검 안 함)
 worker.proxy       example-proxy
 # worker-mac-setup mesh: 서로 ssh·hc로 잇는 워커 hc 기계 이름들(맥 ~/.ssh/config 별칭과 같게). 루프·리눅스 기계·지휘 맥은 넣지 않는다
 worker.mesh        worker-a worker-b worker-c

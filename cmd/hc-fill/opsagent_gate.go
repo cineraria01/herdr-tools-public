@@ -265,7 +265,7 @@ func agentStatus(args []string) {
 		die("%v", err)
 	}
 	now := time.Now().Unix()
-	o := oaStatusOut{Mode: oaMode(), Launch: confRaw(oaLaunchK) != "", Template: isFile(oaTmplPath()), Run: st.Run,
+	o := oaStatusOut{Mode: oaMode(), Launch: confRaw(oaLaunchK) != "" || len(oaProfiles()) > 0, Template: isFile(oaTmplPath()), Run: st.Run,
 		HourMax: knobInt("ops_agent_max_hour"), Timeout: knobInt("ops_agent_timeout"), Tries: knobInt("ops_agent_tries"),
 		Scope: dash(conf("ops_agent_scope")), Keys: st.Keys, Recent: st.Recent, Fails: st.LaunchFails, Left: st.Left}
 	for _, t := range st.Launches {
