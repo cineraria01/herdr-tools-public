@@ -239,6 +239,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	var oldest *opsstate.Waiting
 	mr := maLoad()                         // 병합기 살아 있음 기록 — 레인 차례(줄)와 아래 병합 줄
 	bats := map[string]map[string]string{} // 프로젝트 → 도는 묶음 구성원 덧말(mqBatch, 프로젝트마다 한 번)
+	liveOf := func(a, n string) string { return stLive(terms, termsOK, conn, connKnown, a, n) }
 	for _, r := range rows {
 		name, st := r.F(qName), r.F(qState)
 		if e, ok := rowEnd(r); ok && e.Done() {
@@ -248,17 +249,25 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 		}
 		if st != "up" {
 			if st == "wait" {
+				sn := stuckLiveNote(r, liveOf)
+				why := stateWaitWhy(r)
+				if sn != "" {
+					why = sn
+				}
 				if a, ok := stateAddedAge(r.F(qAdded), now); ok && (oldest == nil || a > oldest.AgeS) {
-					oldest = &opsstate.Waiting{Lane: name, AgeS: a, Why: stateWaitWhy(r)}
+					oldest = &opsstate.Waiting{Lane: name, AgeS: a, Why: why}
 				}
 				w := adviseWait(r, now)
 				f.Waits, s.Queue.Waits = append(f.Waits, w), waitAge(s.Queue.Waits, r, w) // 대기 줄마다 「이 까닭으로 n분째」(turn.go)
+				if sn != "" && len(s.Queue.Waits) > 0 && s.Queue.Waits[len(s.Queue.Waits)-1].Lane == name {
+					s.Queue.Waits[len(s.Queue.Waits)-1].Why = sn
+				}
 			}
 			predQueued(f.Pred, predWaitLane(r, now), r.F(qProj), false)
 			continue
 		}
 		f.Addr[name] = r.F(qAddr)
-		live := stLive(terms, termsOK, conn, connKnown, r.F(qAddr), name)
+		live := liveOf(r.F(qAddr), name)
 		if live != "" && !strings.HasPrefix(live, "?") {
 			laneOn[r.F(qMach)]++
 		}

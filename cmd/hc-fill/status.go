@@ -550,7 +550,9 @@ func stViews(rows []Row, src stSrc, now time.Time) []stV {
 			continue
 		}
 		stage := stStage(in)
-		if w := rejWhy(name, r.F(qRID)); in.State == "wait" && w != "" {
+		if sn := stuckLiveNote(r, alive); in.State == "wait" && sn != "" {
+			stage = sn
+		} else if w := rejWhy(name, r.F(qRID)); in.State == "wait" && w != "" {
 			stage = "띄우기 거절 — " + w
 		}
 		if l, why := laneWeight(r); in.State == "wait" && (l || r.F(qWeight) == "normal") { // 무게(weight.go) — 추정 보통은 지금 줄 그대로

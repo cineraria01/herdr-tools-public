@@ -369,7 +369,7 @@ function render(forceMach) {
   const qw = ((S.queue && S.queue.waits) || []).filter((w) => !V.q || ((w.lane || "") + " " + (w.why || "")).toLowerCase().includes(V.q));
   const wRows = fFlow.filter((l) => stageOf(l) === "wait").map((l) => laneRow(l, false)).join("")
     + qw.slice(0, QW_MAX).map((w) => { const s = w.why_s, t = has(s) ? dur(s) + "째" : "모름";
-      return `<div class="ln qw"><div class="lr"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b"><span class="kd">대기</span>${esc(w.why)}</span><span class="el" title="이 까닭으로 ${t}">${t}</span></div></div>`; }).join("")
+      return `<div class="ln qw"><div class="lr"><span class="a"><span class="wn">${esc(w.lane)}</span></span><span class="b"><span class="kd">대기</span> ${esc(w.why)}</span><span class="el" title="이 까닭으로 ${t}">${t}</span></div></div>`; }).join("")
     + (qw.length > QW_MAX ? `<div class="ln qw"><div class="lr"><span class="b">… 외 ${qw.length - QW_MAX}줄 (hc-fill state)</span></div></div>` : "");
   const wBlock = nW ? `<div class="ln"><button class="btn lr" data-x="wq" aria-expanded="${wOpen}"><span class="a"><span class="chev" aria-hidden="true">▸</span><span>대기 <b class="mono">${nW}</b>줄</span></span><span class="el">${o ? `<span class="pj">가장 오래</span> ` + dur(o.age_s) : ""}</span></button>`
     + (wOpen ? `<div class="wq">${wRows || `<p class="empty">아직 안 띄움 — 까닭 기록 없음</p>`}</div>` : "") + `</div>` : "";

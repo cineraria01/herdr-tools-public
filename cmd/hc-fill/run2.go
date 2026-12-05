@@ -269,6 +269,7 @@ func waitRow(r Row) {
 		return
 	}
 	if dupr {
+		rejHeld(name, prj, dash(owner), dash(reply)) // 임대가 풀렸거나 바뀌었으면 묵은 거절 기록도 정리
 		say("건너뜀 %s: 중복 위험이라 더 띄우지 않음", name)
 		return
 	}

@@ -64,3 +64,31 @@ func stuckSweep(r Row) (string, bool, bool) {
 	say("남김 거둠 %s: %s — 그 터미널이 없어졌다(그 기계를 다시 후보로)", name, strings.Join(gone, ","))
 	return left, dup, true
 }
+
+// stuckLiveNote <대기 줄> <live 조회>: 상태 안 잡힘 남김(qStuck) 가운데 실제로 살아나 status가 잡힌 터미널이 있으면
+// 그 주소·상태를 돌려준다(거절 기록보다 앞세워 실제 실행 중·완료 상태를 바로 보이게).
+func stuckLiveNote(r Row, live func(a, n string) string) string {
+	name, st := r.F(qName), r.F(qStuck)
+	if r.F(qState) != "wait" || st == "" || st == "-" {
+		return ""
+	}
+	var got []string
+	for _, e := range words(st) {
+		if e == "-" {
+			continue
+		}
+		_, sa, ok := strings.Cut(e, "=")
+		if !ok || sa == "" {
+			continue
+		}
+		s := live(sa, name)
+		if s == "" || s == "-" || strings.HasPrefix(s, "?") {
+			continue
+		}
+		got = append(got, sa+"("+s+")")
+	}
+	if len(got) == 0 {
+		return ""
+	}
+	return "남김 살아남 " + strings.Join(got, ", ") + " — 지휘가 정리"
+}

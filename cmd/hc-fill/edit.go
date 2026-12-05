@@ -262,6 +262,9 @@ func rmCmd(args []string) {
 			st, undo = r.F(qState), rmUndo(r)
 		}
 		qRm(name)
+		if r != nil && (rejRow(name, r.F(qRID), "reject") != nil || rejRow(name, r.F(qRID), "fail") != nil) {
+			rejEdit(func(x Row) bool { return x.F(rjRID) != r.F(qRID) }, nil)
+		}
 		agentDel(name)
 		jot("rm", name, why, "됨", undo, "상태 "+st) // 잠금 안 — 소유 맞추기가 줄 없음과 이 기록을 함께 본다(overlap2.go — rm된 줄의 쓰기 소유를 풂)
 	})
