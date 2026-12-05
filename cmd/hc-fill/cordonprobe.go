@@ -25,9 +25,9 @@ var (
 	// cdWrite: 원격 쓰기 — 원격 로그인과 같은 호출·같은 간격(7분)
 	cdWrite = &cordonCk{key: "-write", name: "원격 쓰기", bad: "거절", pre: opsstate.CordonWrite.Pre, look: opsstate.CordonWrite.Look, every: 420,
 		verdict: writeVerdict}
-	// cdPool: 에이전트 풀 — 7분(원격 로그인과 같은 간격이라 처음부터 같은 조각에 함께 실린다)
+	// cdPool: 에이전트 풀 — 7분(원격 로그인과 같은 간격이라 처음부터 같은 조각에 함께 실린다). 병합 검증은 에이전트 풀을 안 쓰므로 noMerge
 	cdPool = &cordonCk{key: "-pool", name: "에이전트 풀", bad: "빔", pre: opsstate.CordonPool.Pre, look: opsstate.CordonPool.Look, every: 420,
-		verdict: probeVerdict("pool")}
+		verdict: probeVerdict("pool"), noMerge: true}
 	// cdKeychain·cdTmp: 저장소 읽기 조각(2분)에 함께 — 따로 부를 차례는 저장소 읽기가 정한다
 	cdKeychain = &cordonCk{key: "-keychain", name: "키체인", bad: "막힘", pre: opsstate.CordonKeychain.Pre, look: opsstate.CordonKeychain.Look,
 		every: 120, verdict: probeVerdict("keychain")}

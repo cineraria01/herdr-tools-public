@@ -80,7 +80,12 @@ func TestProbeItemsThresholdRecover(t *testing.T) {
 		if l := strings.Join(machineLines(true), "\n"); !strings.Contains(l, "격리 6m째("+it.why) {
 			t.Fatalf("%s ① 기계 줄 까닭: %s", it.ck.name, l)
 		}
-		if r := knobRemoteOf(knobEntries(), "p", time.Now()); r["cordon@b"].Value != "1" { // ⑫ 병합기는 같은 cordon@ 줄을 읽는다
+		r := knobRemoteOf(knobEntries(), "p", time.Now())
+		if it.ck.noMerge { // 에이전트 풀 빔은 레인·감사만 격리하고 병합 검증(cordon@)은 막지 않는다
+			if r["cordon@b"].Value != "" || !strings.Contains(e, "병합 검증은 그대로") {
+				t.Fatalf("%s ⑫ 병합 검증은 막지 않음: 원격=%+v 알림=%q", it.ck.name, r["cordon@b"], e)
+			}
+		} else if r["cordon@b"].Value != "1" { // ⑫ 병합기는 같은 cordon@ 줄을 읽는다
 			t.Fatalf("%s ⑫ 원격 줄: %+v", it.ck.name, r["cordon@b"])
 		}
 		c.tick(0)

@@ -40,6 +40,7 @@ type cordonCk struct {
 	// verdict: 이번 바퀴 그 기계 판정 — 1 좋음 · 2 나쁨(까닭) · 3 물었는데 모름(좋은 기계의 다음 확인만 간격 뒤로) · 0 못 물음
 	verdict   func(m string) (int, string)
 	alertOnly bool // 격리하지 않고 문턱에 알리기만(시계 — ht-probe-cordon)
+	noMerge   bool // 레인·감사만 격리하고 병합 검증(cordon@)은 막지 않음(에이전트 풀 — 병합 검증은 에이전트 풀을 안 씀)
 }
 
 func (c *cordonCk) why() string  { return "격리(" + c.name + " " + c.bad + ")" } // 안 띄운 까닭(machRoom·MWHY)
@@ -49,7 +50,7 @@ func (c *cordonCk) file() string { return DATA + "/cordon" + c.key + ".tsv" }
 const cordonWhy = "격리(저장소 읽기 막힘)"
 
 // cdRepo: 저장소 읽기 — 좋은 기계는 2분마다(격리 문턱 5분 + 이 간격 + 한 바퀴가 합격 기준 10분 안에 들게)
-var cdRepo = &cordonCk{"", "저장소 읽기", "막힘", "", "그 기계에서 worker-mac-check(코어가 띄운 프로그램의 폴더 권한 — OS 권한 창이 떠 있을 수 있다)", 120, cordonVerdict, false}
+var cdRepo = &cordonCk{"", "저장소 읽기", "막힘", "", "그 기계에서 worker-mac-check(코어가 띄운 프로그램의 폴더 권한 — OS 권한 창이 떠 있을 수 있다)", 120, cordonVerdict, false, false}
 
 // cordonCks: 점검 차례(기계 줄·까닭 글·안 띄운 까닭은 이 차례로 — 항목은 cordonprobe.go)
 var cordonCks = []*cordonCk{cdRepo, cdAuth, cdWrite, cdPool, cdKeychain, cdTmp, cdClock}
@@ -323,6 +324,8 @@ func (c *cordonCk) judge(prev map[string]cordonRow, now int64) map[string]cordon
 					act = "격리하지 않는 항목(알리기만)"
 				case !x.On:
 					act = "격리 안 함(손잡이 cordon 0 — 알리기만)"
+				case c.noMerge:
+					act = "격리: 새 레인·감사를 그 기계에 안 보냄(병합 검증은 그대로 — 돌아오면 스스로 풂)"
 				}
 				lanes := reachLanes(m, ROWS)
 				msg := fmt.Sprintf("기계 %s %s %s %d분째(%s) — %s. 떠 있는 레인 %s은 그대로. 사람이 볼 것: %s",
@@ -422,11 +425,22 @@ func cordonOnRows() map[string][]cordonRow {
 	return o
 }
 
-// cordonRemote: 원격 손잡이 참조에 실을 격리 줄(knobRemoteOf — 어느 점검이든 같은 줄 하나, 병합기는 까닭을 보지 않는다). 기한 = 마지막
-// 판정을 10분 단위로 올린 때 + 10분 — 바퀴마다 내용이 바뀌어 push가 늘지 않게(격리 동안 10분에 한 번), 그리고 hc-fill이 그 기계를 안 보면
-// 10~20분 뒤 병합기가 모름(빼지 않음)으로 돌아가게
+// cordonRemote: 원격 손잡이 참조에 실을 격리 줄(knobRemoteOf — 병합 검증에 영향 주는 점검만, 병합기는 까닭을 보지 않는다).
+// 에이전트 풀(noMerge)은 병합 검증이 쓰지 않으므로 원격 cordon@에 싣지 않는다. 기한 = 마지막 판정을 10분 단위로 올린 때 + 10분
 func cordonRemote(o map[string]knob.Entry) {
-	for m, xs := range cordonOnRows() {
+	by := map[string][]cordonRow{}
+	for _, c := range cordonCks {
+		if c.noMerge {
+			continue
+		}
+		for m, x := range c.load() {
+			if x.On {
+				x.Why = c.pre + x.Why
+				by[m] = append(by[m], x)
+			}
+		}
+	}
+	for m, xs := range by {
 		n := knob.CordonPre + m
 		e := knob.Entry{Name: n, Value: "1", By: "hc-fill"}
 		var ws []string

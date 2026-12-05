@@ -20,7 +20,7 @@ import (
 )
 
 // cdAuth: 원격 로그인 — 좋은 기계는 7분마다(합격 기준 15분: 간격 7분 + 한 바퀴 + 문턱 5분 + 한 바퀴 = 14분, 바퀴 실행·cordon@ push 지연 몫 1분)
-var cdAuth = &cordonCk{"-auth", "원격 로그인", "거절", opsstate.CordonAuthPre, opsstate.CordonAuth.Look, 420, authVerdict, false}
+var cdAuth = &cordonCk{"-auth", "원격 로그인", "거절", opsstate.CordonAuthPre, opsstate.CordonAuth.Look, 420, authVerdict, false, false}
 
 // AUTHCK: 이번 바퀴에 물은 원격 로그인 점검(기계 → remote-auth 줄, 물었는데 줄이 없으면 빈 값 — 옛 판 워커). 없는 기계는 못 물음
 var AUTHCK map[string]string
