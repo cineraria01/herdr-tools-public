@@ -166,6 +166,12 @@ func (e *ev) stopped(evl, mu []string) []string {
 		if uk && why != "blocked" && why != "error" {
 			why = "연결 안 됨 " + mn + " " + time.Now().UTC().Format("2006-01-02")
 		}
+		if why == "blocked" && tn == "0" && e.wstart > 0 {
+			k := "멈춤" + tab + lastSeg(a) + tab + flat(nm) + tab + why + " turn " + tn
+			if inseen(k, e.cur, e.wsf) || rd.startingBlocked(a) {
+				continue
+			}
+		}
 		if why == "done" || why == "idle" {
 			k := "멈춤" + tab + lastSeg(a) + tab + flat(nm) + tab + "쉼 turn " + tn
 			if inseen(k, e.cur, e.wsf) {
@@ -279,6 +285,29 @@ func (rd *round) procbusy(a, pid string) tri.State {
 		}
 	}
 	return tri.No
+}
+
+// startClockSlackMs: 원격 기계 시계가 조금 앞설 때 기동 유예 허용 폭(hc-fill clockMax와 같은 120초)
+const startClockSlackMs = 120_000
+
+// startingBlocked: 기동 직후(turn 0 · lane.start_wait초 안)의 일시적 blocked(초기 인증 확인·폴더 신뢰 창)는
+// launch의 startCheck가 넘기는 구간이라 멈춤 알림을 미룬다(turn>=1·시간 넘김·조회 실패·error는 그대로 알림).
+func (rd *round) startingBlocked(a string) bool {
+	if rd.e.wstart <= 0 {
+		return false
+	}
+	t, found, err := hcGet(10, a)
+	if err != nil || !found {
+		return false
+	}
+	if t.State == "live" && t.Status != "blocked" && t.Status != "error" {
+		return true // hc ls → hc get 사이에 이미 working 등으로 풀렸으면 멈춤이 아니다
+	}
+	if t.State != "live" || t.Status != "blocked" || t.Created <= 0 {
+		return false
+	}
+	ageMs := time.Now().UnixMilli() - t.Created
+	return ageMs > -startClockSlackMs && ageMs < rd.e.wstart*1000
 }
 
 // resting: 쉬는 레인이 정말 멈췄나(유예·배경 작업·화면 표시)

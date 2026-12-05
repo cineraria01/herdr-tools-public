@@ -45,6 +45,7 @@ type ev struct {
 	expl         bool              // --explain(events): 사건마다 한 문의 판정 한 줄(gateexplain.go)
 	pbad         bool
 	wgrace       int64
+	wstart       int64
 	wbmax        int64
 	wbusy, wline *regexp.Regexp
 	wbusyOn      bool
@@ -348,6 +349,7 @@ func (e *ev) loop(to int64) int {
 		}
 	}
 	e.wgrace = cfgInt("lane.wait_grace", "10", "분")
+	e.wstart = cfgInt("lane.start_wait", "60", "초")
 	wb := cfg("lane.wait_busy", "shells? still running|monitors? still running")
 	e.wbmax = cfgInt("lane.wait_busy_max", "30", "분")
 	e.wprocs = cfg("lane.wait_procs", "shell-snapshots")
