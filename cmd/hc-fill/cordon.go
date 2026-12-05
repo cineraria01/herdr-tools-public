@@ -299,8 +299,14 @@ func (c *cordonCk) judge(prev map[string]cordonRow, now int64) map[string]cordon
 	}
 	for _, mc := range machines() {
 		m := mc.Name
-		v, why := c.verdict(m)
 		x, seen := prev[m]
+		if c.noMerge && machPaused(m) {
+			if r, put := c.clearPaused(m, x, seen, now); put {
+				out[m] = r
+			}
+			continue
+		}
+		v, why := c.verdict(m)
 		switch v {
 		case 3: // 물었는데 모름(원격이 느림·죽음·속도 제한) — 판정은 그대로, 좋은 기계만 다음 확인을 간격 뒤로(장애 때 호출이 늘지 않게)
 			if seen && (x.St != "ok" || x.Alerted) {
@@ -354,6 +360,22 @@ func (c *cordonCk) judge(prev map[string]cordonRow, now int64) map[string]cordon
 		out[m] = x
 	}
 	return out
+}
+
+// clearPaused: 새 레인·감사를 안 받는 기계(pause@ >= 1: 병합 검증 전용·멈춤)는 병합 검증에 영향 없는 점검(noMerge = 에이전트 풀)으로
+// 격리·알림하지 않고, 이미 걸려 있던 격리도 푼다(알린 상태였으면 :up 한 번으로 닫는다).
+func (c *cordonCk) clearPaused(m string, x cordonRow, seen bool, now int64) (cordonRow, bool) {
+	if !seen || (x.St == "ok" && !x.On && !x.Alerted) {
+		return x, false
+	}
+	if x.Alerted {
+		msg := fmt.Sprintf("기계 %s %s 격리 뺌 — 새 레인을 안 받는 상태라(병합 검증 전용·멈춤) 이 까닭의 격리를 푼다", m, c.name)
+		say("%s", msg)
+		if !cordonSend("중간", msg, fmt.Sprintf("hf:cordon%s:%s:%d:up", c.key, m, x.Since), reachLanes(m, ROWS)) {
+			return cordonRow{M: m, St: "ok", Since: x.Since, At: now, Alerted: true, Why: x.Why}, true
+		}
+	}
+	return cordonRow{M: m, St: "ok", At: now}, true
 }
 
 // ownKey: 알림 키에 받는 주인을 붙인다 — 풀림(…:up)은 주인 뒤에 :up을 두어 「막힘 열쇠 + :up」 꼴로(한 문 gate.go opsKeyDone이 그것만

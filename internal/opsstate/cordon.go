@@ -50,14 +50,22 @@ func cordonItem(m Machine) Item {
 		has[k], cur = true, k
 	}
 	var what, look []string
+	onlyPool := true
 	for i, c := range CordonKinds {
 		if has[i] {
 			what, look = append(what, c.What), append(look, c.Look)
+			if c.Pre != CordonPool.Pre {
+				onlyPool = false
+			}
 		}
+	}
+	cost := "그 기계에 새 레인·감사·병합 검증이 안 간다(떠 있는 레인은 그대로 — 멈췄을 수 있다). 까닭이 돌아오면 다음 바퀴에 스스로 풂"
+	if len(what) > 0 && onlyPool {
+		cost = "그 기계에 새 레인·감사가 안 간다(병합 검증은 그대로, 떠 있는 레인은 그대로). 까닭이 돌아오면 다음 바퀴에 스스로 풂"
 	}
 	return Item{Key: "cordon:" + m.Name, Kind: "cordon",
 		What:     fmt.Sprintf("%s 격리 %d분째 — %s", m.Name, m.Cordon.SinceS/60, strings.Join(what, "·")),
 		Evidence: m.Cordon.Why + " · 사람이 볼 것: " + strings.Join(look, " · "),
-		Cost:     "그 기계에 새 레인·감사·병합 검증이 안 간다(떠 있는 레인은 그대로 — 멈췄을 수 있다). 까닭이 돌아오면 다음 바퀴에 스스로 풂",
+		Cost:     cost,
 		Sure:     SureHuman}
 }

@@ -320,3 +320,41 @@ func TestProbeFirstRunOnOldState(t *testing.T) {
 		t.Fatalf("판 올림으로 풀리거나 알림이 다시 나감, 또는 새 항목이 처음 봄부터 세지 않음: %+v %+v %q", cordonLoad()["b"], CORDON[cdKeychain.key]["b"], c.ev())
 	}
 }
+
+func TestProbePoolSkippedWhenPaused(t *testing.T) {
+	c := piFix(t)
+	now := time.Now()
+	if err := knobSet([]string{"pause@b", "1", "--why", "병합 검증 전용"}, now); err != nil {
+		t.Fatal(err)
+	}
+	c.re()
+	c.set("b", withProbe("probe pool bad 쓸 계정 0"))
+	c.tick(0)
+	c.tick(6 * 60)
+	if cordonOn("b") || CORDON[cdPool.key]["b"].On || c.ev() != "" {
+		t.Fatalf("pause@=1 기계는 에이전트 풀 빔으로 격리·알림하지 않음: %+v ev=%q", CORDON[cdPool.key]["b"], c.ev())
+	}
+	// 같은 pause@=1 기계라도 키체인 막힘(병합 검증에 영향)은 그대로 격리한다
+	c.set("b", withProbe("probe pool bad 쓸 계정 0", "probe keychain bad rc 36 User interaction is not allowed"))
+	c.tick(0)
+	c.tick(6 * 60)
+	if !CORDON[cdKeychain.key]["b"].On || CORDON[cdPool.key]["b"].On {
+		t.Fatalf("pause@=1 기계에서 키체인은 격리·풀은 비격리: %+v", CORDON)
+	}
+	// 이미 에이전트 풀 격리가 걸려 있던 기계에 pause@=1을 걸면 격리를 풀고 :up 한 번으로 닫는다
+	c2 := piFix(t)
+	c2.set("b", withProbe("probe pool bad 쓸 계정 0"))
+	c2.tick(0)
+	c2.tick(6 * 60)
+	if !CORDON[cdPool.key]["b"].On || strings.Count(c2.ev(), "report 막힘") != 1 {
+		t.Fatalf("선행 격리 실패: %+v ev=%q", CORDON[cdPool.key]["b"], c2.ev())
+	}
+	if err := knobSet([]string{"pause@b", "1", "--why", "병합 검증 전용"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c2.re()
+	c2.tick(60)
+	if CORDON[cdPool.key]["b"].On || CORDON[cdPool.key]["b"].St != "ok" || strings.Count(c2.ev(), ":up") != 1 {
+		t.Fatalf("pause@=1 뒤 기존 풀 격리 해제·:up 기대: %+v ev=%q", CORDON[cdPool.key]["b"], c2.ev())
+	}
+}

@@ -20,7 +20,10 @@ func TestCordonItemKinds(t *testing.T) {
 			t.Errorf("%q → %q / %q", why, it.What, it.Evidence)
 		}
 	}
-	if it := cordonItem(Machine{Name: "m", Cordon: &Cordon{Why: CordonPool.Pre + "x"}}); !strings.Contains(it.Evidence, "worker.proxy") {
-		t.Errorf("사람이 볼 것: %q", it.Evidence)
+	if it := cordonItem(Machine{Name: "m", Cordon: &Cordon{Why: CordonPool.Pre + "x"}}); !strings.Contains(it.Evidence, "worker.proxy") || !strings.Contains(it.Cost, "병합 검증은 그대로") {
+		t.Errorf("풀 전용 격리: evidence=%q cost=%q", it.Evidence, it.Cost)
+	}
+	if it := cordonItem(Machine{Name: "m", Cordon: &Cordon{Why: CordonPool.Pre + "x; " + CordonKeychain.Pre + "y"}}); !strings.Contains(it.Cost, "새 레인·감사·병합 검증이 안 간다") {
+		t.Errorf("섞임 격리 cost: %q", it.Cost)
 	}
 }
