@@ -53,6 +53,9 @@ func editCmd(args []string) {
 		case "--no-early":
 			flag(&early, "no-early")
 			continue
+		case "--no-stack":
+			flag(&early, "no-stack")
+			continue
 		case "--light":
 			wt, args = weightArg(wt, "light", "light"), args[1:]
 			continue
@@ -181,7 +184,7 @@ func editCmd(args []string) {
 				}
 				if early != "" {
 					x = setMode(x, modeOf(early))
-					note += ", 먼저 띄움 " + map[string]string{"-": "켬", "no-early": "끔"}[early]
+					note += ", 먼저 띄움 " + map[string]string{"-": "켬", "no-early": "끔", "no-stack": "쌓아 띄움 끔"}[early]
 				}
 				if wt != "" {
 					x = setWeight(x, wt)
@@ -200,6 +203,7 @@ func editCmd(args []string) {
 		exit(rc)
 	}
 	say("바꿈 %s (%s)", name, strings.TrimPrefix(note, ", "))
+	wakeTouch()
 	jot("edit", name, why, "됨", undo, "상태 "+st+" · "+strings.TrimPrefix(note, ", "))
 	if rejDrop(name) > 0 { // 띄우기 거절로 멈춘 줄은 고친 뒤 다시 시도(reject.go)
 		say("다시 시도 %s — 띄우기 거절 멈춤을 풀었다", name)

@@ -43,6 +43,7 @@ README에는 아래 목차 줄만 둔다.
 - [hc-fill: 자동 감사](docs/hc-fill/audit.md)
 - [hc-fill: 반송 다시 띄우기](docs/hc-fill/bounce.md)
 - [hc-fill: 지시문 복사](docs/hc-fill/brief-copy.md)
+- [hc-fill: 기능 번들 (--bundle)](docs/hc-fill/bundle.md)
 - [hc-fill: .qa 자료 싣기](docs/hc-fill/carry.md)
 - [hc-fill: 설정](docs/hc-fill/config.md)
 - [hc-fill: 저장소 읽기 막힘 격리](docs/hc-fill/cordon.md)

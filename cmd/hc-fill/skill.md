@@ -8,8 +8,9 @@
 
 ## 흔한 흐름
 
-1. 넣기: `hc-fill add --name <레인> --project <프로젝트> --brief <지시문> [--after <선행>] [--priority 높음]`
+1. 넣기: `hc-fill add --name <레인> --project <프로젝트> --brief <지시문> [--after <선행>] [--priority 높음] [--bundle <번들>] [--no-stack]`
    - 같은 일의 다음 단계는 새 레인 대신 `hc-fill add --name <이름> --project <프로젝트> --brief <지시문> --then <선행>`.
+   - 여러 하위 레인을 통합 브랜치(`origin/bundle/<번들>`)에 빠르게 합친 뒤 마지막에 한 번만 전체 검증·감사·착지하려면 `--bundle <번들>`을 준다. 현황·수동 통합: `hc-fill bundle status [<번들>]` · `hc-fill bundle land <번들>`.
 2. 지켜보기: `hc-lane watch`가 사건을 지휘에 보낸다. 상태는 아래 「상태 보기」.
 3. 막힘 풀기: 띄우기 거절은 까닭을 고친 뒤 `hc-fill retry <레인>`, 선행·기계·지시문 바꾸기는 `hc-fill edit <레인> --after <선행>|--only <기계>|--brief <지시문>`.
    - 아직 안 뜬 줄의 겹침 검사·먼저 띄움: `hc-fill edit <레인> --overlap-ok|--overlap-check` · `--early|--no-early` (rm 뒤 add로 다시 넣지 않는다).

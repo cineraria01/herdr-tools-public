@@ -222,6 +222,16 @@
 # merger_unknown	30
 # — 병합기 터미널이 없다고 알릴 때 스스로 한 번 다시 띄움(1 켬) (범위 0|1)
 # merger_restart	0
+# — hc-fill watch 바퀴 주기 덮어쓰기(설정 시 launchd --every보다 앞선다 — 기본 60) (범위 5~3600 초)
+# watch_every	60
+# — 자동 감사 착지 차단 기준 — med(높음·중간 차단, 기본) · high(높음만 차단, 중간은 낮음처럼 후속으로 넘김) (범위 med|high)
+# audit_block	med
+# — 판정 전달 전 새 완료에 앞 fix 이어 쓰기 — always(기존, 늘 이어 씀) · same(코드가 안 바뀐 경우만 이어 쓰고, 코드가 바뀌면 새 감사) (범위 always|same)
+# audit_carry_fix	always
+# — 1이면 자동 감사가 켜진 레인의 PR에서 외부 자동 리뷰 형식(리뷰(헤드 …)) 댓글을 사람 리뷰로 중복 전달하지 않음 (범위 0|1)
+# pr_human_skip_auto	0
+# — 1이면 --no-early는 선행 완료 전 준비(먼저 띄움)만 끄고, 선행 완료·제출 뒤 쌓아 띄움(stack)은 허용(--no-stack만 쌓아 띄움 끔) (범위 0|1)
+# stack_over_no_early	0
 
 ## hc-history
 # — 작업 이력 DB의 원본 줄(raw 표)을 이만큼 지나면 ingest 끝에 지움 — 정리된 표(사건·착지·감사·조치·오류·배포·닫음)는 안 지움 (범위 1~3650 일)
@@ -336,6 +346,9 @@
 # — 풀이 감사(audit-merge-<레인>)에 쓸 config의 agent.<이름> 프로필 목록(쉼표 순차 폴백, - = 기존 resolve_launch 그대로, HC_LANE_MERGER_RESOLVE_AUDIT_AGENT) (범위 -|이름,이름… 프로필)
 # merger_resolve_audit_agent	-
 # merger_resolve_audit_agent@<프로젝트>	-
+# — 1이면 워커가 깨끗한 트리에서 통과한 검증 증명(refs/herdr/verified/<트리>)을 병합기가 그대로 재사용해 중복 검증을 건너뜀(0이면 끔) (범위 0|1)
+# merger_trust_worker_verify	1
+# merger_trust_worker_verify@<프로젝트>	1
 
 ## hc-sweep
 # — R1: 턴 0인 채 띄운 지 이만큼이면 닫음 (범위 1~10080 분)

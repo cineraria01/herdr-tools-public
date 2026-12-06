@@ -189,9 +189,20 @@ func stackMetaKV(repo, ref, as string) map[string]string {
 	return kv
 }
 
-// stackRowOK <줄>: 이 줄이 쌓아 띄움 대상인가 — 손잡이 stack에 든 프로젝트이고 줄 끔(--no-early)·읽기 감사가 아님
+// stackRowOK <줄>: 이 줄이 쌓아 띄움 대상인가 — 손잡이 stack에 든 프로젝트이고 --no-stack·읽기 감사가 아님.
+// 손잡이 stack_over_no_early=1이면 --no-early는 선행 완료 전 준비(먼저 띄움)만 끄고 쌓아 띄움은 허용한다.
 func stackRowOK(r Row) bool {
-	return stackOn(r.F(qProj)) && rowMode(r) != mNoEarly && !strings.HasPrefix(dash(r.F(qAudit)), "audit=")
+	if !stackOn(r.F(qProj)) || strings.HasPrefix(dash(r.F(qAudit)), "audit=") {
+		return false
+	}
+	m := rowMode(r)
+	if m == mNoStack {
+		return false
+	}
+	if m == mNoEarly && conf("stack_over_no_early") != "1" {
+		return false
+	}
+	return true
 }
 
 // stackPick <대기 줄>: 띄울 때의 선행 길(쌓는 때 「완료」면 앞 레인 완료 커밋 위도) — stackPickAt(r, true)

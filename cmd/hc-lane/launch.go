@@ -104,7 +104,8 @@ func launchMain(args []string) int {
 		wfrom = resumeFrom() // --resume: 주차한 가지를 받아 그 참조에서 시작(launchresume.go)
 	}
 	if !revive { // 이어 띄움은 작업 트리가 이미 있어 시작점을 쓰지 않는다(범위 환경 HC_LANE_STACK은 laneEnvs가 그대로 넘긴다)
-		wfrom = stackFrom(wfrom) // 쌓아 띄움: 선행 제출 P에서(stack.go)
+		wfrom = bundleFrom(wfrom) // 번들 하위 레인: origin/bundle/<이름>에서(bundle.go)
+		wfrom = stackFrom(wfrom)  // 쌓아 띄움: 선행 제출 P에서(stack.go)
 	}
 	rest = placeBrief(rest)
 	if revive && reviveUsesClaude(rest) {

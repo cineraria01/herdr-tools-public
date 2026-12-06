@@ -49,6 +49,9 @@ func stackDoneTick() {
 		if r.F(qState) != "up" || rowMode(r) != mStacked {
 			continue
 		}
+		if e, ok := rowEnd(r); ok && e.Done() {
+			continue
+		}
 		if rec := stackRec(r.F(qName)); rec != nil && rec.F(skRID) == r.F(qRID) && has([]string{"done", "restack", "restack-main"}, rec.F(skState)) {
 			stackDoneOne(r, rec)
 		}

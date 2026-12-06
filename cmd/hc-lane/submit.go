@@ -465,6 +465,7 @@ func submitCmd() {
 			die("land(제출): 사전 검사(%s)가 실패해 큐에 넣지 않았다(종료 %d) — 고쳐 커밋한 뒤 같은 줄을 다시", precheck, rc)
 		}
 	}
+	workerVerifyUpload(sh, base)
 	// 같은 레인의 옛 표식·기록(다시 제출하면 새 것만 남는다)
 	oldRe := regexp.MustCompile(`^refs/merge-queue(-meta)?/`)
 	tenDigits := regexp.MustCompile(`^[0-9]{10}-`)

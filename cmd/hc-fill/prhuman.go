@@ -128,6 +128,8 @@ func (r *prRun) phRead(repos []string, byPR map[string]*prEnt, since map[string]
 				res = "skip:bot"
 			case !phAllowed(allow, me, n.Author):
 				res = "skip:author"
+			case prHumanSkipAuto(e.Lane, n.Body):
+				res = "skip:auto"
 			case n.Kind == "approve":
 				res = "approve"
 			}

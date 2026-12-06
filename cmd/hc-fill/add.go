@@ -16,13 +16,13 @@ import (
 func init() { register("add", addCmd) }
 
 func addCmd(args []string) {
-	name, prj, brief, after, only, coord, prof, ag := "", "", "", "-", "-", "", "", ""
+	name, prj, brief, after, only, coord, prof, ag, bnd := "", "", "", "-", "-", "", "", "", ""
 	cx, prio, early, aud, ovk, thn, xo, onl, anyp := false, "normal", "-", "-", "-", "", "", "", false
 	wt := "" // 무게 18칸(weight.go) — 빈 값이면 17칸 줄(지시문으로 추정)
 	for len(args) > 0 {
 		a := args[0]
 		switch a {
-		case "--no-early", "--no-audit", "--overlap-ok", "--solo", "--after", "--only", "--priority", "--coord", "--on-land", "--after-any-project", "--pr-of", "--light", "--weight", "--agent":
+		case "--no-early", "--no-stack", "--no-audit", "--overlap-ok", "--solo", "--after", "--only", "--priority", "--coord", "--on-land", "--after-any-project", "--pr-of", "--light", "--weight", "--agent", "--bundle":
 			xo += " " + a // --then과 함께 못 씀
 		}
 		switch a {
@@ -34,6 +34,9 @@ func addCmd(args []string) {
 			continue
 		case "--no-early":
 			early, args = "no-early", args[1:]
+			continue
+		case "--no-stack":
+			early, args = "no-stack", args[1:]
 			continue
 		case "--no-audit":
 			aud, args = "no-audit", args[1:]
@@ -76,6 +79,8 @@ func addCmd(args []string) {
 			prof = v
 		case "--agent":
 			ag = v
+		case "--bundle":
+			bnd = v
 		case "--weight":
 			wt = weightArg(wt, v, "light", "normal")
 		case "--priority":
@@ -141,6 +146,10 @@ func addCmd(args []string) {
 		onlandCheck(onl, prj)
 	}
 	agentCheck(ag, false)
+	bundleCheck(bnd)
+	if bnd != "" && aud == "-" {
+		aud = "no-audit" // 번들 하위 레인은 자동 감사 생략(최종 bundle-<이름> 통합 레인에서 1회 감사)
+	}
 	if only != "-" {
 		for _, m := range words(only) {
 			if !machineKnown(m) {
@@ -148,28 +157,7 @@ func addCmd(args []string) {
 			}
 		}
 	}
-	// 주인 지휘: 지휘 정보를 남겨(hc-lane coord --set) 그 지휘 watch가 뜨고 보내게. 지휘가 아니면 --coord는 거절, 저절로 잡은 것은 -
-	if !cx {
-		coord = os.Getenv("HC_TERMINAL_ID")
-	}
-	if coord != "" {
-		if strings.Trim(coord, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-") != "" {
-			die("--coord 주소 글자: %s", coord)
-		}
-		ce, rc := Cmd{Name: "hc-lane", Args: []string{"coord", "--set", coord}, Err: errMerge}.Run()
-		if rc != 0 {
-			if cx {
-				die("--coord %s 를 지휘로 적지 못했다: %s", coord, lastLine(ce))
-			}
-			// coord --set 실패는 「지휘 아님」과 「확인 못 함」이 같은 꼴 — 지휘가 아님이 확인될 때만 주인 없이(재감사 R-09)
-			if !notCoord(coord) {
-				fmt.Fprintf(os.Stderr, "hc-fill: 미룸 — %s 를 주인 지휘로 적지 못했고 지휘가 아닌지도 확인하지 못했다(%s). 주인 없이 넣지 않았다 — 다시 add 한다\n", coord, lastLine(ce))
-				exit(75)
-			}
-			say("알림: %s 는 지휘 터미널이 아니라 주인 없이 넣음 — 이 레인 사건은 모든 지휘에게 간다 (%s)", coord, lastLine(ce))
-			coord = ""
-		}
-	}
+	coord = addCoord(coord, cx)
 	// 지시문은 내용을 데이터 폴더로 복사해 둔다(launchd의 run이 ~/Documents 같은 곳을 못 읽어도 띄울 수 있게)
 	bf := DATA + "/briefs/added/" + name + ".md"
 	tmp := bf + ".tmp." + strconv.Itoa(os.Getpid())
@@ -187,6 +175,7 @@ func addCmd(args []string) {
 		}
 		prOfAdd(name, prof) // 원래 PR 잇기(prof.go)
 		agentAdd(name, ag)  // 에이전트 프로필(agentprof.go)
+		bundleAdd(name, bnd)
 		f := []string{name, prj, bf, after, only, "wait", "-", "-", "-", nowMin(), "-", dash(coord), prio, early, aud, ovk}
 		if wt != "" {
 			f = append(f, wt)
@@ -204,6 +193,7 @@ func addCmd(args []string) {
 	if ovk == "-" {
 		claimNote(prj, bf)
 	}
+	wakeTouch()
 	exit(0)
 }
 
@@ -247,7 +237,9 @@ func addNote(after, only, coord, prio, early, aud, onl, prof, wt, ovk, ag string
 		own = "없음(모든 지휘)"
 	}
 	note += ", 주인 " + own + ", 우선 " + plabel(prio)
-	if early != "-" {
+	if early == "no-stack" {
+		note += ", 먼저·쌓아 띄움 끔"
+	} else if early != "-" {
 		note += ", 먼저 띄움 끔"
 	}
 	if aud != "-" {
@@ -417,4 +409,30 @@ func notCoord(addr string) bool {
 		return false
 	}
 	return jstr(jget(vs[0], "state")) == "finished" || jstr(jget(vs[0], "labels", "hc-lane")) == "1" || jstr(jget(vs[0], "labels", "hc-lane-watch")) == "1"
+}
+
+// addCoord: 주인 지휘 확인·등록(addCmd에서 분리)
+func addCoord(coord string, cx bool) string {
+	if !cx {
+		coord = os.Getenv("HC_TERMINAL_ID")
+	}
+	if coord == "" {
+		return ""
+	}
+	if strings.Trim(coord, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-") != "" {
+		die("--coord 주소 글자: %s", coord)
+	}
+	ce, rc := Cmd{Name: "hc-lane", Args: []string{"coord", "--set", coord}, Err: errMerge}.Run()
+	if rc != 0 {
+		if cx {
+			die("--coord %s 를 지휘로 적지 못했다: %s", coord, lastLine(ce))
+		}
+		if !notCoord(coord) {
+			fmt.Fprintf(os.Stderr, "hc-fill: 미룸 — %s 를 주인 지휘로 적지 못했고 지휘가 아닌지도 확인하지 못했다(%s). 주인 없이 넣지 않았다 — 다시 add 한다\n", coord, lastLine(ce))
+			exit(75)
+		}
+		say("알림: %s 는 지휘 터미널이 아니라 주인 없이 넣음 — 이 레인 사건은 모든 지휘에게 간다 (%s)", coord, lastLine(ce))
+		return ""
+	}
+	return coord
 }

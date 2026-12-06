@@ -193,7 +193,7 @@ func aCover(le string) {
 		return
 	}
 	why, carry := "앞 판정이 레인에 닿기 전에 새 완료", st == shaOK && auAv == "fix"
-	if st == shaOK && !carry {
+	if st == shaOK && (!carry || auditCarryFixSame()) {
 		carry, why = auSameChange(auAm, cw, aproj(auAid), auLn, auSha, s40)
 	}
 	if aVoid(auAid, auLn, auAm) != avVoid { // 레인이 먼저 받았으면 aVoid가 수거로 닫는다 — 그 뒤 완료는 aOpen이 본다

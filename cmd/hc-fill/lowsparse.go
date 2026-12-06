@@ -13,14 +13,22 @@ import (
 )
 
 var (
-	lpHeadRe  = regexp.MustCompile(`^(#{1,6})[ \t]+(.*)$`)
-	lpItemRe  = regexp.MustCompile(`^([ \t]*)(?:[-*+]|[0-9]+[.)])[ \t]+(.*)$`)
-	lpGradeRe = regexp.MustCompile(`^(?:\*\*)?\[?낮음(?:\]|\*\*|[ \t]*[0-9]|[ \t]*[·:|—–-])`)
-	lpFenceRe = regexp.MustCompile("^[ \t]*(```|~~~)")
+	lpHeadRe   = regexp.MustCompile(`^(#{1,6})[ \t]+(.*)$`)
+	lpItemRe   = regexp.MustCompile(`^([ \t]*)(?:[-*+]|[0-9]+[.)])[ \t]+(.*)$`)
+	lpGradeRe  = regexp.MustCompile(`^(?:\*\*)?\[?낮음(?:\]|\*\*|[ \t]*[0-9]|[ \t]*[·:|—–-])`)
+	lpMedLowRe = regexp.MustCompile(`^(?:\*\*)?\[?(?:중간|낮음)(?:\]|\*\*|[ \t]*[0-9]|[ \t]*[·:|—–-])`)
+	lpFenceRe  = regexp.MustCompile("^[ \t]*(```|~~~)")
 )
 
 // lowsItems: 보고 글에서 [낮음] 지적마다 원문(제목·첫 줄부터 그 지적 끝까지, 끝 빈 줄 뗌)
-func lowsItems(text string) []string {
+func lowsItems(text string) []string { return followupItems(text, false) }
+
+// followupItems: 보고 글에서 [낮음](includeMed=true면 [중간] 포함) 지적마다 원문
+func followupItems(text string, includeMed bool) []string {
+	gre := lpGradeRe
+	if includeMed {
+		gre = lpMedLowRe
+	}
 	ls := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	// 코드 울타리 안 줄은 제목·목록으로 보지 않는다
 	fenced := make([]bool, len(ls))
@@ -48,7 +56,7 @@ func lowsItems(text string) []string {
 			continue
 		}
 		if lv := heading(i); lv > 0 {
-			if !lpGradeRe.MatchString(lpHeadRe.FindStringSubmatch(l)[2]) {
+			if !gre.MatchString(lpHeadRe.FindStringSubmatch(l)[2]) {
 				continue
 			}
 			j := i + 1
@@ -61,7 +69,7 @@ func lowsItems(text string) []string {
 			continue
 		}
 		m := lpItemRe.FindStringSubmatch(l)
-		if m == nil || !lpGradeRe.MatchString(m[2]) {
+		if m == nil || !gre.MatchString(m[2]) {
 			continue
 		}
 		ind := lpIndent(m[1])

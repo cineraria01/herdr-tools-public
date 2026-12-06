@@ -26,6 +26,9 @@ func afterTick() {
 	var ms []string
 	for _, r := range qs {
 		if r.F(qState) == "up" && rowMode(r) == mEarly && r.F(qMach) != "" {
+			if e, ok := rowEnd(r); ok && e.Done() {
+				continue
+			}
 			ms = append(ms, r.F(qMach))
 		}
 	}
@@ -42,6 +45,9 @@ func afterTick() {
 		done := map[string]bool{}
 		for _, r := range qs {
 			if r.F(qState) != "up" || rowMode(r) != mEarly || r.F(qMach) != am || r.F(qAfter) == "-" {
+				continue
+			}
+			if e, ok := rowEnd(r); ok && e.Done() {
 				continue
 			}
 			ap := r.F(qProj)

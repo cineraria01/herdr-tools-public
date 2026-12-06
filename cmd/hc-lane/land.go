@@ -82,6 +82,9 @@ func landCmd() int {
 	}
 	// 병합기가 켜졌으면 큐에 제출한다. 켬 상태를 모르면 종료 75로 재시도를 기다린다
 	if os.Getenv("HERDR_MERGER") != "1" {
+		if b := bundleEnv(); b != "" {
+			exit(bundleLand(b))
+		}
 		switch mgon() {
 		case tri.Yes:
 			submitCmd()

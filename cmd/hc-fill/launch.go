@@ -202,7 +202,12 @@ func afterOK(lane, p, list string) int {
 			fetchProj(p)
 			return 2
 		}
-		lh := landingHit(n)
+		lh := 0
+		if bundlePredLanded(lane, n) {
+			hit = "번들 착지"
+		} else {
+			lh = landingHit(n)
+		}
 		if at {
 			fetchProj(p) // FR·FB를 이 프로젝트로 되돌림(fetch는 바퀴에 한 번)
 		}

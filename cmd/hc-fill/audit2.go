@@ -142,7 +142,7 @@ func aQueued() {
 	h, md, lw := mm[1], mm[2], mm[3]
 	hml := "hml=" + h + "." + md + "." + lw // 다음 차수 감사 틀의 {prev_verdict}(prevround.go)
 	switch {
-	case strings.Trim(h+md, "0") == "":
+	case auditPassed(aproj(auAid), h, md):
 		auAv = "pass"
 	case atoi10(auAfx) < AMAX || stale:
 		auAv, auAfx = "fix", strconv.Itoa(atoi10(auAfx)+1)
@@ -159,8 +159,8 @@ func aQueued() {
 		return
 	}
 	auAfl = addFlag(auAfl, hml)
-	if auAv == "pass" && atoi10(lw) > 0 { // 낮음 후속(lows.go lowsTick)
-		auAfl = addFlag(auAfl, "lows="+strconv.Itoa(atoi10(lw)))
+	if auAv == "pass" { // 후속(lows.go lowsTick — audit_block=high면 중간도 포함)
+		auAfl = auditFollowupFlag(aproj(auAid), auAfl, md, lw)
 	}
 	aupd(auAid, cv{atState, "deliver"}, cv{atFixes, auAfx}, cv{atVerdict, auAv}, cv{atFlags, auAfl}, cv{atNote, rep})
 	crash("after-consume")

@@ -158,8 +158,9 @@ func lowsTick() {
 			continue
 		}
 		var items []string
+		hasMed := flagVal(r.F(atFlags), "meds") != ""
 		if strings.HasPrefix(out, "FILE\n") {
-			items = lowsItems(strings.TrimPrefix(out, "FILE\n"))
+			items = followupItems(strings.TrimPrefix(out, "FILE\n"), hasMed)
 		}
 		if len(items) != n {
 			why := fmt.Sprintf("보고에서 낮음 %d개 중 %d개를 뽑음", n, len(items))

@@ -15,29 +15,38 @@ import (
 
 var hexTree = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// verifiedTree <제출 커밋>: 표식이 그 커밋의 트리면 (통과 시각, true). 표식 없음·읽기 실패·깨짐·다른 트리·손잡이 켬이면 false
-func verifiedTree(sh string) (string, bool) {
+// verifiedTreeInfo <제출 커밋>: 표식이 그 커밋의 트리면 (트리, 통과 유닉스 초, true).
+func verifiedTreeInfo(sh string) (string, int64, bool) {
 	if os.Getenv("HC_LANE_PRECHECK_ALWAYS") == "1" {
-		return "", false
+		return "", 0, false
 	}
 	p, rc := gitOutQ("rev-parse", "--path-format=absolute", "--git-path", "herdr-verified-tree")
 	if rc != 0 || p == "" {
-		return "", false
+		return "", 0, false
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return "", false
+		return "", 0, false
 	}
 	f := strings.Fields(string(b))
 	if len(f) != 2 || !hexTree.MatchString(f[0]) {
-		return "", false
+		return "", 0, false
 	}
 	secs, err := strconv.ParseInt(f[1], 10, 64)
 	if err != nil {
-		return "", false
+		return "", 0, false
 	}
 	t, rc := gitOutQ("rev-parse", "-q", "--verify", sh+"^{tree}")
 	if rc != 0 || t != f[0] {
+		return "", 0, false
+	}
+	return t, secs, true
+}
+
+// verifiedTree <제출 커밋>: 표식이 그 커밋의 트리면 (통과 시각, true). 표식 없음·읽기 실패·깨짐·다른 트리·손잡이 켬이면 false
+func verifiedTree(sh string) (string, bool) {
+	_, secs, ok := verifiedTreeInfo(sh)
+	if !ok {
 		return "", false
 	}
 	return time.Unix(secs, 0).Format("2006-01-02 15:04:05"), true

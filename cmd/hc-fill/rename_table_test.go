@@ -23,6 +23,7 @@ var rnNoCols = map[string]string{
 	"agents.tsv":        "레인 에이전트 프로필",
 	"aseat.tsv":         "감사 줄 바퀴 수 처음 알림",
 	"audit-proj.tsv":    "차수 프로젝트",
+	"bundle.tsv":        "레인 번들 이름",
 	"early-chain.tsv":   "레인 줄ID 앞레인 키",
 	"hc-fill.tsv":       "DATA 밖 — 개인 설정 파일(rnConfCols가 고친다)",
 	"items.json":        "운영 에이전트 실행 폴더의 그 바퀴 사본(다시 쓰지 않는다)",

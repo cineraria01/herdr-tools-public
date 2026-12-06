@@ -282,6 +282,7 @@ func laneEnvs(tid string) []string {
 		envs = append([]string{"HC_LANE_STACK=" + pred + "@" + p}, envs...)
 	}
 	envs = append(stackDoneEnv(), envs...)
+	envs = append(bundleLaneEnvs(), envs...)
 	if p := os.Getenv("HERDR_LAND_PRIORITY"); p != "" {
 		envs = append([]string{"HERDR_LAND_PRIORITY=" + p}, envs...)
 	}

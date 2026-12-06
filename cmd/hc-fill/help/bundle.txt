@@ -1,0 +1,3 @@
+        hc-fill bundle status [<이름>] | hc-fill bundle land <이름>
+  bundle 기능 묶음(--bundle) 하위 레인의 통합 브랜치(origin/bundle/<이름>) 착지 현황을 보거나,
+         최종 통합 레인 bundle-<이름>을 수동으로 대기열에 넣는다(모든 하위 레인이 착지하면 자동 투입, docs/hc-fill/bundle.md)

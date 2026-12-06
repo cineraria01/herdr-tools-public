@@ -72,8 +72,10 @@ func watchCmd(args []string) {
 		c := exec.Command(SELF, "run")
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		proc.WaitMax(c, "", roundMax)
-		// 주기에 맞춰 쉰다(2026-11-24 fill-tick-cost — 옛 판은 바퀴를 다 돈 뒤 주기만큼 더 쉬어 간격이 주기 + 바퀴였다)
-		time.Sleep(restFor(time.Duration(sec)*time.Second, time.Since(t0), restMin()))
+		// 주기에 맞춰 쉰다(2026-11-24 fill-tick-cost — 옛 판은 바퀴를 다 돈 뒤 주기만큼 더 쉬어 간격이 주기 + 바퀴였다).
+		// 손잡이 watch_every와 wake 파일(wake.go)로 바퀴 간격을 줄이고 add·edit·report 뒤 곧바로 깬다.
+		rm := restMin()
+		watchSleep(restFor(time.Duration(watchSec(sec))*time.Second, time.Since(t0), rm), t0, rm)
 	}
 }
 

@@ -266,7 +266,30 @@ func reportMain(a []string) int {
 	if st == "완료" && rn == "" && key == "" { // 자기 작업 트리의 완료만(도구가 --name으로 적는 사건은 아님) — reportpre.go
 		prePost(lane, sha)
 	}
+	if st == "완료" || st == "판정" || st == "착지" || st == "제출" {
+		touchFillWake()
+	}
 	return 0
+}
+
+// touchFillWake: 같은 기계에 hc-fill 데이터 폴더가 있으면 wake 표식을 갱신해 hc-fill watch가 즉시 깨어나게 한다(없으면 조용히 건너뜀)
+func touchFillWake() {
+	dir := os.Getenv("HC_FILL_DATA")
+	if dir == "" {
+		base := os.Getenv("XDG_DATA_HOME")
+		if base == "" {
+			home, _ := os.UserHomeDir()
+			if home == "" {
+				return
+			}
+			base = home + "/.local/share"
+		}
+		dir = base + "/hc-fill"
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return
+	}
+	_ = os.WriteFile(dir+"/wake", []byte(fmt.Sprintf("%d\n", time.Now().UnixNano())), 0o644)
 }
 
 // withRepo: 사건 줄에 13칸 저장소(watch-project-route)를 — 모르면 지금 꼴 12칸 그대로(events.Record)

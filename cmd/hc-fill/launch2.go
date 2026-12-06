@@ -110,7 +110,7 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		say("실패 %s @%s: 그 기계의 옛 보고를 비켜 두지 못했다", lane, m)
 		return 1
 	}
-	runmd := body + "\n\n" + steps + "\n" + rsec + asec + ESEC + RSEC + paste
+	runmd := body + "\n\n" + steps + "\n" + rsec + asec + ESEC + RSEC + bundleSec(lane) + paste
 	if AK == "no-audit" { // 2026-11-22 지휘 — 감사 없는 레인이 「감사 판정」을 기다리며 멈춘 일 넷. 새로·먼저·이어·다시 맞춤 모두 여기를 지난다
 		runmd = strings.TrimRight(runmd, "\n") + "\n\n자동 감사 없음 — 완료 뒤 감사 판정을 기다리지 말고 바로 착지(hc-lane land)한다\n"
 	}
@@ -200,7 +200,7 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 	// 제출 우선: 대기열 줄의 우선을 레인 환경 HC_LANE_PRIORITY로(2026-11-22 fill-prio-pass — 긴급 줄이 보통으로 제출돼 큐 뒤에 섰다).
 	// 레인이 land 줄에 따로 주면 그 값. 감사 줄(--read)은 착지하지 않으니 넘기지 않는다
 	if rd == "" {
-		env = append(append(env, "HC_LANE_PRIORITY="+plabel(PRIO)), stackEnvs()...)
+		env = append(append(env, "HC_LANE_PRIORITY="+plabel(PRIO)), append(stackEnvs(), bundleEnvs(lane)...)...)
 	}
 	out, lr := Cmd{Name: "hc-lane", Args: la, Err: errMerge, Env: env}.Run()
 	out = sub(out)

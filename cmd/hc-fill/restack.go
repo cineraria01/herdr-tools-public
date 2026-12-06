@@ -16,8 +16,12 @@ import (
 
 func stackTick() {
 	stackDoneTick() // 쌓는 때 「완료」로 띄운 줄 — 앞 레인 승인 보기·다시 쌓기(stackdone.go)
+	qcache := map[string]map[string]string{}
 	for _, r := range qRows() {
 		if r.F(qState) != "up" || rowMode(r) != mStacked {
+			continue
+		}
+		if e, ok := rowEnd(r); ok && e.Done() {
 			continue
 		}
 		name, prj := r.F(qName), r.F(qProj)
@@ -25,10 +29,14 @@ func stackTick() {
 		if rec == nil || lcFetch(prj, true) != 0 {
 			continue
 		}
-		m, ok := stackQueue(FR)
+		m, ok := qcache[FR]
 		if !ok {
-			say("다시 쌓기 보류 %s: 원격 큐를 읽지 못함", name)
-			continue
+			m, ok = stackQueue(FR)
+			if !ok {
+				say("다시 쌓기 보류 %s: 원격 큐를 읽지 못함", name)
+				continue
+			}
+			qcache[FR] = m
 		}
 		pn := stackQName(m, "refs/merge-parked/", name)
 		if pn == "" {
@@ -39,6 +47,7 @@ func stackTick() {
 			stackPut(name, rec.Set(skState, "parked").Set(skAt, utcnow()))
 		}
 		restackOne(r, stackRec(name), m, pn)
+		delete(qcache, FR)
 	}
 }
 

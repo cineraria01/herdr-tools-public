@@ -3,15 +3,12 @@ package main
 // 추측 병렬 검증 — 병합기 쪽(spec.go 머리말의 바퀴 1~4). 원격 참조가 일지다(로컬 상태 없음).
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"herdr-tools/internal/gitx"
-	"herdr-tools/internal/proc"
 	"herdr-tools/internal/verified"
 )
 
@@ -122,6 +119,10 @@ func (m *M) specDecide() (specDecision, string) {
 			break
 		}
 		if m.sideStep(c, st) { // 옆으로 뺄 범인 — 추측하지 않고 그 자리를 실패로, 뒤 무리는 그 제출 없이(frontsteady.go B)
+			continue
+		}
+		if r, ok := m.specTryVerified(c, st, now); ok { // 이미 검증된 트리(워커 검증 증명)면 일꾼 없이 통과
+			c.rows = append(c.rows, r)
 			continue
 		}
 		v := m.specFree(c, busy) // 실제로 한가한 기계(verifierpick.go — 이 바퀴 처음 고를 때 후보를 함께 잰다)
@@ -577,22 +578,4 @@ func (m *M) specClean(c *specCtx, st []specStep) {
 	if runO(append([]string{"push", "-q", "origin"}, args...)...) != 0 {
 		fmt.Fprintln(os.Stderr, "hc-lane merger: 끝난 추측 참조를 다 치우지 못했다 — 다음 바퀴에 다시")
 	}
-}
-
-// commitTree: 고정 작성자로 커밋을 만든다(parent가 빈 값이면 부모 없음)
-func commitTree(dir, tree, parent, msg string) (string, bool) {
-	args := []string{"commit-tree", tree, "-m", msg}
-	if parent != "" {
-		args = append(args, "-p", parent)
-	}
-	c := exec.Command("git", args...)
-	c.Dir = dir
-	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=hc-merger", "GIT_AUTHOR_EMAIL=hc-merger@localhost",
-		"GIT_COMMITTER_NAME=hc-merger", "GIT_COMMITTER_EMAIL=hc-merger@localhost")
-	var o bytes.Buffer
-	c.Stdout, c.Stderr = &o, os.Stderr
-	if proc.Code(proc.Run(c)) != 0 {
-		return "", false
-	}
-	return strings.TrimSpace(o.String()), true
 }

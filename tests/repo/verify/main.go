@@ -251,7 +251,7 @@ func indexOf(a []string, s string) int {
 
 // verify: 종료 코드. 0 통과 · 1 실패 · 2 틀린 인자 · 128+신호 끊김
 func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
-	cheapOnly := len(args) == 1 && args[0] == "--cheap-only"
+	cheapOnly := (len(args) == 1 && args[0] == "--cheap-only") || (len(args) == 0 && os.Getenv("HERDR_BUNDLE_FAST") == "1" && os.Getenv("HERDR_VERIFY_ALL") != "1")
 	if len(args) == 1 && args[0] == "--flaky" {
 		return flakyReport(w)
 	}

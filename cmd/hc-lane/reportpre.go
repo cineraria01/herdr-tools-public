@@ -44,4 +44,5 @@ func prePost(lane, sha string) {
 		return
 	}
 	fmt.Printf("hc-lane report: 미리 검증 표식 %s → %s (감사 동안 병합기가 빈 검증 기계에서 미리 검증 — 착지·제출과는 무관)\n", ref, cut(sha, 12))
+	workerVerifyUpload(sha, b)
 }

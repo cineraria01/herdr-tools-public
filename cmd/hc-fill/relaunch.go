@@ -25,6 +25,7 @@ type relMode struct {
 var (
 	mEarly   = relMode{Early: "early"}
 	mNoEarly = relMode{Early: "no-early"}
+	mNoStack = relMode{Early: "no-stack"}
 	mStacked = relMode{Early: "stacked"}
 	mParked  = relMode{Src: srcPark}
 	mResumed = relMode{Src: srcPark, Ran: true}
