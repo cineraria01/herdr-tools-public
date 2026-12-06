@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ func prePost(lane, sha string) {
 	}
 	mc, rc := gitOut2([]string{"GIT_AUTHOR_NAME=hc-lane", "GIT_AUTHOR_EMAIL=hc-lane@localhost",
 		"GIT_COMMITTER_NAME=hc-lane", "GIT_COMMITTER_EMAIL=hc-lane@localhost"},
-		"commit-tree", sha+"^{tree}", "-p", sha, "-m", verified.PreMsg(lane, b, time.Now().Unix()))
+		"commit-tree", sha+"^{tree}", "-p", sha, "-m", verified.PreMsgStack(lane, b, time.Now().Unix(), os.Getenv("HC_LANE_STACK")))
 	if rc != 0 || len(mc) != 40 {
 		eprintf("hc-lane report: 경고 — 미리 검증 표식 커밋을 만들지 못했다: %s\n", cut(mc, 200))
 		return

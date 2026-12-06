@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"herdr-tools/internal/tri"
 	"herdr-tools/internal/verified"
 )
 
@@ -34,6 +35,7 @@ type preMark struct {
 	ref, mark string // 원격 참조 · 표식 커밋
 	lane, sha string // 레인 · 완료 보고한 커밋
 	base      string
+	pred, pp  string // 쌓아 띄움 선행 레인·기준 커밋 P(선택)
 	at        int64
 	ok        bool // 꼴이 맞음(아니면 치운다)
 }
@@ -103,7 +105,13 @@ func preRead(remote map[string]string) ([]preMark, bool) {
 			continue
 		}
 		p := preMark{ref: ref, mark: f[1], sha: f[2]}
-		p.lane, p.base, p.at, p.ok = verified.ParsePre(f[3])
+		var stack string
+		p.lane, p.base, p.at, stack, p.ok = verified.ParsePreStack(f[3])
+		if stack != "" {
+			if pr, pp, has := strings.Cut(stack, "@"); has && laneOK(pr) && sha40.MatchString(pp) {
+				p.pred, p.pp = pr, pp
+			}
+		}
 		p.ok = p.ok && p.lane == strings.TrimPrefix(ref, verified.PreRefs) && laneOK(p.lane) && len(p.sha) == 40
 		ps = append(ps, p)
 	}
@@ -175,6 +183,13 @@ func (m *M) specPre(c *specCtx, busy map[string]bool, now int64) []specStep {
 		default:
 			continue // 모름 — 다음 바퀴에
 		}
+		// 쌓아 띄운 레인(stack=<선행>@<P>): 선행이 이미 착지했으면 m.stk에 갈래점 P를 채워 자기 커밋만 기준 위로 올려 거짓 충돌을 막는다.
+		// 선행이 아직 착지 전이면 기준 위 미리 검증은 보류(충돌 추측을 남기지 않는다).
+		if p.pred != "" && p.pp != "" {
+			if !m.preStackReady(p) {
+				continue
+			}
+		}
 		g := newGroup([]entry{{s: p.sha, l: p.lane}})
 		id := specID(m.btree, g.key)
 		var row *specRow
@@ -213,4 +228,28 @@ func (m *M) specPre(c *specCtx, busy map[string]bool, now int64) []specStep {
 		}
 	}
 	return keep
+}
+
+// preStackReady: 쌓아 띄움 미리 줄 표식(stack=<선행>@<P>)의 선행이 이미 기준에 들었으면 m.stk에 갈래점 P를 채워
+// specStack이 선행 커밋을 다시 적용하지 않고 자기 커밋만 기준 위로 올리게 한다. 선행이 아직 안 들었으면 false.
+func (m *M) preStackReady(p preMark) bool {
+	if d := refsha(m.qs, "refs/merge-done/"+p.pred); d != "" && runQ("cat-file", "-e", d+"^{commit}") != 0 {
+		_ = fetchr(true, "-q", "origin", "+refs/merge-done/"+p.pred+":refs/hc-merger/stack/done/"+p.pred)
+	}
+	if runQ("cat-file", "-e", p.pp+"^{commit}") != 0 {
+		return false
+	}
+	if runQ("merge-base", "--is-ancestor", p.pp, p.sha) != 0 {
+		return false
+	}
+	r := stackRec{pred: p.pred, p: p.pp}
+	if m.predDone(r) != tri.Yes {
+		return false
+	}
+	r.done = true
+	if m.stk == nil {
+		m.stk = map[string]stackRec{}
+	}
+	m.stk[p.sha] = r
+	return true
 }

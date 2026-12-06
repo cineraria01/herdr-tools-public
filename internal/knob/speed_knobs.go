@@ -11,5 +11,6 @@ func init() {
 		Def{Name: "pr_human_skip_auto", Tool: "hc-fill", Default: "0", Enum: []string{"0", "1"}, Desc: "1이면 자동 감사가 켜진 레인의 PR에서 외부 자동 리뷰 형식(리뷰(헤드 …)) 댓글을 사람 리뷰로 중복 전달하지 않음"},
 		Def{Name: "stack_over_no_early", Tool: "hc-fill", Default: "0", Enum: []string{"0", "1"}, Desc: "1이면 --no-early는 선행 완료 전 준비(먼저 띄움)만 끄고, 선행 완료·제출 뒤 쌓아 띄움(stack)은 허용(--no-stack만 쌓아 띄움 끔)"},
 		Def{Name: "merger_trust_worker_verify", Tool: "hc-merger", Default: "1", Enum: []string{"0", "1"}, Remote: true, Desc: "1이면 워커가 깨끗한 트리에서 통과한 검증 증명(refs/herdr/verified/<트리>)을 병합기가 그대로 재사용해 중복 검증을 건너뜀(0이면 끔)"},
+		Def{Name: "deploy_auto_catchup", Tool: "hc-fill", Default: "0", Enum: []string{"0", "1"}, Desc: "1이면 배포 기록상 밀린 기계가 deploy_grace분 넘게 남을 때 hc-fill이 자동으로 herdr-sync를 돌려 복구(실패·충돌은 15분 쿨다운)"},
 	)
 }

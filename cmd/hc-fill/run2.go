@@ -89,6 +89,7 @@ func launchRows() {
 	afterTick()
 	tickMark("idle")
 	idleTick()
+	deployAutoTick(time.Now())
 	tickMark("gc")
 	gcTick()
 }

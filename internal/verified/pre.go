@@ -19,14 +19,28 @@ const (
 
 // PreMsg: 표식 커밋 제목
 func PreMsg(lane, base string, at int64) string {
+	return PreMsgStack(lane, base, at, "")
+}
+
+// PreMsgStack: 쌓아 띄운 레인이면 stack=<선행>@<P> 칸을 덧붙인 표식 커밋 제목(빈 값이면 옛 4칸 꼴)
+func PreMsgStack(lane, base string, at int64, stack string) string {
+	if stack != "" && !strings.ContainsAny(stack, " \t\r\n") {
+		return fmt.Sprintf("%s lane=%s base=%s at=%d stack=%s", preHead, lane, base, at, stack)
+	}
 	return fmt.Sprintf("%s lane=%s base=%s at=%d", preHead, lane, base, at)
 }
 
 // ParsePre: 표식 커밋 제목을 읽는다
 func ParsePre(subject string) (lane, base string, at int64, ok bool) {
+	lane, base, at, _, ok = ParsePreStack(subject)
+	return lane, base, at, ok
+}
+
+// ParsePreStack: 표식 커밋 제목(4칸 또는 stack= 포함 5칸)을 읽는다
+func ParsePreStack(subject string) (lane, base string, at int64, stack string, ok bool) {
 	f := strings.Fields(subject)
-	if len(f) != 4 || f[0] != preHead {
-		return "", "", 0, false
+	if (len(f) != 4 && len(f) != 5) || f[0] != preHead {
+		return "", "", 0, "", false
 	}
 	for _, kv := range f[1:] {
 		k, v, _ := strings.Cut(kv, "=")
@@ -38,14 +52,16 @@ func ParsePre(subject string) (lane, base string, at int64, ok bool) {
 		case "at":
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil {
-				return "", "", 0, false
+				return "", "", 0, "", false
 			}
 			at = n
+		case "stack":
+			stack = v
 		default:
-			return "", "", 0, false
+			return "", "", 0, "", false
 		}
 	}
-	return lane, base, at, lane != "" && base != ""
+	return lane, base, at, stack, lane != "" && base != ""
 }
 
 // PreOff: 검증 기계 목록 커밋 메시지가 미리 줄을 껐나

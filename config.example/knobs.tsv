@@ -232,6 +232,8 @@
 # pr_human_skip_auto	0
 # — 1이면 --no-early는 선행 완료 전 준비(먼저 띄움)만 끄고, 선행 완료·제출 뒤 쌓아 띄움(stack)은 허용(--no-stack만 쌓아 띄움 끔) (범위 0|1)
 # stack_over_no_early	0
+# — 1이면 배포 기록상 밀린 기계가 deploy_grace분 넘게 남을 때 hc-fill이 자동으로 herdr-sync를 돌려 복구(실패·충돌은 15분 쿨다운) (범위 0|1)
+# deploy_auto_catchup	0
 
 ## hc-history
 # — 작업 이력 DB의 원본 줄(raw 표)을 이만큼 지나면 ingest 끝에 지움 — 정리된 표(사건·착지·감사·조치·오류·배포·닫음)는 안 지움 (범위 1~3650 일)

@@ -24,3 +24,4 @@
 - `pr_human_skip_auto`: `1`이면 자동 감사 레인의 `리뷰(헤드 ...)` 꼴 외부 댓글을 사람 리뷰로 오인해 막지 않는다(기본 `0`).
 - `stack_over_no_early`: `1`이면 `--no-early`가 붙은 줄도 쌓아 띄움(`stack`)은 허용하고, 쌓아 띄움까지 끌 때만 `--no-stack`을 쓴다(기본 `0`).
 - `merger_trust_worker_verify`: `1`이면 워커가 깨끗한 트리에서 전체 검증을 통과해 올린 `refs/herdr/verified/<트리>`를 병합기가 재사용해 중복 추측 검증을 생략한다(기본 `1`).
+- `deploy_auto_catchup`: `1`이면 배포 기록상 밀린 기계가 `deploy_grace`분 넘게 남을 때 `hc-fill`이 자동으로 `herdr-sync <기계…>`를 배경 실행해 복구한다(실패·충돌은 15분 쿨다운, 기본 `0`).

@@ -465,7 +465,6 @@ func submitCmd() {
 			die("land(제출): 사전 검사(%s)가 실패해 큐에 넣지 않았다(종료 %d) — 고쳐 커밋한 뒤 같은 줄을 다시", precheck, rc)
 		}
 	}
-	workerVerifyUpload(sh, base)
 	// 같은 레인의 옛 표식·기록(다시 제출하면 새 것만 남는다)
 	oldRe := regexp.MustCompile(`^refs/merge-queue(-meta)?/`)
 	tenDigits := regexp.MustCompile(`^[0-9]{10}-`)
@@ -554,6 +553,7 @@ func submitCmd() {
 		eprintf("%s\n", po)
 		die("land(제출): push 실패(위 git 출력, 종료 %d) — 같은 줄을 다시", pr)
 	}
+	workerVerifyUpload(sh, base)
 	srecord(qn, mc, sh)
 	s, _ := gitOut("rev-parse", "--short", sh)
 	fmt.Printf("hc-lane land: 제출 %s → %s (lane/%s) — 병합기(%s)가 %s 에 넣고 결과를 사건(착지·막힘 --name %s)으로 알린다. 이 레인은 여기서 끝(report 착지는 부르지 않아도 된다 — 불러도 적히지 않음). 다음은 턴을 끝낸다(작업 트리는 hc-sweep이 이 터미널을 닫은 뒤 hc-lane clean으로 지운다 — 레인 안에서 부르지 않는다)\n",
