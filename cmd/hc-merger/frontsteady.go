@@ -277,10 +277,12 @@ func specSweep(wtr string) {
 	}
 }
 
-// specKill: 도는 추측 r을 끝낸다 — 그 터미널(나눔이면 몫마다)을 정확한 주소로 끝내고 참조(spec·떴다는 표식·실패·조각·몫 끝)를 본 값 lease로
-// 지운다. 줄은 c.rows에 남기되 gone(길이 건너뛴다 — 다른 단계가 쥔 포인터를 흔들지 않게). 일꾼은 결과를 쓰기 전에 spec 참조를 보니 끝내지
-// 못한 일꾼의 결과도 남지 않는다
-func (m *M) specKill(c *specCtx, r *specRow) string {
+// specKillLive: 추측 r의 원격 검증 터미널(나눔이면 몫마다)이 아직 살아 있으면 끝내고 끝낸 주소들을 돌려준다.
+// 일꾼을 띄우지 않은 합성 줄(worker-verified·-)은 건너뛴다.
+func (m *M) specKillLive(r *specRow) string {
+	if r == nil || r.machine == "" || r.machine == "-" || r.machine == "worker-verified" {
+		return ""
+	}
 	terms := [][2]string{{r.machine, "spec-" + r.id[:8]}}
 	if s, ok := m.shardRead(); ok && s.id == r.id {
 		for _, p := range s.parts {
@@ -293,6 +295,14 @@ func (m *M) specKill(c *specCtx, r *specRow) string {
 			killed = append(killed, a)
 		}
 	}
+	return strings.Join(killed, "·")
+}
+
+// specKill: 도는 추측 r을 끝낸다 — 그 터미널(나눔이면 몫마다)을 정확한 주소로 끝내고 참조(spec·떴다는 표식·실패·조각·몫 끝)를 본 값 lease로
+// 지운다. 줄은 c.rows에 남기되 gone(길이 건너뛴다 — 다른 단계가 쥔 포인터를 흔들지 않게). 일꾼은 결과를 쓰기 전에 spec 참조를 보니 끝내지
+// 못한 일꾼의 결과도 남지 않는다
+func (m *M) specKill(c *specCtx, r *specRow) string {
+	how := m.specKillLive(r)
 	var args []string
 	for ref, sha := range c.refs {
 		if ref == specRefs+r.id || ref == specStarts+r.id || ref == specFails+r.id ||
@@ -305,24 +315,32 @@ func (m *M) specKill(c *specCtx, r *specRow) string {
 		fmt.Fprintln(os.Stderr, "hc-lane merger: 끝낸 추측 참조를 다 치우지 못했다 — 다음 바퀴에 다시")
 	}
 	r.state, r.lost, r.gone = specLost, "끝냄", true
-	if len(killed) == 0 {
+	if how == "" {
 		return "터미널 없음"
 	}
-	return strings.Join(killed, "·")
+	return how
 }
 
 // offPathKill: 이 바퀴에 짓기 전(줄이 빈 바퀴는 미리 줄을 챙긴 뒤) — 길(st0)·맨 앞 혼자·앞 무리·미리 줄 어디에도 없는 도는 추측을 끝낸다
-// (C — 끝까지 돌게 두지 않는다). 무리를 다 못 읽은 바퀴(specGroups가 중간에 멈춤)는 건너뛴다(길이 짧게 보여 쓸 추측을 끝내지 않게)
+// (C — 끝까지 돌게 두지 않는다). 워커 검증 증명 등으로 이미 specPass가 된 뒤 길에서 벗어난 추측도 잔여 일꾼이 살아 있으면 함께 끝낸다.
+// 무리를 다 못 읽은 바퀴(specGroups가 중간에 멈춤)는 건너뛴다(길이 짧게 보여 쓸 추측을 끝내지 않게)
 func (m *M) offPathKill(c *specCtx, keep map[string]bool) {
 	if m.gpartial {
 		return
 	}
 	for i := range c.rows {
 		r := &c.rows[i]
-		if r.state != specRun || r.gone || keep[r.id] {
+		if r.gone || keep[r.id] {
 			continue
 		}
-		fmt.Printf("hc-lane merger: 길에서 벗어난 추측 %s 끝냄(%s, %s)\n", first8(r.id), r.machine, m.specKill(c, r))
+		switch r.state {
+		case specRun:
+			fmt.Printf("hc-lane merger: 길에서 벗어난 추측 %s 끝냄(%s, %s)\n", first8(r.id), r.machine, m.specKill(c, r))
+		case specPass:
+			if how := m.specKillLive(r); how != "" {
+				fmt.Printf("hc-lane merger: 이미 통과한 길 밖 추측 %s 잔여 일꾼 끝냄(%s, %s)\n", first8(r.id), r.machine, how)
+			}
+		}
 	}
 }
 

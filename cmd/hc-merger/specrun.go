@@ -185,6 +185,9 @@ func (m *M) specDecide() (specDecision, string) {
 	}
 	switch {
 	case d == specLandFast:
+		if how := m.specKillLive(st[0].row); how != "" {
+			fmt.Printf("hc-lane merger: 추측 검증 이미 통과 — 잔여 일꾼 끝냄(%s, %s)\n", st[0].row.machine, how)
+		}
 		fmt.Printf("hc-lane merger: 추측 검증 통과 — %s (트리 %s, %s) 착지가 검증을 건너뛴다\n", st[0].g.lanes, first8(st[0].row.tree), st[0].row.machine)
 		m.vw = vwhy{why: "통과", id: first8(st[0].row.id), mach: st[0].row.machine, at: st[0].row.at}
 		return d, st[0].row.tree

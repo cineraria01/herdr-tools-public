@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/gitx"
+	"herdr-tools/internal/verified"
 )
 
 // kills: 가짜 hc가 받은 kill 주소들
@@ -345,4 +348,49 @@ func TestSidelineKnobOff(t *testing.T) {
 	if len(d) != 2 || d[1][1] != d[0][1] || s.capOf() != "" || len(jrows(t, jSide)) != 0 {
 		t.Fatalf("⑨ 옆으로 빼기 끔 — 같은 추측을 다른 기계에 한 번 더(줄이지 않음): %v cap %q\n%s", d, s.capOf(), jdump())
 	}
+}
+
+// ⑩ 워커 검증 증명 등으로 이미 specPass가 된 추측에 잔여 원격 일꾼이 살아 있으면 즉시 끝낸다(온패스 착지·오프패스 정리 둘 다)
+func TestSpecPassKillsOrphanedLiveWorker(t *testing.T) {
+	t.Run("on-path-land-fast", func(t *testing.T) {
+		s := specFx(t)
+		s.sub(1000000001, "a", false)
+		s.round(1)
+		d := s.dispatched()
+		if len(d) != 1 || d[0][0] != "v1" {
+			t.Fatalf("맨 앞 a를 v1에: %v", d)
+		}
+		s.specTerm("v1", d[0][1], 0)
+		tree := s.git(s.seed, "--git-dir="+s.origin, "rev-parse", specRefs+d[0][1]+"^{tree}")
+		if st := verified.Record(s.seed, verified.Rec{Tree: tree, Machine: "worker", At: time.Now().Unix()}, os.Stderr); st != gitx.Yes {
+			t.Fatalf("워커 검증 증명 기록 실패: %v", st)
+		}
+		s.round(1)
+		if got := strings.Join(s.lines(s.landlog), " "); got != "fast|a" {
+			t.Fatalf("워커 증명으로 빠른 착지: %q", got)
+		}
+		if k := s.kills(); len(k) != 1 || k[0] != "v1/t9" {
+			t.Fatalf("이미 통과한 추측의 잔여 원격 일꾼을 끝내야 함: kill %v", k)
+		}
+	})
+	t.Run("off-path-cleanup", func(t *testing.T) {
+		s := specFx(t)
+		s.idle("v2", verifyBusy)
+		s.sub(1000000001, "a", false)
+		s.round(1)
+		d := s.dispatched()
+		if len(d) != 1 || d[0][0] != "v1" {
+			t.Fatalf("맨 앞 a를 v1에: %v", d)
+		}
+		s.specTerm("v1", d[0][1], 0)
+		tree := s.git(s.seed, "--git-dir="+s.origin, "rev-parse", specRefs+d[0][1]+"^{tree}")
+		if st := verified.Record(s.seed, verified.Rec{Tree: tree, Machine: "worker", At: time.Now().Unix()}, os.Stderr); st != gitx.Yes {
+			t.Fatalf("워커 검증 증명 기록 실패: %v", st)
+		}
+		s.moveMain("x")
+		s.round(1)
+		if k := s.kills(); len(k) != 1 || k[0] != "v1/t9" {
+			t.Fatalf("이미 통과해 길 밖이 된 추측의 잔여 원격 일꾼을 끝내야 함: kill %v", k)
+		}
+	})
 }
