@@ -163,7 +163,67 @@ func TestLocalSyncShip(t *testing.T) {
 	}
 }
 
-// 경보 파일 → 상태 한 장 손댈 것(local-ahead)
+// 뒤처졌는데 추적 파일 미커밋 변경으로 못 앞당김 — 변경 파일의 마지막 수정이 유예(15분)보다 오래면 경보(글은 미커밋 변경·뒤처짐),
+// 유예 안이면 조용히(사람이 일하는 중). 로컬 커밋이 이미 원격에 든 갈라짐(②)에 변경이 섞여도 같다. 폴더는 건드리지 않는다
+func TestLocalSyncDirtyBehind(t *testing.T) {
+	work, other, _ := lsKit(t)
+	commit(t, other, "b.txt", "b\n", "원격 착지")
+	commit(t, other, "c.txt", "c\n", "또 착지")
+	gx(t, other, "push", "-q", "origin", "main")
+	head := gx(t, work, "rev-parse", "HEAD")
+	wr(t, work+"/a.txt", "로컬 수정\n")
+	if msg, al := localSyncRepo("app", work, time.Now()); msg != "" || al != nil {
+		t.Fatalf("방금 고친 변경인데 경보·손댐: %q %+v", msg, al)
+	}
+	old := time.Now().Add(-20 * time.Minute)
+	if err := os.Chtimes(work+"/a.txt", old, old); err != nil {
+		t.Fatal(err)
+	}
+	localSyncTick(time.Now())
+	if h := gx(t, work, "rev-parse", "HEAD"); h != head || readF(t, work+"/a.txt") != "로컬 수정\n" {
+		t.Fatal("미커밋 변경이 있는 폴더를 건드렸다")
+	}
+	ls := localAheadLoad()
+	if len(ls) != 1 || ls[0].Project != "app" || ls[0].Dir != work || ls[0].N != 0 || ls[0].Behind != 2 || ls[0].Dirty != 1 {
+		t.Fatalf("경보 %+v\n%s", ls, readF(t, localSyncAlerts()))
+	}
+	var it *opsstate.Item
+	for _, x := range opsstate.Advise(opsstate.State{}, opsstate.Facts{Local: ls}, opsstate.Thresholds{}) {
+		if x.Key == "local-ahead:app" {
+			it = &x
+		}
+	}
+	if it == nil || it.What != "메인 폴더 미커밋 변경 1개로 2커밋 뒤처짐: app" || !strings.Contains(it.Evidence, work) ||
+		!strings.Contains(it.Evidence, "커밋하거나 치우면 자동으로 앞당김") || len(it.Next) != 1 || it.Next[0] != "git -C "+work+" status --short" {
+		t.Fatalf("손댈 것 %+v", it)
+	}
+	// ② 갈라짐(로컬 커밋은 원격에 이미 있음)에 오래된 미커밋 변경 — 같은 경보, 커밋을 버리지 않는다
+	gx(t, work, "checkout", "-q", "--", "a.txt")
+	loc := commit(t, work, "d.txt", "d\n", "로컬에서 만든 커밋")
+	gx(t, other, "fetch", "-q", work, "main")
+	gx(t, other, "cherry-pick", loc)
+	gx(t, other, "push", "-q", "origin", "main")
+	wr(t, work+"/d.txt", "또 고침\n")
+	if err := os.Chtimes(work+"/d.txt", old, old); err != nil {
+		t.Fatal(err)
+	}
+	if msg, al := localSyncRepo("app", work, time.Now()); msg != "" || al == nil || al.N != 0 || al.Behind != 3 || al.Dirty != 1 {
+		t.Fatalf("갈라짐+미커밋 %q %+v", msg, al)
+	}
+	if h := gx(t, work, "rev-parse", "HEAD"); h != loc {
+		t.Fatal("로컬 커밋을 버렸다")
+	}
+	// 고친 파일을 지운 것만 남음 — 지운 때는 그 폴더 수정 시각으로 본다(방금이면 조용히)
+	gx(t, work, "checkout", "-q", "--", "d.txt")
+	if err := os.Remove(work + "/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if msg, al := localSyncRepo("app", work, time.Now()); msg != "" || al != nil {
+		t.Fatalf("방금 지운 변경인데 경보: %q %+v", msg, al)
+	}
+}
+
+// 경보 파일 → 상태 한 장 손댈 것(local-ahead). 옛 꼴(4칸) 줄도 읽는다
 func TestLocalAheadAdvise(t *testing.T) {
 	setData(t)
 	wr(t, localSyncAlerts(), "app\t/r/app\t2\t백업 가지 push 실패\n")

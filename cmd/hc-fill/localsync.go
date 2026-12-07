@@ -29,7 +29,7 @@ const (
 )
 
 func localSyncStamp() string  { return DATA + "/localsync.at" }  // 「<마지막 초>\t<착지 장부 crc>」
-func localSyncAlerts() string { return DATA + "/localsync.tsv" } // 경보 줄 「프로젝트\t폴더\t개수\t까닭」
+func localSyncAlerts() string { return DATA + "/localsync.tsv" } // 경보 줄 「프로젝트\t폴더\t개수\t까닭\t뒤처짐\t미커밋」(옛 판은 앞 4칸)
 
 // localSyncTick: 바퀴마다 — 쿨다운이 지났거나 착지 장부가 바뀌었으면 이 기계 repo 줄의 메인 폴더를 하나씩 맞추고 경보를 다시 쓴다
 func localSyncTick(now time.Time) {
@@ -62,7 +62,7 @@ func localSyncTick(now time.Time) {
 			say("로컬 맞춤 %s: %s", f[1], msg)
 		}
 		if a != nil {
-			al = append(al, strings.Join([]string{a.Project, a.Dir, strconv.Itoa(a.N), flatTab(a.Why)}, "\t"))
+			al = append(al, strings.Join([]string{a.Project, a.Dir, strconv.Itoa(a.N), flatTab(a.Why), strconv.Itoa(a.Behind), strconv.Itoa(a.Dirty)}, "\t"))
 		}
 	}
 	text := ""
@@ -78,15 +78,21 @@ func flatTab(s string) string { return strings.NewReplacer("\t", " ", "\n", " ")
 
 func atoi64(s string) int64 { n, _ := strconv.ParseInt(s, 10, 64); return n }
 
-// localAheadLoad: 상태 한 장 손댈 것 재료(경보 줄)
+// localAheadLoad: 상태 한 장 손댈 것 재료(경보 줄 — 옛 판 4칸 줄은 뒤처짐·미커밋 0)
 func localAheadLoad() []opsstate.LocalAhead {
 	var o []opsstate.LocalAhead
 	for _, l := range readLines(localSyncAlerts()) {
 		f := strings.Split(l, "\t")
-		if len(f) == 4 {
-			n, _ := strconv.Atoi(f[2])
-			o = append(o, opsstate.LocalAhead{Project: f[0], Dir: f[1], N: n, Why: f[3]})
+		if len(f) != 4 && len(f) != 6 {
+			continue
 		}
+		a := opsstate.LocalAhead{Project: f[0], Dir: f[1], Why: f[3]}
+		a.N, _ = strconv.Atoi(f[2])
+		if len(f) == 6 {
+			a.Behind, _ = strconv.Atoi(f[4])
+			a.Dirty, _ = strconv.Atoi(f[5])
+		}
+		o = append(o, a)
 	}
 	return o
 }
@@ -158,10 +164,49 @@ func localSyncRepo(p, dir string, now time.Time) (string, *opsstate.LocalAhead) 
 			return "건너뜀: reset --keep 거절 — " + firstLine(o), nil
 		}
 		return fmt.Sprintf("이미 원격에 든 로컬 커밋 %d개 정리 — origin/%s 로 맞춤(되돌리기 git -C %s reset --keep %s)", ahead, b, dir, ref), nil
-	case plus == 0 || ahead == 0:
-		return "", nil // 추적 파일 변경이 있어 앞당기지 않음 — 사람이 일하는 중
+	case plus == 0 || ahead == 0: // 추적 파일 변경이 있어 앞당기지 않음 — 오래 그대로면 손댈 것으로 알린다
+		if behind > 0 {
+			return "", localDirtyBehind(p, dir, int(behind), g, now)
+		}
+		return "", nil
 	}
 	return localShip(p, dir, b, plus, clean, g, now)
+}
+
+// localDirtyBehind: 뒤처졌는데 추적 파일 미커밋 변경 때문에 못 앞당김 — 변경 파일의 마지막 수정(지운 파일은 그 폴더 수정 시각)이 유예보다 오래면
+// 경보(폴더는 건드리지 않는다), 유예 안이면 조용히(사람이 일하는 중). 변경 목록을 못 읽으면 다음 바퀴에
+func localDirtyBehind(p, dir string, behind int, g func(...string) (string, int), now time.Time) *opsstate.LocalAhead {
+	top, rc := g("rev-parse", "--show-toplevel")
+	if rc != 0 {
+		return nil
+	}
+	o, rc := g("diff", "--name-only", "--no-renames", "-z", "HEAD")
+	if rc != 0 {
+		return nil
+	}
+	n, last := 0, time.Time{}
+	for _, f := range strings.Split(o, "\x00") {
+		if f == "" {
+			continue
+		}
+		n++
+		st, err := os.Stat(filepath.Join(top, f))
+		if err != nil {
+			st, err = os.Stat(filepath.Dir(filepath.Join(top, f)))
+		}
+		if err == nil && st.ModTime().After(last) {
+			last = st.ModTime()
+		}
+	}
+	if n == 0 || now.Sub(last) < localSyncGrace {
+		return nil
+	}
+	when := "모름"
+	if !last.IsZero() {
+		when = last.Format("2006-01-02 15:04")
+	}
+	return &opsstate.LocalAhead{Project: p, Dir: dir, Behind: behind, Dirty: n,
+		Why: fmt.Sprintf("추적 파일 미커밋 변경 %d개(마지막 수정 %s)로 origin 앞당김을 건너뜀 — 커밋하거나 치우면 자동으로 앞당김", n, when)}
 }
 
 // localShip: ③ 원격에 없는 로컬 커밋 — 유예 뒤 백업 push와 출고 레인 투입(못 하면 경보)

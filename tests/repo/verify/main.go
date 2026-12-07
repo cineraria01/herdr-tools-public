@@ -914,7 +914,7 @@ func lsofPaths(pids []int, only ...string) map[int][]string {
 		ps[i] = strconv.Itoa(p)
 	}
 	bin := "lsof"
-	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), "/usr/sbin", "/sbin") {
+	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), "/usr/sbin", "/sbin", "/usr/bin", "/bin") { // 리눅스 lsof는 /usr/bin
 		if st, err := os.Stat(filepath.Join(d, "lsof")); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
 			bin = filepath.Join(d, "lsof")
 			break
