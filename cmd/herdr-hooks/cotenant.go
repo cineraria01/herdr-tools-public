@@ -112,7 +112,7 @@ func (g *cg) nowT() int64 {
 }
 
 var leaseOff = regexp.MustCompile(`"AGENT_LEASE_OFF"[\t\n\v\f\r ]*:[\t\n\v\f\r ]*"?1`)
-var settingsPath = regexp.MustCompile(`/\.claude/settings[^/]*\.json\n?\z`)
+var settingsPath = regexp.MustCompile(`(?:/\.claude/settings[^/]*|/hooks)\.json\n?\z`)
 
 const offMsg = "훅·가드를 끄거나 임대를 지우는 일(disableAllHooks·AGENT_LEASE_OFF·.git/agent-leases)은 사람만 한다. 막혔으면 다른 일을 먼저 하고 나중에 다시 시도하거나 지휘에 알리거나 git worktree add …에서 하라."
 

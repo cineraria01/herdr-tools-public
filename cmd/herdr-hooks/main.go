@@ -47,8 +47,11 @@ func main() {
 }
 
 // call: 훅 하나 — 뜻밖의 패닉은 Go 기본 종료 2(= Claude Code의 「막음」)가 아니라, 편의 막 넷은 0(fail-open, 셸 판 헤더와 같게)·
-// cotenant-guard는 1(설정 onFailure로 막힘). 스택 대신 한 줄(Fable L2)
+// cotenant-guard는 1(설정 onFailure로 막힘). 스택 대신 한 줄(Fable L2). 안티그레비티 입력이면 callAgy로 옮긴다
 func call(name string, in []byte, stdout, stderr io.Writer) (code int) {
+	if m, ok := parseAgyInput(in); ok {
+		return callAgy(name, m, stdout, stderr)
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			code = 0
