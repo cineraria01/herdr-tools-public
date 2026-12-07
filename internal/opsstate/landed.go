@@ -16,9 +16,10 @@ import (
 
 // Landed: 오늘 착지한 레인 하나 — 프로젝트를 모르면 빈 값
 type Landed struct {
-	Lane    string    `json:"lane"`
-	Project string    `json:"project"`
-	At      time.Time `json:"at"`
+	Lane     string    `json:"lane"`
+	Project  string    `json:"project"`
+	At       time.Time `json:"at"`
+	RunModel           // 작업 모델(실행 기록에 있으면 — model.go)
 }
 
 // LedgerKeep: 장부 줄을 남기는 동안 — 「오늘」(이 기계 날짜)은 길어야 하루라 이틀이면 넉넉하다. 그보다 오래된 줄은 다시 쓸 때 버린다

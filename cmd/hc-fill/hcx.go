@@ -220,21 +220,27 @@ func pget(addr string) pstate {
 
 // startState <주소> <레인>: 띄운 터미널의 hc get status가 WAIT초 안에 잡히는지. 있음 잡힘(START_RUN), 없음 안 잡힘 확정(그 레인 터미널이
 // 살아 있고 status가 null·끝남), 모름(조회 실패·잘린 응답·status 칸 없음·다른 이름이나 주소·시작 시각 없음·not_found — 시작했을 수 있다,
-// 재감사 R-01·R-05, 재감사2 fill/R-201). 마감까지 한 번이라도 모름이었고 끝남이 확인되지 않았으면 모름
+// 재감사 R-01·R-05, 재감사2 fill/R-201). 마감까지 한 번이라도 모름이었고 끝남이 확인되지 않았으면 모름.
+// status(OSC 7501)를 내지 않는 CLI: 마감의 마지막 조회에서 status가 null이어도 전경에 에이전트가 돌고 있으면(soAgent) 있음 —
+// 「안 잡힘」으로 남기고 다른 기계에 또 띄우면 같은 레인이 둘 돈다(ht-cross-model-bus, 선행 감사 이월)
 func startState(addr, lane string) tri.State {
 	end := time.Now().Unix() + int64(WAIT)
 	unk := false
 	for {
-		switch startOnce(addr, lane) {
+		last := startOnce(addr, lane)
+		switch last {
 		case soStatus:
 			return tri.Yes
 		case soFinished:
 			return tri.No
 		case soUnknown:
 			unk = true
-		case soNoStatus:
+		case soNoStatus, soAgent:
 		}
 		if time.Now().Unix() >= end {
+			if last == soAgent {
+				return tri.Yes
+			}
 			if unk {
 				return tri.Unknown
 			}
@@ -252,6 +258,7 @@ const (
 	soStatus                // status 잡힘(START_RUN 채움)
 	soNoStatus              // 살아 있고 status null
 	soFinished              // 끝남 확인
+	soAgent                 // 살아 있고 status null인데 전경에 에이전트가 돈다(START_RUN 채움 — status를 안 내는 CLI)
 )
 
 // startOnce: startState 한 번(hcGet — hcjson.ParseGet)
@@ -267,6 +274,13 @@ func startOnce(addr, lane string) sonce {
 		return soUnknown // status 칸 자체가 없거나 실행 신원이 없는 부분 응답 — null(아직 안 잡힘)과 다르다
 	}
 	if t.Status == "" {
+		// 전경 칸이 있고 그 전경이 대화형 셸이 아닌 프로그램일 때만 — 전경 칸 없는 옛 응답은 가를 근거가 없어 지금처럼 안 잡힘
+		if fg, ok := t.Raw["foreground"]; ok && string(fg) != "null" {
+			if st, _ := hcjson.AgentState(t); st == tri.Yes {
+				START_RUN = addr[strings.LastIndexByte(addr, '/')+1:] + "@" + strconv.FormatInt(t.Created, 10)
+				return soAgent
+			}
+		}
 		return soNoStatus
 	}
 	if hcjson.StatusAuth(t) != "" {

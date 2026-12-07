@@ -21,6 +21,7 @@ import (
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/mergerstate"
 	"herdr-tools/internal/opsstate"
+	"herdr-tools/internal/workermac"
 )
 
 // stateMachine: 기계 한 줄(stateCollectF) — 연결·조정은 지금, 부하·쓴 자리·까닭은 바퀴 기록. nq(대기열 밖 기계)는 자리·레인 칸 없이 부하만
@@ -168,6 +169,8 @@ func stateSys(s *opsstate.State, recs map[string]loadRec, terms []hcjson.Termina
 			if j.w.Kind == "agent" || j.w.Kind == "audit" { // 단계가 hc 상태 그대로인 줄 — 그 상태가 이어진 시간(지휘·사람 세션은 며칠씩 열려 있다)
 				j.w.Since = statusSince(g.Raw["status_ms"])
 			}
+			// 같은 hc get의 인자에서 회사·모델·추론(statemodel.go)
+			j.w.RunModel = termModel(g).Fill(j.w.RunModel)
 			if vw := vwText(g.Labels["verify_wait"], time.Now()); vw != "" { // 검증 부하 관문 기다림(같은 hc get — 호출이 늘지 않는다)
 				j.w.Stage += " · " + vw
 			}
@@ -264,6 +267,7 @@ func workRest(m *opsstate.Machine, thr float64, now time.Time) {
 // 이름은 일로 남은 것에만 짓는다 — 다른 기계 지휘의 이름은 그 기계에 묻는 길이라(coordRemote) 일 아닌 셸·HUD마다 묻지 않게(감사 atpc7w1 중간 2)
 func workOf(t hcjson.Terminal, lanes, merges map[string]string) (opsstate.Work, bool) {
 	w, ok := workKind(t, lanes, merges)
+	w.Agent = workermac.AgentNorm(t.Agent) // hc ls의 agent 칸 — hc get이 실패해도 회사는 보이게
 	if ok && t.Name == "" {
 		w.Name = cmp.Or(coordRepoNames(t.Address), filepath.Base(t.Cwd)) + " (" + t.Address + ")"
 	}

@@ -185,7 +185,7 @@ func stateCollect(now time.Time) opsstate.State {
 // stateCollectF: stateCollect와 손댈 것 재료(대기 줄마다 까닭·레인 주소·멈춘 기계·상주 판 점검) — 같은 읽기에서
 func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	f := opsstate.Facts{Addr: map[string]string{}, Paused: map[string]bool{}, Known: adviseKnown(), Pred: map[string]opsstate.Lane{}, Moving: map[string]string{},
-		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Stalled: stallAges(now)}
+		Resident: resident.Show(resident.DirFor(os.Getenv("XDG_STATE_HOME"), HOME), now), Stalled: stallAges(now), Local: localAheadLoad()}
 	s := opsstate.State{Schema: opsstate.Schema, At: now, Queue: opsstate.Queue{Counts: map[string]int{}},
 		Machines: []opsstate.Machine{}, Lanes: []opsstate.Lane{}, Merge: []opsstate.MergeLine{}, Deploy: []opsstate.Deploy{},
 		Watch: []opsstate.Watch{}, Knobs: []opsstate.Knob{}, Journal: []string{}, Events: []string{},
@@ -375,6 +375,7 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	s.Events = stateEvents(last)
 	var ld opsstate.Source
 	s.LandedToday, ld = stateLandedToday(rows, now)
+	stateModels(&s, rows) // 회사·모델·추론 배지 칸(statemodel.go — 이미 읽은 터미널 인자와 이 기계 실행 기록만)
 	dep := stateDeploy(&s, now)
 	f.DeployHold = deployHoldIf(s.Deploy, now)
 	s.DeployHold = f.DeployHold // 웹 「밀림 n대」도 이 값(S-8)

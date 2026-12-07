@@ -6,7 +6,7 @@
   쉼 = 주기 − 바퀴에 든 시간, 바퀴가 주기를 넘기면 설정 `rest_min`(기본 5초)만 쉰다.
 - 바퀴 계측: 바퀴 끝마다 로그 한 줄 `바퀴 계측: <걸린 초> · 가장 긴 단계 <이름> <초> · 바깥 명령 <n>번 · 단계 <이름>=<ms>/<명령 수>,… · 명령 <hc get 등>=<횟수>,…`을 찍고 `<DATA>/tick.tsv`(`<끝 초>\t<ms>\t<단계>\t<명령>`, 최근 50바퀴)에 남긴다.
   `hc-fill status` 표 끝에 마지막 바퀴와 최근 바퀴들 중앙값이 보인다 — 느려지면 가장 긴 단계와 명령 횟수부터 본다.
-  단계 이름: migrate inbox merger specverifiers onland conf tables prune events park reply audit lows stall reland order seats owners launch early ownfinish watchown after idle gc.
+  단계 이름: migrate inbox merger specverifiers onland conf tables prune events park reply audit lows stall reland order seats owners launch early ownfinish watchown after idle gc localsync.
 - 끝난 떠 있음 줄: 이번 바퀴 터미널 표(`hc ls`, 목록 앞뒤로 연결이던 기계)에 주소가 없는 레인은 띄우기 전까지 `hc get` 없이 끝남으로 읽는다(`alive`의 「없음」과 같은 근거).
   옛 판은 끝난 떠 있음 줄마다 사건·멈춤 단계가 `hc get`을 한 번씩 불러 줄 수에 비례해 느려졌다(줄 200개에 433번 → 43번, 살아 있는 터미널 5개 시험 틀).
 - 한 바퀴: 대기 레인을 우선순위 높은 것부터, 같으면 기다리는 줄이 많은 것(아래 「선행 사슬」), 그다음 넣은 차례대로 본다.
@@ -25,3 +25,16 @@
   자리가 남는 기계 가운데 코어당 부하가 낮은 기계부터(모르거나 비슷하면 설정의 machine 차례 — [부하](load-steer.md)) `hc-lane --on <기계> --repo <그 기계 경로> -- <launch 틀>`로 띄운다.
   지시문에 `hc-lane --print-steps` 착지 줄을 붙인 run 지시문은 그 기계 `~/.local/share/hc-fill/runs/<레인>-run.md`에 둔다.
   화면 맞춤은 지휘(주인 지휘, 없으면 설정 coord)가 있는 기계에서 한다: 지휘 기계에 띄운 것은 `herdr-balance --main <지휘> --add`로 지휘 옆에 붙이고(지휘가 다른 기계 `<기계>/<ID>`면 `hc exec --on <기계>`로 그 기계의 herdr-balance), 다른 기계에 띄운 것은 hc-lane이 지휘 기계 창의 그 기계 공간에 탭으로 보이게 한다(공간 조회·이름 붙이기도 지휘 기계의 `herdr-app` — 2026-11-30 ht-ctl-coord-paths, 대기열을 제어 기계로 넘긴 뒤 지휘 기계 레인이 지휘 옆에 안 붙고 레인마다 「Herdr 창이 없어」 알림이 났다).
+
+## 이 기계 메인 폴더 맞추기 (localsync)
+
+- 2026-12-07 ht-cross-model-bus 사용자 승인: 병합기·레인이 다른 기계에서 돌아도 제어 기계(`local`)의 메인 폴더(설정 `repo <프로젝트> <local> <경로>`)가 사람 손 없이 `origin/<기본>`과 맞게 한다(`cmd/hc-fill/localsync.go`).
+- 바퀴 단계 `localsync`는 바퀴 끝(띄우기 뒤 — 메인 폴더 fetch가 띄우기를 늦추지 않게, 대기열이 비어 일찍 끝나는 바퀴는 gc 앞)에서, 마지막으로 돈 뒤 150초가 지났거나 착지 장부(`<DATA>/landed.tsv`) 내용이 바뀌었을 때만 돈다(`<DATA>/localsync.at`), dry-run은 안 돈다.
+- 폴더마다 `git fetch -q origin`(상한 안) 뒤, 체크아웃이 원격 기본 브랜치이고 진행 중인 merge·rebase·cherry-pick·revert가 없고, git 공용 폴더 `agent-leases`(편집 가드)에 주인 pid가 살아 있으며 그 파일에 미커밋 변경이 있는 임대가 없을 때만 아래를 한다.
+- ① 단순 뒤처짐(앞섬 0·뒤처짐 N)이고 추적 파일이 깨끗하면 `git merge --ff-only --no-squash --no-overwrite-ignore -q origin/<기본>`으로 앞당긴다 — 그 폴더에 쉬는 지휘 터미널이 열려 있어도 앞당긴다. 앞당긴 뒤 `.codegraph`와 `codegraph`가 있으면 `codegraph sync <폴더>`(30초 상한).
+- ② 앞섬·뒤처짐이 둘 다 있고 `git cherry origin/<기본> HEAD`에 `+` 줄이 없으면(로컬 커밋이 출고 레인 등으로 이미 원격에 들어감) `refs/hc-local-merged/<유닉스 초>`에 옛 HEAD를 남기고 `git reset --keep origin/<기본>`으로 맞춘다(되돌리기 `git reset --keep <그 참조>`).
+- ③ `+` 줄(원격에 없는 로컬 커밋)이 있으면 커밋을 버리지 않는다. 마지막 로컬 커밋 뒤 15분(방금 사람이 만드는 커밋 보호)이 지났고 추적 파일이 깨끗하고 같은 프로젝트의 `*-auto-land-*` 줄이 대기열에서 안 끝났으면 아무것도 안 한다.
+  그런 줄이 없으면 HEAD를 원격 `refs/heads/lane/<프로젝트>-local-ahead-<sha8>`로 push하고, 그 미반영 커밋을 `origin/<기본>` 위에 차례로 cherry-pick·검증하는 지시문(`<DATA>/briefs/auto-land/<레인>.md`)으로 `hc-fill add --name <프로젝트>-auto-land-<sha8> --priority 높음`을 넣는다(레인 이름 꼴 32자에 맞게 프로젝트 쪽을 줄인다).
+  출고가 착지하면 다음 맞추기에서 ②가 폴더를 0/0으로 맞춘다.
+- 추적 파일에 미커밋 변경이 섞였거나 백업 push·투입이 실패했거나 같은 이름 출고 줄이 끝났는데 커밋이 아직 원격에 없으면 `<DATA>/localsync.tsv`에 경보를 적고, 상태 한 장·`hc-fill advise`의 손댈 것 `local-ahead`(「로컬 미출고 커밋 N개: <프로젝트>」, 사람이 정한다)로 보인다.
+- 기본 브랜치가 아닌 체크아웃·미커밋 변경이 있는 뒤처짐은 조용히 건너뛴다(사람이 일하는 중).

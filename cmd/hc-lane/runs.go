@@ -6,7 +6,6 @@ package main
 // 모델·추론은 실행 인자에서 그 두 값만 꼴을 보고 골라 적는다 — 전체 인자는 비밀이 섞일 수 있어 남기지 않는다
 
 import (
-	"regexp"
 	"strings"
 
 	"herdr-tools/internal/workermac"
@@ -15,38 +14,8 @@ import (
 // runCols: runs.tsv 칸 차례(hc-history ingest runRow가 같은 차례로 읽는다)
 var runCols = []string{"at", "machine", "addr", "created_ms", "lane", "role", "owner", "repo", "cwd", "model", "effort", "brief", "transcript"}
 
-// argValRe: 모델·추론 값의 꼴 — 이 밖의 글자(공백·$·=·따옴표 따위)가 들면 적지 않는다
-var argValRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$`)
-
-// argVal: 실행 인자에서 flag(--model·--effort)의 값 — 「flag 값」·「flag=값」, 셸 글 한 칸 안의 낱말도(실행 틀 zsh -c '… --model X …').
-// 처음 것만, 꼴이 아니면 「-」
-func argVal(args []string, flag string) string {
-	for j, a := range args {
-		w := strings.Fields(a)
-		for i, x := range w {
-			v, ok := "", false
-			switch {
-			case x == flag && i+1 < len(w):
-				v, ok = w[i+1], true
-			case x == flag && j+1 < len(args): // 값은 다음 인자 통째로(나누지 않는다 — 「a b」는 꼴이 아니다)
-				v, ok = args[j+1], true
-			case x == flag:
-				return "-"
-			case strings.HasPrefix(x, flag+"="):
-				v, ok = x[len(flag)+1:], true
-			}
-			if !ok {
-				continue
-			}
-			v = strings.Trim(v, `'"`)
-			if argValRe.MatchString(v) {
-				return v
-			}
-			return "-"
-		}
-	}
-	return "-"
-}
+// argVal: 실행 인자에서 flag 값(규칙은 workermac.ArgVal — hc-fill 상황판 모델 배지와 같은 판독)
+func argVal(args []string, flag string) string { return workermac.ArgVal(args, flag) }
 
 // runRole: 실행 종류 — 감사(hc-fill 감사 줄 audit-<ID>를 --read로)·읽기(--read)·작업
 func runRole(read bool, name string) string {
@@ -87,29 +56,9 @@ func recordRun(rest []string) {
 	}
 }
 
-func runModel(rest []string) string {
-	if v := argVal(rest, "--model"); v != "-" {
-		return v
-	}
-	return argVal(rest, "-m")
-}
+func runModel(rest []string) string { return workermac.ModelArg(rest) }
 
-func runEffort(rest []string) string {
-	if v := argVal(rest, "--effort"); v != "-" {
-		return v
-	}
-	for _, a := range rest {
-		for _, w := range strings.Fields(a) {
-			if v, ok := strings.CutPrefix(w, "model_reasoning_effort="); ok {
-				v = strings.Trim(v, `'"`)
-				if argValRe.MatchString(v) {
-					return v
-				}
-			}
-		}
-	}
-	return "-"
-}
+func runEffort(rest []string) string { return workermac.EffortArg(rest) }
 
 func runTranscript(rest []string, dir string) string {
 	switch workermac.AgentKind(rest) {

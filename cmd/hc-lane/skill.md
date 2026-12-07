@@ -16,6 +16,7 @@
 5. 착지(레인 작업 트리 안): `hc-lane land main` (감사 통과면 `hc-lane land main --verdict <ID>`).
 6. 정리: `hc-lane clean --repo <저장소> --branch <브랜치>` · 오래 남은 것 `hc-lane gc --repo <저장소> --dry-run`부터.
 7. 선행을 기다리는 먼저 띄운 레인: `hc-lane park "<한 줄>"` 뒤 clean.
+8. 다른 회사 에이전트에게 묻기: `hc-lane peer status` → `hc-lane peer ask --agent codex --session <이름> "<질문>"`(배경 동료는 `hc-lane peer spawn`·`send`·`read`·`close`, MCP 서버는 `hc-lane peer mcp` — docs/hc-lane/peer.md).
 
 ## 상태 보기
 

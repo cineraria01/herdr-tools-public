@@ -168,6 +168,7 @@
 | `machines[].work[].stage` | 단계 — 레인은 `lanes[].stage`와 같은 글, 그 밖은 상태(작업 중·쉼·끝남·막힘) |
 | `machines[].work[].since` | 그 줄의 지금 단계가 시작된 때 — `agent`·`audit`(단계 = hc 상태)는 그 상태가 마지막으로 바뀐 때(`hc get`의 `status_ms`), `lane`·`merge`는 터미널을 띄운 때(`created_ms` — 대기열·병합기가 띄운 때가 곧 일을 시작한 때). 모르면 `null`. 며칠씩 열어 둔 지휘·사람 세션이 「작업 중 8일째」로 보였다(만든 때를 일한 시간으로 썼다, 2026-11-30 ht-board-session-age) |
 | `machines[].work[].opened` | 터미널을 만든 때(`hc get`의 `created_ms`), 모르면 `null`. `hc get`은 터미널마다 이 기계 코어에 한 번(`sources[]`의 `hc` 호출 수에 셈) |
+| `machines[].work[].agent`·`.model`·`.effort` | 회사(에이전트 종류 `claude`·`codex`·`agy`·`grok`·`cursor`)·모델·추론 — 위 `hc get` 한 번의 `status.app` → `foreground.argv` → `argv` → `hc ls`의 agent 칸 차례(모델·추론은 `--model`/`-m`·`--effort`/`model_reasoning_effort=`), 빈 칸은 이 기계 `hc-lane` 실행 기록 `runs.tsv`. 원격 조회를 늘리지 않는다. 모르면 칸 없음, 지문 밖(`cmd/hc-fill/statemodel.go`, 2026-12-07 ht-cross-model-bus) |
 | `queue` | 대기열 |
 | `queue.counts` | 상태별 줄 수 — `wait`·`up`·`sent`, 끝 칸이 적힌 끝난 줄은 `end`(끝이 꺼져 죽음인 줄은 할 일이 남아 `up`) |
 | `queue.oldest` | 가장 오래 기다린 줄, 없으면 `null` |
@@ -191,6 +192,7 @@
 | `lanes[].done` | 더 할 일 없음 — 대기열 줄의 끝 칸이 적혔다(착지·반송 끝·되돌려줌·끝남, 꺼져 죽음은 아님). 이 칸이 끝을 아는 하나다(opsstate `Ended`) |
 | `lanes[].open` | 터미널이 살아 있음(또는 살았는지 모름 — 끝 칸이 적힌 줄은 모름이면 아님) — 끝난 레인으로 치지 않는다 |
 | `lanes[].wait` | 대기열이 스스로 세워 둔 정상 기다림 `{"kind","on"}`, 아니면 null — `kind` `merge`(병합 줄: 병합기가 살아 있고 그 제출이 줄에 있거나 도는 묶음의 구성원) · `pred`(선행 착지: 선행이 아직 안 들어가 대기열이 감사 통과를 보류했고 그 선행 줄이 대기열에 있음, `on`은 그 줄의 지금 선행 목록) · `fix`(가져간 fix 판정을 고치는 중: 대기열 「수거 뒤」 확인이 맡은 차수, `on`은 감사 차수 ID). 「같은 단계 오래」(lane-long)와 hc-fill 「완료 뒤 멈춤」(`done_stall`)은 이 칸 하나만 본다(정하는 곳은 `cmd/hc-fill/stall.go` `laneWait` 한 곳 — 2026-11-30 ht-stall-one-wait) — 기다리는 대상이 멈추면 그 대상의 항목이 본다. 2026-11-29 ht-held-wait-stage가 옛 `lanes[].queued`(병합 줄만의 참·거짓)를 이 칸으로 옮겼다 |
+| `lanes[].agent`·`.model`·`.effort`·`.audit_agent`·`.audit_model`·`.audit_effort` | 작업 모델(살아 있는 레인 터미널 — `machines[].work[]`와 같은 값, 정리된 뒤는 `runs.tsv` 작업 실행)과 감사 모델(그 레인을 감사하는 `audit-<ID>` 실행 — 지금 도는 감사가 먼저, 아니면 `runs.tsv`의 마지막 차수, 감사 줄 15칸·`audit.tsv`로 레인에 잇는다). `landed_today[]`도 `runs.tsv`에 있으면 `agent`·`model`·`effort`. 모르면 칸 없음, 지문 밖 |
 | `lanes[].pr` | PR 거울이 연 PR `PR #n <주소>`([PR 거울](../hc-fill/pr.md)) — PR이 없으면 칸이 없다 |
 | `lanes[].bg_cmd` | 터미널이 턴 끝인데 안에서 일이 돎(run 바퀴의 쉼 한 문 `rest.tsv` — [정말 쉬는가 「턴 끝과 쉼」](../hc-sweep/busy-idle.md)) — 그 까닭(「배경 작업 n개 도는 중」·「배경 하위 에이전트 n개 안 끝남」), 아니면 칸이 없다. 끝난 줄이면 [손댈 것](advise.md) `lane-bg-left` |
 | `merge` | 병합 줄(프로젝트마다) |

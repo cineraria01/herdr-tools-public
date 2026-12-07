@@ -107,6 +107,7 @@ type Facts struct {
 	Nudged map[string]int
 	// Stalled: 완료 뒤 멈춤 1단계 알림(hc-fill stallTick — 주인에게 바로) 뒤 초(stall.tsv, 지금 멈춘 줄만). 그대로면 올린 단계(stallItem)
 	Stalled map[string]int
+	Local   []LocalAhead // 제어 기계 메인 폴더의 로컬 미출고 커밋 경보(localsync.go — hc-fill localsync.tsv)
 }
 
 // Wait: 대기 줄 하나와 기다리는 까닭
@@ -433,7 +434,7 @@ func Advise(s State, f Facts, th Thresholds) []Item {
 			Cost: "그 상주가 하던 일(사건 감시·화면 맞춤)이 옛 판 동작으로 돈다 · 다시 띄우는 명령은 프로세스를 끄니 pid가 지금도 그 상주인지 보고 친다",
 			Sure: SureHuman})
 	}
-
+	o = append(o, localItems(f.Local)...) // 로컬 미출고 커밋(localsync.go)
 	o = append(o, machineItems(s, f, free, th, downLive)...)
 
 	o = append(o, tickStaleItem(s)...) // 바퀴 기록이 묵음 — 아래 판정이 모두 그 바퀴 값이다(sheet.go)

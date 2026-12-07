@@ -185,12 +185,73 @@ func knobAgentList(base, proj string) []string {
 // agentCandidates: 띄울 레인의 에이전트 프로필 후보 차례(비었으면 기존 launch 틀 사용)
 func agentCandidates(lane, proj string, isAudit bool) []string {
 	if isAudit {
-		return knobAgentList("audit_agent", proj)
+		profs := knobAgentList("audit_agent", proj)
+		if len(profs) < 2 {
+			return profs
+		}
+		return crossAudit(profs, implKind(lane))
 	}
 	if xs := agentSplit(agentGet(lane)); len(xs) > 0 {
 		return xs
 	}
 	return knobAgentList("lane_agent", proj)
+}
+
+// crossAudit: 감사 프로필 차례를 원 구현 회사(impl)와 다른 회사 프로필 먼저(원래 차례 그대로), 같은 회사 프로필은 맨 뒤 폴백으로
+// (2026-12-07 사용자 승인 — 구현 회사 ≠ 감사 회사 교차 감사). 구현 종류를 모르면 그대로. 그 기계에 같은 회사 풀만 열려 있으면 뒤의 폴백이 뜬다
+func crossAudit(profs []string, impl string) []string {
+	if impl == "" {
+		return profs
+	}
+	var other, same []string
+	for _, p := range profs {
+		if profKind(p) == impl {
+			same = append(same, p)
+		} else {
+			other = append(other, p)
+		}
+	}
+	return append(other, same...)
+}
+
+// profKind: 프로필이 띄우는 에이전트 종류 — 프로필 이름이 종류 이름이면 그것, 아니면 설정 agent.<이름> 틀의 실행 낱말(teamagy → agy 등)
+func profKind(prof string) string {
+	tpl, ok, err := toolcfg.Get(toolcfg.Dir(), "agent."+prof)
+	if err == nil && ok {
+		if k := workermac.AgentKind([]string{tpl}); k != "" {
+			return k
+		}
+	}
+	return workermac.AgentNorm(prof)
+}
+
+// implKind: 감사 줄(15칸 audit=<레인>)이 감사하는 구현 레인이 쓴 에이전트 종류 — 살아 있는 그 터미널의 agent 칸(hc ls)이 먼저,
+// 없으면 그 레인의 프로필 지정(add --agent → lane_agent 손잡이 → 설정 launch 틀). 모르면 빈 값
+func implKind(auditLane string) string {
+	r := qrow(auditLane)
+	if r == nil {
+		return ""
+	}
+	impl, ok := strings.CutPrefix(r.F(qAudit), "audit=")
+	if !ok || impl == "" {
+		return ""
+	}
+	if ir := qrow(impl); ir != nil {
+		for _, t := range TERMS {
+			if t.Name == impl && t.Addr == ir.F(qAddr) {
+				if k := workermac.AgentNorm(t.Agent); k != "" {
+					return k
+				}
+			}
+		}
+	}
+	if xs := agentSplit(agentGet(impl)); len(xs) > 0 {
+		return profKind(xs[0])
+	}
+	if xs := knobAgentList("lane_agent", r.F(qProj)); len(xs) > 0 {
+		return profKind(xs[0])
+	}
+	return workermac.AgentKind([]string{LAUNCH})
 }
 
 // agentForLaunch: 띄울 레인의 첫 에이전트 프로필(없으면 빈 값 = 기존 launch 틀)

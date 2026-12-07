@@ -72,6 +72,9 @@
   그 밖 에이전트(지휘·사람 세션 등)는 「<지금 상태가 이어진 시간>째 · 연 지 <터미널을 만든 지>」(`since` = 마지막 상태 바뀜 `status_ms`, `opened` = `created_ms`, 상태 시간을 모르면 「모름」) — 며칠 열어 둔 지휘 세션이 「작업 중 8일」로 보여 멈춘 줄 알았다(2026-11-30 ht-board-session-age).
   웹 기계 카드의 시간 칸에는 지금 상태 시간(「19초째」)만 두고, 「· 연 지」는 그 칸 `title`(마우스 올림)과 카드를 펼친 하는 일 목록에 보인다 — 붙여 두니 옆 CPU 막대를 덮었다(2026-12-01 ht-board-age-overlap). 3판 카드는 가동·막대를 펼친 칸으로 옮겼고, 하는 일은 제 칸에서 줄바꿈한다(잘라 숨기지 않음).
   사람용 `hc-fill state`도 기계 줄 아래 「일 <이름> · <단계> · <같은 시간>」으로 같은 값을 보인다(`opsstate.WorkAge`).
+- 모델 배지(2026-12-07 ht-cross-model-bus — 업계 표준 인라인 배지 + 펼침 상세): 레인 줄 프로젝트 칩 옆에 작업 모델(감사 모델이 있으면 「감사: …」도), 펼친 상세에 「모델」·「감사 모델」, 기계 카드 요약 줄 첫 일과 하는 일 목록 각 줄, 오늘 착지 줄에 `modelBadge` 하나씩.
+  글은 「회사 · 줄인 모델 추론」(`claude`·`claude-opus-5-5`·`high` → 「Claude · Opus 5.5 high」, `codex`·`gpt-6-astra` → 「Codex · gpt-6-astra」, 모델 없는 `agy` → 「Antigravity」)이고 마우스를 올리면 원문 전체다.
+  회사마다 은은한 색(`.mb-claude`·`.mb-codex`·`.mb-agy`·`.mb-grok`·`.mb-cursor`, 라이트·다크 토큰)이고, 검색창은 회사·모델·추론 글로도 거른다(`opus`·`codex`·`antigravity`). 값은 상태 한 장의 `agent`·`model`·`effort` 칸([상태 한 장](state.md)).
 
 ## NAS
 

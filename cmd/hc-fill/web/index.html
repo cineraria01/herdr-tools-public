@@ -231,6 +231,16 @@ async function pullLog(quiet) {
   if (!quiet) render();
 }
 
+// 모델 배지(ht-cross-model-bus): 회사 · 줄인 모델 이름 추론 한 덩어리, 마우스를 올리면 원문 전체. 모르면 빈 글
+const MBCO = { claude:"Claude", codex:"Codex", agy:"Antigravity", grok:"Grok", cursor:"Cursor" };
+const mbName = (m) => { const r = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(m || ""); return r ? r[1][0].toUpperCase() + r[1].slice(1) + " " + r[2] + (r[3] ? "." + r[3] : "") : (m || ""); };
+const mbText = (a, m, e) => [MBCO[a] || a, [mbName(m), e].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+const mbFull = (a, m, e) => [a, m, e].filter(Boolean).join(" · ");
+function modelBadge(a, m, e, pre) {
+  if (!a && !m) return "";
+  return `<span class="mb mb-${esc(a || "x")}" title="${esc((pre || "") + mbFull(a, m, e))}">${esc((pre || "") + mbText(a, m, e))}</span>`;
+}
+const laneBadges = (l) => modelBadge(l.agent, l.model, l.effort) + modelBadge(l.audit_agent, l.audit_model, l.audit_effort, "감사: ");
 const bar = (v, cls) => has(v) ? `<i class="bar ${cls}" style="--v:${Math.min(1, Math.max(0, v)).toFixed(3)}"></i>` : "";
 function machine(x) {
   const open = V.open.has(x.name), off = x.reach !== "ok", ws = x.work || [], w = ws[0];
@@ -240,7 +250,7 @@ function machine(x) {
   const tags = chips(x).map(([t, full]) => `<span class="tag" title="${esc(full)}">${esc(t)}</span>`).join("");
   const cpu = !off && has(x.cpu_pct) ? `<span class="cpu ${x.cL}" title="CPU">${Math.round(x.cpu_pct)}%</span>` : `<span class="cpu unk" title="CPU">모름</span>`;
   const doing = off ? esc(x.why || "닿지 않음") : !x.work ? "하는 일 모름(hc ls 못 읽음)"
-    : w ? `<span class="wn">${esc(w.name)}</span> <span class="ws" title="${esc(w.stage)}">${esc(short(w.stage))}</span>${ws.length > 1 ? ` <span class="more" title="${esc(ws.slice(1).map((k) => k.name).join(", "))}">+${ws.length - 1}</span>` : ""}`
+    : w ? `<span class="wn">${esc(w.name)}</span> ${modelBadge(w.agent, w.model, w.effort)} <span class="ws" title="${esc(w.stage)}">${esc(short(w.stage))}</span>${ws.length > 1 ? ` <span class="more" title="${esc(ws.slice(1).map((k) => k.name).join(", "))}">+${ws.length - 1}</span>` : ""}`
     : `<span class="ws">쉬는 중</span>`;
   const el = !off && w ? `<span class="el" title="${esc(wAge(w, ""))}">${esc(wNow(w, ""))}</span>` : `<span class="el"></span>`;
   const memUsed = has(x.mem_total) && has(x.mem_free) ? x.mem_total - x.mem_free : null;
@@ -249,7 +259,7 @@ function machine(x) {
   const why = [x.cordon ? "격리: " + x.cordon.why : "", x.steer, x.skip_why ? "안 띄운 까닭: " + x.skip_why : ""].filter(Boolean).map((v) => `<p class="why">${esc(v)}</p>`).join("");
   const conf = why ? `<div class="wide"><h3>설정</h3>${why}</div>` : "";
   const detail = ctl(x) + (off ? `<p class="why">${esc(x.name)} · ${esc(x.why || "닿지 않음")}. CPU·메모리·SSD를 재지 못해 값을 비워 두었습니다.</p>${conf}` : `
-    <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
+    <div><h3>하는 일</h3><ul>${ws.length ? ws.map((k) => `<li><span><span class="mono">${esc(k.name)}</span> ${modelBadge(k.agent, k.model, k.effort)} <span class="k">${esc(k.stage)}</span></span><span class="el">${esc(wAge(k, "모름"))}</span></li>`).join("") : `<li><span class="k">${x.work ? "쉬는 중" : "모름(hc ls 못 읽음)"}</span><span></span></li>`}</ul></div>
     <div><h3>자원</h3><ul>
       <li><span class="k">판정</span><span title="${esc(sheetTx(x))}">${x.sheet ? esc((x.sheet.level || "모름") + (x.sheet.why ? " — " + x.sheet.why : "")) : "모름"}</span></li>
       <li><span class="k">CPU</span><span class="num">${has(x.cpu_pct) ? Math.round(x.cpu_pct) + "%" + aged(x.measured_at) : "모름"}</span>${bar(has(x.cpu_pct) ? x.cpu_pct / 100 : null, x.cL)}</li>
@@ -275,9 +285,10 @@ function laneRow(l, ended) {
   const ageSec = has(l.stage_age_s) ? l.stage_age_s : SINCE[l.name] ? ago(SINCE[l.name]) : null;
   const age = has(ageSec) ? dur(ageSec) : "";
   const slow = !ended && has(ageSec) && ageSec >= 1800 && (k === "merge" || k === "audit" || stuck(k));
-  const det = [["단계", l.stage], ["마지막 사건", l.last_event], ["기계", l.machine], ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr]]
+  const det = [["단계", l.stage], ["마지막 사건", l.last_event], ["기계", l.machine], ["모델", mbFull(l.agent, l.model, l.effort)], ["감사 모델", mbFull(l.audit_agent, l.audit_model, l.audit_effort)],
+    ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr]]
     .filter((d) => d[1]).map(([t, v]) => `<p><span class="k">${t}</span><span>${esc(v)}</span></p>`).join("");
-  return `<div class="ln k-${esc(k)} ${stuck(k) ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span>${l.project ? `<span class="pj">${esc(l.project)}</span>` : ""}</span>`
+  return `<div class="ln k-${esc(k)} ${stuck(k) ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span>${l.project ? `<span class="pj">${esc(l.project)}</span>` : ""}${laneBadges(l)}</span>`
     + `<span class="b" title="${esc(l.stage)}"><span class="kd k-${esc(k)}">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc([stuck(k) ? l.stage : brief(l.stage, k), l.machine].filter(Boolean).join(" · "))}</span><span class="el ${slow ? "slow" : ""}">${age}</span></button>`
     + (open ? `<div class="ld">${det}</div>` : "") + `</div>`;
 }
@@ -300,7 +311,8 @@ function mergeHTML(mg) {
 function matchLane(l) {
   if (V.proj && (l.project || "") !== V.proj) return false;
   if (V.q) {
-    const hay = ((l.name || "") + " " + (l.project || "") + " " + (l.machine || "") + " " + (l.stage || "")).toLowerCase();
+    const hay = ((l.name || "") + " " + (l.project || "") + " " + (l.machine || "") + " " + (l.stage || "") + " " + mbFull(l.agent, l.model, l.effort) + " " + mbText(l.agent, l.model, l.effort)
+      + " " + mbFull(l.audit_agent, l.audit_model, l.audit_effort) + " " + mbText(l.audit_agent, l.audit_model, l.audit_effort)).toLowerCase();
     if (!hay.includes(V.q)) return false;
   }
   return true;
@@ -376,7 +388,7 @@ function render(forceMach) {
   const all = `<button class="morebtn" data-k="">진행 중인 레인 모두 보기</button>`;
   if (V.stage === "done") {
     $("#lanes").innerHTML = (landedWhy ? `<p class="empty">착지 수 모름 — ${esc(landedWhy)}</p>` : "")
-      + (fDone.length ? fDone.map((d) => `<div class="ln k-done"><div class="lr"><span class="a"><span class="wn">${esc(d.lane)}</span>${d.project ? `<span class="pj">${esc(d.project)}</span>` : ""}</span><span class="b"><span class="kd k-done">착지</span>main에 착지</span><span class="el">${hm(new Date(d.at))}</span></div></div>`).join("") : `<p class="empty">오늘 착지한 레인이 없습니다.</p>`) + all;
+      + (fDone.length ? fDone.map((d) => `<div class="ln k-done"><div class="lr"><span class="a"><span class="wn">${esc(d.lane)}</span>${d.project ? `<span class="pj">${esc(d.project)}</span>` : ""}${modelBadge(d.agent, d.model, d.effort)}</span><span class="b"><span class="kd k-done">착지</span>main에 착지</span><span class="el">${hm(new Date(d.at))}</span></div></div>`).join("") : `<p class="empty">오늘 착지한 레인이 없습니다.</p>`) + all;
   } else if (V.stage === "wait") {
     $("#lanes").innerHTML = (wBlock || `<p class="empty">이 단계에 있는 레인이 없습니다.</p>`) + all;
   } else {

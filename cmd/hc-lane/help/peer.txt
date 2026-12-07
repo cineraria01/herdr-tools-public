@@ -1,0 +1,12 @@
+       hc-lane peer status [--on <기계>] [--json]
+       hc-lane peer ask --agent <종류> [--model <모델>] [--effort <추론>] [--cwd <폴더>] [--session <이름>] [--on <기계>]
+                    [--timeout <초, 기본 300>] [--allow-write] [--file <프롬프트 파일>] [<질문…>]
+       hc-lane peer spawn --agent <종류> [--name <이름>] [--cwd <폴더>] [--on <기계>] [--allow-write] [-- <첫 지시…>]
+       hc-lane peer send <주소|이름> [--file <파일>] [<글…>] · read <주소|이름> [--lines <줄, 기본 80>] [--wait <초>] [--json]
+       hc-lane peer list [--all] [--json] · close <주소|이름> · mcp
+  peer          다른 회사 에이전트 버스(docs/hc-lane/peer.md). 종류 claude·codex·agy·grok·cursor(다른 이름 claude-code·antigravity·
+                teambuild·cursor-agent). status: 풀 래퍼마다 ok·empty·down·missing과 쓸 계정 수, 떠 있는 동료(라벨 hc-peer=1).
+                ask: 풀 래퍼로 한 번 묻고 답 글만 찍는다(기본 읽기 전용 머리말, 풀이 ok가 아니면 쓸 수 있는 다른 회사를 알리고 종료 1,
+                HC_PEER_DEPTH가 2 이상이면 거절). --session은 대화를 이어 간다(~/.local/state/herdr-tools/peers/<이름>.json).
+                spawn·send·read·close: 배경 hc 동료 터미널(close는 hc-peer=1 라벨만 끈다). mcp: 표준 입출력 MCP 서버(peer_* 도구 여섯).
+                종료 0 성공, 1 실패, 2 인자

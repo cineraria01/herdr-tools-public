@@ -468,6 +468,15 @@ const (
 	rsSince = 7 // 모름이면 모름이 이어진 첫 때(유닉스 초 — 바퀴마다 이어 적음, restSettle의 상한), 아니면 -(옛 6칸 줄은 빈 값)
 )
 
+// hc-lane 실행 기록 runs.tsv(cmd/hc-lane/runs.go runCols — 상황판 모델 배지 statemodel.go가 읽는 칸만)
+const (
+	rnLane       = 5  // 레인 이름(감사는 audit-<ID>)
+	rnRole       = 6  // 작업·읽기·감사
+	rnModel      = 10 // 모델(모르면 -)
+	rnEffort     = 11 // 추론(모르면 -)
+	rnTranscript = 13 // 대화 기록 자리(~/.claude/… · ~/.codex/… — 에이전트 종류를 가른다)
+)
+
 // cv: 칸 하나와 값(aupd·lset)
 type cv struct {
 	c int

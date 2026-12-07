@@ -32,8 +32,21 @@ type Work struct {
 	// Since: 이 줄의 지금 단계가 시작된 때 — agent·audit 줄(단계 = hc 상태)은 그 상태가 마지막으로 바뀐 때(hc get status_ms), lane·merge
 	// 줄은 터미널을 띄운 때(대기열이 띄운 때가 곧 일을 시작한 때). 모르면 null. 며칠씩 열어 두는 지휘·사람 세션을 「작업 중 8일째」로 보이지
 	// 않게 연 때(Opened)와 가른다(2026-11-30 ht-board-session-age)
-	Since  *time.Time `json:"since"`
-	Opened *time.Time `json:"opened"` // 터미널을 만든 때(hc get created_ms), 모르면 null
+	Since    *time.Time `json:"since"`
+	Opened   *time.Time `json:"opened"` // 터미널을 만든 때(hc get created_ms), 모르면 null
+	RunModel            // 회사·모델·추론(model.go — 이미 읽은 hc ls·get 인자에서)
+}
+
+// steer: 사람 표 기계 줄의 조정·안 띄운 까닭
+func steer(m Machine) string {
+	t := ""
+	if m.Steer != "" {
+		t += "  조정 " + m.Steer
+	}
+	if m.SkipWhy != "" {
+		t += "  안 띄움 " + m.SkipWhy
+	}
+	return t
 }
 
 // WorkAge: 하는 일 한 줄의 시간 칸(사람 표 — 웹 index.html wAge와 같은 규칙). agent·audit는 「n째 · 연 지 n」(지금 상태 시간을 모르면

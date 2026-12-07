@@ -173,7 +173,8 @@ type Lane struct {
 	PR        string `json:"pr,omitempty"`     // PR 거울이 연 PR 「PR #n <주소>」(없으면 칸 없음 — docs/hc-fill/pr.md)
 	BgCmd     string `json:"bg_cmd,omitempty"` // 턴 끝인데 안에서 일이 돎(hc-fill 쉼 한 문 rest.tsv) — 그 까닭, 아니면 칸 없음
 	// Wait: 대기열이 스스로 세워 둔 정상 기다림 한 칸(lane.go) — 「같은 단계 오래」와 hc-fill 「완료 뒤 멈춤」이 이 칸만 본다
-	Wait *WaitOn `json:"wait"`
+	Wait       *WaitOn `json:"wait"`
+	LaneModels         // 작업·감사 모델(model.go — 웹 상황판 배지, 지문에는 넣지 않는다)
 }
 
 type MergeLine struct {
@@ -578,17 +579,6 @@ func Human(w io.Writer, s State) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
-}
-
-func steer(m Machine) string {
-	t := ""
-	if m.Steer != "" {
-		t += "  조정 " + m.Steer
-	}
-	if m.SkipWhy != "" {
-		t += "  안 띄움 " + m.SkipWhy
-	}
-	return t
 }
 
 func pct(p *float64) *float64 {

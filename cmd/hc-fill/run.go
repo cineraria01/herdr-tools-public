@@ -82,6 +82,7 @@ func runRound() {
 		say("대기열 비었음")
 		// idle 0은 놀고 있음 알림만 끈다 — 자동 다시 맞춤이 켜졌으면 병합기 반송을 읽고 처리하러 바퀴를 끝까지 돈다(R-16)
 		if IDLE == 0 && !relandOn() && len(prProjects()) == 0 {
+			localSyncRound()
 			tickMark("gc")
 			gcTick()
 			exit(0)
@@ -151,7 +152,15 @@ func runRound() {
 		afinSec()
 	}
 	launchRows()
+	localSyncRound()
 	exit(0)
+}
+
+// localSyncRound: 바퀴 끝(띄우기 뒤 — 메인 폴더 fetch가 띄우기를 늦추지 않게, 대기열이 비어 일찍 끝나는 바퀴에서도)에 이 기계 메인 폴더를
+// 원격에 맞추고 미출고 커밋을 출고(localsync.go)
+func localSyncRound() {
+	tickMark("localsync")
+	localSyncTick(time.Now())
 }
 
 // launchConf: 띄우기 설정(task·launch·coord·audit·audit_final·audit_max)과 감사·착지 절(ASEC) — run 바퀴와 revive가 같은 값으로 띄운다

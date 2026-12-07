@@ -198,6 +198,26 @@ func ProxyFromTemplate(tmpl string, proxies []string) string {
 	return ""
 }
 
+// AgentNorm: 에이전트 이름(hc ls의 agent 칸·status.app·종류 다른 이름 — claude-code·antigravity·teambuild·cursor-agent 등)을
+// 종류(claude · codex · agy · grok · cursor)로. 이름이 아니면 실행 낱말로 보고 AgentKind, 모르면 빈 값
+func AgentNorm(s string) string {
+	switch s = strings.ToLower(strings.TrimSpace(s)); s {
+	case "claude", "claude-code":
+		return "claude"
+	case "codex":
+		return "codex"
+	case "agy", "antigravity":
+		return "agy"
+	case "grok":
+		return "grok"
+	case "cursor", "cursor-agent", "teambuild":
+		return "cursor"
+	case "", "-":
+		return ""
+	}
+	return AgentKind([]string{s})
+}
+
 // AgentKind: 실행 인자에서 에이전트 CLI 종류(claude · codex · agy · grok · cursor)를 추정한다. 모르면 빈 값
 func AgentKind(args []string) string {
 	// jobtmp 감싸개(internal/jobtmp Wrap: sh -c <글> jobtmp <뿌리> <레인 이름> <꼴> 명령…)는 건너뛴다 — 레인 이름(fix-codex 등)에 오매칭됐다

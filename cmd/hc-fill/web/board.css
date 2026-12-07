@@ -9,6 +9,8 @@
   --accent: #0A6E78; --accent-soft: #DFF1F2; --accent-line: #9ACFD4;
   --audit: #49569E; --audit-bg: #E7E9F7;
   --ok: #1E7A47; --ok-bg: #DCF2E5; --warn: #9A5B06; --warn-bg: #FBF0D9; --crit: #B82626; --crit-bg: #FDE4E4; --unk: #5F6D68; --unk-bg: #E7ECEA;
+  --mb-claude: #94461A; --mb-claude-bg: #FAEDE5; --mb-codex: #1F5F8F; --mb-codex-bg: #E4EFF8; --mb-agy: #2D6B2F; --mb-agy-bg: #E5F3E5;
+  --mb-grok: #4A4A55; --mb-grok-bg: #ECECEF; --mb-cursor: #6A3E99; --mb-cursor-bg: #F0E8F8;
   --sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -21,6 +23,8 @@
     --accent: #52C2CC; --accent-soft: #153538; --accent-line: #24575C;
     --audit: #95A2F0; --audit-bg: #1E2340;
     --ok: #5EC989; --ok-bg: #142E1F; --warn: #E6AE52; --warn-bg: #362811; --crit: #F27979; --crit-bg: #3A1A1A; --unk: #8F9D97; --unk-bg: #1E2723;
+    --mb-claude: #F0A57A; --mb-claude-bg: #35221A; --mb-codex: #86BFEA; --mb-codex-bg: #172836; --mb-agy: #8FD18F; --mb-agy-bg: #1A2E1A;
+    --mb-grok: #C2C2CC; --mb-grok-bg: #25252B; --mb-cursor: #C9A6EE; --mb-cursor-bg: #2A2036;
     color-scheme: dark;
   }
 }
@@ -32,6 +36,8 @@
   --accent: #52C2CC; --accent-soft: #153538; --accent-line: #24575C;
   --audit: #95A2F0; --audit-bg: #1E2340;
   --ok: #5EC989; --ok-bg: #142E1F; --warn: #E6AE52; --warn-bg: #362811; --crit: #F27979; --crit-bg: #3A1A1A; --unk: #8F9D97; --unk-bg: #1E2723;
+  --mb-claude: #F0A57A; --mb-claude-bg: #35221A; --mb-codex: #86BFEA; --mb-codex-bg: #172836; --mb-agy: #8FD18F; --mb-agy-bg: #1A2E1A;
+  --mb-grok: #C2C2CC; --mb-grok-bg: #25252B; --mb-cursor: #C9A6EE; --mb-cursor-bg: #2A2036;
   color-scheme: dark;
 }
 html, body { overflow-x: hidden; }
@@ -127,6 +133,11 @@ main.gut { padding-block: 16px 48px; display: grid; gap: 16px; }
 .lr .a { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
 .lr .wn { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .pj { font-size: 11px; color: var(--muted); background: var(--bg2); border-radius: 4px; padding: 0 5px; }
+/* 모델 배지(회사·모델·추론 — index.html modelBadge): 회사마다 은은한 색, 줄바꿈 없이 한 덩어리 */
+.mb { font-size: 11px; font-family: var(--sans); font-weight: 500; white-space: nowrap; border-radius: 4px; padding: 0 5px; color: var(--muted); background: var(--bg2); }
+.mb-claude { color: var(--mb-claude); background: var(--mb-claude-bg); } .mb-codex { color: var(--mb-codex); background: var(--mb-codex-bg); }
+.mb-agy { color: var(--mb-agy); background: var(--mb-agy-bg); } .mb-grok { color: var(--mb-grok); background: var(--mb-grok-bg); }
+.mb-cursor { color: var(--mb-cursor); background: var(--mb-cursor-bg); }
 .lr .b { grid-column: 1; font-size: 12.5px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .lr .el { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .lr .el.slow { color: var(--warn); font-weight: 700; }

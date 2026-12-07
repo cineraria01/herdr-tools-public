@@ -101,6 +101,7 @@ README에는 아래 목차 줄만 둔다.
 - [병합기 상태 한 장 (merger-state)](docs/hc-lane/merger-state.md)
 - [hc-lane 병합기 (제출·merger, 최소판)](docs/hc-lane/merger.md)
 - [hc-lane park (주차)](docs/hc-lane/park.md)
+- [타사 에이전트 버스 (peer)](docs/hc-lane/peer.md)
 - [hc-lane --read: 버리는 사본에서 띄우기](docs/hc-lane/read.md)
 - [hc-lane rerere (같은 충돌 다시 풀기)](docs/hc-lane/rerere.md)
 - [hc-lane 이어 띄우기 (--revive)](docs/hc-lane/revive.md)
