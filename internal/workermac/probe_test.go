@@ -13,7 +13,11 @@ func TestPoolUsable(t *testing.T) {
 		`{"pool":"claude","ok":true,"running":true,"accounts":[{"n":1,"usable":false},{"n":2,"usable":true},{"n":3,"usable":true}]}`: 2,
 		`{"pool":"claude","accounts":[{"n":1,"usable":false},{"n":2,"usable":false}]}`:                                               0,
 		`{"pool":"claude","ok":true,"accounts":[]}`:                                                                                  0,
-		"warning line\n" + `{"ok":true,"running":true,"usableCount":3}`:                                                              3,
+		// 원격 클라이언트 status --json: usableCount 없음. usable이 있으면 그 bool(state로 뒤집지 않음).
+		// 사고 꼴(usable:false)은 0, 쓸 수 있는 계정(usable:true)은 1 — 판독이 ok 1로 바꾸지 않는다.
+		`{"ok":true,"running":true,"remote":"https://example.invalid","accounts":[{"state":"limit","usable":false},{"state":"limit","usable":false}]}`: 0,
+		`{"ok":true,"running":true,"accounts":[{"usable":true,"state":"limit"}]}`:                                                                      1,
+		"warning line\n" + `{"ok":true,"running":true,"usableCount":3}`:                                                                                3,
 	} {
 		if n, ok := PoolUsable(out); !ok || n != want {
 			t.Errorf("%q → %d %v, 바라는 것 %d", out, n, ok, want)

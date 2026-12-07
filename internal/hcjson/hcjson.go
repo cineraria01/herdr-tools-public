@@ -270,6 +270,21 @@ func StatusAuth(t Terminal) string {
 	return "auth"
 }
 
+// StatusMsg: status 객체의 msg. 문자열 status·없음은 빈 값. 로그인 막힘(StatusAuth)과 달리 state를 가리지 않는다
+func StatusMsg(t Terminal) string {
+	r, ok := t.Raw["status"]
+	if !ok || len(r) == 0 || r[0] != '{' {
+		return ""
+	}
+	var s struct {
+		Msg string `json:"msg"`
+	}
+	if json.Unmarshal(r, &s) != nil {
+		return ""
+	}
+	return strings.TrimSpace(s.Msg)
+}
+
 func machines(r json.RawMessage) ([]Machine, error) {
 	a, err := arr(r)
 	if err != nil {

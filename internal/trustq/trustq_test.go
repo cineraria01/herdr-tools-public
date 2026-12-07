@@ -71,3 +71,53 @@ func TestRepo(t *testing.T) {
 		t.Fatal(Key("w1/t9"))
 	}
 }
+
+// grokDirScreen: 감사 터미널 실측(2026-12-07). 경로 줄은 그 레인의 읽기 사본.
+const grokDirScreen = "Do you trust the contents of this directory?\n" +
+	"  /tmp/hctmp.noindex/z9t4af/rc\n" +
+	"Grok Build may run or modify contents in this directory,\n" +
+	"        posing security risks.\n" +
+	"    Yes, proceed                 y\n" +
+	"    No, quit                     n\n" +
+	"Grok Build  1.0.92\n"
+
+const grokDir = "/tmp/hctmp.noindex/z9t4af/rc"
+
+// 경로가 작업 트리·읽기 사본과 같을 때만 키 y. 다른 폴더·경로 인자 없음·.. 는 손대지 않는다.
+func TestLookGrokDirectory(t *testing.T) {
+	v, k := Look(grokDirScreen, grokDir)
+	if v != Keys || strings.Join(k, " ") != "y" {
+		t.Fatalf("읽기 사본과 같은 경로: %d %v, 바람 Keys y", v, k)
+	}
+	v, k = Look(grokDirScreen, "/tmp/lane-wt", grokDir)
+	if v != Keys || strings.Join(k, " ") != "y" {
+		t.Fatalf("작업 트리와 읽기 사본 중 사본: %d %v, 바람 Keys y", v, k)
+	}
+	v, k = Look(strings.Replace(grokDirScreen, grokDir, "/tmp/lane-wt", 1), "/tmp/lane-wt", grokDir)
+	if v != Keys || strings.Join(k, " ") != "y" {
+		t.Fatalf("작업 트리와 같은 경로: %d %v, 바람 Keys y", v, k)
+	}
+	v, k = Look(grokDirScreen, "/tmp/other")
+	if v != Odd || k != nil {
+		t.Fatalf("다른 폴더: %d %v, 바람 Odd 키 없음", v, k)
+	}
+	v, k = Look(grokDirScreen)
+	if v != Odd || k != nil {
+		t.Fatalf("경로를 모르면: %d %v, 바람 Odd 키 없음", v, k)
+	}
+	trick := strings.Replace(grokDirScreen, "  "+grokDir, "  /tmp/other/../hctmp.noindex/z9t4af/rc", 1)
+	v, k = Look(trick, grokDir)
+	if v != Odd || k != nil {
+		t.Fatalf(".. 가 든 경로: %d %v, 바람 Odd 키 없음", v, k)
+	}
+	noYes := strings.Replace(grokDirScreen, "Yes, proceed", "Yeah, go", 1)
+	v, k = Look(noYes, grokDir)
+	if v != Odd || k != nil {
+		t.Fatalf("선택지 글자가 다름: %d %v, 바람 Odd 키 없음", v, k)
+	}
+	claude := q + " ❯ No, exit\n   Yes, I trust this folder\n"
+	v, k = Look(claude, grokDir)
+	if v != Keys || strings.Join(k, " ") != "down enter" {
+		t.Fatalf("Claude 화면은 그대로: %d %v", v, k)
+	}
+}

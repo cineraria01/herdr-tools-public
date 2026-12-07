@@ -97,7 +97,7 @@ func (m *M) rtrust(r *rstate, t hcjson.Terminal) {
 	if rc != 0 {
 		return
 	}
-	v, keys := trustq.Look(scr)
+	v, keys := trustq.Look(scr, r.wt)
 	switch v {
 	case trustq.None:
 		return

@@ -213,7 +213,7 @@ func startCheck(a string) int {
 				break
 			}
 			if (tr == "" || (tr == "passed" && pr == spTrust && trTry < 3)) && trustq.Seen(scr) {
-				if v, keys := trustq.Look(scr); v == trustq.Repo {
+				if v, keys := trustq.Look(scr, cwd, readCopyDir); v == trustq.Repo {
 					if tr != "repo" {
 						tr = "repo" // 저장소 전체 믿음 — 사람이 고른다(키 없음, lane.auto_trust와 상관없이)
 						trustHuman(a, scr)

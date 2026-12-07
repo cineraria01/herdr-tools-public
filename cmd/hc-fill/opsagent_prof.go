@@ -141,7 +141,7 @@ func oaTrust(r *oaRun, t hcjson.Terminal) {
 	if rc != 0 {
 		return
 	}
-	v, keys := trustq.Look(scr)
+	v, keys := trustq.Look(scr, oaDir()+"/work")
 	switch v {
 	case trustq.None:
 		return

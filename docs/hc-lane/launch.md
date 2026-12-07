@@ -32,6 +32,7 @@ hc-lane fetch --on <기계> --repo <그 기계 저장소> [<참조…>]         
   `{brief}`가 없거나 `--brief` 없이 `{brief}`가 있으면 아무것도 만들기 전에 오류.
 - 띄운 직후: 화면에 Claude 폴더 신뢰 질문(`❯ No, exit` / `Yes, I trust this folder`)이 보이면 그 터미널에만 신뢰를 고른다(`lane.auto_trust off`면 안 함).
   질문 글자가 다르거나 커서(`❯`)가 어느 줄에도 안 보이면 건드리지 않고 `모름 — 시작 화면 확인`.
+  Grok 폴더 질문(「Do you trust the contents of this directory?」·「Yes, proceed」·「No, quit」, 2026-12-07)은 경로 줄이 그 레인의 작업 트리 또는 읽기 사본과 같을 때만 키 `y`를 보낸다. 다른 폴더면 건드리지 않는다.
   「저장소 전체를 믿겠냐」 창(Claude Code 2.1.335부터 다른 저장소의 작업 트리에서 — `Yes, I trust this folder and its repository`)은 `lane.auto_trust`와 상관없이 고르지 않고 운영 사건 `hc-trust-repo` 「사람 할 일: 폴더 믿음 확인 — <기계> <저장소>」를 한 번 적는다(사람이 고르면 첫 지시로 이어 간다, status가 안 잡힌 채 끝나면 종료 5에 까닭 `폴더 믿음 확인(사람 할 일)` — [상대 판 확인](../hc-sweep/upstream.md) 「운영 막힘: 폴더 믿음」). 외부 가져오기 질문(`Allow external CLAUDE.md file imports?` — 작업 폴더 밖 파일을 `@`로 가져오는 CLAUDE.md)은 `External imports:` 목록 경로가 모두 작업 폴더의 git 저장소(`git -C <작업 폴더> rev-parse --show-toplevel`) 안일 때만 그 터미널에 `Yes, allow external imports`를 고른다(`lane.auto_trust off`면 안 함).
   밖이거나 읽을 수 없는 줄(가운데 `…` 생략·`… +N imports not shown.`)이 하나라도 있으면 고르지 않고 `모름 — 외부 가져오기 질문(<경로>)`, 종료 5. 커밋하지 않는 일을 저장소 안 하위 폴더(`.qa/…`)나 저장소가 아닌 폴더에서 띄울 때도 맨 `hc run` 대신 `hc-lane --read --repo <그 폴더>`를 쓰면 이 시작 확인을 받는다(`--read`는 저장소가 아니거나 커밋에 없는 폴더면 그대로, 커밋에 든 폴더면 HEAD로 만든 버리는 사본에서 띄운다 — [read.md](read.md). 저장소가 아니면 `LANE_BASE`가 빈 값).
 - 시작 확인: `--start-wait <초>`(이 호출만) 또는 `lane.start_wait`초(기본 60, `0`이면 신뢰 질문·시작 확인 끔) 안에 `hc get` status가 안 잡히면 화면 끝 15줄에서 막힘 낱말을 찾아 한 줄로 알린다.

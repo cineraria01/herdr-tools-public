@@ -66,6 +66,9 @@ func aQueued() {
 	rep := "~/.local/share/hc-fill/reports/" + auAn + ".md"
 	v := auVerdict(auAn, auAid, auSha)
 	if v == "" {
+		if qs == "up" && alive(qa) == "error" && aPoolRetry(qa, qm) {
+			return
+		}
 		ats := alive(qa)
 		lu := "일함" // 감사 터미널이 판정 없이 손을 놓았나 — 턴 끝은 쉼 한 문으로(restdoor.go lull: 활동이면 아직 감사 중, 모름이면 이 바퀴 미룸)
 		if qs != "up" {

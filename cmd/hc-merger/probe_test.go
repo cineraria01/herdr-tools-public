@@ -63,9 +63,12 @@ func TestProbePool(t *testing.T) {
 		`echo 'Usable now: x'; exit 3`: "probe pool unknown 쓸 계정 수를 못 읽음(exit status 3)",
 		`[ "$2" = "--json" ] && printf '{"pool":"p","ok":true,"running":true,"accounts":[{"n":1,"name":"acct-secret","usable":true},{"n":2,"usable":false}]}\n'`: "probe pool ok 쓸 계정 1",
 		`[ "$2" = "--json" ] && printf '{"pool":"p","ok":true,"running":true,"accounts":[{"n":1,"usable":false}]}\n'`:                                            "probe pool bad 쓸 계정 0",
-		`[ "$2" = "--json" ] && printf '{"ok":true,"running":false,"usableCount":0,"totalCount":2}\n'`:                                                           "probe pool unknown 쓸 계정 수를 못 읽음(0)",
-		`[ "$2" = "--json" ] && printf '{"ok":false,"error":"remote_error"}\n' && exit 1`:                                                                        "probe pool unknown 쓸 계정 수를 못 읽음(exit status 1)",
-		`[ "$2" = "--json" ] && exit 2; printf 'Usable now: 3/6 accounts\n'`:                                                                                     "probe pool ok 쓸 계정 3",
+		// 사고 꼴: usable:false는 bad 0, usable:true는 ok 1. state만 있는 줄은 이 판독이 세지 않는다.
+		`[ "$2" = "--json" ] && printf '{"ok":true,"running":true,"remote":"https://example.invalid","accounts":[{"state":"limit","usable":false},{"state":"limit","usable":false}]}\n'`: "probe pool bad 쓸 계정 0",
+		`[ "$2" = "--json" ] && printf '{"ok":true,"running":true,"accounts":[{"usable":true,"state":"limit"}]}\n'`:                                                                      "probe pool ok 쓸 계정 1",
+		`[ "$2" = "--json" ] && printf '{"ok":true,"running":false,"usableCount":0,"totalCount":2}\n'`:                                                                                   "probe pool unknown 쓸 계정 수를 못 읽음(0)",
+		`[ "$2" = "--json" ] && printf '{"ok":false,"error":"remote_error"}\n' && exit 1`:                                                                                                "probe pool unknown 쓸 계정 수를 못 읽음(exit status 1)",
+		`[ "$2" = "--json" ] && exit 2; printf 'Usable now: 3/6 accounts\n'`:                                                                                                             "probe pool ok 쓸 계정 3",
 	} {
 		if got := probePool(prFake(t, body)); got != want {
 			t.Errorf("%s → %q, 바라는 것 %q", body, got, want)

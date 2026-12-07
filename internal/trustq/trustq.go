@@ -10,6 +10,7 @@
 package trustq
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -24,6 +25,9 @@ var (
 	codexN    = regexp.MustCompile(`(?m)^ *([›❯>] | +)(?:[0-9]+\. )?Quit *$`)
 	codexCurY = regexp.MustCompile(`(?m)^ *[›❯>] (?:[0-9]+\. )?Trust and continue *$`)
 	codexCurN = regexp.MustCompile(`(?m)^ *[›❯>] (?:[0-9]+\. )?Quit *$`)
+	grokY     = regexp.MustCompile(`(?m)^ *Yes, proceed(?: +y)? *$`)
+	grokN     = regexp.MustCompile(`(?m)^ *No, quit(?: +n)? *$`)
+	grokPath  = regexp.MustCompile(`(?m)^[ \t]+(/[^\t\n ]+)\s*$`)
 )
 
 // 저장소 전체 믿음 창 글자(2.1.335 실측)
@@ -48,8 +52,11 @@ func Seen(scr string) bool {
 		strings.Contains(scr, "Do you trust") || strings.Contains(scr, "one you trust?")
 }
 
-// Look: 화면 판정과 보낼 키(hc keys 이름 — down·up·enter)
-func Look(scr string) (int, []string) {
+// Look: 화면 판정과 보낼 키(hc keys 이름 — down·up·enter, grok은 y).
+// allow는 그 레인의 작업 트리·읽기 사본. grok 폴더 질문(「Do you trust the contents of this directory?」
+// ·「Yes, proceed」·「No, quit」)은 경로 줄이 그 중 하나와 같을 때만 y. 다른 폴더·`..`·경로를 모르면 Odd.
+// allow를 안 주면 Claude·agy·codex 판정은 그대로다.
+func Look(scr string, allow ...string) (int, []string) {
 	if !Seen(scr) {
 		return None, nil
 	}
@@ -71,6 +78,14 @@ func Look(scr string) (int, []string) {
 		}
 		return NoCursor, nil
 	}
+	if strings.Contains(scr, "Do you trust the contents of this directory?") {
+		if grokY.MatchString(scr) && grokN.MatchString(scr) {
+			if p, ok := grokShownPath(scr); ok && dirAllowed(p, allow) {
+				return Keys, []string{"y"}
+			}
+		}
+		return Odd, nil
+	}
 	isClaudeQ := strings.Contains(scr, "Is this a project you created or one you trust?")
 	isAgyQ := strings.Contains(scr, "Do you trust the contents of this project?")
 	if (!isClaudeQ && !isAgyQ) || !trustQ.MatchString(scr) || !trustY.MatchString(scr) {
@@ -88,6 +103,36 @@ func Look(scr string) (int, []string) {
 		return Keys, []string{"enter"}
 	}
 	return NoCursor, nil
+}
+
+func grokShownPath(scr string) (string, bool) {
+	ms := grokPath.FindAllStringSubmatch(scr, -1)
+	if len(ms) != 1 {
+		return "", false
+	}
+	return ms[0][1], true
+}
+
+// dirAllowed: 화면 경로가 allow(작업 트리·읽기 사본) 중 하나와 같다. `..`·`./`·생략(…)은 외부 가져오기 질문과 같이 거절한다.
+func dirAllowed(shown string, allow []string) bool {
+	if !plainAbs(shown) {
+		return false
+	}
+	s := filepath.Clean(shown)
+	for _, a := range allow {
+		if plainAbs(a) && filepath.Clean(a) == s {
+			return true
+		}
+	}
+	return false
+}
+
+func plainAbs(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	return !strings.Contains(p, "…") && !strings.Contains(p, "/../") && !strings.HasSuffix(p, "/..") && !strings.Contains(p, "/./")
 }
 
 // RepoPath: 저장소 전체 믿음 창의 저장소 경로(「… repository at:」 같은 줄 뒤, 비었으면 다음 줄). 경로 꼴이 아니면 빈 값
