@@ -19,16 +19,17 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"herdr-tools/internal/busy"
 	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/knob"
 	"herdr-tools/internal/lockx"
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/verified"
 	"herdr-tools/internal/workermac"
 )
 
@@ -114,16 +115,15 @@ func vgVerifyGateMark(args string) bool {
 	return len(f) > 1 && filepath.Base(f[0]) == "hc-lane" && f[1] == "verify-gate"
 }
 
-// vgActiveVerifies: ps 표에서 실제 본문이 도는 다른 검증 나무 수.
-// busy.VerifyCount와 같은 뿌리 기준을 쓰되, 자기 조상(self)과 자손 가운데 hc-lane verify-gate가 살아 있어
-// 관문에서 대기 중인 다른 나무는 빼고 센다(관문 대기 중인 검증끼리 서로를 보고 기다리는 라이브락 방지).
+// vgActiveVerifies: ps 표에서 실제 본문이 도는 다른 전체 검증 나무 수(뿌리 vgFullMark — 조상에 뿌리가 없는 것만).
+// busy.VerifyCount(병합기 고르기 — 단발 시험도 센다)와 달리 단발 시험은 세지 않는다. 자기 조상(self)과 자손 가운데 hc-lane verify-gate가
+// 살아 있어 관문에서 대기 중인 다른 나무는 빼고 센다(관문 대기 중인 검증끼리 서로를 보고 기다리는 라이브락 방지).
 func vgActiveVerifies(ps string, self int) int {
 	type row struct {
-		pid, ppid int
-		line      string
-		gate      bool
+		pid, ppid  int
+		full, gate bool
 	}
-	pp := map[int]int{}
+	pp, full := map[int]int{}, map[int]bool{}
 	var rows []row
 	for _, line := range strings.Split(ps, "\n") {
 		f := strings.Fields(line)
@@ -135,8 +135,8 @@ func vgActiveVerifies(ps string, self int) int {
 		if e1 != nil || e2 != nil {
 			continue
 		}
-		pp[pid] = ppid
-		rows = append(rows, row{pid: pid, ppid: ppid, line: line, gate: vgVerifyGateMark(strings.Join(f[2:], " "))})
+		pp[pid], full[pid] = ppid, vgFullMark(f[2:])
+		rows = append(rows, row{pid: pid, ppid: ppid, full: full[pid], gate: vgVerifyGateMark(strings.Join(f[2:], " "))})
 	}
 	mine := map[int]bool{}
 	for p, k := self, 0; p > 1 && k < 256 && !mine[p]; p, k = pp[p], k+1 {
@@ -151,18 +151,38 @@ func vgActiveVerifies(ps string, self int) int {
 			waiting[p] = true
 		}
 	}
-	if len(waiting) == 0 {
-		n, _ := busy.VerifyCount(ps, self)
-		return n
-	}
-	keep := make([]string, 0, len(rows))
+	n := 0
 	for _, r := range rows {
-		if !waiting[r.pid] {
-			keep = append(keep, r.line)
+		if !r.full || mine[r.pid] || waiting[r.pid] {
+			continue
+		}
+		root := true // 조상에 다른 뿌리가 있으면 같은 나무(껍데기와 그 자식은 하나)
+		for p, k := r.ppid, 0; p > 1 && k < 256 && !waiting[p]; p, k = pp[p], k+1 {
+			if full[p] && !mine[p] {
+				root = false
+				break
+			}
+		}
+		if root {
+			n++
 		}
 	}
-	n, _ := busy.VerifyCount(strings.Join(keep, "\n"), self)
 	return n
+}
+
+// vgFullMark: 저장소 전체 검증 나무의 뿌리 — 명령 줄에 검증 스크립트가 든 것, 병합 검증(--spec-verify·--land-run), hc-lane land,
+// 검증 스크립트가 exec로 바뀐 전체 검증 실행기(실행 파일 이름이 -verify로 끝남 — 그 자식이 잠깐 쉬어도 실행기로 잡힌다).
+// 옆 레인이 스크립트 밖에서 단발로 돌리는 단일 패키지 go test·pytest(busy heavyMark)는 뿌리가 아니다 — 부하로만 본다
+// (16코어 부하 8%인데 옆 레인의 단발 go test 한 줄로 전체 검증이 13분 넘게 굶었다, 2026-12-08 ht-hcfill-place-flake)
+func vgFullMark(f []string) bool {
+	if len(f) == 0 {
+		return false
+	}
+	if strings.Contains(strings.Join(f, " "), verified.Script) || slices.Contains(f, "--spec-verify") || slices.Contains(f, "--land-run") ||
+		strings.HasSuffix(filepath.Base(f[0]), "-verify") {
+		return true
+	}
+	return len(f) > 1 && filepath.Base(f[0]) == "hc-lane" && f[1] == "land"
 }
 
 // vgCountVerifies: 이 기계에서 본문이 도는 다른 검증 나무 수. ps를 못 읽으면 ok=false(모름은 막지 않는다)

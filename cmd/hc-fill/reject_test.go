@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -25,6 +26,10 @@ func rejSetup(t *testing.T) *rejT {
 	AK, AUD, NEED, RSRC, EARLYF, COORD, TASK, LAUNCH = "-", "", "", srcNew, "", "", "{run}", "agent {task}"
 	confLines = []string{"machine here 5 -", "machine far 5 -", "repo p here " + d + "/r", "repo p far /far/r"}
 	RID, proj, stuck, SB = "r1", "p", "-", d+"/brief.md"
+	// 앞 시험의 바퀴(run2.go·sysm.go sysTick)가 실제 기계를 재어 남긴 부하 전역 — 남으면 here가 바쁨으로 far 뒤로 가 시도 차례가 흔들린다.
+	// 손잡이 캐시도 이 HOME으로 다시 읽게 비운다(앞 시험 HOME의 tier@·seat_flex@가 차례를 바꾸지 않게)
+	LOADS, MWHY, SYSONLY, SYSTRY, HOSTNOW, FLEXOFFER, PADDED = nil, nil, nil, nil, nil, nil, ""
+	knobOnce, knobES = sync.Once{}, nil
 	rejW(t, d+"/hc-lane", `#!/bin/sh
 case "$1" in
 report) printf '%s\n' "$*" >>"$HC_T/reports"; exit 0 ;;

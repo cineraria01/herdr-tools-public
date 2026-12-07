@@ -188,6 +188,17 @@ func TestStageWhoHumanPrefixOnly(t *testing.T) {
 	}
 }
 
+// 앞 시험의 바퀴(run2.go 부하 조각·sysm.go sysTick)가 실제 이 기계를 재어 here를 바쁨으로 남긴 꼴 — rejSetup이 그 전역을 비우지 않으면
+// 부하 차례(tierSteer·levelOrder)가 here를 far 뒤로 보내 시도 차례가 「far\nhere\n」로 흔들렸다(부하 높은 전체 검증 조각에서 거듭 실패)
+func TestPlaceAgentProfileFallbackIgnoresLeftLoad(t *testing.T) {
+	ol, oy, oh := LOADS, SYSONLY, HOSTNOW
+	t.Cleanup(func() { LOADS, SYSONLY, HOSTNOW = ol, oy, oh })
+	LOADS = map[string]mLoad{"here": {L1: 64, Cores: 8, OK: true, Ver: 2, VerOK: true}}
+	SYSONLY = map[string]sysM{"here": {Got: true, Up: 100, CPU: 99, MemT: 8 << 30, MemF: 1 << 30, DiskT: 100, DiskF: 50}}
+	HOSTNOW = map[string]hostM{"here": {Got: true, CPU: 99, DiskF: 1 << 30, At: time.Now().Unix()}}
+	TestPlaceAgentProfileFallbackSameMachine(t)
+}
+
 // 항목 11: 한 프로필의 설정 거절(agent.<이름> 없음 — 그 프로필만의 까닭)은 줄을 멈추지 않고 다음 프로필로(같은 기계 포함).
 // 모든 프로필이 거절이면 지금처럼 멈춰 둔다
 func TestPlaceAgentProfileFallbackSameMachine(t *testing.T) {

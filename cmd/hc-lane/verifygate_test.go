@@ -278,3 +278,52 @@ func TestVerifyGateAdmitSerializationAndGrace(t *testing.T) {
 			immediate, delayed, results[0].out, results[1].out)
 	}
 }
+
+// ④ 관문이 기다리는 것은 저장소 전체 검증 나무뿐이다 — 옆 레인이 스크립트 밖에서 단발로 돌리는 단일 패키지 go test(heavyMark)는 부하로만
+// 보고 기다리지 않는다(부하 8%인데 단발 go test 한 줄로 전체 검증이 13분 넘게 굶었다). 검증 스크립트·병합 검증·hc-lane land·스크립트가
+// exec로 바뀐 전체 검증 실행기(실행 파일 이름이 -verify로 끝남)는 부하가 낮아도 기다린다
+func TestVerifyGateFullVerifyRootsOnly(t *testing.T) {
+	base := []string{
+		"  100     1 /u/.local/bin/claude",
+		"  101   100 zsh -c hc-lane verify-gate",
+		"  102   101 hc-lane verify-gate",
+	}
+	gate := func(extra ...string) (int, string) {
+		ps := strings.Join(append(append([]string(nil), base...), extra...), "\n")
+		var sb strings.Builder
+		now := time.Unix(4_000_000, 0)
+		e := vgEnv{
+			cpus:     16,
+			w:        &sb,
+			now:      func() time.Time { return now },
+			load:     func() (float64, bool) { return 1.4, true }, // 8% — 한가함
+			verifies: func() (int, bool) { return vgActiveVerifies(ps, 102), true },
+			sleep:    func(d time.Duration) int { now = now.Add(d); return 130 }, // 한 번 기다리면 끊어 본다
+			label:    func(string) {},
+		}
+		return vgGate(e, 200, 20*time.Minute), sb.String()
+	}
+	for _, c := range []struct {
+		name  string
+		extra []string
+		wait  bool
+	}{
+		{"단발 go test", []string{"  200     1 go test -count=1 ./cmd/x"}, false},
+		{"단발 go test(경로 붙은 실행 파일)", []string{"  210     1 /usr/local/go/bin/go test -race -count=1 ./internal/y"}, false},
+		{"단발 pytest", []string{"  220     1 pytest -q tests/a_test.py"}, false},
+		{"검증 스크립트", []string{"  300     1 bash " + verified.Script, "  301   300 go test -race ./..."}, true},
+		{"exec로 바뀐 전체 검증 실행기", []string{"  400     1 /cache/tools/foo-verify", "  401   400 go test ./..."}, true},
+		{"exec로 바뀐 전체 검증 실행기(자식이 잠깐 쉼)", []string{"  410     1 /cache/tools/foo-verify"}, true},
+		{"병합 검증", []string{"  500     1 /u/.local/bin/hc-merger --spec-verify x"}, true},
+		{"hc-lane land", []string{"  600     1 /u/.local/bin/hc-lane land main"}, true},
+	} {
+		rc, out := gate(c.extra...)
+		if c.wait {
+			if rc != 130 || !strings.Contains(out, "다른 검증 1개 실행 중") {
+				t.Errorf("%s: 부하가 낮아도 기다려야: rc=%d\n%s", c.name, rc, out)
+			}
+		} else if rc != 0 || !strings.Contains(out, "< 기준 200% — 0초 기다림") {
+			t.Errorf("%s: 기다리지 않고 바로 통과해야: rc=%d\n%s", c.name, rc, out)
+		}
+	}
+}
