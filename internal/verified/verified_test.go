@@ -217,6 +217,37 @@ func TestToolUnknown(t *testing.T) {
 }
 
 // 옛 꼴 기록(tool 없음)은 건너뛰기에 쓰지 않는다. 다음 통과가 새 꼴로 다시 쓴다
+// Passed(병합기 추측 통과 판정, ht-crossos-verify-upprobe): Lookup과 같고, tool=NoKey 기록은 그 트리 스크립트에 열쇠 모드가 없을 때만 있음.
+// 열쇠 모드 있는 스크립트에 NoKey 기록·다른 열쇠·옛 꼴은 없음, 열쇠를 못 읽으면 모름
+func TestPassed(t *testing.T) {
+	a, b, tree := fixture(t)
+	blob := git(t, a, "rev-parse", "HEAD:.claude/herdr-verify.sh")
+	put := func(tool string) {
+		c := git(t, a, "commit-tree", tree, "-m", "herdr-verified tree="+tree+" script="+blob+tool+" machine=x at=1")
+		git(t, a, "push", "-q", "-f", "origin", c+":"+Prefix+tree)
+	}
+	if st := Passed(b, tree, io.Discard); st != gitx.No {
+		t.Fatalf("기록 없음 Passed = %v", st)
+	}
+	for _, c := range []struct{ tool, why string }{{" tool=-", "열쇠 모드 있는 스크립트의 NoKey 기록"}, {" tool=go1.0/plan9/mips", "다른 열쇠"}, {"", "옛 꼴"}} {
+		put(c.tool)
+		if st := Passed(b, tree, io.Discard); st != gitx.No {
+			t.Fatalf("%s Passed = %v, 기대 없음", c.why, st)
+		}
+	}
+	git(t, a, "push", "-q", "origin", ":"+Prefix+tree)
+	if st := Record(a, Rec{Tree: tree, Machine: "mac", At: 1}, io.Discard); st != gitx.Yes {
+		t.Fatalf("Record = %v", st)
+	}
+	if st := Passed(b, tree, io.Discard); st != gitx.Yes {
+		t.Fatalf("같은 열쇠 Passed = %v", st)
+	}
+	t.Setenv("FAKE_FAIL", "1")
+	if st := Passed(b, tree, io.Discard); st != gitx.Unknown {
+		t.Fatalf("열쇠 못 읽음 Passed = %v, 기대 모름", st)
+	}
+}
+
 func TestLookupOldForm(t *testing.T) {
 	a, b, tree := fixture(t)
 	blob := git(t, a, "rev-parse", "HEAD:.claude/herdr-verify.sh")

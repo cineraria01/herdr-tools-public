@@ -59,13 +59,21 @@ func upRow(prev Row, m, line string) Row {
 	return r
 }
 
-// upProf: 실물 점검을 띄울 에이전트 프로필 — 설정 upstream_launch가 없고 손잡이 lane_agent가 있으면 레인과 같이 그 기계에서 쓸 수 있는
-// 첫 프로필(agentPickOn), 아니면 빈 값(upstream_launch·launch 틀). 거짓 = lane_agent는 있는데 그 기계에 쓸 수 있는 풀이 없음
+// upProf: 실물 점검을 띄울 에이전트 프로필 — 설정 upstream_launch가 없고 손잡이 lane_agent에 Claude 아닌 종류가 아닌 프로필이 있으면 그 가운데
+// 그 기계에서 쓸 수 있는 첫 프로필(agentPickOn), 아니면 빈 값(upstream_launch·launch 틀). 거짓 = 그런 프로필은 있는데 그 기계에 쓸 수 있는
+// 풀이 없음. 점검(hc-sweep --upstream-probe)은 Claude Code의 세션 파일을 보는 Claude 전용이라 agy·codex·grok·cursor 프로필은 고르지 않는다
+// (ht-crossos-verify-upprobe — lane_agent agy,claude에서 teamagy로 띄워 세션 파일 「못 봄」이 이어졌다). 종류를 모르는 프로필은 그대로 후보
 func upProf(m string) (string, bool) {
 	if conf("upstream_launch") != "" {
 		return "", true
 	}
-	if profs := knobAgentList("lane_agent", ""); len(profs) > 0 {
+	var profs []string
+	for _, p := range knobAgentList("lane_agent", "") {
+		if k := profKind(p); k == "" || k == "claude" {
+			profs = append(profs, p)
+		}
+	}
+	if len(profs) > 0 {
 		return agentPickOn(profs, m)
 	}
 	return "", true

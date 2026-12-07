@@ -225,7 +225,9 @@
       같은 열쇠의 맞는 기록은 덮지 않는다.
     - 판이 섞인 동안(새 판이 6칸 기록을 쓴 트리를 아직 옛 판인 검증 기계가 통과하면) 옛 판은 새 꼴을 못 읽어 그 통과를 모름으로 버린다 — 같은 트리를 두 기계가 검증하는 길(한 번 더 확인·다시 맡김)에서만 나고, 모든 기계에 깔리면 사라진다.
     - 같은 규칙인데 아직 열쇠가 없는 자리: 통과 조각 이어 쓰기(`refs/hc-merger/spec-part/<아이디>`·`HERDR_VERIFY_PARTS_FROM` — 다른 기계가 통과한 조각을 이어 쓴다).
-    - 병합기의 「추측 통과」 판정은 아직 기록이 **있음**만 본다 — 열쇠가 다르면 병합기는 가벼운 착지로 보고, 착지(`hc-lane land`)가 그 자리에서 전체 검증을 돈다(정확성은 지켜지고 시간만 길어진다, 감사 atpg7hm 중간 2 — 지휘 판단).
+    - 병합기의 「추측 통과」 판정(`specLoad`)과 일꾼 끊김 판정(`specNoResult`)도 착지와 같은 판정이다(`internal/verified` `Passed` — 2026-12-08 ht-crossos-verify-upprobe: 기록이 **있음**만 보던 옛 판은 리눅스 워커가 올린 기록(`tool=…/linux/amd64`)으로 맥 병합기가 맥 추측 일꾼이 도는 중에 가벼운 착지를 불렀고, 착지가 열쇠 불일치로 병합기 기계에서 31분 직접 검증했다).
+      트리·스크립트 blob·이 기계 열쇠가 맞을 때만 통과이고, 열쇠 모드 없는 저장소의 `tool=-` 기록은 그 트리의 스크립트에 열쇠 모드가 없으면 통과(위 계약 — 착지는 건너뛰지 않는다).
+      다른 열쇠·옛 꼴·다른 스크립트 기록이면 그 추측은 도는 중으로 남아, 일꾼이 통과해 같은 열쇠로 다시 쓸(`Record`의 본 값 lease) 때까지 기다린다 — 일꾼이 끝났는데 열쇠가 여전히 다르면(그 기계의 툴체인이 병합기와 다름) 결과 없는 끊김으로 읽혀 지금 모름 길(다른 기계에 다시 맡김·직접 검증)로 간다. 시험 `cmd/hc-merger/specload_verified_test.go`.
   - 병합기는 맨 앞 추측이 통과했으면 착지에 `HERDR_SPEC_TREE=<트리>`를 준다.
     `hc-lane land`(`HERDR_MERGER=1`일 때만)는 그 기록이 있고 제목의 `script`가 그 트리의 검증 스크립트 blob과 같고 `tool`이 이 기계에서 읽은 열쇠와 같을 때만 검증 스크립트(내장 길) 또는 저장소 착지 스크립트(`.claude/herdr-land.sh` — 그 스크립트가 검증 자식에 물려준다)에 **`HERDR_VERIFIED_TREE=<트리>`** 를 넘긴다.
     시험 `internal/verified/verified_test.go`(`TestLookupToolKey`·`TestToolUnknown`·`TestLookupOldForm`·`TestToolScriptKeyLocal`·`TestToolFromTreeScript`·`TestToolNoKeyMode`·`TestToolNoise` — 이 저장소 검증 스크립트의 열쇠 모드를 실물로 부른다).

@@ -96,3 +96,47 @@ func TestUpstreamTickOneAtATime(t *testing.T) {
 		t.Fatalf("모름은 앞 기록: %v", r)
 	}
 }
+
+// ht-crossos-verify-upprobe(2026-12-08 워커 기계 한 대): 실물 점검(hc-sweep --upstream-probe)은 Claude Code의 세션 파일을 보는 Claude 전용인데,
+// lane_agent agy,claude면 첫 프로필 agy(agy 풀)로 띄워 세션 파일 「못 봄」이 이어지고 그 기계 정리가 보류에 갇혔다 —
+// lane_agent에서 Claude 아닌 종류(agy·codex·grok·cursor)는 고르지 않는다. Claude 풀이 없으면 띄우지 않는다.
+// 풀 이름은 범용 값(pxclaude·pxagy — 끝 낱말로 종류를 가르는 workermac.AgentKind 그대로)
+func TestUpstreamProbeSkipsNonClaudeLaneAgent(t *testing.T) {
+	reround := knobFix(t)
+	oldPool, oldProbe, oldStat, oldL := poolCmd, PROBE, POOLSTAT, LAUNCH
+	poolCmd = func() string { return "pxclaude pxagy" }
+	t.Cleanup(func() { poolCmd, PROBE, POOLSTAT, LAUNCH = oldPool, oldProbe, oldStat, oldL })
+	LAUNCH = "pxclaude run -- {task}"
+	cfgDir := t.TempDir()
+	if err := os.WriteFile(cfgDir+"/config", []byte("agent.agy pxagy run -- {task}\nagent.claude pxclaude run -- --model x {task}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HERDR_TOOLS_CONFIG", cfgDir)
+	confLines = []string{"local here", "lane_agent agy,claude"}
+	pool := func(s string) {
+		PROBE = map[string]map[string]string{"w": {"pool": s}}
+		poolStatSave(1700000000)
+		reround()
+	}
+	pool("ok 쓸 계정 2 (pxclaude 1·pxagy 1)")
+	if !upPoolOK("w") {
+		t.Fatal("claude 풀이 좋은데 점검을 못 띄운다고 했다")
+	}
+	a, ok := upLaunchArgv("w")
+	if j := strings.Join(a, " "); !ok || strings.Contains(j, "pxagy") || !strings.Contains(j, "pxclaude run -- --model x {probe}") {
+		t.Fatalf("lane_agent agy,claude인데 claude 프로필로 띄워야: %v %v", a, ok)
+	}
+	pool("ok 쓸 계정 1 (pxclaude 0·pxagy 1)")
+	if upPoolOK("w") {
+		t.Fatal("claude 풀이 비었는데 agy 풀만 보고 점검을 띄운다고 했다")
+	}
+	if a, ok := upLaunchArgv("w"); ok {
+		t.Fatalf("claude 풀이 비었는데 띄울 명령을 냈다: %v", a)
+	}
+	// lane_agent에 Claude 프로필이 아예 없으면 지금처럼 launch 틀(pxclaude)로
+	confLines = []string{"local here", "lane_agent agy"}
+	pool("ok 쓸 계정 2 (pxclaude 1·pxagy 1)")
+	if a, ok := upLaunchArgv("w"); !ok || !strings.Contains(strings.Join(a, " "), "pxclaude run -- {probe}") || !upPoolOK("w") {
+		t.Fatalf("Claude 프로필이 없으면 launch 틀로: %v %v", a, ok)
+	}
+}

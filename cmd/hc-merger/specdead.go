@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/verified"
 )
@@ -136,21 +137,25 @@ func (m *M) specDead(c *specCtx, groups []specGroup, now int64) {
 	}
 }
 
-// specNoResult: 추측 r의 결과가 지금 원격에도 없나(통과 기록·실패 기록 없음, spec 참조 그대로). 못 읽으면 false(모름 — 놓지 않음)
+// specNoResult: 추측 r의 결과가 지금 원격에도 없나(통과 기록·실패 기록 없음, spec 참조 그대로). 못 읽으면 false(모름 — 놓지 않음).
+// 통과 기록은 specLoad와 같은 판정(verified.Passed) — 다른 툴체인 열쇠·옛 꼴의 기록은 이 추측의 결과가 아니다
 func specNoResult(r *specRow) bool {
 	refs := []string{specRefs + r.id, specFails + r.id, verified.Prefix + r.tree}
 	o, rc := lsRemote(append([]string{"origin"}, refs...)...)
 	if rc != 0 {
 		return false
 	}
+	rec := false
 	for _, l := range strings.Split(o, "\n") {
 		sha, ref, _ := strings.Cut(l, "\t")
 		switch {
-		case ref == refs[0] && sha != r.commit, ref == refs[1], ref == refs[2]:
+		case ref == refs[0] && sha != r.commit, ref == refs[1]:
 			return false
+		case ref == refs[2]:
+			rec = true
 		}
 	}
-	return true
+	return !rec || verified.Passed(".", r.tree, os.Stderr) == gitx.No
 }
 
 // deadTrack: 안 닿음 관측을 deadFile에 잇고, 볼 기계(want)마다 연속으로 안 닿은 초(안 닿지 않았거나 모르면 없음)와 이미 일지에 적은 spec 커밋

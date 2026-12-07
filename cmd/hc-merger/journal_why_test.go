@@ -45,7 +45,12 @@ func TestJournalWhyFastSkip(t *testing.T) {
 		t.Fatalf("띄움·통과: %v", d)
 	}
 	// 제출은 미리 줄을 띄운 뒤(큐 이름의 초 = 제출한 때, hc-lane submit) — 일지 글은 「제출 전 미리 검증 통과」(ht-smalls-1201 5)
-	s.enqueue(int(time.Now().Unix())+60, "p", sha)
+	// 제출 시각은 제출 기록 커밋의 커밋 시각(preWhen·subAt, f8a52047) — 그 커밋도 제출한 때(큐 이름의 초)로 짓는다. 지금 시각으로 지으면
+	// 추측을 띄운 초와 같은 초가 되어 「제출 뒤」로 읽혔다(빠른 기계에서만 — -race로 느리면 초를 넘겨 통과하던 흔들림, 작업 중 발견)
+	sec := int(time.Now().Unix()) + 60
+	os.Setenv("GIT_COMMITTER_DATE", strconv.Itoa(sec)+" +0000")
+	s.enqueue(sec, "p", sha)
+	os.Unsetenv("GIT_COMMITTER_DATE")
 	s.round(1)
 	if got := strings.Join(s.lines(s.landlog), " "); got != "fast|p" {
 		t.Fatalf("빠른 착지여야: %q", got)

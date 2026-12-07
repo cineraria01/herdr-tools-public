@@ -316,8 +316,14 @@ func (m *M) specLoad() (*specCtx, bool) {
 	for ref := range c.refs {
 		if id, ok := strings.CutPrefix(ref, specFails); ok {
 			failed[id] = true
-		} else if t, ok := strings.CutPrefix(ref, verified.Prefix); ok {
-			ver[t] = true
+		}
+	}
+	// 통과 기록은 참조가 「있다」만으로 읽지 않는다(ht-crossos-verify-upprobe — 다른 툴체인 열쇠의 워커 기록으로 가벼운 착지를 불러 착지가
+	// 직접 검증했다): 착지와 같은 판정(verified.Passed — 트리·스크립트 blob·이 기계 열쇠, 열쇠 모드 없는 저장소는 tool=NoKey). 맞지 않으면
+	// 일꾼이 같은 열쇠로 덮어쓸(verified.Record) 때까지 도는 중
+	for _, r := range c.rows {
+		if _, seen := ver[r.tree]; !seen && c.refs[verified.Prefix+r.tree] != "" {
+			ver[r.tree] = verified.Passed(".", r.tree, os.Stderr) == gitx.Yes
 		}
 	}
 	now, start := time.Now().Unix(), specStartMax()

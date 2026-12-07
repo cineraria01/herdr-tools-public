@@ -117,13 +117,14 @@ func Tool(dir, tree string, stderr io.Writer) (string, gitx.State) {
 	if st != gitx.Yes {
 		return "", gitx.Unknown // 부르는 쪽(look·Record)이 스크립트 있음을 먼저 본다 — 여기 오면 git 실패
 	}
-	var src bytes.Buffer
-	if gitx.Run(dir, &src, stderr, "cat-file", "blob", sb) != 0 {
+	src, st := keyMode(dir, sb, stderr)
+	switch st {
+	case gitx.Unknown:
 		return "", gitx.Unknown
-	}
-	if !bytes.Contains(src.Bytes(), []byte(KeyEnv)) {
+	case gitx.No:
 		fmt.Fprintf(stderr, "verified: 이 트리의 %s 에 열쇠 모드(%s)가 없다 — 열쇠 없음(건너뛰지 않는다)\n", Script, KeyEnv)
 		return "", gitx.No
+	case gitx.Yes:
 	}
 	tmp, err := os.MkdirTemp("", "herdr-verified-key-")
 	if err != nil {
@@ -132,7 +133,7 @@ func Tool(dir, tree string, stderr io.Writer) (string, gitx.State) {
 	}
 	defer os.RemoveAll(tmp)
 	if !topFiles(dir, tree, tmp, stderr) || os.MkdirAll(tmp+"/.claude", 0o755) != nil ||
-		os.WriteFile(tmp+"/"+Script, src.Bytes(), 0o755) != nil {
+		os.WriteFile(tmp+"/"+Script, src, 0o755) != nil {
 		fmt.Fprintln(stderr, "verified: 열쇠 임시 폴더를 못 채웠다 — 모름")
 		return "", gitx.Unknown
 	}
@@ -147,6 +148,18 @@ func Tool(dir, tree string, stderr io.Writer) (string, gitx.State) {
 		return "", gitx.Unknown
 	}
 	return k, gitx.Yes
+}
+
+// keyMode: 검증 스크립트 blob 본문과, 그 본문에 열쇠 모드(KeyEnv 글자)가 있나. 못 읽으면 모름
+func keyMode(dir, blob string, stderr io.Writer) ([]byte, gitx.State) {
+	var src bytes.Buffer
+	if gitx.Run(dir, &src, stderr, "cat-file", "blob", blob) != 0 {
+		return nil, gitx.Unknown
+	}
+	if !bytes.Contains(src.Bytes(), []byte(KeyEnv)) {
+		return src.Bytes(), gitx.No
+	}
+	return src.Bytes(), gitx.Yes
 }
 
 // keyBegin: 스크립트를 부르기 바로 앞에 찍는 표식(\036 — 사람이 쓰는 글에 없다). 로그인 셸이 그 앞에 섞는 출력을 떼어 낸다
@@ -196,13 +209,23 @@ func topFiles(dir, tree, to string, stderr io.Writer) bool {
 // tool이 이 기계에서 읽은 열쇠(Tool)와 같을 때뿐. 기록이 있는데 맞지 않거나 옛 꼴(tool 없음)이면 없음(그 트리를 다시 검증한다),
 // 열쇠를 못 읽으면 모름(건너뛰지 않는다)
 func Lookup(dir, tree string, stderr io.Writer) (Rec, gitx.State) {
-	r, _, st := look(dir, tree, "", stderr)
+	r, _, st := look(dir, tree, "", false, stderr)
 	return r, st
 }
 
-// look: Lookup 본체. key가 빈 값이면 여기서 Tool로 읽는다(기록이 있을 때만 — 없는 트리에 셸을 띄우지 않는다).
-// c = 원격 기록 커밋(없으면 빈 값 — 맞지 않는 기록도 c는 채운다: Record가 그 값을 lease로 다시 쓴다)
-func look(dir, tree, key string, stderr io.Writer) (r Rec, c string, st gitx.State) {
+// Passed: 병합기의 「추측 통과」 판정(cmd/hc-merger specLoad·specNoResult — 2026-12-08 ht-crossos-verify-upprobe: 참조가 「있다」만으로
+// 통과로 읽어, 리눅스 워커가 올린 기록으로 맥 병합기가 가벼운 착지를 불렀고 착지가 열쇠 불일치로 31분 직접 검증했다).
+// Lookup이 있음이면 있음. 더해 Record 계약대로 열쇠 모드 없는 검증 스크립트의 기록(tool=NoKey)은 그 트리의 스크립트에 지금도 열쇠 모드가
+// 없으면 있음(추측 통과는 서고, 착지는 Lookup이 없음이라 건너뛰지 않는다). 다른 열쇠·옛 꼴·다른 스크립트·깨진 기록은 없음, 못 읽으면 모름
+func Passed(dir, tree string, stderr io.Writer) gitx.State {
+	_, _, st := look(dir, tree, "", true, stderr)
+	return st
+}
+
+// look: Lookup·Passed 본체. key가 빈 값이면 여기서 Tool로 읽는다(기록이 있을 때만 — 없는 트리에 셸을 띄우지 않는다).
+// noKey면 열쇠 모드 없는 스크립트의 tool=NoKey 기록도 있음(Passed). c = 원격 기록 커밋(없으면 빈 값 — 맞지 않는 기록도 c는 채운다:
+// Record가 그 값을 lease로 다시 쓴다)
+func look(dir, tree, key string, noKey bool, stderr io.Writer) (r Rec, c string, st gitx.State) {
 	if !sha(tree) {
 		return Rec{}, "", gitx.No
 	}
@@ -240,6 +263,16 @@ func look(dir, tree, key string, stderr io.Writer) (r Rec, c string, st gitx.Sta
 		return Rec{}, c, gitx.No
 	}
 	if key == "" { // Lookup(건너뛰기 판정) — 열쇠 없는 기록·열쇠 모드 없는 스크립트는 없음, 못 읽으면 모름
+		if r.Tool == NoKey && noKey {
+			switch _, st := keyMode(dir, b, stderr); st {
+			case gitx.No:
+				return r, c, gitx.Yes
+			case gitx.Yes: // 본문에 열쇠 모드가 있는데 NoKey 기록 — 맞지 않는 기록
+				return Rec{}, c, gitx.No
+			default:
+				return Rec{}, c, gitx.Unknown
+			}
+		}
 		if r.Tool == NoKey {
 			fmt.Fprintf(stderr, "verified: %s%s 는 열쇠 모드 없는 검증 스크립트의 기록 — 기록 없음으로 본다\n", Prefix, tree)
 			return Rec{}, c, gitx.No
@@ -294,7 +327,7 @@ func Record(dir string, r Rec, stderr io.Writer) gitx.State {
 			return gitx.Yes
 		}
 		// 거절이면 누가 먼저 썼거나 맞지 않는 기록이 있다 — 맞는 기록이면 있음, 못 읽으면 모름, 맞지 않으면 본 값 lease로 한 번 다시
-		_, c, st := look(dir, r.Tree, k, stderr)
+		_, c, st := look(dir, r.Tree, k, false, stderr)
 		if st != gitx.No {
 			return st
 		}

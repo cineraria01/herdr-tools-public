@@ -76,6 +76,7 @@
 - 기계마다 hc-lane merger 점검 조각(격리 점검 [점검 항목](../hc-fill/cordon.md) — 2분)에 `probe upstream ok|hold <점검할 묶음|->` 한 줄(`na` 기록 없음, `unknown` 못 읽음). 점검할 묶음은 보류인 것 먼저, 없으면 아직 점검 안 한 기준.
 - hc-fill `run`이 격리 점검 뒤 그 줄을 `DATA/upstream.tsv`에 적고, 점검할 묶음이 있는 기계에 **한 번에 한 대만** `hc run --bg --rm --no-parent --name upstream-probe [--on <기계>] -- zsh -lc 'exec hc-sweep --upstream-probe -- "$@"' _ <실행 명령>`을 띄운다(보류 기계 먼저, 그다음 이름순).
   실행 명령은 설정 `upstream_launch`(launch와 같은 틀 — 가장 싼 모델로 두기를 권함), 없으면 `lane_agent`가 있을 때 그 기계에서 쓸 수 있는 첫 프로필, 그것도 없으면 `launch` 틀.
+  점검은 Claude Code의 세션 파일을 보는 Claude 전용이라 `lane_agent`에서 종류가 Claude 아닌 프로필(agy·codex·grok·cursor — 설정 `agent.<이름>` 틀의 실행 낱말로 가름)은 고르지 않는다(2026-12-08 ht-crossos-verify-upprobe — `agy,claude`에서 teamagy로 띄워 세션 파일 「못 봄」이 이어졌다). 남은 프로필의 풀이 그 기계에 없으면 띄우지 않고, 남은 프로필이 없으면 `launch` 틀. 시험 `cmd/hc-fill/upstream_test.go` `TestUpstreamProbeSkipsNonClaudeLaneAgent`.
 - 띄운 점검이 결과를 내기까지(그 기계의 점검할 묶음이 바뀔 때까지, 상한 25분) 다른 기계에 띄우지 않는다 — 처음 깔릴 때 모든 기계의 기준 점검이 한 대씩 차례로 돈다. 같은 판에 두 번 띄우지 않는다.
 - 띄우기 실패([띄우기](../hc-lane/launch.md) 「실패 종류」의 일시 — hc run 거절·같은 이름이 살아 있음)·결과 모름은 다음 기회에 다시, 한 묶음에 3번까지. 상한에 닿고 보류면 막힘 한 번 `실물 점검을 3번 띄웠는데 결과가 없다(…)`(키 `hc-upstream:<기계>:<묶음>:cap`). hc run 시간 넘김은 떴을 수 있어 기다린다.
 - 띄우지 않는 기계: 연결 안 됨·격리, 그리고 풀 점검을 하는 설정(`worker.proxy`)에서 마지막 풀 판정이 좋음이 아닌 기계(같은 판정 `workermac.PoolUsable` 한 곳 — 에이전트가 못 뜨니 새로 닫을 것도 생기지 않는다. 이미 떠 있는 터미널은 닫지 않는 쪽).
