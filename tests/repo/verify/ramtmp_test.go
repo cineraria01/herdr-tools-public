@@ -7,6 +7,7 @@ package main
 // 명령도 안 부름 · 만들기 실패·시간 넘김이면 한 줄 알리고 보통 임시 폴더로 끝까지 · 죽은 pid의 남은 디스크만 치움.
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -401,7 +402,8 @@ func TestRAMLinuxFallback(t *testing.T) {
 		set  func(t *testing.T, shm string)
 		note string
 	}{
-		{"tmpfs 아님", func(t *testing.T, shm string) { isTmpfs = func(string) bool { return false } }, "tmpfs"},
+		// noexec tmpfs(보안을 강화한 리눅스·컨테이너의 /dev/shm)도 checkTmpfs가 거짓 — 그 아래 실행 파일이 permission denied로 실패한다
+		{"tmpfs 아님·noexec", func(t *testing.T, shm string) { isTmpfs = func(string) bool { return false } }, "가 tmpfs가 아니거나 noexec다"},
 		{"메모리 1/4 초과", func(t *testing.T, shm string) {
 			t.Setenv("HERDR_VERIFY_RAMTMP", "512")
 			memBytes = func() int64 { return 1 << 30 } // 1/4 = 256MB
@@ -456,6 +458,68 @@ func TestRAMLinuxDefaultSize(t *testing.T) {
 	defer r.teardown(f)
 	if r.sizeMB != 500 {
 		t.Errorf("sizeMB = %d, 기대 500\n%s", r.sizeMB, read())
+	}
+}
+
+// 실측(ht-verify-gotmp-fix): 조각 환경(TMPDIR=메모리, HERDR_VERIFY_BOOT_TMPDIR=원래, GOTMPDIR=짓기 폴더)으로 진짜 go test를 돌리면
+// 시험 실행 파일(os.Args[0])은 GOTMPDIR 아래에서 돌고(바이너리는 메모리 디스크를 채우지 않음), sandbox를 가져온 시험 안의 t.TempDir()는
+// TMPDIR 아래에 생긴다(testing.T.TempDir은 GOTMPDIR을 먼저 쓴다 — sandbox가 비운다). 엿보기 시험은 -overlay로 이 꾸러미(sandbox를
+// 가져온다 — sandbox_test.go)에 작업 트리에 쓰지 않고 얹는다
+func TestGoTestTempDirOnRAM(t *testing.T) {
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, ram, build := t.TempDir(), t.TempDir(), t.TempDir()
+	probe := filepath.Join(src, "probe_test.go")
+	if err := os.WriteFile(probe, []byte(`package main
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestGoTmpProbe(t *testing.T) {
+	fmt.Printf("ARG0=%s\nTEMP=%s\nGOTMPDIR=%s\n", os.Args[0], t.TempDir(), os.Getenv("GOTMPDIR"))
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := json.Marshal(map[string]map[string]string{"Replace": {filepath.Join(dir, "zz_gotmpprobe_test.go"): probe}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ovf := filepath.Join(src, "overlay.json")
+	if err := os.WriteFile(ovf, ov, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("go", "test", "-count=1", "-v", "-vet=off", "-overlay="+ovf, "-run=^TestGoTmpProbe$", ".")
+	c.Dir = dir
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); k != "TMPDIR" && k != "GOTMPDIR" && k != "HERDR_VERIFY_BOOT_TMPDIR" && k != "GOFLAGS" {
+			c.Env = append(c.Env, kv)
+		}
+	}
+	c.Env = append(c.Env, "TMPDIR="+ram+"/", "HERDR_VERIFY_BOOT_TMPDIR="+os.TempDir(), "GOTMPDIR="+build)
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go test 실패: %v\n%s", err, out)
+	}
+	got := map[string]string{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok {
+			got[k] = v
+		}
+	}
+	if !strings.HasPrefix(got["ARG0"], build+"/") {
+		t.Errorf("시험 실행 파일은 GOTMPDIR(%s) 아래여야: %q\n%s", build, got["ARG0"], out)
+	}
+	if !strings.HasPrefix(got["TEMP"], ram+"/") {
+		t.Errorf("t.TempDir()는 TMPDIR(%s) 아래여야: %q\n%s", ram, got["TEMP"], out)
+	}
+	if got["GOTMPDIR"] != "" {
+		t.Errorf("시험 바이너리 안의 GOTMPDIR은 비어야: %q", got["GOTMPDIR"])
 	}
 }
 

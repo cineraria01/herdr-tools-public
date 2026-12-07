@@ -73,6 +73,12 @@ func init() {
 
 // Enter: 이 프로세스를 격리한다(init이 부른다 — 시험이 직접 부를 일은 없다). 표식이 이미 맞으면 그대로
 func Enter() error {
+	// 검증 실행기 안(HERDR_VERIFY_BOOT_TMPDIR 있음)이면 GOTMPDIR을 비운다: 바깥 go test는 그 폴더(디스크)에 이 바이너리를 지었고,
+	// testing.T.TempDir은 GOTMPDIR을 TMPDIR보다 먼저 써 시험의 임시 폴더가 메모리 디스크를 비껴갔다(검증 4배 지연 — ht-verify-gotmp-fix).
+	// 표식 조기 반환 앞이라 다시 부른 자식도 비운다. 실행기 밖에서 사람이 준 GOTMPDIR은 그대로
+	if os.Getenv("HERDR_VERIFY_BOOT_TMPDIR") != "" {
+		os.Unsetenv("GOTMPDIR")
+	}
 	if m := os.Getenv(Marker); m != "" && strings.HasPrefix(filepath.Base(m), homePrefix) {
 		if st, err := os.Stat(m); err == nil && st.IsDir() {
 			home = m

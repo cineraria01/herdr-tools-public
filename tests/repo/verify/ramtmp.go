@@ -502,7 +502,7 @@ func otherShmUsed() int64 {
 // ramSetupLinux: 리눅스 tmpfs(shmRoot) 위에 검증 전용 메모리 임시 폴더를 만든다. 조건 미달·실패면 한 줄 알림 뒤 nil 폴백
 func ramSetupLinux(mb int, w *os.File) *ramDisk {
 	if st, err := os.Stat(shmRoot); err != nil || !st.IsDir() || !isTmpfs(shmRoot) {
-		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %s 가 tmpfs가 아니다\n", shmRoot)
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %s 가 tmpfs가 아니거나 noexec다\n", shmRoot)
 		return nil
 	}
 	m := memBytes()

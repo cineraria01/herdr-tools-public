@@ -113,9 +113,12 @@ go test ./tests/hclane/ ./tests/merger/ ./tests/hcfill/ ./tests/util/ ./claude/h
   - 켜짐: macOS 또는 실제 `tmpfs`가 있는 리눅스이고 `HERDR_VERIFY_RAMTMP`가 없으면(기본 크기 = 코어 수 × 100MB, 기계 메모리의 1/4에서 살아 있는 다른 검증 몫을 뺀 값과 리눅스는 `/dev/shm` 가용 공간의 절반까지) 또는 `<MB>`면 켠다.
     `0`이면 끈다.
     크기가 기계 메모리의 1/4(리눅스는 `/proc/meminfo`의 `MemTotal:`) 또는 리눅스 `/dev/shm` 가용 공간을 넘으면 켜지 않는다.
+    리눅스 메모리 임시 폴더의 크기는 따로 된 파일 시스템의 용량 한도가 아니라 시작 때 가용 공간 확인과 끝의 「거의 가득 참」 알림 기준이다 — 그래서 리눅스에서 ENOSPC 문구는 `/dev/shm` 볼륨 전체가 찰 때를 뜻한다.
     Go 짓기 작업 폴더(`GOTMPDIR`)는 메모리 디스크가 아니라 원래 임시 폴더 아래 그 검증만의 폴더다(2026-12-07 ht-full-audit-fix — `-race` 시험 바이너리가 메모리 디스크를 채웠다).
+    시험 바이너리 안에서는 `internal/clitest/sandbox`가 `HERDR_VERIFY_BOOT_TMPDIR`이 있을 때 `GOTMPDIR`을 비워 `t.TempDir()`가 메모리 디스크에서 돈다 — Go의 `t.TempDir()`는 `GOTMPDIR`을 `TMPDIR`보다 먼저 써, 비우기 전에는 시험 임시 폴더가 일반 디스크로 가 맥 조각 단계가 약 250초에서 1010초로 늘었다(2026-12-08 ht-verify-gotmp-fix, 시험 `TestGoTestTempDirOnRAM`·`TestVerifyDropsGOTMPDIR`).
     조각이 `no space left on device`로 실패하면 조각 단계 뒤 메모리 디스크를 떼거나 지우고 그 조각을 보통 임시 폴더로 다시 돌린다.
   - 못 만들면(명령 실패·1분 상한 넘김·확인 실패·`tmpfs` 아님) 알림 한 줄 뒤 보통 임시 폴더로 그대로 검증한다 — 메모리 디스크 때문에 검증이 실패하지 않는다.
+    리눅스 `tmpfs`가 `noexec`(statfs `ST_NOEXEC`)로 마운트돼 있어도 `tmpfs` 아님과 같이 보통 임시 폴더로 돈다 — 그 아래 실행 파일(시험 도구·가짜 스크립트)이 `permission denied`로 실패하기 때문이다.
   - 끝에 「메모리 디스크 사용량 최대 …MB / …MB」 한 줄(리눅스는 공용 `tmpfs` 전체가 아니라 자기 폴더 아래 파일 크기 합만 재며, 거의 가득 차면 ENOSPC 거짓 실패일 수 있다는 말을 덧붙인다).
   - 지우기 안전: macOS 포맷은 방금 붙인 장치 하나에만, 붙이기 출력이 `/dev/disk<수>` 한 줄이고 `hdiutil info`에서 그 장치가 메모리 디스크 이미지(`ram://…`)·요청한 섹터 수·마운트 없음일 때만 한다.
     떼기는 메모리 디스크 이미지이고 우리 볼륨(`herdr-verify-ram-<pid>`)이 마운트돼 있을 때만, 시작할 때는 이름의 pid가 죽은 우리 볼륨만 치운다.

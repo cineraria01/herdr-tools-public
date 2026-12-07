@@ -33,3 +33,28 @@ func TestGoCacheNotInSandbox(t *testing.T) {
 		t.Errorf("임시 HOME의 git 이름: %v %q", err, b)
 	}
 }
+
+// 검증 실행기 안(HERDR_VERIFY_BOOT_TMPDIR 있음)이면 Enter가 GOTMPDIR을 비워 t.TempDir()가 TMPDIR(메모리 디스크) 아래에 생긴다 —
+// testing.T.TempDir은 GOTMPDIR을 TMPDIR보다 먼저 쓴다(ht-verify-gotmp-fix). 실행기 밖에서 사람이 준 GOTMPDIR은 그대로
+func TestVerifyDropsGOTMPDIR(t *testing.T) {
+	ram, build := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", ram)
+	t.Setenv("GOTMPDIR", build)
+	t.Setenv("HERDR_VERIFY_BOOT_TMPDIR", "")
+	os.Unsetenv("HERDR_VERIFY_BOOT_TMPDIR")
+	if err := Enter(); err != nil || os.Getenv("GOTMPDIR") != build {
+		t.Fatalf("실행기 밖에서는 GOTMPDIR을 남겨야: %v %q", err, os.Getenv("GOTMPDIR"))
+	}
+	t.Setenv("HERDR_VERIFY_BOOT_TMPDIR", build)
+	if err := Enter(); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := os.LookupEnv("GOTMPDIR"); ok {
+		t.Fatalf("실행기 안에서는 GOTMPDIR을 비워야: %q", v)
+	}
+	t.Run("TempDir", func(t *testing.T) {
+		if d := t.TempDir(); !strings.HasPrefix(d, ram+string(os.PathSeparator)) {
+			t.Errorf("t.TempDir()가 TMPDIR(%s) 아래여야: %s", ram, d)
+		}
+	})
+}

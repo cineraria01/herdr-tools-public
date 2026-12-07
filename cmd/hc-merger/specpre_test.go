@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -49,13 +50,22 @@ func (s *sfx) mark(lane, sha string, at int64) {
 	s.git(s.seed, "push", "-q", "-f", "origin", c+":"+verified.PreRefs+lane)
 }
 
-// enqueue: 그 커밋 그대로 제출(감사 통과 뒤 hc-lane land가 내는 꼴 — 큐 표식·제출 기록·lane 가지)
+// enqueue: 그 커밋 그대로 제출(감사 통과 뒤 hc-lane land가 내는 꼴 — 큐 표식·제출 기록·lane 가지). 제출 기록 커밋의 커밋 시각도
+// sec — 병합기는 그 시각을 제출 시각으로 읽는다(why.go subAt). 지금 시각으로 두면 미리 줄을 띄운 초와 같은 1초 안에 들어 「제출 전」이
+// 「제출 뒤」로 갈렸다(빠른 메모리 디스크에서 TestJournalWhyFastSkip — ht-verify-gotmp-fix)
 func (s *sfx) enqueue(sec int, lane, sha string) {
 	s.t.Helper()
 	fork := s.git(s.seed, "merge-base", sha, "main")
 	et := s.git(s.seed, "hash-object", "-t", "tree", "-w", "/dev/null")
-	meta := s.git(s.seed, "commit-tree", et, "-p", sha, "-m",
+	c := exec.Command("git", "commit-tree", et, "-p", sha, "-m",
 		fmt.Sprintf("merge-queue lane=%s id=box-%s orig=%s fork=%s base=main host=box term=- owner=- job=- created_ms=- priority=보통", lane, lane, sha, fork))
+	c.Dir = s.seed
+	c.Env = append(os.Environ(), fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", sec))
+	o, err := c.CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("git commit-tree(제출 기록): %v\n%s", err, o)
+	}
+	meta := strings.TrimSpace(string(o))
 	name := fmt.Sprintf("%d-%s", sec, lane)
 	s.git(s.seed, "push", "-q", "origin", sha+":refs/merge-queue/"+name, meta+":refs/merge-queue-meta/"+name, sha+":refs/heads/lane/"+lane)
 }
