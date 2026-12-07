@@ -204,7 +204,7 @@ func TestRAMOff(t *testing.T) {
 		note string
 	}{
 		{"HERDR_VERIFY_RAMTMP=0", func(t *testing.T) { t.Setenv("HERDR_VERIFY_RAMTMP", "0") }, ""},
-		{"macOS 아님", func(t *testing.T) { goos = "linux" }, ""},
+		{"지원 안 하는 OS", func(t *testing.T) { goos = "freebsd" }, ""},
 		{"너무 큼", func(t *testing.T) { memBytes = func() int64 { return 128 << 20 } }, "1/4을 넘는다"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -300,5 +300,175 @@ func TestRAMSweepStale(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != "hdiutil detach /dev/disk20\nhdiutil detach /dev/disk25" {
 		t.Errorf("죽은 pid(disk20)·이 프로세스 이름(disk25)만 떼야\n%s\n%s", calls(), read())
+	}
+}
+
+// fakeLinuxRAM: 리눅스 tmpfs 시험 고리(가짜 shmRoot·isTmpfs·shmAvail·memBytes·numCPU)를 차린다
+func fakeLinuxRAM(t *testing.T) string {
+	t.Helper()
+	shm := tmp(t)
+	oGoos, oShm, oTmpfs, oAvail, oMem, oCPU := goos, shmRoot, isTmpfs, shmAvail, memBytes, numCPU
+	goos = "linux"
+	shmRoot = shm
+	isTmpfs = func(p string) bool { return p == shm }
+	shmAvail = func(string) int64 { return 8 << 30 }
+	memBytes = func() int64 { return 32 << 30 }
+	numCPU = func() int { return 8 }
+	t.Setenv("HERDR_VERIFY_RAMTMP", "")
+	t.Cleanup(func() {
+		goos, shmRoot, isTmpfs, shmAvail, memBytes, numCPU = oGoos, oShm, oTmpfs, oAvail, oMem, oCPU
+	})
+	return shm
+}
+
+// 리눅스 tmpfs ① 켜짐: TMPDIR·GOTMPDIR 분리, 사용량 줄, teardown 뒤 폴더 삭제, verify 전체 흐름 맞물림
+func TestRAMLinuxOn(t *testing.T) {
+	shm := fakeLinuxRAM(t)
+	golog, run := verifyFake(t, false)
+	rc, out := run(nil)
+	vol := filepath.Join(shm, ramPrefix+strconv.Itoa(os.Getpid()))
+	sl := shardLine(golog())
+	if rc != 0 || !strings.HasPrefix(sl, "TMPDIR="+vol+"/t/ BOOT="+os.TempDir()+" ") {
+		t.Fatalf("리눅스 조각 TMPDIR이 shmRoot 아래여야 rc=%d\n%s\n%s", rc, golog(), out)
+	}
+	if !strings.Contains(out, "메모리 디스크 "+vol+"(800MB,") || !strings.Contains(out, "메모리 디스크 사용량 최대 ") {
+		t.Errorf("시작·사용량 줄이 있어야\n%s", out)
+	}
+	if _, err := os.Stat(vol); !os.IsNotExist(err) {
+		t.Errorf("teardown 뒤 vol 폴더를 지워야: %v", err)
+	}
+	// GOTMPDIR은 shmRoot 밖, 파일 사용량(used)은 r.vol 아래 합만 센다
+	f, read := outFile(t)
+	r := ramSetup(f)
+	if r == nil {
+		t.Fatalf("리눅스 ramSetup이 켜져야\n%s", read())
+	}
+	if r.gotmp == "" || strings.HasPrefix(r.gotmp, shm) {
+		t.Errorf("GOTMPDIR은 shmRoot 밖이어야: %q", r.gotmp)
+	}
+	if err := os.WriteFile(filepath.Join(r.dir, "blob"), make([]byte, 2<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if u := r.used(); u < 2<<20 {
+		t.Errorf("r.used()가 r.vol 아래 파일 크기를 세야: %d", u)
+	}
+	gotmp := r.gotmp
+	r.teardown(f)
+	if _, err := os.Stat(r.vol); !os.IsNotExist(err) {
+		t.Errorf("teardown 뒤 r.vol이 없어야: %v", err)
+	}
+	if _, err := os.Stat(gotmp); !os.IsNotExist(err) {
+		t.Errorf("teardown 뒤 GOTMPDIR이 없어야: %v", err)
+	}
+	if !strings.Contains(read(), "메모리 디스크 사용량 최대 2MB / 800MB") {
+		t.Errorf("사용량 줄에 2MB가 찍혀야\n%s", read())
+	}
+}
+
+// 리눅스 tmpfs ② 죽은 pid 폴더만 치우고 산 pid·자기 pid·남의 폴더는 남긴다
+func TestRAMLinuxSweepStale(t *testing.T) {
+	shm := fakeLinuxRAM(t)
+	c := exec.Command("true")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	dead, live, me := c.Process.Pid, os.Getppid(), os.Getpid()
+	deadDir := filepath.Join(shm, ramPrefix+strconv.Itoa(dead))
+	liveDir := filepath.Join(shm, ramPrefix+strconv.Itoa(live))
+	selfDir := filepath.Join(shm, ramPrefix+strconv.Itoa(me))
+	otherDir := filepath.Join(shm, "other-"+strconv.Itoa(dead))
+	for _, d := range []string{deadDir, liveDir, selfDir, otherDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, read := outFile(t)
+	sweepShmStale(f)
+	if _, err := os.Stat(deadDir); !os.IsNotExist(err) {
+		t.Errorf("죽은 pid 폴더를 치워야: %v\n%s", err, read())
+	}
+	for _, d := range []string{liveDir, selfDir, otherDir} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("산 pid·자기 pid·남의 폴더는 남겨야 %s: %v", d, err)
+		}
+	}
+}
+
+// 리눅스 tmpfs ③ 폴백: tmpfs 아님 · 메모리 1/4 초과 · 가용 공간 초과 · 기본 크기 부족 · HERDR_VERIFY_RAMTMP=0
+func TestRAMLinuxFallback(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(t *testing.T, shm string)
+		note string
+	}{
+		{"tmpfs 아님", func(t *testing.T, shm string) { isTmpfs = func(string) bool { return false } }, "tmpfs"},
+		{"메모리 1/4 초과", func(t *testing.T, shm string) {
+			t.Setenv("HERDR_VERIFY_RAMTMP", "512")
+			memBytes = func() int64 { return 1 << 30 } // 1/4 = 256MB
+		}, "1/4을 넘는다"},
+		{"shmRoot 가용 공간 초과", func(t *testing.T, shm string) {
+			t.Setenv("HERDR_VERIFY_RAMTMP", "512")
+			shmAvail = func(string) int64 { return 256 << 20 }
+		}, "가용 공간"},
+		{"기본 크기가 ramPerCoreMB 미만", func(t *testing.T, shm string) {
+			shmAvail = func(string) int64 { return 100 << 20 } // avail/2 = 50MB < 100MB
+		}, "알림 메모리 디스크 안 씀"},
+		{"HERDR_VERIFY_RAMTMP=0", func(t *testing.T, shm string) {
+			t.Setenv("HERDR_VERIFY_RAMTMP", "0")
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			shm := fakeLinuxRAM(t)
+			c.set(t, shm)
+			f, read := outFile(t)
+			r := ramSetup(f)
+			out := read()
+			if r != nil {
+				r.teardown(f)
+				t.Fatalf("nil 폴백이어야 r=%+v\n%s", r, out)
+			}
+			if c.note != "" && !strings.Contains(out, c.note) {
+				t.Errorf("알림 %q가 있어야\n%s", c.note, out)
+			}
+		})
+	}
+}
+
+// 리눅스 기본 크기 계산: 코어 몫 · 메모리 1/4에서 산 다른 검증 폴더 사용량 차감 · shmRoot 가용/2 중 최솟값
+func TestRAMLinuxDefaultSize(t *testing.T) {
+	shm := fakeLinuxRAM(t)
+	numCPU = func() int { return 16 }                // 1600MB
+	memBytes = func() int64 { return 2 << 30 }       // 1/4 = 512MB
+	shmAvail = func(string) int64 { return 4 << 30 } // /2 = 2048MB
+	// 살아 있는 다른 검증 폴더에 12MB 파일 배치 → 512 - 12 = 500MB
+	other := filepath.Join(shm, ramPrefix+strconv.Itoa(os.Getppid()))
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "f"), make([]byte, 12<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, read := outFile(t)
+	r := ramSetup(f)
+	if r == nil {
+		t.Fatalf("켜져야\n%s", read())
+	}
+	defer r.teardown(f)
+	if r.sizeMB != 500 {
+		t.Errorf("sizeMB = %d, 기대 500\n%s", r.sizeMB, read())
+	}
+}
+
+// /proc/meminfo MemTotal 파싱
+func TestLinuxMemBytes(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "meminfo")
+	if err := os.WriteFile(p, []byte("MemTotal:       16384000 kB\nMemFree:         1000 kB\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := linuxMemBytes(p), int64(16384000)<<10; got != want {
+		t.Errorf("linuxMemBytes = %d, 기대 %d", got, want)
+	}
+	if got := linuxMemBytes(filepath.Join(t.TempDir(), "none")); got != 0 {
+		t.Errorf("없는 파일은 0이어야: %d", got)
 	}
 }

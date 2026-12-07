@@ -28,7 +28,7 @@ func TestPartsResume(t *testing.T) {
 	scopeCommit(t, R)
 	A, P := filepath.Join(t.TempDir(), "atoms"), filepath.Join(t.TempDir(), "id.parts")
 	old, oldSp := scopeCache, splits
-	splits = []split{{mod + "ta", nil, 0}, {mod + "tl", nil, 0}}
+	splits = []split{{pkg: mod + "ta"}, {pkg: mod + "tl"}}
 	t.Cleanup(func() { scopeCache, splits = old, oldSp })
 	t.Setenv("ATOMS", A)
 	t.Setenv("HERDR_VERIFY_PARTS", P)

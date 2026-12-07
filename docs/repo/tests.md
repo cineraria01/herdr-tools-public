@@ -102,13 +102,25 @@ go test ./tests/hclane/ ./tests/merger/ ./tests/hcfill/ ./tests/util/ ./claude/h
   실패 줄(`--- FAIL:`·`FAIL <꾸러미>`)은 그대로다.
   고아 검사는 조각마다 끝나자마자 그 무리를 보고(늦게 보면 pid가 한 바퀴 돌아 남의 새 무리를 끌 수 있다), 떼어 띄워 부모가 1(리눅스는 고아를 넘겨받는 조상도 — `tests/repo/verify/adopt.go`)이 된 것은 조각이 다 끝난 뒤 한 번 본다(함께 도는 다른 조각의 것을 고아로 읽지 않게).
   조각의 TMPDIR은 그 검증만의 폴더(메모리 디스크 볼륨, 없으면 mktemp `herdr-verify-tmp.*`)이고, 끝날 때와 끊길 때 메모리 디스크를 떼기 전에 그 아래(와 Go 작업 폴더 `GOTMPDIR`) 경로가 명령 줄에 든 프로세스, 그리고 조각 단계 뒤 생겨 cwd·연 파일로 그 아래를 쥔 프로세스(lsof `-b`·상한, 2026-12-07 ht-full-audit-fix)를 찍고 끈다 — 시험 바이너리가 끊겨 죽으면 새 무리로 띄운 자식이 저장소 밖 경로로 남아, 떼어진 디스크 위에서 CPU를 태웠다(2026-11-26 ht-test-orphan-leak, [시험 고아 점검](../hc-sweep/test-orphans.md)).
-- 메모리 디스크(2026-11-24 verify-ramdisk, `tests/repo/verify/ramtmp.go`): 자리를 늘려도 검증이 안 줄었고(자리 10·20·30에 546·530·527초) 병목은 디스크의 작은 쓰기였다(시험들이 임시 폴더에 git 저장소를 만들고 커밋·push하기를 되풀이).
-  그래서 macOS에서는 조각 단계 앞에 메모리 디스크(APFS, 대소문자 구분 없음, `.metadata_never_index`)를 만들어 조각의 `TMPDIR`로 주고, 원래 임시 폴더는 `HERDR_VERIFY_BOOT_TMPDIR`로 넘기고, 끝나면(신호로 끝날 때도) 뗀다.
+- 외부 CLI 계약 시험 `-race` 분리와 `cmd/*` 도구 사전 1회 빌드(2026-12-08 ht-verify-fast): `splits`에서 외부 실행 파일만 호출하는 블랙박스 CLI 계약 시험 꾸러미 넷(`tests/hclane`·`tests/hcfill`·`tests/merger`·`tests/util`)은 `noRace: true`로 표시해 바깥 시험 프로세스의 `-race`를 뺀다.
+  제품 꾸러미와 내부 시험(`./cmd/...`·`./internal/...`·`./claude/hooks/tests/...`·`./tests/repo/...`와 홀로 단계 `TestCotenantGuard`)은 `-race`를 그대로 유지하고, `TestNoRaceSplitsAreBlackbox`가 `noRace` 꾸러미의 직접 가져오기를 검사해 제품 코드를 가져오면 즉시 막는다.
+  실제로 돌 무거운 조각이 있고 `cmd/` 아래 명령 폴더가 있으면 조각 단계 전에 `tests/repo/verify/prebuild.go`가 `cmd/*` 도구들을 `clitest.Bin`과 같은 환경·태그(`CGO_ENABLED=0`·`-tags herdrtest`)로 한 번 병렬 빌드(동시 최대 8)해 임시 폴더(`herdr-verify-bin.<pid>.*`, `.root`에 실제 루트 기록)에 두고 `HERDR_VERIFY_BINDIR`을 조각 공통 환경으로 넘긴다.
+  `internal/clitest/prebuild.go`는 시작 때 그 경로를 읽어 `Isolate` 뒤에도 쓰고, `HERDR_BUILD_OVERLAY`가 없고 `.root`가 같으면 `clitest.Bin`이 `go build` 대신 시험 프로세스의 `binDir/<도구>`로 하드링크(다른 파일 시스템이면 실행 파일 복사)한다.
+  요청하지 않은 도구는 `BinDir`에 섞이지 않으며, 태그 없는 `BinPlain`과 변이 시험 `HERDR_BUILD_OVERLAY`, 빌드 실패·신호 끊김 시 폴백과 임시 폴더 정리는 그대로 동작한다.
+- 메모리 디스크·리눅스 `tmpfs`(2026-11-24 verify-ramdisk · 2026-12-08 ht-verify-fast, `tests/repo/verify/ramtmp*.go`): 자리를 늘려도 검증이 안 줄었고(자리 10·20·30에 546·530·527초) 병목은 디스크의 작은 쓰기였다(시험들이 임시 폴더에 git 저장소를 만들고 커밋·push하기를 되풀이).
+  그래서 macOS에서는 조각 단계 앞에 메모리 디스크(APFS, 대소문자 구분 없음, `.metadata_never_index`)를 만들고, 리눅스 워커에서는 이미 마운트된 `tmpfs`(`TMPFS_MAGIC`, 기본 `/dev/shm`) 아래 검증 전용 폴더(`herdr-verify-ram-<pid>/t`)를 만들어 조각의 `TMPDIR`로 주고, 원래 임시 폴더는 `HERDR_VERIFY_BOOT_TMPDIR`로 넘기고, 끝나면(신호로 끝날 때도) 떼거나 지운다.
   `TestCotenantGuard`와 싼 단계는 그대로다(메모리 디스크에서도 같은 시간이었다).
-  - 켜짐: macOS이고 `HERDR_VERIFY_RAMTMP`가 없으면(기본 크기 = 코어 수 × 100MB — 워커 맥 10코어 실측 최대 사용 354MB를 코어로 나눈 값의 약 3배, 기계 메모리의 1/4에서 함께 붙어 있는 다른 검증의 메모리 디스크 크기를 뺀 몫까지) 또는 `<MB>`면 켠다. `0`이면 끈다. 크기가 기계 메모리의 1/4을 넘으면 켜지 않는다. Go 짓기 작업 폴더(`GOTMPDIR`)는 메모리 디스크가 아니라 원래 임시 폴더 아래 그 검증만의 폴더다(2026-12-07 ht-full-audit-fix — `-race` 시험 바이너리가 메모리 디스크를 채웠다). 조각이 `no space left on device`로 실패하면 조각 단계 뒤 메모리 디스크를 떼고 그 조각을 보통 임시 폴더로 다시 돌린다.
-  - 못 만들면(명령 실패·1분 상한 넘김·확인 실패) 알림 한 줄 뒤 보통 임시 폴더로 그대로 검증한다 — 메모리 디스크 때문에 검증이 실패하지 않는다.
-  - 끝에 「메모리 디스크 사용량 최대 …MB / …MB」 한 줄(거의 가득 차면 ENOSPC 거짓 실패일 수 있다는 말을 덧붙인다).
-  - 지우기 안전: 포맷은 방금 붙인 장치 하나에만, 붙이기 출력이 `/dev/disk<수>` 한 줄이고 `hdiutil info`에서 그 장치가 메모리 디스크 이미지(`ram://…`)·요청한 섹터 수·마운트 없음일 때만 한다. 떼기는 메모리 디스크 이미지이고 우리 볼륨(`herdr-verify-ram-<pid>`)이 마운트돼 있을 때만, 시작할 때는 이름의 pid가 죽은 우리 볼륨만 치운다. 시험은 가짜 `hdiutil`·`diskutil`(`ramtmp_test.go`).
+  - 켜짐: macOS 또는 실제 `tmpfs`가 있는 리눅스이고 `HERDR_VERIFY_RAMTMP`가 없으면(기본 크기 = 코어 수 × 100MB, 기계 메모리의 1/4에서 살아 있는 다른 검증 몫을 뺀 값과 리눅스는 `/dev/shm` 가용 공간의 절반까지) 또는 `<MB>`면 켠다.
+    `0`이면 끈다.
+    크기가 기계 메모리의 1/4(리눅스는 `/proc/meminfo`의 `MemTotal:`) 또는 리눅스 `/dev/shm` 가용 공간을 넘으면 켜지 않는다.
+    Go 짓기 작업 폴더(`GOTMPDIR`)는 메모리 디스크가 아니라 원래 임시 폴더 아래 그 검증만의 폴더다(2026-12-07 ht-full-audit-fix — `-race` 시험 바이너리가 메모리 디스크를 채웠다).
+    조각이 `no space left on device`로 실패하면 조각 단계 뒤 메모리 디스크를 떼거나 지우고 그 조각을 보통 임시 폴더로 다시 돌린다.
+  - 못 만들면(명령 실패·1분 상한 넘김·확인 실패·`tmpfs` 아님) 알림 한 줄 뒤 보통 임시 폴더로 그대로 검증한다 — 메모리 디스크 때문에 검증이 실패하지 않는다.
+  - 끝에 「메모리 디스크 사용량 최대 …MB / …MB」 한 줄(리눅스는 공용 `tmpfs` 전체가 아니라 자기 폴더 아래 파일 크기 합만 재며, 거의 가득 차면 ENOSPC 거짓 실패일 수 있다는 말을 덧붙인다).
+  - 지우기 안전: macOS 포맷은 방금 붙인 장치 하나에만, 붙이기 출력이 `/dev/disk<수>` 한 줄이고 `hdiutil info`에서 그 장치가 메모리 디스크 이미지(`ram://…`)·요청한 섹터 수·마운트 없음일 때만 한다.
+    떼기는 메모리 디스크 이미지이고 우리 볼륨(`herdr-verify-ram-<pid>`)이 마운트돼 있을 때만, 시작할 때는 이름의 pid가 죽은 우리 볼륨만 치운다.
+    리눅스도 시작할 때 `/dev/shm` 아래 `herdr-verify-ram-<pid>` 폴더 가운데 pid가 죽은(자기 pid 제외) 것만 지우고, 끝에는 자기 폴더만 지운다.
+    시험은 가짜 `hdiutil`·`diskutil`과 가짜 `shmRoot`·`isTmpfs`(`ramtmp_test.go`).
   - 메모리 디스크는 `/Volumes/` 아래라, 부팅 볼륨이 필요한 시험은 `HERDR_VERIFY_BOOT_TMPDIR` 아래 폴더를 쓴다(지금 쓰는 시험은 없다 — 유일한 쓰임이던 hc-sweep 색인 장면은 2026-11-30 ht-cbm-out으로 걷었다).
 - 되돌리기: `splits`를 비우면 표에 없는 꾸러미 한 조각이 옛 꼴(`-skip ^TestCotenantGuard$ <꾸러미 전부>`)이 된다.
 

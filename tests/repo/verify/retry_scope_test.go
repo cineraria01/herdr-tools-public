@@ -30,7 +30,7 @@ func TestRetryFlakyNoPassRecord(t *testing.T) {
 	C := t.TempDir()
 	old, oldSp := scopeCache, splits
 	scopeCache = func() string { return C }
-	splits = []split{{mod + "ta", nil, 0}, {mod + "tl", nil, 0}}
+	splits = []split{{pkg: mod + "ta"}, {pkg: mod + "tl"}}
 	t.Cleanup(func() { scopeCache, splits = old, oldSp })
 	t.Setenv("FLAKY_MARK", filepath.Join(t.TempDir(), "mark"))
 	t.Setenv("HERDR_VERIFY_NO_LOCK", "1")

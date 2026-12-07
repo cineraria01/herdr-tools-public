@@ -39,7 +39,7 @@ func TestScopeRun(t *testing.T) {
 	C, A := t.TempDir(), filepath.Join(t.TempDir(), "atoms")
 	old, oldSp := scopeCache, splits
 	scopeCache = func() string { return C }
-	splits = []split{{mod + "ta", nil, 0}, {mod + "tl", nil, 0}, {mod + "tc", nil, 0}, {mod + "td", nil, 0}}
+	splits = []split{{pkg: mod + "ta"}, {pkg: mod + "tl"}, {pkg: mod + "tc"}, {pkg: mod + "td"}}
 	t.Cleanup(func() { scopeCache, splits = old, oldSp })
 	t.Setenv("ATOMS", A)
 	t.Setenv("HERDR_VERIFY_NO_LOCK", "1")

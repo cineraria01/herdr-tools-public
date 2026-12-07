@@ -26,6 +26,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,13 +47,26 @@ const (
 	ramPrefix    = "herdr-verify-ram-"
 )
 
-// 시험 고리: OS·볼륨 뿌리·명령 상한·기계 메모리·코어 수
+// 시험 고리: OS·볼륨 뿌리·리눅스 tmpfs 뿌리·명령 상한·기계 메모리·코어 수
 var (
-	numCPU     = runtime.NumCPU
-	goos       = runtime.GOOS
-	volRoot    = "/Volumes"
+	numCPU      = runtime.NumCPU
+	goos        = runtime.GOOS
+	volRoot     = "/Volumes"
+	shmRoot     = "/dev/shm"
+	isTmpfs     = checkTmpfs
+	meminfoPath = "/proc/meminfo"
+	shmAvail    = func(path string) int64 {
+		var st syscall.Statfs_t
+		if syscall.Statfs(path, &st) != nil {
+			return 0
+		}
+		return int64(st.Bavail) * int64(st.Bsize)
+	}
 	ramTimeout = time.Minute
 	memBytes   = func() int64 {
+		if goos == "linux" {
+			return linuxMemBytes(meminfoPath)
+		}
 		out, err := exec.Command("sysctl", "-n", "hw.memsize").Output()
 		if err != nil {
 			return 0
@@ -62,11 +76,12 @@ var (
 	}
 )
 
-// ramDisk: 붙여 포맷한 메모리 디스크. dir은 조각의 TMPDIR
+// ramDisk: 붙여 포맷한 메모리 디스크(또는 리눅스 tmpfs 임시 폴더). dir은 조각의 TMPDIR
 type ramDisk struct {
 	dev, name, vol, dir string
 	gotmp               string // GOTMPDIR(원래 임시 폴더 아래, 떼기 때 지움) — 못 만들었으면 빈 값(go 작업 폴더도 메모리 디스크에)
 	sizeMB              int
+	linux               bool
 	took                time.Duration
 	peak                int64 // 바이트
 	stop                chan struct{}
@@ -293,10 +308,16 @@ func sweepStale(w *os.File) {
 	}
 }
 
-// ramSetup: 켜져 있으면 메모리 디스크를 만들어 돌려준다. 끔·macOS 아님·너무 큼·만들기 실패면 nil(실패는 한 줄 알림)
+// ramSetup: 켜져 있으면 메모리 디스크(macOS) 또는 tmpfs 임시 폴더(리눅스)를 만들어 돌려준다. 끔·지원 안 하는 OS·너무 큼·만들기 실패면 nil(실패는 한 줄 알림)
 func ramSetup(w *os.File) *ramDisk {
 	mb := ramMB(w)
-	if goos != "darwin" || mb == 0 {
+	if mb == 0 {
+		return nil
+	}
+	if goos == "linux" {
+		return ramSetupLinux(mb, w)
+	}
+	if goos != "darwin" {
 		return nil
 	}
 	m := memBytes()
@@ -375,8 +396,174 @@ func ramMake(mb int) (*ramDisk, error) {
 	return &ramDisk{dev: dev, name: name, vol: vol, dir: dir, sizeMB: mb}, nil
 }
 
-// used: 볼륨의 쓰인 바이트
+// linuxMemBytes: /proc/meminfo의 MemTotal 줄을 바이트로 읽는다. 못 읽으면 0
+func linuxMemBytes(path string) int64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	sc := bufio.NewScanner(strings.NewReader(string(b)))
+	for sc.Scan() {
+		l := sc.Text()
+		if !strings.HasPrefix(l, "MemTotal:") {
+			continue
+		}
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			return 0
+		}
+		n, err := strconv.ParseInt(f[1], 10, 64)
+		if err != nil || n <= 0 {
+			return 0
+		}
+		if len(f) >= 3 {
+			switch strings.ToLower(f[2]) {
+			case "kb":
+				return n << 10
+			case "mb":
+				return n << 20
+			case "gb":
+				return n << 30
+			}
+		}
+		return n
+	}
+	return 0
+}
+
+// dirBytes: dir 아래 일반 파일 크기의 합(바이트). 걷는 중 사라진 임시 파일 오류는 무시
+func dirBytes(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+			total += fi.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// sweepShmStale: 리눅스 shmRoot 아래 죽은 검증(pid가 ESRCH, 자기 pid 제외)의 herdr-verify-ram-<pid> 폴더만 치운다
+func sweepShmStale(w *os.File) {
+	ents, err := os.ReadDir(shmRoot)
+	if err != nil {
+		return
+	}
+	me := os.Getpid()
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		s := ourVol.FindStringSubmatch(e.Name())
+		if s == nil {
+			continue
+		}
+		pid, _ := strconv.Atoi(s[1])
+		if pid == me || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			continue
+		}
+		p := filepath.Join(shmRoot, e.Name())
+		if err := os.RemoveAll(p); err != nil {
+			fmt.Fprintf(w, "알림 죽은 검증(pid %d)의 메모리 임시 폴더를 못 치움: %v\n", pid, err)
+		} else {
+			fmt.Fprintf(w, "치움 죽은 검증(pid %d)의 메모리 임시 폴더 %s\n", pid, p)
+		}
+	}
+}
+
+// otherShmUsed: shmRoot 아래 살아 있는 다른 검증 폴더들의 현재 사용 바이트 합
+func otherShmUsed() int64 {
+	ents, err := os.ReadDir(shmRoot)
+	if err != nil {
+		return 0
+	}
+	me := os.Getpid()
+	var total int64
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		s := ourVol.FindStringSubmatch(e.Name())
+		if s == nil {
+			continue
+		}
+		pid, _ := strconv.Atoi(s[1])
+		if pid == me {
+			continue
+		}
+		total += dirBytes(filepath.Join(shmRoot, e.Name()))
+	}
+	return total
+}
+
+// ramSetupLinux: 리눅스 tmpfs(shmRoot) 위에 검증 전용 메모리 임시 폴더를 만든다. 조건 미달·실패면 한 줄 알림 뒤 nil 폴백
+func ramSetupLinux(mb int, w *os.File) *ramDisk {
+	if st, err := os.Stat(shmRoot); err != nil || !st.IsDir() || !isTmpfs(shmRoot) {
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %s 가 tmpfs가 아니다\n", shmRoot)
+		return nil
+	}
+	m := memBytes()
+	if m <= 0 {
+		fmt.Fprintln(w, "알림 메모리 디스크 안 씀 — 기계 메모리(/proc/meminfo MemTotal)를 못 읽었다")
+		return nil
+	}
+	if mb > 0 && int64(mb)<<20 > m/4 {
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %dMB가 기계 메모리(%dMB)의 1/4을 넘는다(HERDR_VERIFY_RAMTMP=<MB>로 줄이거나 0으로 끈다)\n", mb, m>>20)
+		return nil
+	}
+	t0 := time.Now()
+	sweepShmStale(w)
+	avail := shmAvail(shmRoot)
+	if avail <= 0 {
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %s 가용 공간을 못 읽었다\n", shmRoot)
+		return nil
+	}
+	if mb > 0 && int64(mb)<<20 > avail {
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %dMB가 %s 가용 공간(%dMB)을 넘는다(HERDR_VERIFY_RAMTMP=<MB>로 줄이거나 0으로 끈다)\n", mb, shmRoot, avail>>20)
+		return nil
+	}
+	if mb < 0 {
+		left := max(m/4-otherShmUsed(), 0) >> 20
+		mb = int(min(int64(numCPU())*ramPerCoreMB, left, (avail/2)>>20))
+		if mb < ramPerCoreMB {
+			fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — %s·기계 메모리 여유가 %dMB뿐이다\n", shmRoot, max(mb, 0))
+			return nil
+		}
+	}
+	name := ramPrefix + strconv.Itoa(os.Getpid())
+	vol := filepath.Join(shmRoot, name)
+	dir := filepath.Join(vol, "t")
+	if err := os.Mkdir(vol, 0o700); err != nil {
+		fmt.Fprintf(w, "알림 메모리 디스크를 못 만들어 보통 임시 폴더로 검증한다: %v\n", err)
+		return nil
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		os.RemoveAll(vol) //nolint:errcheck // 반쪽 폴더 정리
+		fmt.Fprintf(w, "알림 메모리 디스크를 못 만들어 보통 임시 폴더로 검증한다: %v\n", err)
+		return nil
+	}
+	r := &ramDisk{name: name, vol: vol, dir: dir, sizeMB: mb, linux: true}
+	if d, err := os.MkdirTemp("", "herdr-verify-gotmp."); err != nil {
+		fmt.Fprintf(w, "알림 Go 작업 폴더(GOTMPDIR)를 못 만들어 메모리 디스크에 둔다: %v\n", err)
+	} else {
+		r.gotmp = d
+	}
+	r.took = time.Since(t0)
+	r.stop = make(chan struct{})
+	r.done.Add(1)
+	go r.watch()
+	fmt.Fprintf(w, "메모리 디스크 %s(%dMB, %.1f초) — 무거운 단계의 TMPDIR\n", r.vol, mb, r.took.Seconds())
+	return r
+}
+
+// used: 볼륨의 쓰인 바이트(리눅스는 공용 tmpfs 전체가 아니라 r.vol 아래 파일 크기 합)
 func (r *ramDisk) used() int64 {
+	if r.linux {
+		return dirBytes(r.vol)
+	}
 	var st syscall.Statfs_t
 	if syscall.Statfs(r.vol, &st) != nil {
 		return 0
@@ -424,7 +611,12 @@ func (r *ramDisk) teardown(w *os.File) {
 	r.done.Wait()
 	peak := max(r.peak, r.used())
 	t0 := time.Now()
-	err := detachRAM(r.dev, r.vol)
+	var err error
+	if r.linux {
+		err = os.RemoveAll(r.vol)
+	} else {
+		err = detachRAM(r.dev, r.vol)
+	}
 	full := ""
 	if peak*10 >= int64(r.sizeMB)<<20*9 {
 		full = " — 거의 가득 참: ENOSPC로 시험이 거짓 실패했을 수 있다(HERDR_VERIFY_RAMTMP=<MB>로 늘리거나 0으로 끈다)"

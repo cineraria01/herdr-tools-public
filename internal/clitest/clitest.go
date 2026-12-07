@@ -116,7 +116,9 @@ func Bin(t *testing.T, name string) string {
 	p := filepath.Join(binDir, name)
 	if !binDone[name] {
 		binDone[name] = true
-		binErr[name] = build(Root(t), p, name, TestTag)
+		if !linkOrCopyPrebuilt(Root(t), p, name) {
+			binErr[name] = build(Root(t), p, name, TestTag)
+		}
 	}
 	if err := binErr[name]; err != nil {
 		t.Fatal(err)

@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/verified"
 )
 
 // 검증 부하 관문(ht-verify-load-gate): 가짜 부하·가짜 시계로 높음 → 기다림 → 내려오면 통과 / 상한 넘김 → 통과 + 까닭 /
@@ -115,5 +118,163 @@ func TestVerifyGateKnobs(t *testing.T) {
 	var sb strings.Builder
 	if m, _ := vgKnobs(&sb); m != 0 || sb.Len() != 0 {
 		t.Fatalf("끔: %d %q", m, sb.String())
+	}
+}
+
+// ① 부하가 아직 낮아도(시차 구간) 다른 본문 검증이 도는 동안 기다렸다가 끝나면 통과 · ps 모름이면 막지 않음
+func TestVerifyGateWaitsActiveVerify(t *testing.T) {
+	t.Run("다른 본문 검증 대기 후 통과", func(t *testing.T) {
+		var sb strings.Builder
+		var labels []string
+		now := time.Unix(2_000_000, 0)
+		counts := []int{1, 1, 0}
+		i := 0
+		e := vgEnv{
+			cpus: 10,
+			w:    &sb,
+			now:  func() time.Time { return now },
+			load: func() (float64, bool) { return 2.0, true }, // 20% < 200% (부하 시차 구간)
+			verifies: func() (int, bool) {
+				v := counts[min(i, len(counts)-1)]
+				i++
+				return v, true
+			},
+			sleep: func(d time.Duration) int { now = now.Add(d); return 0 },
+			label: func(v string) { labels = append(labels, v) },
+		}
+		rc := vgGate(e, 200, 20*time.Minute)
+		out := sb.String()
+		if rc != 0 || !strings.Contains(out, "다른 검증 1개 실행 중") || !strings.Contains(out, "< 기준 200% — 30초 기다림") {
+			t.Fatalf("rc=%d\n%s", rc, out)
+		}
+		if len(labels) != 3 || labels[len(labels)-1] != "" {
+			t.Fatalf("대기 중 꼬리표를 달고 끝에 떼야: %q", labels)
+		}
+	})
+	t.Run("ps 모름은 막지 않음", func(t *testing.T) {
+		var sb strings.Builder
+		now := time.Unix(2_000_000, 0)
+		e := vgEnv{
+			cpus:     10,
+			w:        &sb,
+			now:      func() time.Time { return now },
+			load:     func() (float64, bool) { return 2.0, true },
+			verifies: func() (int, bool) { return 0, false },
+			sleep:    func(d time.Duration) int { now = now.Add(d); return 0 },
+			label:    func(string) {},
+		}
+		if rc := vgGate(e, 200, 20*time.Minute); rc != 0 || !strings.Contains(sb.String(), "0초 기다림") {
+			t.Fatalf("rc=%d\n%s", rc, sb.String())
+		}
+	})
+}
+
+// ② 관문 대기 중인 다른 verify-gate 나무는 도는 검증으로 세지 않음(라이브락 없음), 본문 검증만 센다
+func TestVerifyGateActiveCountSkipsWaitingGates(t *testing.T) {
+	ps := strings.Join([]string{
+		"  100     1 /u/.local/bin/claude",
+		// 자기 자신 나무(self=103)
+		"  101   100 /u/.local/bin/hc-lane land main",
+		"  102   101 bash " + verified.Script,
+		"  103   102 /u/.local/bin/hc-lane verify-gate",
+		// 다른 관문 대기 중 나무(라이브락 금지 — 세지 않아야)
+		"  201   100 /u/.local/bin/hc-lane land main",
+		"  202   201 bash " + verified.Script,
+		"  203   202 /u/.local/bin/hc-lane verify-gate",
+		// 같은 부모(100) 아래 또 다른 관문 대기(스크립트 직접 실행)
+		"  210   100 bash " + verified.Script,
+		"  211   210 hc-lane verify-gate",
+	}, "\n")
+	if got := vgActiveVerifies(ps, 103); got != 0 {
+		t.Fatalf("관문 대기 중인 다른 나무만 있으면 0이어야: %d", got)
+	}
+	// 같은 부모(100) 아래 본문 검증이 하나 추가되면 1
+	psWithActive := ps + "\n" + strings.Join([]string{
+		"  301   100 bash " + verified.Script,
+		"  302   301 go test -race ./...",
+	}, "\n")
+	if got := vgActiveVerifies(psWithActive, 103); got != 1 {
+		t.Fatalf("본문 검증 1개만 세야: %d", got)
+	}
+	// 병합기 추측 검증까지 추가되면 2
+	psWithMerge := psWithActive + "\n" + strings.Join([]string{
+		"  401     1 /u/.local/bin/hc-merger --spec-verify x",
+		"  402   401 bash " + verified.Script,
+	}, "\n")
+	if got := vgActiveVerifies(psWithMerge, 103); got != 2 {
+		t.Fatalf("본문 검증 2개여야: %d", got)
+	}
+}
+
+// ③ 동시에 부른 두 관문이 admitLock + 유예(5초)로 같은 순간에 함께 통과하지 않음(순서·오래된/깨진 파일 포함)
+func TestVerifyGateAdmitSerializationAndGrace(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "herdr-tools", "verify-gate-admit.lock")
+	// 오래된(유예 지난) 잠금 파일이나 깨진 파일이 남아 있어도 첫 통과는 즉시 통과한다
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte("corrupt-data\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	base := time.Unix(3_000_000, 0)
+	start := make(chan struct{})
+	type res struct {
+		rc     int
+		waited bool
+		out    string
+	}
+	results := make([]res, 2)
+	var wg sync.WaitGroup
+	for idx := 0; idx < 2; idx++ {
+		wg.Add(1)
+		go func(k int) {
+			defer wg.Done()
+			var sb strings.Builder
+			now := base
+			waited := false
+			e := vgEnv{
+				cpus:      10,
+				w:         &sb,
+				admitLock: lock,
+				grace:     vgAdmitGrace,
+				now:       func() time.Time { return now },
+				load:      func() (float64, bool) { return 1.0, true },
+				verifies:  func() (int, bool) { return 0, true },
+				sleep: func(d time.Duration) int {
+					waited = true
+					now = now.Add(d)
+					return 0
+				},
+				label: func(string) {},
+			}
+			<-start
+			rc := vgGate(e, 200, 20*time.Minute)
+			results[k] = res{rc: rc, waited: waited, out: sb.String()}
+		}(idx)
+	}
+	close(start)
+	wg.Wait()
+
+	immediate, delayed := 0, 0
+	for _, r := range results {
+		if r.rc != 0 {
+			t.Fatalf("둘 다 통과해야 rc=%d\n%s", r.rc, r.out)
+		}
+		if r.waited {
+			delayed++
+			if !strings.Contains(r.out, "직전 통과 유예") || !strings.Contains(r.out, "15초 기다림") {
+				t.Errorf("기다린 쪽 출력에 유예·15초 기다림이 있어야\n%s", r.out)
+			}
+		} else {
+			immediate++
+			if !strings.Contains(r.out, "0초 기다림") {
+				t.Errorf("먼저 통과한 쪽은 0초 기다림이어야\n%s", r.out)
+			}
+		}
+	}
+	if immediate != 1 || delayed != 1 {
+		t.Fatalf("동시 호출 둘 중 정확히 하나만 즉시 통과하고 하나는 유예 대기해야: immediate=%d delayed=%d\n[0]%s\n[1]%s",
+			immediate, delayed, results[0].out, results[1].out)
 	}
 }

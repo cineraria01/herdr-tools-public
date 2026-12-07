@@ -17,13 +17,17 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"herdr-tools/internal/busy"
 	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/knob"
+	"herdr-tools/internal/lockx"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/workermac"
 )
@@ -33,14 +37,20 @@ func init() { register("verify-gate", verifyGateMain, noHelp) }
 // vgPoll: 부하를 다시 보는 간격(1분 부하는 천천히 내려온다 — 15초면 충분히 곧)
 const vgPoll = 15 * time.Second
 
+// vgAdmitGrace: 직전 통과자가 본문 검증 프로세스를 띄울 최소 유예(동시 통과·부하 시차 겹침 방지)
+const vgAdmitGrace = 5 * time.Second
+
 // vgEnv: 관문이 바깥에서 받는 것(시험이 바꾼다)
 type vgEnv struct {
-	load  func() (float64, bool)
-	cpus  int
-	now   func() time.Time
-	sleep func(time.Duration) int // 0 = 다 잤음, 그 밖 = 끊긴 종료 코드(128+신호)
-	label func(v string)          // 꼬리표 verify_wait 달기(빈 값 = 떼기)
-	w     io.Writer
+	load      func() (float64, bool)
+	verifies  func() (int, bool) // nil이면 검사 생략(기존 단위 시험 호환)
+	admitLock string             // 빈 값이면 직렬화 파일 생략(기존 단위 시험 호환)
+	grace     time.Duration      // 0이면 vgAdmitGrace
+	cpus      int
+	now       func() time.Time
+	sleep     func(time.Duration) int // 0 = 다 잤음, 그 밖 = 끊긴 종료 코드(128+신호)
+	label     func(v string)          // 꼬리표 verify_wait 달기(빈 값 = 떼기)
+	w         io.Writer
 }
 
 func verifyGateMain(a []string) int {
@@ -56,7 +66,14 @@ func verifyGateMain(a []string) int {
 	sc := make(chan os.Signal, 1)
 	signal.Notify(sc, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(sc)
-	e := vgEnv{load: workermac.Load1, cpus: runtime.NumCPU(), now: time.Now, w: os.Stdout,
+	e := vgEnv{
+		load:      workermac.Load1,
+		verifies:  vgCountVerifies,
+		admitLock: vgAdmitLockPath(),
+		grace:     vgAdmitGrace,
+		cpus:      runtime.NumCPU(),
+		now:       time.Now,
+		w:         os.Stdout,
 		sleep: func(d time.Duration) int {
 			select {
 			case s := <-sc:
@@ -68,8 +85,152 @@ func verifyGateMain(a []string) int {
 				return 0
 			}
 		},
-		label: vgLabel(os.Getenv("HC_TERMINAL_ID"))}
+		label: vgLabel(os.Getenv("HC_TERMINAL_ID")),
+	}
 	return vgGate(e, max, time.Duration(wait)*time.Minute)
+}
+
+type vgCheck struct {
+	load    float64
+	loadOK  bool
+	below   bool
+	active  int
+	inGrace bool
+	admit   bool
+}
+
+// vgAdmitLockPath: 관문 통과 직렬화·직전 통과 시각 기록 파일(사용자 캐시 폴더 herdr-tools/verify-gate-admit.lock)
+func vgAdmitLockPath() string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		d = os.TempDir()
+	}
+	return filepath.Join(d, "herdr-tools", "verify-gate-admit.lock")
+}
+
+// vgVerifyGateMark: 관문에서 대기 중인 hc-lane verify-gate 프로세스인가
+func vgVerifyGateMark(args string) bool {
+	f := strings.Fields(args)
+	return len(f) > 1 && filepath.Base(f[0]) == "hc-lane" && f[1] == "verify-gate"
+}
+
+// vgActiveVerifies: ps 표에서 실제 본문이 도는 다른 검증 나무 수.
+// busy.VerifyCount와 같은 뿌리 기준을 쓰되, 자기 조상(self)과 자손 가운데 hc-lane verify-gate가 살아 있어
+// 관문에서 대기 중인 다른 나무는 빼고 센다(관문 대기 중인 검증끼리 서로를 보고 기다리는 라이브락 방지).
+func vgActiveVerifies(ps string, self int) int {
+	type row struct {
+		pid, ppid int
+		line      string
+		gate      bool
+	}
+	pp := map[int]int{}
+	var rows []row
+	for _, line := range strings.Split(ps, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		pid, e1 := strconv.Atoi(f[0])
+		ppid, e2 := strconv.Atoi(f[1])
+		if e1 != nil || e2 != nil {
+			continue
+		}
+		pp[pid] = ppid
+		rows = append(rows, row{pid: pid, ppid: ppid, line: line, gate: vgVerifyGateMark(strings.Join(f[2:], " "))})
+	}
+	mine := map[int]bool{}
+	for p, k := self, 0; p > 1 && k < 256 && !mine[p]; p, k = pp[p], k+1 {
+		mine[p] = true
+	}
+	waiting := map[int]bool{}
+	for _, r := range rows {
+		if !r.gate || mine[r.pid] {
+			continue
+		}
+		for p, k := r.pid, 0; p > 1 && k < 256 && !mine[p] && !waiting[p]; p, k = pp[p], k+1 {
+			waiting[p] = true
+		}
+	}
+	if len(waiting) == 0 {
+		n, _ := busy.VerifyCount(ps, self)
+		return n
+	}
+	keep := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if !waiting[r.pid] {
+			keep = append(keep, r.line)
+		}
+	}
+	n, _ := busy.VerifyCount(strings.Join(keep, "\n"), self)
+	return n
+}
+
+// vgCountVerifies: 이 기계에서 본문이 도는 다른 검증 나무 수. ps를 못 읽으면 ok=false(모름은 막지 않는다)
+func vgCountVerifies() (int, bool) {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,args=").Output()
+	if err != nil {
+		return 0, false
+	}
+	return vgActiveVerifies(string(out), os.Getpid()), true
+}
+
+// vgTryAdmit: 판정 순간에만 admitLock(flock)을 짧게 쥐고 직전 통과 유예·실행 중 검증 나무·1분 부하를 함께 본다.
+// 잠금을 쥔 채 sleep하지 않는다(이 함수가 반환할 때 defer로 즉시 푼다).
+func vgTryAdmit(e vgEnv, max int) vgCheck {
+	locked := false
+	if e.admitLock != "" {
+		if os.MkdirAll(filepath.Dir(e.admitLock), 0o755) == nil {
+			if f, err := lockx.Lock(e.admitLock); err == nil {
+				defer f.Close()
+				locked = true
+			}
+		}
+	}
+	l, ok := e.load()
+	if !ok {
+		return vgCheck{loadOK: false, admit: true}
+	}
+	active := 0
+	if e.verifies != nil {
+		if n, vok := e.verifies(); vok {
+			active = n
+		}
+	}
+	inGrace := false
+	if locked {
+		grace := e.grace
+		if grace <= 0 {
+			grace = vgAdmitGrace
+		}
+		if b, err := os.ReadFile(e.admitLock); err == nil {
+			if ns, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && ns > 0 {
+				if el := e.now().Sub(time.Unix(0, ns)); el >= 0 && el < grace {
+					inGrace = true
+				}
+			}
+		}
+	}
+	below := workermac.Below(l, e.cpus, max)
+	if below && active == 0 && !inGrace {
+		if locked {
+			_ = os.WriteFile(e.admitLock, []byte(strconv.FormatInt(e.now().UnixNano(), 10)+"\n"), 0o644)
+		}
+		return vgCheck{load: l, loadOK: true, below: true, admit: true}
+	}
+	return vgCheck{load: l, loadOK: true, below: below, active: active, inGrace: inGrace}
+}
+
+// vgTouchAdmit: 상한 넘김으로 통과할 때 직전 통과 시각을 짧게 기록한다(실패는 무시)
+func vgTouchAdmit(e vgEnv) {
+	if e.admitLock == "" || os.MkdirAll(filepath.Dir(e.admitLock), 0o755) != nil {
+		return
+	}
+	f, err := lockx.Lock(e.admitLock)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_ = os.WriteFile(e.admitLock, []byte(strconv.FormatInt(e.now().UnixNano(), 10)+"\n"), 0o644)
 }
 
 // vgGate: 관문 본체. max는 %(0이면 끔 — 아무것도 안 찍고 바로), wait는 기다림 상한
@@ -85,27 +246,40 @@ func vgGate(e vgEnv, max int, wait time.Duration) int {
 		}
 	}()
 	for {
-		l, ok := e.load()
-		if !ok {
+		c := vgTryAdmit(e, max)
+		if !c.loadOK {
 			fmt.Fprintln(e.w, "검증 관문: 부하를 못 읽어 그대로 시작(모름은 막지 않는다)")
 			return 0
 		}
 		waited := e.now().Sub(t0)
-		pct := int(l * 100 / float64(e.cpus))
-		if workermac.Below(l, e.cpus, max) {
-			fmt.Fprintf(e.w, "검증 관문: 부하 %.1f/%d코어(%d%%) < 기준 %d%% — %d초 기다림\n", l, e.cpus, pct, max, int(waited.Seconds()))
+		pct := int(c.load * 100 / float64(e.cpus))
+		if c.admit {
+			fmt.Fprintf(e.w, "검증 관문: 부하 %.1f/%d코어(%d%%) < 기준 %d%% — %d초 기다림\n", c.load, e.cpus, pct, max, int(waited.Seconds()))
 			return 0
 		}
 		if waited >= wait {
-			fmt.Fprintf(e.w, "검증 관문: 부하 %.1f/%d코어(%d%%)가 기준 %d%%를 넘은 채 %d분을 기다려 상한(verify_load_wait)을 넘겼다 — 그대로 시작\n",
-				l, e.cpus, pct, max, int(waited.Minutes()))
+			vgTouchAdmit(e)
+			if !c.below {
+				fmt.Fprintf(e.w, "검증 관문: 부하 %.1f/%d코어(%d%%)가 기준 %d%%를 넘은 채 %d분을 기다려 상한(verify_load_wait)을 넘겼다 — 그대로 시작\n",
+					c.load, e.cpus, pct, max, int(waited.Minutes()))
+			} else {
+				fmt.Fprintf(e.w, "검증 관문: 다른 검증 대기(부하 %.1f/%d코어(%d%%))로 %d분을 기다려 상한(verify_load_wait)을 넘겼다 — 그대로 시작\n",
+					c.load, e.cpus, pct, int(waited.Minutes()))
+			}
 			return 0
 		}
 		if m := waited.Truncate(time.Minute); m > said { // 화면·로그에는 1분에 한 줄
 			said = m
-			fmt.Fprintf(e.w, "검증 대기(부하 %.1f/%d코어 — %d분째, 기준 %d%%·상한 %d분)\n", l, e.cpus, int(m.Minutes()), max, int(wait.Minutes()))
+			switch {
+			case !c.below:
+				fmt.Fprintf(e.w, "검증 대기(부하 %.1f/%d코어 — %d분째, 기준 %d%%·상한 %d분)\n", c.load, e.cpus, int(m.Minutes()), max, int(wait.Minutes()))
+			case c.active > 0:
+				fmt.Fprintf(e.w, "검증 대기(다른 검증 %d개 실행 중 · 부하 %.1f/%d코어 — %d분째, 기준 %d%%·상한 %d분)\n", c.active, c.load, e.cpus, int(m.Minutes()), max, int(wait.Minutes()))
+			default:
+				fmt.Fprintf(e.w, "검증 대기(직전 통과 유예 · 부하 %.1f/%d코어 — %d분째, 기준 %d%%·상한 %d분)\n", c.load, e.cpus, int(m.Minutes()), max, int(wait.Minutes()))
+			}
 		}
-		e.label(fmt.Sprintf("%d:%d:%.2f:%d", t0.Unix(), e.now().Unix(), l, e.cpus))
+		e.label(fmt.Sprintf("%d:%d:%.2f:%d", t0.Unix(), e.now().Unix(), c.load, e.cpus))
 		labeled = true
 		if rc := e.sleep(vgPoll); rc != 0 {
 			fmt.Fprintf(e.w, "끊김 — 검증 대기 %d초에서\n", int(e.now().Sub(t0).Seconds()))

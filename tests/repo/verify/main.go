@@ -61,11 +61,12 @@ type part struct {
 	est int
 }
 
-// split: 꾸러미와 part들. rest는 나머지 조각의 실측 초
+// split: 꾸러미와 part들. rest는 나머지 조각의 실측 초. noRace는 외부 실행 파일만 호출하는 블랙박스 CLI 계약 시험 꾸러미(-race 제외)
 type split struct {
-	pkg   string
-	parts []part
-	rest  int
+	pkg    string
+	parts  []part
+	rest   int
+	noRace bool
 }
 
 // splits: 2026-11-23 워커 맥(10코어) 실측(-json, 조각 없이 돈 시험 시간 — 병합기 기계도 비슷). hc-lane·hc-fill 계약 시험은 절마다
@@ -103,7 +104,7 @@ type split struct {
 // 한 번의 실측 × 0.8(그 판은 바깥 부하로 hc-merger 나머지 조각이 175 → 360초라 다른 est와 눈금을 맞췄다) — hc-fill 묶음 실측 61·60·54·47·
 // 42·37·29초·나머지 19초, s21a4 75·s21a1~3 52초. 검증 rc 0, 조각 단계 361초(빈 몫 8%).
 var splits = []split{
-	{mod + "tests/hclane", []part{
+	{pkg: mod + "tests/hclane", parts: []part{
 		{run: "^TestHcLane$/^s21b1$", est: 48},
 		{run: "^TestHcLane$/^s21a4$", est: 60},
 		{run: "^TestHcLane$/^(s21a1|s21a2|s21a3)$", est: 42},
@@ -112,8 +113,8 @@ var splits = []split{
 		{run: "^TestHcLane$/^(s22-23|s08-11|s17-18|s24-keepoff)$", est: 41},
 		{run: "^TestHcLane$", est: 71},
 		{run: "^TestGofix", est: 77},
-	}, 47},
-	{mod + "tests/hcfill", []part{
+	}, rest: 47, noRace: true},
+	{pkg: mod + "tests/hcfill", parts: []part{
 		{run: "^TestHcFill$/^k$", est: 49},
 		{run: "^TestHcFill$/^(e2|f|j)$", est: 48},
 		{run: "^TestHcFill$/^(f2|k2|q|r)$", est: 43},
@@ -121,8 +122,8 @@ var splits = []split{
 		{run: "^TestHcFill$/^(c2|d|d2)$", est: 34},
 		{run: "^TestHcFill$/^(g|h)$", est: 30},
 		{run: "^TestHcFill$/^(e|i)$", est: 23},
-	}, 15},
-	{mod + "tests/merger", []part{
+	}, rest: 15, noRace: true},
+	{pkg: mod + "tests/merger", parts: []part{
 		{run: "^TestMergerContractA$", est: 32},
 		{run: "^TestMergerContractB$", est: 31},
 		{run: "^TestMergerContractC$", est: 41},
@@ -132,17 +133,17 @@ var splits = []split{
 		{run: "^TestRecovery[A-C]", est: 43},
 		{run: "^TestRecovery[D-N]", est: 43},
 		{run: "^TestRecovery[O-R]", est: 46},
-	}, 24},
-	{mod + "cmd/herdr-sync", []part{{run: "^TestContractA$", est: 38}, {run: "^TestContractB$", est: 56}, {run: "^TestContractC$", est: 35},
-		{run: "^TestContractD$", est: 36}, {run: "^TestContractE$", est: 34}, {run: "^TestContractF$", est: 40}}, 26},
+	}, rest: 24, noRace: true},
+	{pkg: mod + "cmd/herdr-sync", parts: []part{{run: "^TestContractA$", est: 38}, {run: "^TestContractB$", est: 56}, {run: "^TestContractC$", est: 35},
+		{run: "^TestContractD$", est: 36}, {run: "^TestContractE$", est: 34}, {run: "^TestContractF$", est: 40}}, rest: 26},
 	// hc-merger 나머지 조각을 셋 더 뗌(2026-12-01 ht-merger-fly-fence, 지휘 결정): 리눅스 32스레드 기계에서 race 나머지 조각이
 	// 1134~2238초로 상한 2400초에 붙어 있다가 넘쳤다. 떼기 전 race 없는 실측(부하 속) 나머지 1965초 → Par 460 · Front|Land 457 ·
 	// Culprit…Freeze 410 · 나머지 639초. est는 옛 나머지 est 175를 그 비율로 나눈 값
-	{mod + "cmd/hc-merger", []part{{run: "^Test(Spec|Journal)", est: 82}, {run: "^TestPar", est: 41}, {run: "^Test(Front|Land)", est: 41},
-		{run: "^Test(Culprit|Sideline|Shard|Resolve|Freeze)", est: 37}}, 57},
-	{mod + "tests/util", nil, 104},
-	{mod + "cmd/herdr-tools-publish", nil, 52},
-	{mod + "tests/repo/verify", nil, 150},
+	{pkg: mod + "cmd/hc-merger", parts: []part{{run: "^Test(Spec|Journal)", est: 82}, {run: "^TestPar", est: 41}, {run: "^Test(Front|Land)", est: 41},
+		{run: "^Test(Culprit|Sideline|Shard|Resolve|Freeze)", est: 37}}, rest: 57},
+	{pkg: mod + "tests/util", rest: 104, noRace: true},
+	{pkg: mod + "cmd/herdr-tools-publish", rest: 52},
+	{pkg: mod + "tests/repo/verify", rest: 150},
 }
 
 // restEst: 표에 없는 꾸러미를 모은 나머지 조각(-p n/3)의 실측 초
@@ -221,22 +222,36 @@ func shards(root string, pkgs, base []string, sp []split, n int) []shard {
 		if !ok {
 			continue
 		}
+		cur := one
+		if s.noRace {
+			cur = withoutFlag(one, "-race")
+		}
 		var prev []string
 		for _, pt := range s.parts {
-			a := append(append([]string{}, one...), "-run", pt.run)
+			a := append(append([]string{}, cur...), "-run", pt.run)
 			if len(prev) > 0 {
 				a = append(a, "-skip", strings.Join(prev, "|"))
 			}
 			out = append(out, shard{argv: append(a, p), est: pt.est})
 			prev = append(prev, pt.run)
 		}
-		a := append([]string{}, one...)
+		a := append([]string{}, cur...)
 		if len(prev) > 0 {
 			a = append(a, "-skip", strings.Join(prev, "|"))
 		}
 		out = append(out, shard{argv: append(a, p), est: s.rest})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].est > out[j].est })
+	return out
+}
+
+func withoutFlag(a []string, flag string) []string {
+	out := make([]string, 0, len(a))
+	for _, x := range a {
+		if x != flag {
+			out = append(out, x)
+		}
+	}
 	return out
 }
 
@@ -369,7 +384,24 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 		ram = ramSetup(w) // 조각들의 TMPDIR(ramtmp.go). 못 만들면 nil — 보통 임시 폴더로 그대로
 	}
 	defer ram.teardown(w)
-	common = ram.env()
+	var prebuilt string
+	if slices.ContainsFunc(sh, func(s shard) bool { return !s.skip }) {
+		var prc int
+		prebuilt, prc = prebuildCmds(root, n, stop, w)
+		if prc >= 128 {
+			return prc
+		}
+		if prebuilt != "" {
+			defer os.RemoveAll(prebuilt) //nolint:errcheck // 사전 빌드 임시 폴더 정리
+		}
+	}
+	withPrebuilt := func(env []string) []string {
+		if prebuilt == "" {
+			return env
+		}
+		return append(slices.Clip(env), "HERDR_VERIFY_BINDIR="+prebuilt)
+	}
+	common = withPrebuilt(ram.env())
 	// 조각의 임시 폴더는 이 검증만의 것(메모리 디스크 볼륨과 그 Go 작업 폴더, 못 만들었으면 mktemp 폴더) — 끝에 그 아래 남은 프로세스를
 	// 거둔다(reapUnder)
 	own := ram.roots()
@@ -382,9 +414,9 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 	diskTmp := func() { // 보통 임시 폴더 아래 이 검증만의 TMPDIR(메모리 디스크가 없을 때·떼어 다시 돌 때)
 		if d, err := os.MkdirTemp("", "herdr-verify-tmp."); err != nil {
 			fmt.Fprintf(w, "알림 검증 임시 폴더를 못 만들어 보통 임시 폴더로(그 아래 고아는 못 거둔다): %v\n", err)
-			own, common = nil, nil
+			own, common = nil, withPrebuilt(nil)
 		} else {
-			own, common, tmps = []string{d}, []string{"TMPDIR=" + d + "/"}, append(tmps, d)
+			own, common, tmps = []string{d}, withPrebuilt([]string{"TMPDIR=" + d + "/"}), append(tmps, d)
 		}
 	}
 	if len(own) == 0 && runAny {

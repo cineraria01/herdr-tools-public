@@ -261,13 +261,13 @@ func TestPlan(t *testing.T) {
 		t.Fatal("splits에 tests/merger가 없다")
 	}
 	for _, r := range runs {
-		s := "test -race -count=1 -timeout 40m -run " + r
+		s := "test -count=1 -timeout 40m -run " + r
 		if len(prev) > 0 {
 			s += " -skip " + strings.Join(prev, "|")
 		}
 		shardsWant, prev = append(shardsWant, s+" herdr-tools/tests/merger"), append(prev, r)
 	}
-	shardsWant = append(shardsWant, "test -race -count=1 -timeout 40m -skip "+strings.Join(prev, "|")+" herdr-tools/tests/merger")
+	shardsWant = append(shardsWant, "test -count=1 -timeout 40m -skip "+strings.Join(prev, "|")+" herdr-tools/tests/merger")
 	nsh := strconv.Itoa(len(shardsWant))
 	if rc != 0 || !strings.HasPrefix(calls, want) || !sameSet(strings.TrimPrefix(calls, want), shardsWant) || !strings.Contains(out, "검증 시간 ") {
 		t.Errorf("통과: 싼 검사 → cotenant 홀로 → go list → 조각이어야 rc=%d\n%s\n%s", rc, calls, out)
@@ -288,7 +288,7 @@ func TestPlan(t *testing.T) {
 	}
 	t.Setenv("HERDR_VERIFY_ALL", "1")
 	rc, _, calls = run()
-	if rc != 1 || strings.Count(calls, "-race") != 1+len(shardsWant) || strings.Count(calls, "./tests/repo/") != 1 {
+	if rc != 1 || strings.Count(calls, "-race") != 2 || !sameSet(strings.TrimPrefix(calls, want), shardsWant) || strings.Count(calls, "./tests/repo/") != 1 {
 		t.Errorf("HERDR_VERIFY_ALL=1: 무거운 시험까지 돌고 1, 싼 검사는 한 번이어야 rc=%d\n%s", rc, calls)
 	}
 	rc, _, calls = run("--cheap-only")
@@ -571,8 +571,8 @@ func TestShardsRealGo(t *testing.T) {
 	t.Setenv("ATOMS", atoms)
 	t.Setenv("GOFLAGS", "")
 	sp := []split{
-		{mod + "p", []part{{run: "^TestA$/^x$"}, {run: "^TestA$/^(y)$"}, {run: "^TestA$"}, {run: "^TestB$"}}, 0},
-		{mod + "s", []part{{run: "^TestS$/^(s2)$"}, {run: "^TestS$/^(gone)$"}}, 0},
+		{pkg: mod + "p", parts: []part{{run: "^TestA$/^x$"}, {run: "^TestA$/^(y)$"}, {run: "^TestA$"}, {run: "^TestB$"}}},
+		{pkg: mod + "s", parts: []part{{run: "^TestS$/^(s2)$"}, {run: "^TestS$/^(gone)$"}}},
 	}
 	pkgs, err := goList(M)
 	if err != nil {
@@ -766,4 +766,46 @@ func sections(dir string) []string {
 		return nil
 	}
 	return names
+}
+
+// 가드: splits에서 noRace로 -race를 뺀 꾸러미는 외부 실행 파일만 호출하는 블랙박스 CLI 계약 시험이어야 한다.
+// herdr-tools/cmd/...나 허용된 시험·보조 꾸러미 외의 모듈 안 꾸러미를 직접 가져오면 실패한다
+func TestNoRaceSplitsAreBlackbox(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{
+		mod + "internal/clitest":         true,
+		mod + "internal/clitest/sandbox": true,
+		mod + "internal/jobtmp":          true,
+		mod + "internal/lockx":           true,
+		mod + "internal/proc":            true,
+	}
+	var checked int
+	for _, s := range splits {
+		if !s.noRace {
+			continue
+		}
+		checked++
+		rel := "./" + strings.TrimPrefix(s.pkg, mod)
+		c := exec.Command("go", "list", "-f", "{{.Imports}} {{.TestImports}} {{.XTestImports}}", rel)
+		c.Dir = root
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go list %s: %v\n%s", s.pkg, err, out)
+		}
+		clean := strings.NewReplacer("[", " ", "]", " ").Replace(string(out))
+		for _, imp := range strings.Fields(clean) {
+			if !strings.HasPrefix(imp, mod) {
+				continue
+			}
+			if strings.HasPrefix(imp, mod+"cmd/") || !allowed[imp] {
+				t.Errorf("noRace 꾸러미 %s가 제품/허용 밖 모듈 꾸러미 %s를 직접 가져온다 — -race를 켜거나 블랙박스 경계를 유지하라", s.pkg, imp)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("splits에 noRace 꾸러미가 하나도 없다")
+	}
 }
