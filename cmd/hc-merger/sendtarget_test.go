@@ -72,3 +72,38 @@ func TestRtrustSkipsShellOnly(t *testing.T) {
 		t.Fatalf("셸만 남은 터미널에 키를 보냈다: %q", b)
 	}
 }
+
+// ht-grok-trust: 그록 폴더 신뢰 화면 — 경로가 풀이 작업 트리와 같으면 y 한 번, 다르면 손대지 않음
+// (앞 레인 5bd6c0e3에 Look·startCheck 시험은 있음 — 풀이 rtrust 장면만 이 레인에)
+func TestRtrustGrokOwnFolder(t *testing.T) {
+	bin := t.TempDir()
+	log := bin + "/calls.log"
+	wt := "/tmp/hctmp.noindex/z9t4af/rc"
+	scr := "Do you trust the contents of this directory?\n  " + wt + "\n" +
+		"Grok Build may run or modify contents in this directory,\n        posing security risks.\n" +
+		"    Yes, proceed                 y\n    No, quit                     n\nGrok Build  1.0.92\n"
+	os.WriteFile(bin+"/scr.txt", []byte(scr), 0o666)
+	os.WriteFile(bin+"/hc", []byte("#!/bin/sh\nprintf 'hc %s\\n' \"$*\" >>'"+log+"'\ncase $1 in read) cat '"+bin+"/scr.txt';; keys) ;; esac\nexit 0\n"), 0o777)
+	os.WriteFile(bin+"/herdr-tools-config", []byte("#!/bin/sh\necho on\n"), 0o777)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	og := gSelf
+	gSelf = bin + "/hc-merger"
+	defer func() { gSelf = og }()
+	tm, _, err := hcjson.ParseGet([]byte(`{"address":"t9","created_ms":1,"cwd":"`+wt+`","name":"r","pid":5,"state":"live","status":"blocked","agent":"grok"}`), 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &M{}
+	m.rtrust(&rstate{addr: "t9", dir: bin, wt: wt}, tm)
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "hc keys t9 y") {
+		t.Fatalf("그록 자기 폴더면 y: %q", b)
+	}
+	os.WriteFile(log, nil, 0o666)
+	os.Remove(bin + "/trusted")
+	m.rtrust(&rstate{addr: "t9", dir: bin, wt: "/other/rc"}, tm)
+	b, _ = os.ReadFile(log)
+	if strings.Contains(string(b), "hc keys") {
+		t.Fatalf("그록 다른 폴더면 손대지 않음: %q", b)
+	}
+}
