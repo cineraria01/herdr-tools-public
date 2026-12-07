@@ -63,6 +63,10 @@ var failLine = regexp.MustCompile(`^\s*(--- FAIL|FAIL\b)|\(fail\)`)
 // 캐시)와 맨 「FAIL」(요약 — 실패한 꾸러미가 있으면 그 줄이 따로 있다). 「[build failed]」는 제출이 컴파일을 깨뜨린 것이라 센다
 var envFail = regexp.MustCompile(`^\s*FAIL\s*$|^\s*FAIL\s+\S+\s+\[setup failed\]\s*$`)
 
+// envFull: 로그 어디든 이 글이 있으면 검증 기계의 디스크(메모리 디스크 포함)가 가득 찬 실패다(ht-full-audit-fix) — 그 뒤의 「--- FAIL」·
+// 「[build failed]」 줄이 제출 결함이 아니라서 추측 검증의 시험 실패 근거(firstFail)는 빈 값(모름)이다. 줄 하나(envFail)가 아니라 로그 전체로 본다
+const envFull = "no space left on device"
+
 // runTail: 착지 로그 경로와 첫 근거(실패 줄 첫 줄 — 없으면 까닭 앞의 종료 코드가 근거). 일지 근거라 환경 실패 줄도 그대로 보인다
 func (m *M) runTail() string {
 	t := ", 로그 " + m.lgf
@@ -90,6 +94,9 @@ func scanFail(path string, off int64, test bool) string {
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	var lines []string
 	for sc.Scan() {
+		if test && strings.Contains(sc.Text(), envFull) {
+			return ""
+		}
 		lines = append(lines, sc.Text())
 	}
 	return pickFail(lines, firstLine(lines, test, false), path, test)

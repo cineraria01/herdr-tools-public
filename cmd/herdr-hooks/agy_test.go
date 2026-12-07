@@ -96,3 +96,41 @@ func TestCallAgySmallHooks(t *testing.T) {
 		})
 	}
 }
+
+// TestAgyToolMapStrict: notebook_edit·manage_task(send_input) 매핑, 필수 후보 키가 하나도 없으면 실패(fail-open 막기)
+func TestAgyToolMapStrict(t *testing.T) {
+	cases := []struct {
+		name, tool string
+		args       map[string]any
+		wantOK     bool
+		wantTool   string
+		key, val   string
+	}{
+		{"notebook_edit", "notebook_edit", map[string]any{"NotebookPath": "/r/n.ipynb", "NewSource": "x"}, true, "NotebookEdit", "file_path", "/r/n.ipynb"},
+		{"notebook_edit_no_path", "notebook_edit", map[string]any{"NewSource": "x"}, false, "", "", ""},
+		{"manage_task_send_input", "manage_task", map[string]any{"Action": "send_input", "Input": "git reset --hard"}, true, "Bash", "command", "git reset --hard"},
+		{"manage_task_send_input_no_input", "manage_task", map[string]any{"Action": "send_input"}, false, "", "", ""},
+		{"manage_task_other", "manage_task", map[string]any{"Action": "list"}, true, "manage_task", "command", ""},
+		{"run_command_no_key", "run_command", map[string]any{"Cmd": "rm -rf x"}, false, "", "", ""},
+		{"write_no_path", "write_to_file", map[string]any{"CodeContent": "x"}, false, "", "", ""},
+		{"write_empty_file", "write_to_file", map[string]any{"TargetFile": "/r/e.txt", "EmptyFile": true}, true, "Write", "file_path", "/r/e.txt"},
+		{"edit_no_path", "replace_file_content", map[string]any{"ReplacementContent": "x"}, false, "", "", ""},
+		{"edit_no_replacement", "replace_file_content", map[string]any{"TargetFile": "/r/a.txt"}, false, "", "", ""},
+		{"multi_replace_chunks", "multi_replace_file_content", map[string]any{"TargetFile": "/r/a.txt", "ReplacementChunks": []any{map[string]any{"TargetContent": "a", "ReplacementContent": "b"}}}, true, "Edit", "file_path", "/r/a.txt"},
+		{"multi_replace_chunk_no_replacement", "multi_replace_file_content", map[string]any{"TargetFile": "/r/a.txt", "ReplacementChunks": []any{map[string]any{"TargetContent": "a"}}}, false, "", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tool, ti, ok := agyToolMap(tc.tool, tc.args)
+			if ok != tc.wantOK {
+				t.Fatalf("ok=%v, want %v (tool=%q ti=%v)", ok, tc.wantOK, tool, ti)
+			}
+			if !ok {
+				return
+			}
+			if tool != tc.wantTool || ti[tc.key] != tc.val {
+				t.Fatalf("got %q %v, want %q %s=%q", tool, ti, tc.wantTool, tc.key, tc.val)
+			}
+		})
+	}
+}

@@ -259,7 +259,7 @@ func leakVerifies(r runner, lane string) (int, bool) {
 	return 0, false
 }
 
-// leakMem: pid → 메모리 GB. macOS는 top의 MEM(스왑·압축분까지 — ps rss로는 안 보인다), 리눅스는 VmRSS+VmSwap. 못 잰 pid는 빠진다
+// leakMem: pid → 메모리 GB. macOS는 top의 MEM(스왑·압축분까지 — ps rss로는 안 보인다), 리눅스는 VmRSS+VmSwap(VmSwap 줄 없으면 0). 못 잰 pid는 빠진다
 func leakMem(r runner, pids []int) map[int]float64 {
 	m := map[int]float64{}
 	switch leakOS {
@@ -293,17 +293,18 @@ func leakMem(r runner, pids []int) map[int]float64 {
 			if err != nil {
 				continue
 			}
-			kb, seen := 0.0, 0
+			// VmRSS가 있어야 잰 것(좀비·커널 스레드는 없다). VmSwap 줄은 스왑 없이 지은 커널(CONFIG_SWAP=n)에 없다 — 그때는 0
+			kb, rss := 0.0, false
 			for _, line := range strings.Split(string(b), "\n") {
 				f := strings.Fields(line)
 				if len(f) == 3 && (f[0] == "VmRSS:" || f[0] == "VmSwap:") && f[2] == "kB" {
 					if v, err := strconv.ParseFloat(f[1], 64); err == nil {
 						kb += v
-						seen++
+						rss = rss || f[0] == "VmRSS:"
 					}
 				}
 			}
-			if seen == 2 {
+			if rss {
 				m[p] = kb * 1024 / gb // /proc의 kB는 1024바이트
 			}
 		}

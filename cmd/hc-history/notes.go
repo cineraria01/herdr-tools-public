@@ -243,7 +243,11 @@ func notesWork(db, here string, have, lanes bool) (todo map[string][]map[string]
 	var order []string
 	commits := map[string][]map[string]any{}
 	for _, r := range rows {
-		k := short8(str(r, "sha"))
+		// 커밋 앞 8자 + 저장소(사건 저장소 칸, 없으면 대기열 프로젝트) — 다른 저장소의 커밋이 앞 8자만 같으면 가른다
+		k := short8(str(r, "sha")) + "\t" + str(r, "repo")
+		if val(r, "repo") == "unknown" {
+			k = short8(str(r, "sha")) + "\t" + str(r, "project")
+		}
 		if commits[k] == nil {
 			order = append(order, k)
 		}

@@ -86,6 +86,42 @@ func TestVerifiedTreeMark(t *testing.T) {
 			}
 		}
 	})
+	// ht-full-audit-fix 22: 개인 값 검사를 건너뛴 실행(HERDR_VERIFY_NO_LINT=1)은 축소된 검증 — 표식을 남기지 않는다(워커가 원격 증명으로 올린다)
+	t.Run("축소된 실행(HERDR_VERIFY_NO_LINT=1) — 표식 없음", func(t *testing.T) {
+		R, _ := repo(t)
+		t.Setenv("HERDR_VERIFY_NO_LINT", "1")
+		if rc, out, m := run(t, R); rc != 0 || m != "" || !strings.Contains(out, "축소된 실행") {
+			t.Fatalf("rc=%d 표식=%q\n%s", rc, m, out)
+		}
+	})
+	// ht-full-audit-fix 22: 전체 통과면 곁 표식 herdr-verified-tree.key에 「<트리> <검증 스크립트 blob> <툴체인 열쇠>」(그 트리의 스크립트를
+	// 열쇠 모드로 불러 얻음) — 워커 증명 올리기가 지금 스크립트·열쇠와 맞을 때만 올린다
+	t.Run("전체 통과 — 열쇠 표식 = 트리·스크립트 blob·열쇠", func(t *testing.T) {
+		R, git := repo(t)
+		if err := os.MkdirAll(R+"/.claude", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sc := "#!/bin/bash\nif [ -n \"${HERDR_VERIFY_KEY-}\" ]; then echo go9.9/x/y; exit 0; fi\nexit 0\n"
+		if err := os.WriteFile(R+"/.claude/herdr-verify.sh", []byte(sc), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".claude/herdr-verify.sh")
+		git("commit", "-q", "-m", "script")
+		rc, out, _ := run(t, R)
+		k, _ := os.ReadFile(R + "/.git/" + markName + ".key")
+		want := git("rev-parse", "HEAD^{tree}") + " " + git("rev-parse", "HEAD:.claude/herdr-verify.sh") + " go9.9/x/y\n"
+		if rc != 0 || string(k) != want {
+			t.Fatalf("rc=%d 열쇠 표식=%q 바람 %q\n%s", rc, k, want, out)
+		}
+	})
+	t.Run("통과 조각 이어 쓰기로 건너뛴 실행 — 축소", func(t *testing.T) {
+		if why := reducedRun(&scopeRun{partsN: 2}); why == "" {
+			t.Fatal("앞 실행 조각을 건너뛴 실행은 축소된 실행이어야")
+		}
+		if why := reducedRun(&scopeRun{}); why != "" {
+			t.Fatalf("전체 실행이 축소로 읽혔다: %s", why)
+		}
+	})
 	t.Run("시작부터 더러운 작업 트리 — 표식 없음", func(t *testing.T) {
 		R, _ := repo(t)
 		if err := os.WriteFile(R+"/f", []byte("b\n"), 0o644); err != nil {

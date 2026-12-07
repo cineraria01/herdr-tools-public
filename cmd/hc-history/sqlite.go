@@ -25,6 +25,15 @@ var errNoSqlite = errors.New("sqlite3가 없다 — 맥·리눅스의 /usr/bin/s
 // sqliteMax: sqlite3 한 번의 상한 — 지난 기록 채우기(기계 하나 수십 MB)도 이 안에 끝난다
 const sqliteMax = 10 * time.Minute
 
+// sqlTime: 사건 시각 칸(SQL 식 c)을 SQLite 시각 함수가 읽는 꼴로 — 콜론 없는 오프셋(+0900·-0700, parseTime이 읽는 셸 판 사건 꼴)이면
+// strftime·julianday가 NULL을 낸다. 끝 「±HHMM」만 「±HH:MM」으로, 그 밖(Z·±HH:MM·오프셋 없음)은 그대로
+func sqlTime(c string) string {
+	return fmt.Sprintf("(CASE WHEN %[1]s GLOB '*[+-][0-9][0-9][0-9][0-9]' THEN substr(%[1]s, 1, length(%[1]s) - 2) || ':' || substr(%[1]s, -2) ELSE %[1]s END)", c)
+}
+
+// sqlUnix: 사건 시각 칸 c의 유닉스 초(SQL 식, 못 읽으면 NULL)
+func sqlUnix(c string) string { return "CAST(strftime('%s', " + sqlTime(c) + ") AS INTEGER)" }
+
 func sqliteBin() (string, error) {
 	p, err := exec.LookPath("sqlite3")
 	if err != nil {

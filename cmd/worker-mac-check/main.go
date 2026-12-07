@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"herdr-tools/internal/hcjson"
 	"herdr-tools/internal/version"
 	wm "herdr-tools/internal/workermac"
 )
@@ -141,7 +142,7 @@ func checkOne(ctx context.Context, w io.Writer, s settings, m string) int {
 		c.line("모름", i, "설정 없음("+k+") — "+wm.ConfigDir()+"/config, 예: config.example/config")
 	}
 	b64 := base64.StdEncoding.EncodeToString([]byte(s.pre() + "\n" + remote))
-	out, rc := wm.Output(ctx, remoteSec, nil, "ssh", "-n", "-o", "BatchMode=yes", "--", m, `bash -c "$(echo `+b64+` | base64 -D)"`)
+	out, rc := wm.Output(ctx, remoteSec, nil, "ssh", "-n", "-o", "BatchMode=yes", "--", m, `bash -c "$(echo `+b64+` | base64 -d)"`)
 	c.remoteLines(ctx, out)
 	if why := cut(out, rc, remoteSec); why != "" { // 받은 줄은 두고, 다 받지 못한 점검은 통과로 세지 않는다(E01·B27)
 		c.line("실패", "원격 점검", why+" — 받은 줄까지만 봤다")
@@ -264,8 +265,8 @@ func (c *checker) hcChecks(ctx context.Context, s settings, m string) {
 	for _, px := range strings.Fields(s.px) {
 		items = append(items, px+" status")
 	}
-	ls, rc := wm.Output(ctx, 20, nil, "hc", "machine", "ls")
-	if rc != 0 || !connectedRe(m).MatchString(ls) {
+	ls, rc := wm.Output(ctx, 20, nil, "hc", "machine", "ls", "--json")
+	if rc != 0 || !connected(ls, m) {
 		for _, i := range items {
 			c.line("모름", i, "hc 기계 "+m+" 연결 안 됨")
 		}
@@ -350,9 +351,18 @@ var (
 	spacesRe  = regexp.MustCompile(` +`)
 )
 
-// connectedRe: hc machine ls 한 줄에 그 기계가 connected로
-func connectedRe(m string) *regexp.Regexp {
-	return regexp.MustCompile(`"name":"` + regexp.QuoteMeta(m) + `",[^}\n]*"state":"connected"`)
+// connected: hc machine ls --json(hcjson.ParseMachines)에 그 기계가 connected로. 못 읽으면 false(「연결 안 됨」 모름 줄)
+func connected(ls, m string) bool {
+	ms, err := hcjson.ParseMachines([]byte(ls))
+	if err != nil {
+		return false
+	}
+	for _, x := range ms {
+		if x.Name == m && x.State == "connected" {
+			return true
+		}
+	}
+	return false
 }
 
 // ghAccount: sed -nE 's/.*account ([^ ]+).*/\1/p'

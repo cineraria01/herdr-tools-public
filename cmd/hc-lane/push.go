@@ -177,18 +177,22 @@ var (
 	rePrompt = regexp.MustCompile(`^[ \t]*❯`)
 )
 
-// wheld: 지휘가 질문·권한 창을 띄웠으면 참(보내지 않음). status blocked는 lane.watch_hold_max 뒤 보내고, 화면으로 잡은 창은 늘 보류
+// watchDialogDef: lane.watch_dialog 기본 — Claude Code 2.1 질문·권한·계획 창 글자에 더해 codex·cursor·agy·grok 승인 창 글자(각 실행 파일에 든 글자)
+const watchDialogDef = `Tab/Arrow keys to navigate|Chat about this|Type something|Do you want to proceed\?|Would you like to proceed\?|tell Claude what to do differently` +
+	`|Would you like to (run the following command|make the following edits|grant these permissions)\?|Yes, proceed|Run this command\?|Waiting for approval|Yes, accept this change|Yes, allow once`
+
+// wheld: 지휘가 질문·권한 창을 띄웠으면 참(보내지 않음). status blocked는 lane.watch_hold_max 뒤 보내고, 화면으로 잡은 창은 늘 보류.
+// blocked가 아니면(status 없음·working·idle) 화면을 본다 — codex 등은 승인 창 동안에도 blocked를 알리지 않는다
 func (e *ev) wheld() bool {
 	if e.whmax <= 0 {
 		return false
 	}
 	// 조회를 못 하면 보류하지 않는다 — 지휘 확인(wcheck)이 먼저 모름을 막는다
 	t, found, err := hcGet(10, e.wto)
-	_, hasSt := t.Raw["status"]
 	hw := ""
 	if err == nil && found && t.Status == "blocked" {
 		hw = "blocked"
-	} else if err == nil && found && hasSt && t.Status == "" {
+	} else if err == nil && found {
 		if scr, _ := hcRun(10, errDrop, "read", e.wto); e.wdialog(scr) {
 			hw = "화면"
 		}
@@ -221,7 +225,8 @@ func (e *ev) wheld() bool {
 	return false
 }
 
-// wdialog: 화면이 Claude Code 질문·권한 창이면 참 — 마지막 가로줄 아래만 본다(평소 입력 칸이면 아님)
+// wdialog: 화면이 질문·권한 창이면 참 — Claude Code 화면(가로줄 있음)은 마지막 가로줄 아래만 본다(평소 입력 칸이면 아님).
+// 가로줄 입력 칸을 그리지 않는 CLI(codex·agy·grok·cursor)의 화면은 전체를 본다
 func (e *ev) wdialog(scr string) bool {
 	ls := strings.Split(scr, "\n")
 	lr := -1
@@ -232,7 +237,7 @@ func (e *ev) wdialog(scr string) bool {
 			lr = i
 		}
 	}
-	if box || lr < 0 {
+	if box {
 		return false
 	}
 	for _, l := range ls[lr+1:] {

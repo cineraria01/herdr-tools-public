@@ -18,7 +18,7 @@ func leakVerify(t *testing.T, hold bool) (R, pidFile string) {
 	R, B := tmp(t), t.TempDir()
 	pidFile = B + "/leak.pid"
 	fake := "#!/bin/sh\ncase \"$*\" in\n  'list ./...') printf 'herdr-tools/a\\n' ;;\n" +
-		"  *'-skip ^TestCotenantGuard$'*) env VERIFY_HELPER=detach VERIFY_DIR=\"$TMPDIR\" VERIFY_PID='" + pidFile + "' VERIFY_ARG=\"${TMPDIR%/}/leak\" '" + os.Args[0] + "' || exit 9\n" +
+		"  *'-skip ^TestCotenantGuard$'*) env VERIFY_HELPER=detach VERIFY_DIR=\"$TMPDIR\" VERIFY_PID='" + pidFile + "' VERIFY_ARG=\"$([ \"${VERIFY_LEAK_ARG-}\" = - ] || echo \"${TMPDIR%/}/leak\")\" '" + os.Args[0] + "' || exit 9\n" +
 		"    [ -z \"$VHOLD\" ] || exec sleep 300 ;;\nesac\nexit 0\n"
 	if err := os.WriteFile(B+"/go", []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
@@ -38,6 +38,31 @@ func leakVerify(t *testing.T, hold bool) (R, pidFile string) {
 		}
 	})
 	return R, pidFile
+}
+
+// ht-full-audit-fix 3: 명령 줄에 그 폴더 경로가 없고 cwd만 검증 임시 폴더 아래인 고아도 거둔다(옛 판은 명령 줄만 봐 놓쳤다)
+func TestReapVerifyTmpCwdOnly(t *testing.T) {
+	R, pf := leakVerify(t, false)
+	t.Setenv("VERIFY_LEAK_ARG", "-")
+	f, read := outFile(t)
+	rc := verify(R, nil, make(chan os.Signal), f)
+	p := readPid(t, pf)
+	out := read()
+	if rc != 1 || !strings.Contains(out, "고아 pid "+strconv.Itoa(p)) || !gone(p) {
+		t.Errorf("cwd로만 임시 폴더 아래인 떼어 띄운 것: 실패·목록·끔이어야 rc=%d alive=%v\n%s", rc, alive(p), out)
+	}
+}
+
+// ht-full-audit-fix 3: lsof는 /usr/sbin에 있다 — PATH에 없어도(launchd의 짧은 PATH) cwd를 읽는다
+func TestCwdsWithoutLsofInPath(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cwds([]int{os.Getpid()})[os.Getpid()]; got == "" {
+		t.Fatalf("PATH에 lsof가 없으면 cwd를 못 읽었다(바람 %s)", wd)
+	}
 }
 
 func TestReapVerifyTmp(t *testing.T) {

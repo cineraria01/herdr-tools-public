@@ -113,13 +113,15 @@ func (m *M) rlaunchProfile(phase, name, wt, bp string) (argv []string, used bool
 	if chosen == nil {
 		return nil, true, fmt.Sprintf("쓸 수 있는 에이전트 풀이 없다(%s)", strings.Join(skips, ", "))
 	}
-	t := strings.ReplaceAll(chosen.tpl, "{brief}", `"$brief"`)
-	t = strings.ReplaceAll(t, "{task}", `"$task"`)
+	// hc-lane(shellWords → placeBrief)처럼 틀을 먼저 단어로 나누고 단어마다 자리를 바꾼다 — 따옴표로 감싼 자리('{task}'·"{task}")도 한 인자
 	task := bp + " 지시문을 읽고 진행하라."
-	o, rc, e := boundedRun(launchMax, "sh", nil, "-c", `brief=$1; task=$2; eval "set -- $3" || exit 1; [ $# -eq 0 ] || printf '%s\0' "$@"`, "_", bp, task, t)
+	o, rc, e := boundedRun(launchMax, "sh", nil, "-c", `eval "set -- $1" || exit 1; [ $# -eq 0 ] || printf '%s\0' "$@"`, "_", chosen.tpl)
 	if rc != 0 || o == "" {
 		return nil, true, fmt.Sprintf("설정 agent.%s 틀을 인자로 나누지 못함(%s)", chosen.prof, strings.TrimSpace(e))
 	}
 	cmdArgs := strings.Split(strings.TrimSuffix(o, "\x00"), "\x00")
+	for i, a := range cmdArgs {
+		cmdArgs[i] = strings.ReplaceAll(strings.ReplaceAll(a, "{brief}", bp), "{task}", task)
+	}
 	return append([]string{"run", "--bg", "--name", name, "--cwd", wt, "--"}, cmdArgs...), true, ""
 }

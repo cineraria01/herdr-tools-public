@@ -163,6 +163,10 @@ func s21b4(k *K) {
 		contains(s21bLines(lanes), "tq2\tq-direct\ttQc\tdirect"))
 	k.check("직접 띄운 레인(--direct)은 부모를 그대로(--no-parent 없음)", !k.has("--no-parent"))
 	os.Remove(k.HCLOG)
+	write(k.t, k.T+"/q-brief.md", "# 할 일\n")
+	k.runE(q("HC_FAKE_RUN_ADDR=tq2r"), "--start-wait", "0", "--revive", "--brief", k.T+"/q-brief.md", "--name", "q-direct", "--repo", k.R, "--", "claude", "{brief}")
+	k.check("대기열만: 지휘 터미널의 --revive(있는 레인 이어 띄움)는 --direct 없이도 거절하지 않음", k.rc == 0 && !eh("hc-fill add") && k.has("run"))
+	os.Remove(k.HCLOG)
 	k.runE(q("HC_LANE_FILL=1", "HC_FAKE_RUN_ADDR=tq3"), "--start-wait", "0", "--name", "q-fill", "--repo", k.R, "--", "claude")
 	k.check("대기열만: HC_LANE_FILL=1(hc-fill) → 띄움, 종류 fill", k.rc == 0 && contains(s21bLines(lanes), "tq3\tq-fill\ttQc\tfill") && !eh("대기열 밖"))
 	// 2026-11-19 fill-no-parent: 지휘 세션이 닫히자 대기열 레인이 함께 꺼졌다

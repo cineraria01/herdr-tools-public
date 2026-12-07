@@ -168,6 +168,7 @@ func startCheck(a string) int {
 	end := now() + sw
 	tr, im, ik, itopSet = "", "", 0, false
 	why, authHit, last, unk, trTry := "", "", false, false, 0
+	prev, moved := "", false
 	for {
 		pr, g := startPoll(a)
 		if pr == spUnknown {
@@ -180,7 +181,7 @@ func startCheck(a string) int {
 		}
 		if pr == spStatus {
 			start = "ok"
-			if _, err := exec.LookPath("jq"); fwait == 0 || err != nil {
+			if fwait == 0 { // 첫 턴 판정은 Go encoding/json(firstTurn) — jq가 없는 기계에서도 건너뛰지 않는다
 				return 0
 			}
 			if os.Getenv("HC_LANE_FILL") == "1" {
@@ -202,6 +203,11 @@ func startCheck(a string) int {
 		} else {
 			authHit = ""
 			scr := hcRead(a)
+			// status를 알리지 않는 CLI(OSC 7501 없음): 살아 있고(status null) 화면이 바퀴 사이 바뀌면 진행 중으로 본다(마감 판정에서)
+			if pr == spNoStatus && strings.TrimSpace(scr) != "" {
+				moved = moved || (prev != "" && scr != prev)
+				prev = scr
+			}
 			if strings.Contains(scr, "Allow external CLAUDE.md file imports?") && ik < 3 && !importsQ(a, scr) {
 				why = "외부 가져오기 질문에 작업 폴더 저장소 밖 경로가 있다"
 				break
@@ -246,6 +252,8 @@ func startCheck(a string) int {
 	if why == "" && authHit != "" {
 		why, unk = "로그인·인증 막힘", false
 	}
+	// 끝남·가져오기 거절·인증 막힘이 아니고 남은 질문(신뢰·가져오기)도 없는 status 없음 — 화면이 움직였으면 아래에서 시작으로 본다
+	moved = moved && why == "" && (tr == "" || tr == "passed") && (im == "" || im == "passed")
 	if why == "" {
 		why = swait + "초 안에 hc get status가 안 잡혔다"
 		if unk {
@@ -296,6 +304,12 @@ func startCheck(a string) int {
 	}
 	if k == "" && authHit != "" {
 		start, r, k, hit = "login", 6, "로그인·인증", authHit
+	}
+	// status를 알리지 않는 CLI: 막힘 글자·끝남·풀지 못한 질문 없이 살아 있고 화면이 움직였으면 시작(첫 턴 확인은 turn·status가 없어 하지 않는다)
+	if start == "no_status" && moved && k == "" {
+		start = "ok"
+		errf("hc-lane: %s 는 hc get status를 알리지 않지만 살아 있고 화면이 움직인다 — 시작으로 본다\n", a)
+		return 0
 	}
 	// 막힘 줄에는 화면 원문 대신 판정 무늬에 맞은 고정 구절만 — 자유 형식 인증 화면(짧은 비밀값 포함)을 사건·바퀴 기록에 넣지 않는다(R-21)
 	hit = redactHit(strings.TrimSpace(hit))

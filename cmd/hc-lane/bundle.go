@@ -126,6 +126,7 @@ func bundleLand(b string) int {
 					os.Setenv("HC_LANE_REPO_ID", prev)
 				}
 			}
+			landAfter(base, "") // 이 실행의 임대(refs/hc-lanes/<레인>)를 놓는다 — 기본 가지 착지와 같은 길(표식은 위에서 따로 둠)
 			fmt.Printf("hc-lane land: 번들 착지 %s → origin/bundle/%s (빠른 통합 — main 최종 검증·감사는 bundle-%s 가 1회 수행)\n", cut(sh, 8), b, b)
 			return 0
 		}

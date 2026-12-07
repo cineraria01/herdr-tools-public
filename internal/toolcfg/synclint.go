@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // SyncLint: `herdr-tools-config sync-lint <범용 저장소> <sync.list>` — herdr-sync도 맞추기 전에 부른다. 더할 줄은 stdout, 머리 줄·지울 줄은 stderr.
-// 0 통과 · 1 걷힌 셸 판 줄이 남음·바이너리 줄이 틀림·딸린 줄이 모자람 · 2 sync.list 없음
-func SyncLint(repo, list string, stdout, stderr io.Writer) int {
+// 0 통과 · 1 걷힌 셸 판 줄이 남음·바이너리 줄이 틀림·딸린 줄이 모자람 · 2 sync.list 없음.
+// local: 이 기계 이름(대상 local이 가리키는 기계 — herdr-sync가 넘긴다). 안 주면 sync.list 옆 hc-fill.tsv의 local 줄
+func SyncLint(repo, list string, stdout, stderr io.Writer, local ...string) int {
 	data, err := os.ReadFile(list)
 	if !isFile(list) || err != nil {
 		fmt.Fprintf(stderr, "%s: sync.list 없음: %s\n", me, list)
@@ -54,7 +56,12 @@ func SyncLint(repo, list string, stdout, stderr io.Writer) int {
 		}
 		bad = 1
 	}
-	if syncLintBins(repo, list, rows, stdout, stderr) {
+	if len(local) == 0 {
+		if v, err := LocalLine(filepath.Dir(list)); err == nil && v != "" {
+			local = []string{v}
+		}
+	}
+	if syncLintBins(repo, list, rows, local, stdout, stderr) {
 		bad = 1
 	}
 	return bad
@@ -77,11 +84,21 @@ func BinLine(mac, repoPath string) string {
 // covers: 대상 s가 대상 t를 덮나(같음·all, local은 macos도)
 func covers(s, t string) bool { return s == t || s == "all" || (t == "local" && s == "macos") }
 
+// localTarget: 대상 t의 기계가 모두 이 기계 이름(local)이면 「local」로 — 이름을 적은 줄도 local 줄이 덮게. 아니면 그대로
+func localTarget(t string, local []string) string {
+	for _, m := range strings.Split(t, ",") {
+		if !slices.Contains(local, m) {
+			return t
+		}
+	}
+	return "local"
+}
+
 // syncLintBins: 바이너리 줄마다 — 맥 경로가 <뿌리>bin/<도구>이고 cmd/<도구>가 있어야 하고, 그 대상을 덮는 Go 소스 나무 줄 셋
 // (그 기계에서 지을 때 — 릴리스를 못 받을 때)과, 곁 도구(cmd/<곁>/OWNER 첫 줄이 이 도구 — 예: hc-merger는 hc-lane이 부른다)의
 // 바이너리 줄이 있어야 한다. 모자라면 참
-func syncLintBins(repo, list string, rows [][]string, stdout, stderr io.Writer) bool {
-	type bin struct{ b, root, tool, t string }
+func syncLintBins(repo, list string, rows [][]string, local []string, stdout, stderr io.Writer) bool {
+	type bin struct{ b, root, tool, t, ct string } // ct: 덮음을 볼 대상(localTarget)
 	var bins []bin
 	have := map[string][]string{} // 맥 경로\t저장소 경로 → 대상들
 	bad := false
@@ -96,11 +113,11 @@ func syncLintBins(repo, list string, rows [][]string, stdout, stderr io.Writer) 
 			bad = true
 			continue
 		}
-		bins = append(bins, bin{f[0], macRoot(f[1]), x, f[3]})
+		bins = append(bins, bin{f[0], macRoot(f[1]), x, f[3], localTarget(f[3], local)})
 	}
 	has := func(k, t string) bool {
 		for _, s := range have[k] {
-			if covers(s, t) {
+			if covers(localTarget(s, local), t) {
 				return true
 			}
 		}
@@ -108,7 +125,7 @@ func syncLintBins(repo, list string, rows [][]string, stdout, stderr io.Writer) 
 	}
 	hasBin := func(tool, t string) bool {
 		for _, b := range bins {
-			if b.tool == tool && covers(b.t, t) {
+			if b.tool == tool && covers(b.ct, t) {
 				return true
 			}
 		}
@@ -126,13 +143,13 @@ func syncLintBins(repo, list string, rows [][]string, stdout, stderr io.Writer) 
 	cmds, _ := filepath.Glob(repo + "/cmd/*/OWNER")
 	for _, b := range bins {
 		for _, p := range srcs {
-			if !has(b.root+p[0]+"\t"+p[1], b.t) {
+			if !has(b.root+p[0]+"\t"+p[1], b.ct) {
 				more(fmt.Sprintf("%s  %s  %s  %s", b.b, b.root+p[0], p[1], b.t))
 			}
 		}
 		for _, o := range cmds {
 			c := filepath.Base(filepath.Dir(o))
-			if c != b.tool && firstLine(o) == b.tool && !hasBin(c, b.t) {
+			if c != b.tool && firstLine(o) == b.tool && !hasBin(c, b.ct) {
 				more(fmt.Sprintf("%s  %sbin/%s  tools:cmd/%s  %s", b.b, b.root, c, c, b.t))
 			}
 		}

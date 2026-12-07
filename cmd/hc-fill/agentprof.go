@@ -30,6 +30,35 @@ func agentMatches(app string) bool {
 	return false
 }
 
+// agentTerm: 셀 에이전트 터미널인가 — 설정 agent 종류(agentMatches), 또는 설정 agent 줄이 없고 에이전트 프로필을 쓰면(agentProfUsed —
+// 프로필마다 다른 CLI가 뜬다) 기본값 claude-code 하나로 묶지 않고 hc가 상태를 읽은 에이전트 모두. hc ls의 agent 칸은 전경 프로그램
+// 이름이라 셸·env(풀 프록시 등)도 든다 — 그런 터미널은 상태(status)가 없다
+func agentTerm(t Term) bool {
+	return agentMatches(t.Agent) || t.Agent != "-" && t.Status != "-" && conf("agent") == "" && agentProfUsed()
+}
+
+// agentProfUsed: 에이전트 프로필을 쓰나 — 손잡이·설정의 lane_agent·audit_agent(@<프로젝트> 포함) 또는 레인별 지정(agents.tsv)
+func agentProfUsed() bool {
+	keys := map[string]bool{}
+	for k := range knobEntries() {
+		keys[k] = true
+	}
+	for k := range knobFile() {
+		keys[k] = true
+	}
+	for _, l := range confLines {
+		if f := fields(l); len(f) > 0 {
+			keys[f[0]] = true
+		}
+	}
+	for k := range keys {
+		if b, _, _ := strings.Cut(k, "@"); (b == "lane_agent" || b == "audit_agent") && len(agentSplit(conf(k))) > 0 {
+			return true
+		}
+	}
+	return nonEmpty(agentsPath())
+}
+
 // okAgentProf: config 키 agent.<이름>의 <이름> 허용 글자(a-z 0-9 _)
 func okAgentProf(s string) bool {
 	return s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789_") == ""
@@ -206,8 +235,9 @@ type agentPair struct {
 }
 
 // agentPairs: 프로필 폴백 차례와 후보 기계 cands를 짝짓는다.
-// 1차는 풀이 확인된(Yes) 짝을 프로필 우선순위로, 2차는 미확인(Unknown) 짝을 같은 차례로 둔다. zero·missing(No)은 뺀다.
-// profs가 비어 있으면 기존 launch 틀용으로 ("", mc) 짝을 그대로 돌려준다.
+// cands는 이미 등급 차례(tierSteer — 과부하로 뒤로 민 기계 포함)라 그 차례에서 같은 등급이 이어진 묶음이 1차 기준이고,
+// 묶음 안에서만 풀이 확인된(Yes) 짝을 프로필 우선순위로, 그다음 미확인(Unknown) 짝을 같은 차례로 둔다(뒤 등급의 Yes가 앞 등급을
+// 앞지르지 않게). zero·missing(No)은 뺀다. profs가 비어 있으면 기존 launch 틀용으로 ("", mc) 짝을 그대로 돌려준다.
 func agentPairs(profs []string, cands []Machine) []agentPair {
 	if len(profs) == 0 {
 		out := make([]agentPair, len(cands))
@@ -216,19 +246,28 @@ func agentPairs(profs []string, cands []Machine) []agentPair {
 		}
 		return out
 	}
-	var yes, unk []agentPair
-	for _, prof := range profs {
-		for _, mc := range cands {
-			switch agentUsableOn(mc.Name, prof) {
-			case tri.Yes:
-				yes = append(yes, agentPair{prof: prof, mc: mc})
-			case tri.Unknown:
-				unk = append(unk, agentPair{prof: prof, mc: mc})
-			case tri.No:
+	var out []agentPair
+	for i := 0; i < len(cands); {
+		j, t := i+1, machTier(cands[i].Name)
+		for j < len(cands) && machTier(cands[j].Name) == t {
+			j++
+		}
+		var yes, unk []agentPair
+		for _, prof := range profs {
+			for _, mc := range cands[i:j] {
+				switch agentUsableOn(mc.Name, prof) {
+				case tri.Yes:
+					yes = append(yes, agentPair{prof: prof, mc: mc})
+				case tri.Unknown:
+					unk = append(unk, agentPair{prof: prof, mc: mc})
+				case tri.No:
+				}
 			}
 		}
+		out = append(append(out, yes...), unk...)
+		i = j
 	}
-	return append(yes, unk...)
+	return out
 }
 
 // agentPickOn: 기계 m 한 대에서 profs 가운데 쓸 수 있는 첫 프로필(Yes 우선 → Unknown, 모두 No면 false)
@@ -294,9 +333,29 @@ func lcAgentLaunch(lane, brief, m, repo, dest, owner, rf, task, proj string, isA
 	return args, true, ok, why
 }
 
+// lcLaunchArgs: 설정 launch 틀의 {task}를 "$task"로 바꿔 셸이 낱말을 나누게 한다(설정 파일은 믿는다 — 셸 판 eval "set -- …"와 같은 argv).
+// $1~$6은 셸 판 launch의 위치 인자와 같다
+func lcLaunchArgs(lane, brief, m, repo, dest, owner, task string) ([]string, bool) {
+	tmpl := strings.ReplaceAll(LAUNCH, "{task}", `"$task"`)
+	out, rc := Cmd{Name: "sh", Args: []string{"-c", `task=$7; eval "set -- $8" || exit 1; [ $# -eq 0 ] || printf '%s\0' "$@"`,
+		"_", lane, brief, m, repo, dest, owner, task, tmpl}, Err: errPass}.Run()
+	if rc != 0 {
+		return nil, false
+	}
+	if out == "" {
+		return nil, true
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), true
+}
+
+// AGREJ: 이번 launch의 거절(4)이 고른 프로필 설정(agent.<이름>)만의 까닭 — 설정은 이 기계 것이라 어느 기계든 같고, 다른 프로필은 될 수 있다
+// (place가 줄을 멈추지 않고 다음 프로필로 — 같은 기계 포함)
+var AGREJ bool
+
 // lcResolveArgs: 프로필(LPROF 또는 add --agent · lane_agent · audit_agent)이 있으면 agent.<이름>, 없으면 기존 launch 틀을 풀어 돌려준다.
-// rc=0 성공, rc=4 입력 거절(REJWHY 기록), rc=1 일시 실패
+// rc=0 성공, rc=4 입력 거절(REJWHY 기록, 프로필 설정 거절이면 AGREJ), rc=1 일시 실패
 func lcResolveArgs(lane, brief, m, mm, repo, dest, owner, rf, task, proj string, isAudit bool) ([]string, int) {
+	AGREJ = false
 	ag := LPROF
 	if ag == "" {
 		profs := agentCandidates(lane, proj, isAudit)
@@ -313,7 +372,7 @@ func lcResolveArgs(lane, brief, m, mm, repo, dest, owner, rf, task, proj string,
 		args, ok, awhy := expandAgentProf(ag, lane, brief, m, repo, dest, owner, rf, task)
 		if !ok {
 			say("실패 %s @%s: %s", lane, mm, awhy)
-			REJWHY = awhy
+			REJWHY, REJLEASE, AGREJ = awhy, "", true
 			return nil, 4
 		}
 		return args, 0
@@ -338,6 +397,16 @@ func placePairs(lane, proj string, isa bool, cands []Machine) []agentPair {
 		return nil
 	}
 	return pairs
+}
+
+// agentAllRejected: prof가 설정 거절일 때 남은 짝(다른 프로필, 거절·건너뛴 기계 아님)이 없나 — 없으면 place가 지금처럼 줄을 멈춘다
+func agentAllRejected(pairs []agentPair, skipProf, skipMach map[string]bool, prof string) bool {
+	for _, pr := range pairs {
+		if pr.prof != prof && !skipProf[pr.prof] && !skipMach[pr.mc.Name] {
+			return false
+		}
+	}
+	return true
 }
 
 func profNote(prof string) string {

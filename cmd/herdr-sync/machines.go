@@ -224,6 +224,7 @@ func queryLive(machines []string) (map[string]*qres, []string) {
 
 func syncMachines(machines []string, mq *qres) {
 	MS, MRM := mq.C, mq.RM
+	dropSnaps()          // 보낼 본문은 이 조회 뒤에 잰다(저장소 맞추기 때 잰 것은 버림)
 	deployReached = true // 배포 기록(deploylog.go)
 	qs, live := queryLive(machines)
 	// 2. 릴리스(맥에서 짓고 올림 — 공개 내보내기는 pinCommit이 앞서 했다), 3. 맥 바이너리 — 기계 맞추기보다 먼저: 새 본체가 깔린 뒤에 설정(훅 명령)·지움(옛 포장)이 온다
@@ -275,7 +276,7 @@ func syncMachines(machines []string, mq *qres) {
 				continue
 			}
 			// 3-way는 내용(crc.크기)으로 본다: 내용이 맥과 같고 실행 권한만 다르면 충돌이 아니라 씀이다
-			if sigBody(c) != sigBody(mv) && c != b && !spec(takes, m, k) {
+			if sigBody(c) != sigBody(mv) && sigBody(c) != sigBody(b) && !spec(takes, m, k) { // 그 기계가 실행 권한만 바꾼 것도 따로 고침이 아니다
 				if u.tree {
 					cf = append(cf, k+"\t"+c)
 				} else {
@@ -299,12 +300,18 @@ func syncMachines(machines []string, mq *qres) {
 				continue
 			}
 			if u.tree {
-				wm = append(wm, k+"\t"+sigx(mv)+"\t"+mv+"\t"+k)
-				wi = append(wi, i)
+				if s := treeSnap(i, mv); s != "" {
+					wm = append(wm, k+"\t"+sigx(mv)+"\t"+s+"\t"+k)
+					wi = append(wi, i)
+				} else {
+					warn("%s %s 쓰기 실패 (%s 값을 읽지 못했다)", m, k, LOCAL)
+					diffs = append(diffs, u.b)
+				}
 				continue
 			}
+			want := macsig(i, mv) // 보내는 스냅샷의 서명(조회 뒤 바뀌었어도 본문과 맞게)
 			in, err := os.Open(macval(i))
-			if err == nil && runIn(on(m, true, "w", k, sigx(mv), mv, STAMP), in, nil) == 0 {
+			if want != "" && err == nil && runIn(on(m, true, "w", k, sigx(mv), want, STAMP), in, nil) == 0 {
 				say("%s 씀 %s", m, k)
 			} else {
 				warn("%s %s 쓰기 실패", m, k)
@@ -338,7 +345,7 @@ func syncMachines(machines []string, mq *qres) {
 		if len(wm) > 0 {
 			var wo bytes.Buffer
 			for n, ch := range chunks(wm, 3) {
-				pre, tar := wpack(home, ch, fmt.Sprintf("wm%d.src", n))
+				pre, tar := wpack(TMP+"/ts", ch, fmt.Sprintf("wm%d.src", n)) // 스냅샷(treeSnap)에서
 				// 파일마다 W를 찍은 뒤 base 쓰기에서 실패해도 조각은 0이 아니다 — 그 기계를 같음으로 보이지 않는다(gofix-ops B09)
 				if p, c := pipeline(pre, tar, on(m, true, "W", STAMP), &wo); p != 0 || c != 0 {
 					warn("%s 나무 쓰기 묶음이 실패로 끝났다 (보냄 %d · 받음 %d — base를 못 적었을 수 있다)", m, p, c)

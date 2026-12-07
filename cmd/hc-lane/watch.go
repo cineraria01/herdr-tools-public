@@ -374,7 +374,7 @@ func (e *ev) loop(to int64) int {
 			whmaxS = s
 		}
 		e.whmax = atoi(whmaxS)
-		e.wdlg = mustRe("lane.watch_dialog", cfg("lane.watch_dialog", `Tab/Arrow keys to navigate|Chat about this|Type something|Do you want to proceed\?|Would you like to proceed\?|tell Claude what to do differently`), false)
+		e.wdlg = mustRe("lane.watch_dialog", cfg("lane.watch_dialog", watchDialogDef), false)
 	} else {
 		tick = "60"
 	}

@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,18 +46,14 @@ const (
 func hwQuiet(hw string) bool { return hw == hwPred || hw == hwLane }
 
 func auStands() (tri.State, string, string) {
-	saved := EV
-	EV = nil
-	for _, e := range saved {
-		if has(standStates, splitRow(e).F(evState)) {
-			EV = append(EV, e)
-		}
-	}
-	l := runlast(auLn, auPa, auPrun, "")
-	EV = saved
+	l := auLast(standStates)
 	if st := evF(l, evState); st == "기다림" { // 레인이 선행·차례를 기다린다고 말함 — 사람·지휘 판단이 아니라 기다림(ht-stage-who-acts)
-		return tri.No, "레인이 기다림을 보고했다(" + evF(l, evMsg) + ")", hwLane
-	} else if st != "완료" || !auSameSha(auSha, evF(l, evSHA)) {
+		if !auWaitMet(evF(l, evMsg)) {
+			return tri.No, "레인이 기다림을 보고했다(" + evF(l, evMsg) + ")", hwLane
+		}
+		l = auLast(standStates[:3]) // 기다린 선행이 다 들어갔다 — 그 기다림 앞 보고(완료·막힘·주차)로 본다(보류가 스스로 풀리게)
+	}
+	if st := evF(l, evState); st != "완료" || !auSameSha(auSha, evF(l, evSHA)) {
 		return tri.No, "레인이 그 뒤 「" + st + " " + evF(l, evSHA) + "」를 보고했다", hwJudge
 	}
 	q := qrow(auLn)
@@ -80,6 +77,40 @@ func auStands() (tri.State, string, string) {
 		return tri.No, h, hwReview
 	}
 	return tri.Yes, "", ""
+}
+
+// auLast <보고들>: 이 차수 실행(auLn·auPa·auPrun)의 마지막 보고 가운데 states에 든 것
+func auLast(states []string) string {
+	saved := EV
+	EV = nil
+	for _, e := range saved {
+		if has(states, splitRow(e).F(evState)) {
+			EV = append(EV, e)
+		}
+	}
+	l := runlast(auLn, auPa, auPrun, "")
+	EV = saved
+	return l
+}
+
+// auWaitPredRe: 레인 기다림 글의 선행(감사·착지 절 3 「선행 <레인> 착지 — <누구 결정>」)
+var auWaitPredRe = regexp.MustCompile(`선행 ([a-z0-9][a-z0-9_-]*(@[a-z0-9_-]+)?)`)
+
+// auWaitMet <기다림 글>: 레인이 기다린다던 선행 — 줄의 --after와 글의 「선행 <레인>」 — 이 다 들어갔나(afterOK 0). 선행을 모르거나
+// 판정 못 하면 거짓(지금처럼 보류)
+func auWaitMet(msg string) bool {
+	q := qrow(auLn)
+	if q == nil {
+		return false
+	}
+	var ps []string
+	if a := dash(q.F(qAfter)); a != "-" {
+		ps = words(a)
+	}
+	for _, m := range auWaitPredRe.FindAllStringSubmatch(msg, -1) {
+		ps = append(ps, m[1])
+	}
+	return len(ps) > 0 && afterOK(auLn, q.F(qProj), strings.Join(uniq(ps), ",")) == 0
 }
 
 // predAlive <프로젝트> <선행 목록>: 선행 줄 가운데 하나라도 대기열에 있으면 hwPred(그 줄의 항목이 본다), 다 없으면 hwGone

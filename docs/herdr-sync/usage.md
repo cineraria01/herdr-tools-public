@@ -46,5 +46,6 @@ herdr-sync --status             # 기계마다 깔린 판·밀린 커밋·병합
 - 설정은 대상 기계의 `herdr-settings-merge`가 `~/.local/share/herdr-sync/keys.json`(개인 저장소 `settings/keys.json`을 깐 것)과 `HERDR_MACHINE`으로 판정한다.
   그 도구가 판정 줄 없이 실패하면 `다름 (도구문제:설정)`으로 보인다(충돌과 다르다).
   `keys.json` `exceptions.<기계>`에 훅 판정 이름(`hook:PreToolUse:cotenant-guard`)을 적으면 그 기계의 그 훅은 쓰지도 지우지도 비교하지도 않는다(`<기계> 예외 hook:…` — 예: 훅 바이너리가 깔리지 않는 리눅스 기계).
+  `keys.json`이 관리하는 훅을 맥에서 빼면 그 기계의 그 훅이 우리가 깐 그대로(base와 같음)일 때 지우고(`씀 hook:…`), 따로 고쳤으면 충돌, 깐 적 없으면 그대로 둔다.
 - 저장소에 커밋하지 않은 변경이 있으면 아무것도 하지 않고 멈춘다.
   표식 없는 `~/.codex/AGENTS.md`는 충돌로 보이고, `--take`하면 그 파일을 구역 하나로 바꾼다(옛 내용은 통째로 백업). 표식 있는 파일의 구역 밖 내용(옛 기계의 codebase-memory 블록 등)은 비교·쓰기 밖이라 그대로 남는다.

@@ -202,17 +202,25 @@ func addCmd(args []string) {
 // 있으면 예약 키 가운데 폴더(끝 / — 겹침이 그 아래 전부로 본다)마다 표준 오류에 경고 한 줄, 막지 않음
 // (2026-12-05 hcfill-files-dir-warn — 「파일:」에 폴더째 적어 레인 다섯이 가짜 겹침 대기)
 func claimNote(p, brief string) {
+	if !claimDirWarn(p, brief) {
+		say("알림: 지시문에 「파일:」 줄이 없다 — 다른 레인과 겹쳐도 기다리지 않는다")
+	}
+}
+
+// claimDirWarn <프로젝트> <지시문>: 값 있는 예약 줄이 있나 — 있으면 겹침이 실제로 보는 예약 키(lkeys — overlap_ignore·.gitattributes로
+// 거른 뒤) 가운데 폴더마다 경고 한 줄. add와 --then(이어 붙인 지시문)이 같이 쓴다
+func claimDirWarn(p, brief string) bool {
 	for _, l := range readLines(brief) {
 		if m := ovExRe.FindStringSubmatch(l); m != nil && strings.TrimSpace(m[3]) != "" {
-			for _, r := range lkeysRaw(p, brief) {
+			for _, r := range lkeys(p, brief) {
 				if r.F(kyKind) == "R" && strings.HasSuffix(r.F(kyKey), "/") {
 					fmt.Fprintf(os.Stderr, "경고: 「파일:」의 %s은 폴더라 그 아래 파일 전부를 예약합니다 — 같은 폴더를 쓰는 다른 레인이 겹침으로 기다릴 수 있습니다. 파일 경로로 적으세요.\n", r.F(kyKey))
 				}
 			}
-			return
+			return true
 		}
 	}
-	say("알림: 지시문에 「파일:」 줄이 없다 — 다른 레인과 겹쳐도 기다리지 않는다")
+	return false
 }
 
 // claimNoteEdit <이름> <지시문 바꿈>: edit가 지시문을 바꾼 줄이 겹침을 보는 쓰기 줄(겹침 봄 끔·단독·받은편지·감사 줄 아님)이면 claimNote
@@ -385,6 +393,9 @@ func thenLocked(tl, pre, prj, brief string) {
 	}
 	carryKeep(pre, ext, false)
 	say("이어 붙임 %s → %s (새 레인 없음, 선행 지시문 %s)", tl, pre, pb)
+	if dash(row.F(qOverlap)) == "-" { // 이어 붙인 예약도 선행 줄의 겹침에 든다 — add와 같은 폴더 경고
+		claimDirWarn(prj, brief)
+	}
 }
 
 func usage() {

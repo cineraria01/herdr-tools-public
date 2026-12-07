@@ -7,7 +7,10 @@ package main
 // 주면 워커 맥 10코어에서 542 → 309초였다. 그래서 macOS에서 무거운 단계 앞에 메모리 디스크(APFS, 대소문자 구분 없음 — 부팅 볼륨과
 // 같은 꼴)를 만들어 조각의 TMPDIR로 주고, 끝나면(신호로 끝날 때도) 뗀다 — 메모리는 떼야 돌아온다.
 //
-//	HERDR_VERIFY_RAMTMP   없음 = 켬(ramDefaultMB) · 0 = 끔 · <MB> = 그 크기
+//	HERDR_VERIFY_RAMTMP   없음 = 켬(ramDefault — 코어 수 × ramPerCoreMB, 기계 메모리 1/4에서 다른 검증의 메모리 디스크를 뺀 몫까지) · 0 = 끔 · <MB> = 그 크기
+//
+// 메모리 디스크가 가득 차 조각이 ENOSPC(no space left on device)로 실패하면 조각 단계 뒤 메모리 디스크를 떼고 그 조각들을 보통 임시
+// 폴더로 다시 돌린다(verify — ht-full-audit-fix).
 //
 // 기계 메모리의 1/4을 넘는 크기면 켜지 않는다(작은 기계 보호). 만들지 못하면(명령 실패·시간 넘김·확인 실패) 한 줄 알리고 보통 임시
 // 폴더로 그대로 검증한다 — 메모리 디스크 때문에 검증이 실패로 끝나지 않는다.
@@ -28,6 +31,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,12 +40,15 @@ import (
 )
 
 const (
-	ramDefaultMB = 1024 // 기본 크기: 2026-11-24 워커 맥 10코어 실측 최대 사용 354MB의 약 3배(docs/repo/tests.md 「메모리 디스크」)
+	// ramPerCoreMB: 기본 크기의 조각 자리(코어) 하나 몫 — 2026-11-24 워커 맥 10코어 실측 최대 사용 354MB(그때는 Go 짓기 작업 폴더까지
+	// 메모리 디스크에 있었다)를 코어로 나눈 약 35MB의 약 3배. 옛 고정 기본 1024MB는 그 기계에서 이 값 × 10과 같다(docs/repo/tests.md 「메모리 디스크」)
+	ramPerCoreMB = 100
 	ramPrefix    = "herdr-verify-ram-"
 )
 
-// 시험 고리: OS·볼륨 뿌리·명령 상한·기계 메모리
+// 시험 고리: OS·볼륨 뿌리·명령 상한·기계 메모리·코어 수
 var (
+	numCPU     = runtime.NumCPU
 	goos       = runtime.GOOS
 	volRoot    = "/Volumes"
 	ramTimeout = time.Minute
@@ -58,6 +65,7 @@ var (
 // ramDisk: 붙여 포맷한 메모리 디스크. dir은 조각의 TMPDIR
 type ramDisk struct {
 	dev, name, vol, dir string
+	gotmp               string // GOTMPDIR(원래 임시 폴더 아래, 떼기 때 지움) — 못 만들었으면 빈 값(go 작업 폴더도 메모리 디스크에)
 	sizeMB              int
 	took                time.Duration
 	peak                int64 // 바이트
@@ -67,18 +75,39 @@ type ramDisk struct {
 	closed              bool
 }
 
-// ramMB: HERDR_VERIFY_RAMTMP → 크기(MB), 0이면 끔
+// ramMB: HERDR_VERIFY_RAMTMP → 크기(MB), 0이면 끔, -1이면 기본(ramDefault — 이 기계 메모리·코어·쓰이는 메모리 디스크로 정함)
 func ramMB(w *os.File) int {
 	v := os.Getenv("HERDR_VERIFY_RAMTMP")
 	switch n, err := strconv.Atoi(v); {
 	case v == "":
-		return ramDefaultMB
+		return -1
 	case err != nil || n < 0:
-		fmt.Fprintf(w, "verify: HERDR_VERIFY_RAMTMP=%q 는 0 또는 MB 수가 아니라 기본 %dMB로 한다\n", v, ramDefaultMB)
-		return ramDefaultMB
+		fmt.Fprintf(w, "verify: HERDR_VERIFY_RAMTMP=%q 는 0 또는 MB 수가 아니라 기본 크기로 한다\n", v)
+		return -1
 	default:
 		return n
 	}
+}
+
+// ramDefault: 기본 크기(MB) — 조각 자리(코어 수)마다 ramPerCoreMB, 단 기계 메모리의 1/4에서 지금 붙어 있는 다른 검증의 메모리
+// 디스크(우리 이름 꼴, 산 pid — sweepStale 뒤라 죽은 것은 없다) 크기를 뺀 몫까지(함께 도는 검증 둘이 합쳐 1/4을 넘지 않게).
+// 그 크기는 다 쓰면 메모리를 그만큼 쥘 수 있는 상한이라 쓴 양이 아니라 크기를 뺀다. hdiutil info를 못 읽으면 모르는 몫 — 0(안 씀)
+func ramDefault(mem int64, w *os.File) int {
+	ims, err := images()
+	if err != nil {
+		fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — 붙어 있는 메모리 디스크를 못 읽었다: %v\n", err)
+		return 0
+	}
+	left := mem / 4
+	for _, im := range ims {
+		if !isRAM(im) || !slices.ContainsFunc(im.mounts, func(m string) bool { return filepath.Dir(m) == volRoot && ourVol.MatchString(filepath.Base(m)) }) {
+			continue
+		}
+		if n, err := strconv.ParseInt(im.blocks, 10, 64); err == nil {
+			left -= n * 512
+		}
+	}
+	return int(min(int64(numCPU())*ramPerCoreMB, max(left, 0)>>20))
 }
 
 // ramCmd: 상한(ramTimeout)을 둔 명령. 표준 출력과 오류
@@ -270,7 +299,8 @@ func ramSetup(w *os.File) *ramDisk {
 	if goos != "darwin" || mb == 0 {
 		return nil
 	}
-	if m := memBytes(); m <= 0 {
+	m := memBytes()
+	if m <= 0 {
 		fmt.Fprintln(w, "알림 메모리 디스크 안 씀 — 기계 메모리(sysctl hw.memsize)를 못 읽었다")
 		return nil
 	} else if int64(mb)<<20 > m/4 {
@@ -279,10 +309,21 @@ func ramSetup(w *os.File) *ramDisk {
 	}
 	t0 := time.Now()
 	sweepStale(w)
+	if mb < 0 {
+		if mb = ramDefault(m, w); mb < ramPerCoreMB { // 조각 하나 몫도 안 남았다 — 다른 검증의 메모리 디스크가 1/4을 거의 다 쥠
+			fmt.Fprintf(w, "알림 메모리 디스크 안 씀 — 기계 메모리의 1/4에서 다른 검증의 메모리 디스크를 빼면 %dMB뿐이다\n", max(mb, 0))
+			return nil
+		}
+	}
 	r, err := ramMake(mb)
 	if err != nil {
 		fmt.Fprintf(w, "알림 메모리 디스크를 못 만들어 보통 임시 폴더로 검증한다: %v\n", err)
 		return nil
+	}
+	if d, err := os.MkdirTemp("", "herdr-verify-gotmp."); err != nil {
+		fmt.Fprintf(w, "알림 Go 작업 폴더(GOTMPDIR)를 못 만들어 메모리 디스크에 둔다: %v\n", err)
+	} else {
+		r.gotmp = d
 	}
 	r.took = time.Since(t0)
 	r.stop = make(chan struct{})
@@ -359,12 +400,18 @@ func (r *ramDisk) watch() {
 	}
 }
 
-// env: 조각에 더할 환경 — TMPDIR은 메모리 디스크, HERDR_VERIFY_BOOT_TMPDIR은 원래 임시 폴더(부팅 볼륨이 필요한 시험용)
+// env: 조각에 더할 환경 — TMPDIR은 메모리 디스크, HERDR_VERIFY_BOOT_TMPDIR은 원래 임시 폴더(부팅 볼륨이 필요한 시험용).
+// GOTMPDIR(go 명령의 짓기·링크 작업 폴더 — -race 시험 바이너리 하나가 수십~수백 MB)는 원래 임시 폴더 아래 이 검증만의 폴더로 — 메모리
+// 디스크에는 시험의 작은 임시 폴더만 올라간다(ht-full-audit-fix: 바이너리가 메모리 디스크를 채워 ENOSPC 거짓 실패)
 func (r *ramDisk) env() []string {
 	if r == nil {
 		return nil
 	}
-	return []string{"TMPDIR=" + r.dir + "/", "HERDR_VERIFY_BOOT_TMPDIR=" + os.TempDir()}
+	e := []string{"TMPDIR=" + r.dir + "/", "HERDR_VERIFY_BOOT_TMPDIR=" + os.TempDir()}
+	if r.gotmp != "" {
+		e = append(e, "GOTMPDIR="+r.gotmp)
+	}
+	return e
 }
 
 // teardown: 사용량 한 줄과 떼기. nil이거나 이미 뗐으면 아무것도 안 한다(신호 길의 defer와 끝 줄 앞 부름이 겹쳐도)
@@ -386,12 +433,23 @@ func (r *ramDisk) teardown(w *os.File) {
 	if err != nil {
 		fmt.Fprintf(w, "알림 메모리 디스크를 못 뗐다(다음 검증이 시작할 때 치운다): %v\n", err)
 	}
+	if r.gotmp != "" {
+		os.RemoveAll(r.gotmp) //nolint:errcheck // 짓기 작업 찌꺼기
+	}
 }
 
-// root: 볼륨 뿌리(조각의 TMPDIR은 그 아래) — 없으면 ""
-func (r *ramDisk) root() string {
+// roots: 이 검증만의 폴더 — 볼륨 뿌리(조각의 TMPDIR은 그 아래)와 Go 작업 폴더(GOTMPDIR — 시험 바이너리가 거기서 돈다). 없으면 nil
+func (r *ramDisk) roots() []string {
 	if r == nil {
-		return ""
+		return nil
 	}
-	return r.vol
+	if r.gotmp == "" {
+		return []string{r.vol}
+	}
+	return []string{r.vol, r.gotmp}
+}
+
+// full: 그 조각 출력이 메모리 디스크가 가득 차 실패한 꼴인가(아직 붙어 있을 때만 — 뗀 뒤 다시 돈 것은 보통 실패)
+func (r *ramDisk) full(out string) bool {
+	return r != nil && !r.closed && strings.Contains(out, syscall.ENOSPC.Error())
 }

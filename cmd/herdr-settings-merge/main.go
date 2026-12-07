@@ -298,6 +298,11 @@ func main() {
 		}
 	}
 
+	if _, ok := in.M["hooks"].([]any); ok { // 훅 목록을 보낸 입력만 — 맥에서 뺀 관리 훅
+		w2, ch, bs, bd := dropHooks(work, keys, base, wh, exc, func(k string) bool { return takes[k] || takeAll }, check, &out)
+		work, changed, baseSet, bad = w2, changed || ch, baseSet || bs, bad || bd
+	}
+
 	if refs := obj(in.M["refs"]); refs != nil {
 		for _, k := range refs.Keys {
 			cv, err := ojson.GetPath(work, path(k))
@@ -548,6 +553,9 @@ func putHook(work any, ev, mk string, d *ojson.Object) (any, error) {
 		eo := obj(e) // any_가 참이면 e는 객체다(null의 hooks는 비었다)
 		eo.Set("hooks", keep)
 		next = append(next, eo)
+	}
+	if d == nil { // 빼기만(dropHooks)
+		return ojson.SetPath(work, []string{"hooks", ev}, next)
 	}
 	add := ojson.NewObject()
 	add.Set("matcher", d.M["matcher"])

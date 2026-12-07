@@ -12,7 +12,7 @@
   - `finished`: 끝난 기록만 `hc rm` 뒤 `absent`와 같이.
   - `absent`: `hc run --bg --outlive-parent --no-parent --name <이름> --label job=<라벨> -- /bin/bash <hc-loop-start> <작업 폴더> <재개 스크립트>`.
   - 그 밖(코어에 못 붙음·모르는 상태): 띄우지 않는다(없음으로 오판하면 중복이 생긴다).
-- 재개 스크립트에서 처음 나오는 `--resume <ID>`의 Claude가 hc 밖에서 돌면 띄우지 않는다.
+- 재개 스크립트에서 처음 나오는 `--resume <ID>`(16진·`-`로 된 ID — `"$SID"` 같은 변수 자리는 건너뜀)의 Claude가 hc 밖에서 이 사용자로 돌면 띄우지 않는다.
 - 다시 띄우기(멈춘 루프 끄기 포함)는 `HC_JOB_GAP`(600초)에 한 번까지.
 - 환경 변수: `HC_JOB_HC`(hc, 기본 `~/.local/bin/hc`), `HC_JOB_LOOP_START`(기본 `~/.local/bin/hc-loop-start` — 작업 폴더 권한을 기다렸다가 재개 스크립트를 exec하는 기계 쪽 스크립트), `HC_JOB_STALE`·`HC_JOB_GAP`·`HC_JOB_TICK`, `HC_JOB_ONCE`(한 틱만).
 - 루프를 일부러 멈추려면 `launchctl bootout gui/$(id -u)/<라벨>` 뒤 `hc kill <이름>`.

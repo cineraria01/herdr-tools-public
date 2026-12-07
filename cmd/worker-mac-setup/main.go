@@ -163,7 +163,7 @@ func addMachine(ctx context.Context, m string) bool {
 
 // remoteCmd: 원격에서 「bash -c <스크립트>」 — 스크립트는 base64로 넘긴다(따옴표·줄바꿈을 원격 셸이 다시 읽지 않게)
 func remoteCmd(script string, args ...string) string {
-	s := `bash -c "$(echo ` + base64.StdEncoding.EncodeToString([]byte(script)) + ` | base64 -D)" _`
+	s := `bash -c "$(echo ` + base64.StdEncoding.EncodeToString([]byte(script)) + ` | base64 -d)" _`
 	for _, a := range args {
 		s += " " + a
 	}

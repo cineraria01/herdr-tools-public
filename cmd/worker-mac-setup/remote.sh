@@ -93,9 +93,13 @@ if ! pgrep -x Dock >/dev/null; then
   echo "✗ GUI 로그인 세션이 없다(그 맥에 로그인 전). 자동 로그인을 켜고 로그인한 뒤 다시 돌린다."; exit 3
 fi
 launchctl print "gui/$uid/$lab" >/dev/null 2>&1 || { echo "▸ launchctl bootstrap gui/$uid $lab"; do_ "launchctl bootstrap gui/$uid '$pl'"; }
-sp=$(pgrep -f 'herdr-core serve' | head -1); da=$(launchctl print "pid/$(pgrep -x Dock | head -1)" | awk '/asid =/{print $3; exit}')
-ca=""; [ -n "$sp" ] && ca=$(launchctl print "pid/$sp" 2>/dev/null | awk '/asid =/{print $3; exit}')
-if [ -n "$sp" ] && [ "$ca" = "$da" ]; then echo "▸ 코어: 이미 GUI 문맥"
+# 코어 찾기·문맥은 worker-mac-check/remote.sh와 같다: 현행 hc는 「herdr-core --hc-launchd」(launchd gui 도메인 작업 dev.herdr.core.*,
+# asid가 Dock과 달라도 키체인이 열린다), 옛 판은 「herdr-core serve」. 옛 판만 찾으면 현행 코어를 없다고 보고 살아 있는 터미널을 끊었다
+core() { pgrep -f '(herdr-core|/hc) (serve|--hc-launchd)' | head -1; }
+gui() { ci=$(launchctl print "pid/$1" 2>/dev/null); ca=$(echo "$ci" | awk '/asid =/{print $3; exit}'); co=$(echo "$ci" | awk '/name = /{print $3; exit}')
+  [ -n "$1" ] && { { [ -n "$ca" ] && [ "$ca" = "$da" ]; } || [ "${co#dev.herdr.core.}" != "$co" ]; }; }
+da=$(launchctl print "pid/$(pgrep -x Dock | head -1)" | awk '/asid =/{print $3; exit}'); sp=$(core)
+if gui "$sp"; then echo "▸ 코어: 이미 GUI 문맥"
 else
   live=$(herdr-core server status --json 2>/dev/null | sed -nE 's/.*"live":([0-9]+).*/\1/p')
   if [ -n "$sp" ] && [ "${live:-1}" != 0 ]; then
@@ -103,6 +107,6 @@ else
   else
     echo "▸ 코어를 GUI 문맥으로 다시 띄움 (hc server stop; launchctl kickstart — 한 명령으로 붙여야 SSH 재접속이 먼저 띄우지 않는다)"
     do_ "hc server stop >/dev/null 2>&1; launchctl kickstart -k gui/$uid/$lab; sleep 3"
-    [ "$DRY" = 1 ] || { sp=$(pgrep -f 'herdr-core serve' | head -1); ca=$(launchctl print "pid/$sp" 2>/dev/null | awk '/asid =/{print $3; exit}'); [ "$ca" = "$da" ] && echo "  코어 GUI 문맥 확인" || echo "  ✗ 아직 GUI 문맥 아님(asid ${ca:-?} ≠ ${da:-?})"; }
+    [ "$DRY" = 1 ] || { sp=$(core); gui "$sp" && echo "  코어 GUI 문맥 확인" || echo "  ✗ 아직 GUI 문맥 아님(asid ${ca:-?} ≠ ${da:-?})"; }
   fi
 fi

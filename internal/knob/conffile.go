@@ -205,11 +205,12 @@ func (c Conf) Entries() map[string]Entry {
 	return o
 }
 
-// With: 원격 값에 없는 손잡이를 설정 파일 값으로 채운 사본(프로젝트별 줄은 빼고 — 그 몫은 지휘 기계가 참조에 풀어 싣는다)
+// With: 원격 값에 없는 손잡이를 설정 파일 값으로 채운 사본(병합기 손잡이의 프로젝트별 줄은 빼고 — 그 몫은 지휘 기계가 참조에 풀어 싣는다.
+// Proj 손잡이 「alert_coord@<프로젝트>」는 원격에도 이름 그대로 실리니(remoteLive) 그대로 채운다)
 func (r Remote) With(c Conf) Remote {
 	o := Remote{}
 	for n, e := range c {
-		if d, ok := Find(n); ok && d.Per != PerProject {
+		if d, ok := Find(n); ok && (d.Per != PerProject || d.Proj) {
 			o[n] = e.Value
 		}
 	}

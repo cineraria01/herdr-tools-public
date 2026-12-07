@@ -300,17 +300,24 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 	// 범위(scope.go): 0번은 홀로 도는 cotenant 단계, 그 뒤는 조각
 	sc := scopePlan(root, append([]shard{{argv: alone}}, sh...), w)
 	limit := retryLimit(w)
-	var cs []retryCand // 다시 돌릴 후보(retry.go) — 홀로 단계(i -1)와 조각
-	var common []string
+	var cs []retryCand  // 다시 돌릴 후보(retry.go) — 홀로 단계(i -1)와 조각
+	var common []string // 모든 조각에 더하는 환경(메모리 디스크 TMPDIR 등) — 다시 돌 때는 그때 값(메모리 디스크를 뗀 뒤면 보통 임시 폴더)
+	var ram *ramDisk
+	var full []retryCand // 메모리 디스크가 가득 차(ENOSPC) 실패한 조각 — 조각 단계 뒤 메모리 디스크를 떼고 보통 임시 폴더로 다시
 	runAny := !sc.skip[0]
 	for i := range sh {
 		sh[i].skip, sh[i].note = sc.skip[i+1], sc.note(i+1)
 		sh[i].done = func(label string, rc, secs int, out string) bool {
 			sc.done(i+1, label, rc, secs, w) // 흔들려 통과해도 통과 기록은 없다(실패로 적힌다 — 다음에 다시 돈다)
-			if rc == 0 || limit == 0 {
+			c := retryCand{i: i, label: label, argv: sh[i].argv, env: slices.Clone(sh[i].env), out: out}
+			switch {
+			case rc != 0 && ram.full(out):
+				full = append(full, c)
+			case rc == 0 || limit == 0:
 				return false
+			default:
+				cs = append(cs, c)
 			}
-			cs = append(cs, retryCand{i: i, label: label, argv: sh[i].argv, env: append(append([]string{}, sh[i].env...), common...), out: out})
 			return true
 		}
 		runAny = runAny || !sh[i].skip
@@ -358,29 +365,43 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 			return rc
 		}
 	}
-	var ram *ramDisk
 	if runAny {
 		ram = ramSetup(w) // 조각들의 TMPDIR(ramtmp.go). 못 만들면 nil — 보통 임시 폴더로 그대로
 	}
 	defer ram.teardown(w)
 	common = ram.env()
-	// 조각의 임시 폴더는 이 검증만의 것(메모리 디스크 볼륨, 못 만들었으면 mktemp 폴더) — 끝에 그 아래 남은 프로세스를 거둔다(reapUnder)
-	own := ram.root()
-	if own == "" && runAny {
+	// 조각의 임시 폴더는 이 검증만의 것(메모리 디스크 볼륨과 그 Go 작업 폴더, 못 만들었으면 mktemp 폴더) — 끝에 그 아래 남은 프로세스를
+	// 거둔다(reapUnder)
+	own := ram.roots()
+	var tmps []string
+	defer func() {
+		for _, d := range tmps {
+			os.RemoveAll(d) //nolint:errcheck // 시험 임시 파일
+		}
+	}()
+	diskTmp := func() { // 보통 임시 폴더 아래 이 검증만의 TMPDIR(메모리 디스크가 없을 때·떼어 다시 돌 때)
 		if d, err := os.MkdirTemp("", "herdr-verify-tmp."); err != nil {
 			fmt.Fprintf(w, "알림 검증 임시 폴더를 못 만들어 보통 임시 폴더로(그 아래 고아는 못 거둔다): %v\n", err)
+			own, common = nil, nil
 		} else {
-			own, common = d, []string{"TMPDIR=" + d + "/"}
-			defer os.RemoveAll(d) //nolint:errcheck // 시험 임시 파일
+			own, common, tmps = []string{d}, []string{"TMPDIR=" + d + "/"}, append(tmps, d)
 		}
 	}
+	if len(own) == 0 && runAny {
+		diskTmp()
+	}
+	pre, _ := procs() // 조각 단계 앞 — 그 뒤 생겨 이 검증 폴더를 쥔 것만 lsof로 본다(reapUnder)
 	reaped := false
 	reap := func() bool { // 한 번만 — 끝 줄 앞과 끊김 길(defer, 떼기·지우기보다 먼저 돈다)
 		if reaped {
 			return false
 		}
 		reaped = true
-		return reapUnder(own, w) > 0
+		n := 0
+		for _, d := range own {
+			n += reapUnder(d, pre, w)
+		}
+		return n > 0
 	}
 	defer reap()
 	rc := runShards(root, sh, common, n, stop, w)
@@ -388,6 +409,29 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 		return rc
 	}
 	fail = fail || rc != 0
+	if len(full) > 0 {
+		// 메모리 디스크가 가득 차 실패한 조각(ht-full-audit-fix): 그 위 고아를 거두고 떼고, 보통 임시 폴더로 하나씩 다시 — 디스크 고갈이
+		// 검증의 거짓 실패로 끝나지 않게. 다시도 실패하면 보통 실패(다시 돌리기 규칙 — retry.go — 를 탄다)
+		fmt.Fprintf(w, "메모리 디스크가 가득 차(no space left on device) 실패한 조각 %d개 — 메모리 디스크를 떼고 보통 임시 폴더로 다시 돈다\n", len(full))
+		for _, d := range own {
+			fail = reapUnder(d, pre, w) > 0 || fail
+		}
+		ram.teardown(w)
+		diskTmp()
+		for _, c := range full {
+			t := time.Now()
+			rc, out := runOne(root, c.argv, append(c.env, common...), stop, w, true)
+			if rc >= 128 {
+				return rc
+			}
+			fmt.Fprintf(w, "-- 보통 임시 폴더로 다시 %s 끝 %d초 종료 %d\n%s", c.label, int(time.Since(t).Seconds()), rc, out)
+			if c.out = out; rc != 0 && limit > 0 {
+				cs = append(cs, c)
+			} else if rc != 0 {
+				fail = true
+			}
+		}
+	}
 	if gate {
 		// 무거운 조각은 레인 검증과 함께 돌았다. 판정을 정하는 시간 시험(홀로 단계)과 혼자 다시 돌기는 레인 잠금을 기다려 쥐고 돈다
 		// (감사 atp3qsv 중간 2 — 레인 검증의 조각과 겹친 채 흔들린 판정이 반송으로 이어지지 않게)
@@ -407,7 +451,11 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 	} else if len(cs) > 0 { // 다른 조각이 다 끝났다 — 실패한 것을 하나씩 혼자
 		retryFail, _, rrc := retryPhase(root, cs, limit, func(c retryCand) (int, string) {
 			t := time.Now()
-			rc, out := runOne(root, c.argv, c.env, stop, w, true)
+			env := c.env
+			if c.i >= 0 { // 조각은 지금의 공통 환경으로(홀로 단계는 공통 환경 없이 돈다)
+				env = append(slices.Clip(env), common...)
+			}
+			rc, out := runOne(root, c.argv, env, stop, w, true)
 			if rc < 128 {
 				fmt.Fprintf(w, "-- 다시 %s 끝 %d초 종료 %d\n%s", c.label, int(time.Since(t).Seconds()), rc, out)
 			}
@@ -423,7 +471,9 @@ func verify(root string, args []string, stop <-chan os.Signal, w *os.File) int {
 	sc.finish(w)
 	flakySummary(w)
 	fmt.Fprintf(w, "검증 시간 %d초 — %s\n", int(time.Since(t0).Seconds()), map[bool]string{false: "통과", true: "실패"}[fail])
-	if !fail {
+	if why := reducedRun(sc); !fail && why != "" {
+		fmt.Fprintf(w, "통과 표식 안 남김 — 축소된 실행: %s\n", why)
+	} else if !fail {
 		markPassed(root, tree0, w)
 	}
 	return b2i(fail)
@@ -550,7 +600,8 @@ func b2i(b bool) int {
 // HERDR_VERIFY_GATE=1이 이 꾸러미 시험에 새 그 기계에서만 거짓 실패, 앞서 HERDR_VERIFY_PARTS는 픽스처 verify()가 이 실행의 조각 파일을
 // 덮어쓸 뻔했다 — parts.go). 자식이 일부러 받는 것은 childKeep, 검증이 정해 주는 것(TMPDIR·HERDR_VERIFY_BOOT_TMPDIR)은 start의 env 인자
 func ctlVar(k string) bool {
-	return !childKeep[k] && (strings.HasPrefix(k, "HERDR_VERIFY_") || strings.HasPrefix(k, "HERDR_SPEC_") || k == "HERDR_VERIFIED_TREE")
+	// HERDR_BUNDLE_FAST: 이 실행을 싼 검사만으로 줄인다(verify) — 자식(검증 도구 자신의 시험)이 받으면 그 시험의 verify()도 줄어든다
+	return !childKeep[k] && (strings.HasPrefix(k, "HERDR_VERIFY_") || strings.HasPrefix(k, "HERDR_SPEC_") || k == "HERDR_VERIFIED_TREE" || k == "HERDR_BUNDLE_FAST")
 }
 
 // childKeep: 자식이 일부러 받는 조종 변수 — HERDR_VERIFY_NO_LINT는 tests/repo의 개인 값 검사가 읽는다(공개 사본에서 건너뛰기, secrets_test.go)
@@ -847,9 +898,14 @@ func procs() (map[int]pinfo, error) {
 	return m, nil
 }
 
-// cwds: pid → cwd(lsof). 못 읽은 pid는 빠진다(그 프로세스는 명령 줄로만 판정)
-func cwds(pids []int) map[int]string {
-	m := map[int]string{}
+// lsofLimit: lsof 한 번의 상한(internal/holders DefaultLimit과 같은 값 — 검증 본문은 표준 라이브러리만이라 한 벌 더)
+const lsofLimit = 60 * time.Second
+
+// lsofPaths: pid → 그 pid가 연 경로들(lsof -F pn). 경로·인자는 internal/holders와 같은 꼴: lsof는 /usr/sbin에 있는데 launchd의 PATH에는
+// 없다(PATH가 먼저 — 시험의 가짜), -b는 응답 없는 마운트에서 멈출 커널 호출을 피하고(경고는 -w로 끔), 상한을 넘기면 거둔다.
+// 사라진 pid가 있으면 lsof는 1로 끝난다 — 읽은 만큼 쓴다(못 읽은 pid는 빠진다)
+func lsofPaths(pids []int, only ...string) map[int][]string {
+	m := map[int][]string{}
 	if len(pids) == 0 {
 		return m
 	}
@@ -857,15 +913,39 @@ func cwds(pids []int) map[int]string {
 	for i, p := range pids {
 		ps[i] = strconv.Itoa(p)
 	}
-	out, _ := exec.Command("lsof", "-a", "-d", "cwd", "-p", strings.Join(ps, ","), "-Fpn").Output() // 사라진 pid가 있으면 1 — 읽은 만큼 쓴다
+	bin := "lsof"
+	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), "/usr/sbin", "/sbin") {
+		if st, err := os.Stat(filepath.Join(d, "lsof")); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			bin = filepath.Join(d, "lsof")
+			break
+		}
+	}
+	args := []string{"-a", "-b", "-w", "-n", "-P", "-p", strings.Join(ps, ","), "-Fpn"}
+	if len(only) > 0 {
+		args = append(args, "-d", strings.Join(only, ","))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), lsofLimit)
+	defer cancel()
+	c := exec.CommandContext(ctx, bin, args...)
+	c.WaitDelay = time.Second
+	out, _ := c.Output()
 	pid := 0
 	for _, l := range strings.Split(string(out), "\n") {
 		switch {
 		case strings.HasPrefix(l, "p"):
 			pid, _ = strconv.Atoi(l[1:])
 		case strings.HasPrefix(l, "n") && pid > 0:
-			m[pid] = l[1:]
+			m[pid] = append(m[pid], l[1:])
 		}
+	}
+	return m
+}
+
+// cwds: pid → cwd(lsof). 못 읽은 pid는 빠진다(그 프로세스는 명령 줄로만 판정)
+func cwds(pids []int) map[int]string {
+	m := map[int]string{}
+	for p, ns := range lsofPaths(pids, "cwd") {
+		m[p] = ns[0]
 	}
 	return m
 }
@@ -973,8 +1053,10 @@ func killPids(pids []int) {
 // 찍고 끈다(부모·무리와 상관없이 — 그 폴더는 이 검증 것이라 남의 것이 아니다). 시험 바이너리가 끊겨 죽으면(마감 panic·TERM) 새 무리로
 // 띄운 자식이 부모 1로 남는데 그 경로는 저장소 밖이라 orphans가 못 본다 — 메모리 디스크를 그 위에서 도는 채로 떼면 실행 파일이 사라져
 // 프로세스가 CPU를 태운다(2026-11-26 ht-test-orphan-leak: 워커 맥의 herdr-sync --check 30시간 275%). 그래서 떼기 전에, 끊길 때도.
+// 명령 줄에 경로가 없어도 before(조각 단계 앞) 뒤에 생긴 프로세스가 cwd·연 파일로 그 폴더를 쥐면 같다(ht-full-audit-fix — 하위 시험이
+// 그 폴더 안에서 떼어 띄운 것; 검증 전부터 돌던 남의 프로세스는 lsof로 보지 않는다. before가 nil이면 명령 줄만).
 // 찾은 수(검사를 못 하면 1 — 모름을 깨끗함으로 읽지 않는다)
-func reapUnder(dir string, w *os.File) int {
+func reapUnder(dir string, before map[int]pinfo, w *os.File) int {
 	if dir == "" {
 		return 0
 	}
@@ -987,14 +1069,31 @@ func reapUnder(dir string, w *os.File) int {
 	if r, err := filepath.EvalSymlinks(dir); err == nil && r+"/" != here[0] {
 		here = append(here, r+"/")
 	}
-	me := os.Getpid()
-	var pids []int
-	for p, i := range ps {
+	under := func(s string) bool {
 		for _, h := range here {
-			if p != me && strings.Contains(i.cmd, h) {
-				pids = append(pids, p)
-				break
+			if strings.Contains(s, h) {
+				return true
 			}
+		}
+		return false
+	}
+	me := os.Getpid()
+	var pids, fresh []int
+	for p, i := range ps {
+		if p == me {
+			continue
+		}
+		if under(i.cmd) {
+			pids = append(pids, p)
+		} else if _, old := before[p]; before != nil && !old {
+			fresh = append(fresh, p)
+		}
+	}
+	for p, ns := range lsofPaths(fresh) {
+		if slices.ContainsFunc(ns, func(n string) bool {
+			return slices.ContainsFunc(here, func(h string) bool { return strings.HasPrefix(n+"/", h) })
+		}) {
+			pids = append(pids, p)
 		}
 	}
 	if len(pids) == 0 {

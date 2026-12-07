@@ -200,6 +200,13 @@ func ProxyFromTemplate(tmpl string, proxies []string) string {
 
 // AgentKind: 실행 인자에서 에이전트 CLI 종류(claude · codex · agy · grok · cursor)를 추정한다. 모르면 빈 값
 func AgentKind(args []string) string {
+	// jobtmp 감싸개(internal/jobtmp Wrap: sh -c <글> jobtmp <뿌리> <레인 이름> <꼴> 명령…)는 건너뛴다 — 레인 이름(fix-codex 등)에 오매칭됐다
+	for i := 0; i+7 <= len(args); i++ {
+		if args[i] == "sh" && args[i+1] == "-c" && args[i+3] == "jobtmp" {
+			args = args[i+7:]
+			break
+		}
+	}
 	for _, a := range args {
 		for _, tok := range splitCmdToks(a) {
 			if tok == "" || strings.HasPrefix(tok, "-") || strings.Contains(tok, "=") {

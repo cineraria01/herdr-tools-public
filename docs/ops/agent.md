@@ -76,7 +76,7 @@
 
 관문(`hc-fill`이 하위 명령마다 앞에서 본다 — 운영 에이전트 실행이 부른 것만, 사람이 부른 것은 그대로):
 
-- 읽는 꼴은 그대로 — `ls [--json]` · `status [--mine | --owner <주소>]` · `state [--json] [--all]` · `advise [--json]` · `journal [--json] [--by …] [--since …]` · `knob ls [--json]` · `machine`·`machines [--json]` · `agent status [--json]`.
+- 읽는 꼴은 그대로 — `ls [--json]` · `status [--mine | --owner <주소>]` · `state [--json] [--all]` · `advise [--json]` · `journal [--json] [--by …] [--since …]` · `knob ls [--json]` · `machine`·`machines [--json]` · `agent status [--json]` · `bundle status [<이름>]`.
   허용 목록이다: 이 꼴 밖의 인자가 하나라도 붙으면 쓰기로 본다(새 쓰기 인자가 생겨도 새지 않게 — 쓰기 인자 목록을 두었더니 `machine --rename`이 읽기로 샜다, 2026-11-24 ops-gate-tighten).
 - 미리 보기(`--dry-run`을 실제로 받는 `prio`·`rm`·`knob`·`machine`·`run`)도 그대로. 다른 명령의 `--dry-run`은 그 명령이 값으로 읽어 본 동작을 하니 조치로 본다(`nudge <레인> --dry-run`도 판단만이면 「하려던 것」).
 - 넘길 것 종류 — `rm`, `knob set|unset ops_agent*`, `--force`(`knob`·`machine` — 고정한 손잡이 덮기), `machine --rename`(기계 이름 바꾸기 — 되돌리기 어렵다), `machine --out`·`--tier`와 같은 손잡이 `knob set|unset tier@<기계>`·`knob set pause@<기계> 2`(「기계 빼기·순위는 사람이 정한다」 — 2026-12-01 ht-machine-out) — 는 어느 방식이든 거절(종료 1)하고 일지 `거절`·사건 「사람이 정한다: 운영 에이전트(<ID>)가 「<명령>」를 치려 함 — <까닭>」.

@@ -111,7 +111,8 @@ func (m *laneMarks) load(lab string) {
 		stop("가지 설정 branch." + branch + ".hcLane 조회 실패(또는 꼴이 틀림): " + v)
 	}
 	m.doneRef, m.parkRef = "refs/merge-done/"+m.sub, "refs/park/"+m.sub
-	out, r := xout("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-failed/*", m.parkRef, m.doneRef, "refs/heads/lane/"+m.sub)
+	out, r := xout("git", "-C", repo, "ls-remote", "origin", "refs/merge-queue/*", "refs/merge-failed/*", m.parkRef, m.doneRef, "refs/heads/lane/"+m.sub,
+		"refs/hc-landed/"+m.sub+"/*")
 	if r != 0 {
 		stop("git ls-remote 실패: " + lab + " · refs/merge-queue/*-" + m.sub)
 	}
@@ -142,6 +143,13 @@ func (m *laneMarks) kept(c, lab, P string) bool {
 	if hit := failHit(m.lrr, s, m.sub); hit != "" {
 		fmt.Printf("%s보존됨(반송): %s 은 병합기 반송 보관 %s 에 그대로 있다\n", P, lab, hit)
 		return true
+	}
+	// 번들 착지(bundleLand): 기본 가지가 아니라 origin/bundle/<이름>에 들어가고 레인 착지 표식 refs/hc-landed/<레인>/<초>가 그 커밋을 쥔다
+	for _, ln := range m.lrr {
+		if fs := strings.Fields(ln); len(fs) == 2 && fs[0] == s && strings.HasPrefix(fs[1], "refs/hc-landed/"+m.sub+"/") {
+			fmt.Printf("%s착지됨: %s 은 착지 표식 %s 에 그대로 있다(번들 브랜치 착지)\n", P, lab, fs[1])
+			return true
+		}
 	}
 	// 옛 판 주차(원격 lane/<레인>): 이 레인의 마지막 주차·제출 사건이 같은 SHA의 「주차」일 때만 — 반송된 제출 가지와 가른다.
 	// --resume은 refs/park가 없으면 lane/<레인>을 받는다(gofix L07)

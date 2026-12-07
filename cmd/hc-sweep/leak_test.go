@@ -336,10 +336,12 @@ func TestLeakLinuxMem(t *testing.T) {
 	os.MkdirAll(filepath.Join(procRoot, "7"), 0o755)
 	os.MkdirAll(filepath.Join(procRoot, "8"), 0o755)
 	os.WriteFile(filepath.Join(procRoot, "7", "status"), []byte("Name:\tx\nVmRSS:\t 1048576 kB\nVmSwap:\t 8388608 kB\n"), 0o644)
-	os.WriteFile(filepath.Join(procRoot, "8", "status"), []byte("Name:\tx\nVmRSS:\t 1048576 kB\n"), 0o644) // VmSwap 없음 = 모름
+	os.WriteFile(filepath.Join(procRoot, "8", "status"), []byte("Name:\tx\nVmRSS:\t 1048576 kB\n"), 0o644) // VmSwap 줄 없음 = 스왑 없이 지은 커널 → 0
+	os.MkdirAll(filepath.Join(procRoot, "10"), 0o755)
+	os.WriteFile(filepath.Join(procRoot, "10", "status"), []byte("Name:\tx\nState:\tZ (zombie)\n"), 0o644) // VmRSS 없음 = 모름
 	os.WriteFile(filepath.Join(procRoot, "meminfo"), []byte("SwapTotal:  4194304 kB\nSwapFree:   1048576 kB\n"), 0o644)
-	m := leakMem(nil, []int{7, 8, 9})
-	if len(m) != 1 || m[7] != 9.0*(1<<30)/1e9 { // /proc의 kB는 1024바이트 — GB는 디스크 쪽과 같은 10^9바이트(ht-recheck-smalls-b)
+	m := leakMem(nil, []int{7, 8, 9, 10})
+	if len(m) != 2 || m[7] != 9.0*(1<<30)/1e9 || m[8] != 1.0*(1<<30)/1e9 { // /proc의 kB는 1024바이트 — GB는 디스크 쪽과 같은 10^9바이트(ht-recheck-smalls-b)
 		t.Fatal(m)
 	}
 	if s := leakSwap(nil); s != "3.2GB" {

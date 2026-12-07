@@ -1,7 +1,7 @@
 package hclane_test
 
 // ht-lane-on-respects-pause(2026-12-03): `hc-lane --on <기계>`도 상황판의 받기 상태(손잡이 pause@<기계> — 1 「이번 일까지만」·2 「뺌」)를 거른다.
-// 지휘가 rh-drift를 「이번 일까지만」인 chw-wsl에 --read로 직접 띄운 일 뒤 — 대기열(hc-fill machHold)은 거르는데 직접 띄우기는 안 걸렀다.
+// 지휘가 읽기 레인을 「이번 일까지만」인 워커 기계에 --read로 직접 띄운 일 뒤 — 대기열(hc-fill machHold)은 거르는데 직접 띄우기는 안 걸렀다.
 // 거절은 아무것도 만들기 전(작업 트리·읽기 사본·임대·터미널 없음), 종료 2, stderr 한 줄에 기계·상태·푸는 법. 대기열이 띄우는 것(HC_LANE_FILL=1 —
 // hc-fill이 이미 판정, 같은 기계 감사·병합 검증 포함)·--dry-run·--print-steps·--on 없는 로컬 띄우기는 그대로
 

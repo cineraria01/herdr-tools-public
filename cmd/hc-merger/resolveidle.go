@@ -9,6 +9,8 @@ package main
 //   3. merger_resolve_audit(on 기본·off): off면 깨끗한 rebase 확인 뒤 audit-merge 에이전트 없이 바로 재제출(뒤 병합 검증이 확인).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -144,9 +146,34 @@ func (m *M) ridleGiveUp(r *rstate) string {
 
 // rclearWatch: 단계 전환(resolve → audit·resubmit) 때 앞 단계의 감시 파일을 비운다
 func rclearWatch(dir string) {
-	for _, f := range []string{"idle", "woke", "gone", "stuck", "trusted"} {
+	for _, f := range []string{"idle", "woke", "gone", "stuck", "trusted", "screen"} {
 		removeQuiet(dir + "/" + f)
 	}
+}
+
+// keepMerges: 풀이 rebase(conflictTake)의 병합 모양 인자 — 제출(B..s)에 병합 커밋이 있으면(모르면 지키는 쪽) --rebase-merges로 그대로,
+// 없으면 --no-rebase-merges(지금처럼 한 줄)
+func keepMerges(B, s string) string {
+	if mg, rc := out("rev-list", "--merges", B+".."+s); rc != 0 || mg != "" {
+		return "--rebase-merges"
+	}
+	return "--no-rebase-merges"
+}
+
+// rscreenIdle: status를 알리지 않는 터미널의 화면(hc read)이 지난 바퀴와 같으면 "idle", 움직였거나 처음·못 읽음·빈 화면이면 ""
+// (<상태 폴더>/screen에 「주소 화면 해시」)
+func (m *M) rscreenIdle(r *rstate) string {
+	scr, rc, _ := hcRun(hcLook, "read", r.addr)
+	if rc != 0 || strings.TrimSpace(scr) == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(scr))
+	cur := r.addr + " " + hex.EncodeToString(h[:])
+	if strings.TrimSpace(readS(r.dir+"/screen")) == cur {
+		return "idle"
+	}
+	writeVia(r.dir+"/screen", cur+"\n") //nolint:errcheck // 못 쓰면 다음 바퀴에 움직임으로 본다
+	return ""
 }
 
 // rebasing: 그 작업 트리에 멈춘 rebase가 있나(못 보면 있음으로)

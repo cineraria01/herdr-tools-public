@@ -193,6 +193,18 @@ func s21aHold(k *K) {
 	k.s21aRep("lane-h", "중간", "-", "인용둘")
 	upto(func() bool { return send() != "" })
 	k.check("watch-hold: 대화 글에 권한 창 글자 인용 + 입력 칸이면 창 아님(보냄)", strings.Contains(send(), "인용둘"))
+	// status를 working으로 알리는 다른 CLI(codex — 가로줄 입력 칸 없음): 화면이 승인 창이면 보내지 않고, 창이 닫히면 보냄
+	os.Remove(k.HCLOG + ".send")
+	write(k.t, cstat, `{"state":"working"}`+"\n")
+	write(k.t, dlg, s21aLines("• 시험을 돌립니다", "", "  Would you like to run the following command?", "", "  $ go test ./...", "",
+		"› 1. Yes, proceed (y)", "  3. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel"))
+	k.s21aRep("lane-h", "중간", "-", "코덱스창")
+	time.Sleep(2500 * time.Millisecond)
+	k.check("watch-hold: status working인 다른 CLI 화면이 승인 창이면 보내지 않음", send() == "" && !strings.Contains(seen(), "코덱스창"))
+	write(k.t, dlg, s21aLines("• 끝났습니다.", "", "› 다음 할 일", "", "  model high · 100% context left"))
+	upto(func() bool { return send() != "" })
+	k.check("watch-hold: 다른 CLI 화면에서 창이 사라지면 보냄", strings.Contains(send(), "코덱스창"))
+	write(k.t, cstat, "null\n")
 	wh.stop()
 	// status 없음 + hc read 실패: 판정 못 함 → 보냄
 	os.Remove(k.HCLOG + ".send")

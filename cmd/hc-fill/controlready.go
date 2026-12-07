@@ -76,9 +76,15 @@ func ctlProbes(m string) (ps []ctlProbe, miss []string) {
 		ps = append(ps, ctlProbe{"run", "~", c, fmt.Sprintf("pr_token_cmd가 %s에서 토큰을 내놓지 못한다 — PR 거울이 「토큰을 내놓지 못했다」 알림을 내고 그 기계 기본 gh 로그인으로 연다", m)})
 	}
 	if c := confRaw(oaLaunchK); c != "" {
-		ps = append(ps,
-			ctlProbe{"cmd", "~", ctlFirst(c), fmt.Sprintf("%s의 명령(%s)이 %s에 없다 — 운영 에이전트를 못 띄운다", oaLaunchK, ctlFirst(c), m)},
-			ctlProbe{"file", "~", "@cfg/" + oaTmpl, fmt.Sprintf("운영 에이전트 틀(%s)이 %s의 설정 폴더에 없다(틀이 시키는 명령도 그 기계에 있어야 한다)", oaTmpl, m)})
+		ps = append(ps, ctlProbe{"cmd", "~", ctlFirst(c), fmt.Sprintf("%s의 명령(%s)이 %s에 없다 — 운영 에이전트를 못 띄운다", oaLaunchK, ctlFirst(c), m)})
+	}
+	for _, p := range oaProfiles() { // 손잡이 ops_agent_profile — 프로필 틀(agent.<이름>)의 명령
+		if v, _, _ := toolcfg.Get(toolcfg.Dir(), "agent."+p); ctlFirst(v) != "" {
+			ps = append(ps, ctlProbe{"cmd", "~", ctlFirst(v), fmt.Sprintf("ops_agent_profile %s의 명령(%s)이 %s에 없다 — 그 프로필로 운영 에이전트를 못 띄운다", p, ctlFirst(v), m)})
+		}
+	}
+	if confRaw(oaLaunchK) != "" || len(oaProfiles()) > 0 {
+		ps = append(ps, ctlProbe{"file", "~", "@cfg/" + oaTmpl, fmt.Sprintf("운영 에이전트 틀(%s)이 %s의 설정 폴더에 없다(틀이 시키는 명령도 그 기계에 있어야 한다)", oaTmpl, m)})
 	}
 	// NAS 보관 기계가 옮겨 가는 쪽(옛 제어 기계)이거나 이미 받는 기계면 참조 클론이 받는 기계에 있어야 한다 — 없으면 날마다 hc-nas-unknown 막힘(지우지는 않음)
 	if h := knobAny("nas_retention_host"); h == m || h == LOCAL {

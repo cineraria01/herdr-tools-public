@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeHC = `#!/bin/sh
@@ -44,6 +45,10 @@ func newFake(t *testing.T) *fake {
 	t.Setenv("HOME", t.TempDir())
 	f := &fake{t, d}
 	f.machines(`{"machines":[]}`)
+	negMu.Lock()
+	neg = map[string]time.Time{} // 실패 기억은 프로세스 안 — 시험마다 새로
+	negMu.Unlock()
+	t.Cleanup(func() { negNow = time.Now })
 	return f
 }
 
@@ -139,6 +144,7 @@ func TestOfUnknownNotRecorded(t *testing.T) {
 		t.Fatalf("모름을 적었다:\n%s", r)
 	}
 	f.resetCalls()
+	negNow = func() time.Time { return time.Now().Add(negTTL) } // 실패 기억(TestOfNegativeCache)이 지난 뒤
 	Of(bg, "off")
 	if f.callsOn("off") != 2 {
 		t.Fatalf("다음에 다시 묻지 않았다:\n%s", f.calls())

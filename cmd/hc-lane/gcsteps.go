@@ -29,7 +29,7 @@ func gcKeepPatterns(pats []string) ([]*regexp.Regexp, error) {
 // gcRec: worktree list의 작업 폴더 하나 — 경로·HEAD·가지 참조·잠김(x)·없으면 -
 type gcRec struct{ p, h, b, l string }
 
-// gcRecs: git worktree list --porcelain → 작업 폴더들(locked·bare는 l=x)
+// gcRecs: git worktree list --porcelain → 작업 폴더들(locked·bare는 l=x, prunable은 뺀다)
 func gcRecs(wl string) []gcRec {
 	var recs []gcRec
 	var cr *gcRec
@@ -45,6 +45,8 @@ func gcRecs(wl string) []gcRec {
 			cr.b = ln[7:]
 		case strings.HasPrefix(ln, "locked"), strings.HasPrefix(ln, "bare"):
 			cr.l = "x"
+		case strings.HasPrefix(ln, "prunable"): // git worktree prune이 걷을 항목 — 작업 폴더로 보지 않는다
+			recs, cr = recs[:len(recs)-1], nil
 		}
 	}
 	return recs
@@ -70,6 +72,11 @@ func gcStart() (ps [][2]string, cur, wl string) {
 	cur, r = xout("git", "-C", repo, "symbolic-ref", "-q", "--short", "HEAD")
 	if r != 0 && r != 1 { // 1 = 분리 HEAD. 그 밖(시간 넘김 포함)은 현재 가지를 모른다 — 지우지 않는다
 		die("gc: 현재 가지를 읽지 못했다(git symbolic-ref 종료 %d) — 아무것도 지우지 않았다", r)
+	}
+	// 폴더(.git 파일)가 사라진 작업 폴더의 관리 항목을 먼저 걷는다 — 남으면 `git -C <폴더>`가 실패해 gc가 종료 1을 영영 되풀이했다.
+	// dry-run은 걷지 않고 gcRecs가 그 항목(prunable)을 걷힌 것으로 본다
+	if !dry && xrun(nil, os.Stderr, "git", "-C", repo, "worktree", "prune") != 0 {
+		die("gc: git worktree prune 실패: %s", repo)
 	}
 	wl, r = xout("git", "-C", repo, "worktree", "list", "--porcelain")
 	if r != 0 {

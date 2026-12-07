@@ -209,6 +209,11 @@ func (g *cg) mine() bool {
 	if g.oPID != g.mypid {
 		return false
 	}
+	// 안티그레비티는 상주 부모(language_server) 하나가 여러 대화의 훅을 띄운다 — pid가 같아도 세션이 다르면 남이다.
+	// Claude 프로세스는 한 번에 한 세션이라 pid로 가른다(/clear·등록부에 없는 세션도 자기 임대 — 계약 L1)
+	if g.myShared && g.oSID != "" && g.sid != "" && g.oSID != g.sid {
+		return false
+	}
 	if g.oStart == "" || g.oStart == g.mystart {
 		return true
 	}

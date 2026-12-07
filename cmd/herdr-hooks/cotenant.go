@@ -31,6 +31,7 @@ type cg struct {
 	stderr, stdout io.Writer
 
 	cfg, hcwd, sid, aid, tool, fp, cmd, newc string
+	oldc, setp                               string // 설정·훅 파일 편집이면 지운 글과 그 파일의 절대 경로
 	git, home, hcTerm                        string
 
 	start  int64 // SECONDS=0 한 때(유닉스 초)
@@ -49,6 +50,7 @@ type cg struct {
 	regDone, meDone        bool
 	reg                    string
 	mypid, mystart, myname string
+	myShared               bool // 훅의 부모가 여러 대화를 띄우는 상주 프로세스다(안티그레비티 — agyHost)
 	psc                    map[string]string
 	aok                    map[string]bool
 
@@ -74,7 +76,7 @@ func cotenantGuard(in []byte, stdout, stderr io.Writer) (code int) {
 	lastPD, patLocale = "", localeKind()
 	patByte = patLocale != locUTF8
 	g := &cg{stdout: stdout, stderr: stderr, start: time.Now().Unix() + testSecondsOffset(),
-		psc: map[string]string{}, aok: map[string]bool{}}
+		psc: map[string]string{}, aok: map[string]bool{}, myShared: agyHost}
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(cgExit)
@@ -148,6 +150,14 @@ func (g *cg) run(in []byte) {
 		}
 	} else if strings.Contains(g.newc, "disableAllHooks") || strings.Contains(g.newc, "AGENT_LEASE_OFF") {
 		g.block(offMsg)
+	} else if g.setp != "" {
+		old := g.oldc
+		if g.tool == "Write" { // 통째로 덮어쓰기 — 지우는 글은 지금 파일 전체
+			old = g.guardFile(g.setp)
+		}
+		if strings.Count(old, guardHook) > strings.Count(g.newc, guardHook) {
+			g.block(guardMsg(g.setp))
+		}
 	}
 	switch g.tool {
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
@@ -213,13 +223,17 @@ func (g *cg) parseInput(in []byte) bool {
 			return false
 		}
 		f["FP"] = fps
-		nw := ""
-		if settingsPath.MatchString(fps) {
-			var parts []string
+		nw, od := "", ""
+		sp := settingsAbs(fps, f["HCWD"])
+		if sp != "" {
+			var parts, olds []string
 			for _, k := range []string{"content", "new_string"} {
 				if s, ok := mapGet(ti, k).(string); ok {
 					parts = append(parts, s)
 				}
+			}
+			if s, ok := mapGet(ti, "old_string").(string); ok {
+				olds = append(olds, s)
 			}
 			ed := mapGet(ti, "edits")
 			var elems []any
@@ -239,13 +253,17 @@ func (g *cg) parseInput(in []byte) bool {
 				if s, ok := ns.(string); ok {
 					parts = append(parts, s)
 				}
+				if s, ok := mapGet(e, "old_string").(string); ok {
+					olds = append(olds, s)
+				}
 			}
-			nw = strings.Join(parts, "\n")
+			nw, od = strings.Join(parts, "\n"), strings.Join(olds, "\n")
 		}
 		f["NEW"] = nw
 		strip := func(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 		g.sid, g.aid, g.hcwd, g.tool = strip(f["SID"]), strip(f["AID"]), strip(f["HCWD"]), strip(f["TOOL"])
 		g.fp, g.cmd, g.newc = strip(f["FP"]), strip(f["CMD"]), strip(f["NEW"])
+		g.oldc, g.setp = strip(od), strip(sp)
 	}
 	return true
 }

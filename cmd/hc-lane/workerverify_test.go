@@ -66,10 +66,29 @@ func TestWorkerVerifyUploadAndKeyGuard(t *testing.T) {
 		if err := os.WriteFile(mp, []byte(fmt.Sprintf("%s %d\n", tree, time.Now().Unix())), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		blob, _ := gitOutQ("rev-parse", "HEAD:.claude/herdr-verify.sh")
+		has := func() bool {
+			return exec.Command("git", "--git-dir", origin, "show-ref", "-q", verified.Prefix+tree).Run() == nil
+		}
+		// ht-full-audit-fix 22: 열쇠 표식(검증이 전체 통과 때 남김)이 없거나·스크립트 blob·툴체인 열쇠가 지금과 다르면 올리지 않는다
+		for _, k := range []string{"", tree + " " + blob + " otherkey\n", tree + " " + strings.Repeat("0", 40) + " testkey1\n", strings.Repeat("1", 40) + " " + blob + " testkey1\n"} {
+			os.Remove(mp + ".key")
+			if k != "" {
+				if err := os.WriteFile(mp+".key", []byte(k), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workerVerifyUpload(sha, "main")
+			if has() {
+				t.Fatalf("열쇠 표식 %q 로 원격 증명을 올렸다", k)
+			}
+		}
+		if err := os.WriteFile(mp+".key", []byte(tree+" "+blob+" testkey1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		workerVerifyUpload(sha, "main")
-		c := exec.Command("git", "--git-dir", origin, "show-ref", verified.Prefix+tree)
-		if o, err := c.CombinedOutput(); err != nil || !strings.Contains(string(o), verified.Prefix+tree) {
-			t.Fatalf("refs/herdr/verified/%s 미생성: %v %s", tree, err, o)
+		if !has() {
+			t.Fatalf("refs/herdr/verified/%s 미생성", tree)
 		}
 	})
 

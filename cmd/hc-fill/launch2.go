@@ -200,7 +200,7 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 	// 제출 우선: 대기열 줄의 우선을 레인 환경 HC_LANE_PRIORITY로(2026-11-22 fill-prio-pass — 긴급 줄이 보통으로 제출돼 큐 뒤에 섰다).
 	// 레인이 land 줄에 따로 주면 그 값. 감사 줄(--read)은 착지하지 않으니 넘기지 않는다
 	if rd == "" {
-		env = append(append(env, "HC_LANE_PRIORITY="+plabel(PRIO)), append(stackEnvs(), bundleEnvs(lane)...)...)
+		env = append(append(env, "HC_LANE_PRIORITY="+plabel(PRIO)), bundleLaunchEnvs(lane)...)
 	}
 	out, lr := Cmd{Name: "hc-lane", Args: la, Err: errMerge, Env: env}.Run()
 	out = sub(out)
@@ -353,21 +353,6 @@ func lcTail3(s string) string {
 	return strings.Join(l, " ") + " "
 }
 
-// lcLaunchArgs: 설정 launch 틀의 {task}를 "$task"로 바꿔 셸이 낱말을 나누게 한다(설정 파일은 믿는다 — 셸 판 eval "set -- …"와 같은 argv).
-// $1~$6은 셸 판 launch의 위치 인자와 같다
-func lcLaunchArgs(lane, brief, m, repo, dest, owner, task string) ([]string, bool) {
-	tmpl := strings.ReplaceAll(LAUNCH, "{task}", `"$task"`)
-	out, rc := Cmd{Name: "sh", Args: []string{"-c", `task=$7; eval "set -- $8" || exit 1; [ $# -eq 0 ] || printf '%s\0' "$@"`,
-		"_", lane, brief, m, repo, dest, owner, task, tmpl}, Err: errPass}.Run()
-	if rc != 0 {
-		return nil, false
-	}
-	if out == "" {
-		return nil, true
-	}
-	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), true
-}
-
 // place <레인> <프로젝트> <지시문> <기계제한> <되돌릴곳> <주인> [<선행 — 먼저 띄움일 때>]: 자리가 남는 기계 가운데 코어당 부하가
 // 낮은 기계부터(모르거나 비슷하면 machine 차례 — steer, loadsteer.go. 자동 감사 줄은 machine 차례 그대로).
 // placed 띄움 · bad 지시문을 못 읽어 이 바퀴엔 그만. stuck을 고쳐 적는다. 쓰기 줄은 터미널 주소를 받은 때 실행 기록에 적고 GOTADDR
@@ -393,11 +378,12 @@ func place(lane, p, brief, only, reply, owner, after string) {
 	// 자리가 남는 후보(machine 차례) → 부하 차례·모두 바쁨 관문(자동 감사 줄은 빼고) → 차례대로 띄우기(placeCands, loadsteer.go)
 	cands, repos, fm := placeCands(lane, p, only, isa)
 	full = fm
-	skipMach := map[string]bool{}
-	for _, pr := range placePairs(lane, p, isa, cands) {
+	skipMach, skipProf := map[string]bool{}, map[string]bool{}
+	pairs := placePairs(lane, p, isa, cands)
+	for _, pr := range pairs {
 		mc, prof := pr.mc, pr.prof
 		m, repo := mc.Name, repos[mc.Name]
-		if skipMach[m] {
+		if skipMach[m] || skipProf[prof] {
 			continue
 		}
 		mwhy(m, "")
@@ -427,6 +413,10 @@ func place(lane, p, brief, only, reply, owner, after string) {
 		}
 		lr := launch(lane, brief, m, repo, reply, owner)
 		LPROF = ""
+		if lr == 4 && AGREJ && !agentAllRejected(pairs, skipProf, skipMach, prof) { // 그 프로필 설정만의 거절 — 다음 프로필로(같은 기계 포함)
+			skipProf[prof] = true
+			continue
+		}
 		if lr == 4 { // 다시 해도 같음: 다른 기계로 넘기지 않고 줄을 멈춘다
 			rejHold(lane, m, repo, REJWHY, REJLEASE, owner, reply)
 			bad = true

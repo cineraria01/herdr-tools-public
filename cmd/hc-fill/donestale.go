@@ -47,6 +47,7 @@ func doneEnd(r, last Row, live string, f endFacts) (rowEndV, bool) {
 
 // doneBase <줄> <완료 sha> <커밋 시각 읽기>: 완료 sha가 그 줄 접수 전에 만든 커밋인가 — 레인이 만든 것이 아니라 띄울 때의 바탕(보고만 한
 // 레인의 「완료 HEAD」, 감사 atpg8f2 L-1: 「착지(바깥 길)」로 닫고 착지 사건 글까지 냈다). 모르면 아님(지금처럼 착지(바깥 길)).
+// 커밋 시각이 접수 앞이어도 이 레인이 만든 표(doneLaneMade — 재접수·기계 시계 차)가 있으면 바탕이 아니다.
 // shortcut: 접수 뒤·띄우기 전에 기본 가지에 든 바탕은 못 가른다 — 띄운 때를 줄에 적게 되면 그 시각과 견준다
 func doneBase(r Row, sha string, born func(p, sha string) int64) bool {
 	st, ok := sinceOf(r)
@@ -54,7 +55,34 @@ func doneBase(r Row, sha string, born func(p, sha string) int64) bool {
 		return false
 	}
 	b := born(r.F(qProj), sha)
-	return b > 0 && b < int64(num(st))
+	return b > 0 && b < int64(num(st)) && !doneLaneMade(r.F(qProj), r.F(qName), sha)
+}
+
+// doneLaneMade <프로젝트> <레인> <sha>: 그 커밋을 이 레인이 만들었다는 표 — 제목 머리가 그 레인(laneSubjRe — 커밋 규칙)이거나 레인 착지
+// 표식 refs/hc-landed/<레인>/*이 바로 그 커밋. 옛 줄에서 만든 커밋을 다시 넣은 줄이 완료로 낸 때·레인 기계 시계가 늦어 커밋 시각이 접수
+// 앞인 때도 레인 것. 모르면(fetch·조회 실패) 거짓 — 지금처럼 시각만 본다
+func doneLaneMade(p, lane, sha string) bool {
+	if lcFetch(p, true) != 0 {
+		return false
+	}
+	o, rc := run("git", "-C", FR, "log", "-1", "--format=%H %s", sha)
+	if rc != 0 {
+		return false
+	}
+	full, subj, _ := strings.Cut(strings.TrimSpace(o), " ")
+	if laneSubjRe(lane).MatchString(subj) {
+		return true
+	}
+	refs, ok := pcLanded(FR)
+	if !ok {
+		return false
+	}
+	for _, l := range lines(refs) {
+		if f := fields(l); len(f) >= 2 && f[0] == full && strings.HasPrefix(f[1], "refs/hc-landed/"+lane+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // doneBorn <프로젝트> <sha>: 그 커밋의 커밋 시각(유닉스 초, 모르면 0) — doneInMain이 그 sha를 기본 가지에서 찾은 뒤라 같은 클론(FR)에 있다.

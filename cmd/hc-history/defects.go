@@ -170,7 +170,7 @@ const baselineObs = "baseline"
 // scoped(defect scan)면 ②에서 범위 밖 봄을 버리고 ②와 ③ 사이에서 줄마다 범위를 다시 판정한다(scopeOf)
 func defectScript(csvArg string, now int64, scoped bool) string {
 	sha := fmt.Sprintf(landedAt, "p.sha")
-	at := fmt.Sprintf(landedAt, "CAST(strftime('%s', p.landed_at) AS INTEGER)")
+	at := fmt.Sprintf(landedAt, sqlUnix("p.landed_at")) // +0900 꼴도 — 못 읽으면 fix_at 0이라 착지를 「구조 필요」로 봤다
 	drop, judge := "", ""
 	if scoped {
 		in := "EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = defects.k AND " + scopeOf("defects.source", "defects.sig", "o.obs") + ")"
@@ -358,7 +358,7 @@ func defectLs(a []string, out, errw io.Writer) int {
 			if r["status"] != s {
 				continue
 			}
-			line := fmt.Sprintf("%s  %-5s %d번  %s  %s — %s  (마지막 %s)", cell(r, "k")[:12], s, num(r, "hits"), cell(r, "source"),
+			line := fmt.Sprintf("%s  %-5s %d번  %s  %s — %s  (마지막 %s)", short(cell(r, "k")), s, num(r, "hits"), cell(r, "source"),
 				cell(r, "tool"), cell(r, "title"), when(r, "last_at"))
 			if x := cell(r, "fix_lane"); x != "없음" {
 				line += " · 고침 레인 " + x

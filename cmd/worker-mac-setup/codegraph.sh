@@ -52,7 +52,7 @@ else
 fi
 # hc-lane·MCP가 찾게: 기본 PATH에 없으면(nvm 등) ~/.local/bin에 링크
 if ! PATH=$base command -v codegraph >/dev/null 2>&1; then
-  echo "▸ CodeGraph: ~/.local/bin/codegraph 링크"; do_ 'ln -s "$("$npm" prefix -g)/bin/codegraph" "$HOME/.local/bin/codegraph"'
+  echo "▸ CodeGraph: ~/.local/bin/codegraph 링크"; do_ 'ln -sfn "$("$npm" prefix -g)/bin/codegraph" "$HOME/.local/bin/codegraph"'
 fi
 do_ 'codegraph telemetry off >/dev/null'   # 이미 깔린 기계도(되풀이해도 같음)
 [ "$DRY" = 1 ] || codegraph --version 2>/dev/null | grep -qF "$V" || { echo "✗ CodeGraph: 설치 뒤 codegraph --version이 $V 아님"; exit 1; }

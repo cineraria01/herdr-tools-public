@@ -299,6 +299,22 @@ func TestSpecBatchGroup(t *testing.T) {
 	}
 }
 
+// 큐에서 차례를 기다리는 제출의 트리 증명(워커 검증 — hc-lane workerVerifyUpload)은 그 트리의 추측 줄이 아직 없어도 착지 전에 지우지 않는다.
+// 큐가 비면(제출이 다 끝나면) 지금처럼 치운다
+func TestSpecCleanKeepsPendingVerified(t *testing.T) {
+	oldFront(t)
+	s := specFx(t)
+	s.sub(1000000001, "a", false)
+	s.sub(1000000002, "b", false)
+	_, c, _, _ := s.submit(1000000003, "c", "보통")
+	ct := s.git(s.seed, "rev-parse", c+"^{tree}")
+	s.git(s.seed, "push", "-q", "origin", c+":"+verified.Prefix+ct) // 워커가 올린 c 트리 증명
+	s.round(1)
+	if !s.has(verified.Prefix + ct) {
+		t.Fatalf("기다리는 제출 c의 트리 증명을 착지 전에 지웠다: %v", s.refs(verified.Prefix))
+	}
+}
+
 func TestVerifiersRoundTrip(t *testing.T) {
 	vs := []verified.Verifier{{Machine: "box-1", Path: "/srv/a b"}, {Machine: "x", Path: "/y"}}
 	got := verified.ParseVerifiers(verified.FormatVerifiers(vs) + "Bad\t/z\nok\trel\n")

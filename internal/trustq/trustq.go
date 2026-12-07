@@ -17,6 +17,7 @@ import (
 var (
 	trustQ    = regexp.MustCompile(`(?m)^ *([❯>] | +)No, exit *$`)
 	trustY    = regexp.MustCompile(`(?m)^ *([❯>] | +)Yes, I trust this folder *$`)
+	repoY     = regexp.MustCompile(`(?m)^ *([❯>] | +)` + regexp.QuoteMeta(repoYes) + ` *$`)
 	trustCurN = regexp.MustCompile(`(?m)^ *[❯>] No, exit *$`)
 	trustCurY = regexp.MustCompile(`(?m)^ *[❯>] Yes, I trust this folder *$`)
 	codexY    = regexp.MustCompile(`(?m)^ *([›❯>] | +)(?:[0-9]+\. )?Trust and continue *$`)
@@ -27,9 +28,8 @@ var (
 
 // 저장소 전체 믿음 창 글자(2.1.335 실측)
 const (
-	repoAt   = "This folder is part of the repository at"
-	repoSays = "Saying yes trusts that whole repository"
-	repoYes  = "Yes, I trust this folder and its repository"
+	repoAt  = "This folder is part of the repository at"
+	repoYes = "Yes, I trust this folder and its repository"
 )
 
 // 판정
@@ -53,7 +53,8 @@ func Look(scr string) (int, []string) {
 	if !Seen(scr) {
 		return None, nil
 	}
-	if strings.Contains(scr, repoSays) || strings.Contains(scr, repoYes) {
+	// 선택지 줄(커서·들여쓰기만 앞에)일 때만 — 작업 화면에 창 글 조각이 줄 가운데 찍힌 것은 창이 아니다(ht-full-audit-fix)
+	if repoY.MatchString(scr) && trustQ.MatchString(scr) {
 		return Repo, nil
 	}
 	if strings.Contains(scr, "Trust this folder?") && codexY.MatchString(scr) && codexN.MatchString(scr) {

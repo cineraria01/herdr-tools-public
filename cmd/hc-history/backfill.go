@@ -30,6 +30,8 @@ import (
 var bfFiles = []struct{ rel, label string }{
 	{".local/state/hc-lane/events.tsv", ".local/state/hc-lane/events.tsv"},
 	{".local/state/hc-lane/merger-journal.tsv", ".local/state/hc-lane/merger-journal.tsv"},
+	{".local/state/hc-lane/runs.tsv", ".local/state/hc-lane/runs.tsv"},
+	{".local/state/hc-fill/watch.log", ".local/state/hc-fill/watch.log"},
 	{".local/state/herdr-tools/ops.tsv.1", ".local/state/herdr-tools/ops.tsv"},
 	{".local/state/herdr-tools/ops.tsv", ".local/state/herdr-tools/ops.tsv"},
 	{"Library/Logs/hc-sweep.log", "Library/Logs/hc-sweep.log"},
@@ -229,7 +231,8 @@ func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
 	return x.Stdout, nil
 }
 
-// read: 크기를 먼저 보고 chunk씩(tail -c +n | head -c chunk). 읽는 사이 자란 뒤쪽은 다음 logs가 받는다
+// read: 크기를 먼저 보고 chunk씩(tail -c +n | head -c chunk). 읽는 사이 자란 뒤쪽은 다음 logs가 받는다. 읽는 사이 줄었으면(넘기기·
+// 잘라내기) 짧게 온 조각은 다른 판일 수 있어 버리고 그 앞까지만 — 끝 반쪽 줄은 completeLines가 버리고, 다시 불러도 든 줄은 늘지 않는다
 func (r remoteReader) read(rel string) ([]byte, error) {
 	o, err := r.hcSh(`f=$HOME/$1; [ -f "$f" ] || { echo -; exit 0; }; wc -c < "$f"`, rel)
 	if err != nil {
@@ -249,6 +252,9 @@ func (r remoteReader) read(rel string) ([]byte, error) {
 		p, err := r.hcSh(`tail -c +$(($2 + 1)) "$HOME/$1" | head -c "$3"`, rel, strconv.FormatInt(off, 10), strconv.FormatInt(n, 10))
 		if err != nil {
 			return nil, err
+		}
+		if int64(len(p)) < n {
+			break
 		}
 		if int64(len(p)) != n {
 			return nil, fmt.Errorf("%d바이트 자리에서 %d바이트를 바랐는데 %d", off, n, len(p))

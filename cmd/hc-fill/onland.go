@@ -101,6 +101,11 @@ func onlandPut(lane, name, prj, owner string) {
 	}
 }
 
+// laneSubjRe <레인>: 커밋 제목 머리가 그 레인인가(커밋 규칙 「<레인>: …」, 앞에 conventional 종류 「fix(…):」가 붙어도)
+func laneSubjRe(lane string) *regexp.Regexp {
+	return regexp.MustCompile(`^([a-z]+(\([^)]*\))?!?: *)?` + regexp.QuoteMeta(lane) + `([^a-z0-9_-]|$)`)
+}
+
 // onlandHit <레인> <접수초>: FR·FB(fetchProj 뒤)에서 접수 뒤의 착지 — 제목 머리가 그 레인인 커밋(커밋 시각이 접수 뒤) 또는
 // 병합기 표식 refs/hc-landed/<레인>/<초>. 있음 착지(그 sha) · 없음 아직 · 모름
 func onlandHit(lane string, since int64) (string, tri.State) {
@@ -108,7 +113,7 @@ func onlandHit(lane string, since int64) (string, tri.State) {
 	if rc != 0 {
 		return "", tri.Unknown
 	}
-	re := regexp.MustCompile(`^([a-z]+(\([^)]*\))?!?: *)?` + regexp.QuoteMeta(lane) + `([^a-z0-9_-]|$)`)
+	re := laneSubjRe(lane)
 	for _, l := range lines(o) {
 		f := strings.SplitN(l, " ", 3)
 		if len(f) == 3 && int64(num(f[1])) >= since && re.MatchString(f[2]) {

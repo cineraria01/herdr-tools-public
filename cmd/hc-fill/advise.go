@@ -21,7 +21,7 @@ import (
 // adviseAgentTakes: 운영 에이전트가 조치 방식이고 띄울 준비(명령·틀)가 되었고 새 항목이 모두 그 범위 안인가 — 그러면 그 항목은
 // 운영 에이전트가 맡는다(opsagent.go). 판단만·끔·범위 밖이 하나라도 있으면 거짓(지휘에 지금처럼 바로)
 func adviseAgentTakes(fresh []opsstate.Item) bool {
-	if oaMode() != "조치" || confRaw(oaLaunchK) == "" {
+	if oaMode() != "조치" || confRaw(oaLaunchK) == "" && len(oaProfiles()) == 0 { // 띄울 준비: 명령 줄 또는 프로필(oaStart와 같은 판정)
 		return false
 	}
 	if _, ok := readFile(oaTmplPath()); !ok {

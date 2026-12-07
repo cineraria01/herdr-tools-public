@@ -56,11 +56,11 @@ func attachAll(repo string, rows []map[string]any, c *noteCount, out io.Writer) 
 // attachOne: 커밋 하나의 판정 — 한 곳. 이 기계 hc-local(원격을 합친 뒤)의 노트가
 //   - 없으면 묶음 노트를 붙인다
 //   - 묶음 노트와 같으면 건너뜀(올리기는 함)
-//   - 묶음의 부분(Lane: 덩이마다 묶음의 한 레인 노트와 바이트까지 같음)이면 묶음 노트로 바꿔 붙인다 — 자기 노트다: 옛 판이 첫 레인만 붙인 것,
-//     또는 같은 커밋의 다른 레인 착지가 늦게 든 것(감사 atpfr50 M-1). 보통 노트 커밋이라 올리기도 빨리 감기
+//   - 자기 노트(Lane: 덩이마다 noteBody 규격 열쇠뿐이고 그 레인이 묶음 안 — ownNote)면 묶음 노트로 바꿔 붙인다: 옛 판이 첫 레인만 붙인 것,
+//     같은 커밋의 다른 레인 착지가 늦게 든 것(감사 atpfr50 M-1), ingest --state가 모델·추론·감사를 뒤에 채운 것. 보통 노트 커밋이라 올리기도 빨리 감기
 //   - 그 밖이면 남의 노트 — 덮지 않고 differ. 세고 warn은 differ로 처음 들 때만(이미 differ였던 커밋은 조용히 다시 본다)
 func attachOne(repo, full string, rs []map[string]any, c *noteCount, out io.Writer) (noteMark, bool) {
-	body, parts, lanes := noteBundle(rs)
+	body, lanes := noteBundle(rs)
 	who := strings.Join(lanes, ",")
 	add := []string{"notes", localOpt, "add", "-m", body, full}
 	if old, rc := gitx.Out(repo, nil, "notes", localOpt, "show", full); rc == 0 {
@@ -68,7 +68,7 @@ func attachOne(repo, full string, rs []map[string]any, c *noteCount, out io.Writ
 		case old == body:
 			c.same++
 			return noteMark{full, noteNoted, lanes}, true
-		case !partOf(old, parts):
+		case !ownNote(old, lanes):
 			if !slices.ContainsFunc(rs, func(r map[string]any) bool { return str(r, "prev") == noteDiffer }) {
 				c.differ++
 				warn(out, fmt.Sprintf("노트가 이미 있고 다르다 — 덮지 않음: %s %s(%s)", short(full), who, repo))
@@ -91,22 +91,40 @@ func attachOne(repo, full string, rs []map[string]any, c *noteCount, out io.Writ
 	return noteMark{full, noteNoted, lanes}, true
 }
 
-// partOf: 노트 글이 묶음의 부분인가 — `Lane: ` 줄에서 나눈 덩이마다 parts(레인 하나의 noteBody)에 바이트까지 있다
-func partOf(old string, parts []string) bool {
-	var blocks []string
+// ownNote: 노트 글이 이 도구가 쓴 노트인가 — `Lane: ` 줄에서 나눈 덩이마다 noteBody 규격(같은 열쇠가 같은 차례로)이고 그 레인이 lanes(지금
+// 묶음) 안. 값은 견주지 않는다: ingest --state가 모델·추론·감사 횟수를 뒤에 채우면 같은 레인 노트도 값이 바뀐다(옛 판은 바이트 일치만 보아
+// 자기 노트를 differ로 남겼다). 사람·다른 도구가 쓴 자유 꼴 노트는 열쇠가 어긋나 남의 노트다
+func ownNote(old string, lanes []string) bool {
+	var keys []string
+	for _, l := range strings.Split(noteBody(map[string]any{}), "\n") {
+		k, _, _ := strings.Cut(l, ": ")
+		keys = append(keys, k)
+	}
+	var blocks [][]string
 	for _, l := range strings.Split(old, "\n") {
 		if strings.HasPrefix(l, "Lane: ") || len(blocks) == 0 {
-			blocks = append(blocks, l)
-			continue
+			blocks = append(blocks, nil)
 		}
-		blocks[len(blocks)-1] += "\n" + l
+		blocks[len(blocks)-1] = append(blocks[len(blocks)-1], l)
 	}
-	return !slices.ContainsFunc(blocks, func(b string) bool { return !slices.Contains(parts, b) })
+	for _, b := range blocks {
+		if len(b) != len(keys) {
+			return false
+		}
+		for i, l := range b {
+			k, v, ok := strings.Cut(l, ": ")
+			if !ok || k != keys[i] || (i == 0 && !slices.Contains(lanes, v)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // noteBundle: 그 커밋으로 착지한 레인마다 noteBody(아홉 줄)를 레인 이름 차례로 빈 줄 없이 잇는다 — 빈 줄로 가르면 git interpret-trailers가
 // 마지막 덩이만 꼬리말로 읽는다. 레인이 하나면 noteBody 그대로(옛 판 노트와 바이트까지 같다)
-func noteBundle(rs []map[string]any) (body string, parts, lanes []string) {
+func noteBundle(rs []map[string]any) (body string, lanes []string) {
+	var parts []string
 	for _, r := range rs {
 		parts = append(parts, noteBody(r))
 		lanes = append(lanes, val(r, "lane"))
@@ -114,7 +132,7 @@ func noteBundle(rs []map[string]any) (body string, parts, lanes []string) {
 	sort.Strings(parts)
 	sort.Strings(lanes)
 	parts, lanes = slices.Compact(parts), slices.Compact(lanes)
-	return strings.Join(parts, "\n"), parts, lanes
+	return strings.Join(parts, "\n"), lanes
 }
 
 // groupProject: 한 커밋 착지들의 프로젝트 — 같은 커밋 = 같은 저장소라 하나다. 찾는 차례: 착지가 아는 첫 프로젝트 → 사건 저장소 칸으로 찾은

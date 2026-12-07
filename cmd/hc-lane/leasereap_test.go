@@ -7,6 +7,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,6 +102,25 @@ func TestLeaseReapKept(t *testing.T) {
 	}
 	if strings.Contains(f.ops(), "임대 놓음") {
 		t.Fatalf("놓지 않았는데 운영 기록: %q", f.ops())
+	}
+}
+
+// 옛 실행의 늦은 착지: 임대(t0) 뒤에 찍힌 착지 표식이라도 그 착지 커밋을 임대 전에 만들었으면(옛 실행의 일 — 병합기가 늦게 넣음)
+// 새로 뜬 실행의 임대를 놓지 않는다(새 실행 터미널이 끝나 있어도)
+func TestLeaseReapLateOldLanding(t *testing.T) {
+	f := newReapFx(t)
+	t0 := time.Now().Unix() - 10000
+	f.lease("lr-o", "m1", t0)
+	c := exec.Command("git", "-C", f.R, "commit-tree", f.git(f.R, "rev-parse", "origin/main^{tree}"), "-p", "origin/main", "-m", "옛 실행")
+	c.Env = append(os.Environ(), "GIT_AUTHOR_DATE=@"+strconv.FormatInt(t0-500, 10)+" +0000")
+	b, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.git(f.R, "push", "-q", "origin", strings.TrimSpace(string(b))+":refs/hc-landed/lr-o/"+strconv.FormatInt(t0+100, 10))
+	leaseReap()
+	if !f.oref("refs/hc-lanes/lr-o") || strings.Contains(f.ops(), "임대 놓음") {
+		t.Fatalf("옛 실행의 늦은 착지 표식으로 새 실행의 임대를 놓음")
 	}
 }
 

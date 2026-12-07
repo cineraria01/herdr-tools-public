@@ -131,7 +131,8 @@ esac
 	w := func(p, body string) { script(t, p, T, "#!/bin/bash\n"+body+"\n") }
 	R := RHOME + "/.local/bin"
 	clitest.MacBase64(t, R) // 원격 본문의 base64 -D
-	w(R+"/pgrep", `case "$1 ${2-}" in "-x "*) echo 123 ;; *connect*) ;; *) echo 77 ;; esac`)
+	// 인자 전체로 가린다 — 「-u <uid> -f herdr-core connect」도 connect(없음): 77을 내면 core-restart.sh가 이 기계의 pid 77에 STOP을 보낸다
+	w(R+"/pgrep", `case "$*" in "-x "*) echo 123 ;; *connect*) ;; *) echo 77 ;; esac`)
 	w(R+"/launchctl", `case "$1 $2" in "print pid/"*) echo "asid = 5"; echo "name = dev.herdr.core.t" ;; "print gui/"*) echo "0 - com.t.herdr-core" ;; *) echo "$*" >>"$T_LOG/launchctl.log" ;; esac`)
 	w(R+"/defaults", `id -un`)
 	w(R+"/pmset", `echo " SleepDisabled 1"`)

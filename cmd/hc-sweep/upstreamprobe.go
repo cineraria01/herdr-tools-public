@@ -317,7 +317,7 @@ var pyRe = regexp.MustCompile(`(?i)python`)
 
 // killFg: 그 출력 파일을 쥔 프로세스 가운데 명령 줄에 이 점검 표식이 든 파이썬만 그 pid로 끈다(이 점검이 띄운 것만)
 func (p *prober) killFg(f string) {
-	res := p.r(30*time.Second, nil, "lsof", "-t", "--", f)
+	res := p.r(30*time.Second, nil, lsofPath(), "-t", "--", f) // launchd 문맥 PATH에는 /usr/sbin이 없다(holders.Path)
 	for _, s := range strings.Fields(res.out) {
 		pid, err := strconv.Atoi(s)
 		if err != nil || pid <= 1 {
@@ -447,6 +447,11 @@ func probeClose(r runner, addr, name string) []string {
 	return o
 }
 
+// probeClosed: probeClose 결과가 닫음인가(못 닫으면 마지막 줄이 「점검용 세션을 못 닫음」)
+func probeClosed(l []string) bool {
+	return len(l) == 0 || !strings.HasPrefix(l[len(l)-1], "점검용 세션을 못 닫음")
+}
+
 // probeKill: 실물 점검이 스스로 띄운 점검용 세션(addr)만 닫는 한 곳 — 본 점검(probeClose)과 폴더 믿음 장면(probeTrust)이 함께 쓴다
 func probeKill(r runner, addr string) bool {
 	k := r(30*time.Second, nil, "hc", "kill", addr)
@@ -490,10 +495,12 @@ func probeRun(run runner, args []string) int {
 	if p.addr == "" {
 		fmt.Printf("점검용 세션을 못 띄움(hc-lane 종료 %d): %s\n", res.rc, cutRunes(strings.TrimSpace(res.out+" "+res.errs), 300))
 		// 떴는데 출력을 못 받았을 수 있다(시작 확인 시간 넘김 등 — 감사 atp89b9 낮음 1): 이번에 만든 임시 폴더에서 도는 그 이름만 닫는다
+		// 임시 폴더는 그 세션을 닫았을 때만 거둔다(probeReap — 못 닫았거나 남았는지 모르면 그 세션의 작업 폴더라 남긴다)
 		if a := probeLeftover(run, dir, probeName); a != "" {
 			l := probeClose(run, a, probeName)
-			if len(l) == 0 || !strings.HasPrefix(l[len(l)-1], "점검용 세션을 못 닫음") {
+			if probeClosed(l) {
 				l = append(l, "남은 점검용 세션을 닫음: "+a)
+				l = append(l, probeReap(dir, true)...)
 			}
 			fmt.Println(strings.Join(l, "\n"))
 		}
@@ -509,7 +516,8 @@ func probeRun(run runner, args []string) int {
 		}
 		p.add("hc get 칸", pOK, "pid·state·status_ms·created_ms, 본 상태 "+strings.Join(ws, ","))
 	}
-	for _, l := range probeClose(run, p.addr, probeName) { // 통과·틀림·시간 넘김(남은 항목 못 봄) 모두 여기 한 곳
+	cl := probeClose(run, p.addr, probeName) // 통과·틀림·시간 넘김(남은 항목 못 봄) 모두 여기 한 곳
+	for _, l := range append(cl, probeReap(dir, probeClosed(cl))...) {
 		fmt.Println(l)
 	}
 	cli, _ := p.sess["version"].(string)

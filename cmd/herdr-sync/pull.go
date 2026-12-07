@@ -4,11 +4,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 
+	"herdr-tools/internal/atomic"
 	"herdr-tools/internal/toolcfg"
 )
 
@@ -31,12 +34,12 @@ func doPulls() {
 		}
 		mq, ok := query("")
 		if !ok {
-			die("%s 값을 읽지 못했다", LOCAL)
+			pullFail("%s 값을 읽지 못했다", LOCAL)
 		}
 		q, ok := query(m)
 		if !ok {
 			if !q.nosh {
-				die("%s 연결 실패", m)
+				pullFail("%s 연결 실패", m)
 			}
 			warn("%s 건너뜀 (sh 없음 — Windows 등)", s)
 			continue
@@ -60,7 +63,7 @@ func doPulls() {
 				continue
 			}
 			if k == "*" || strings.HasSuffix(k, "/**") {
-				if !(spec([]string{s}, m, u.k) && mq.C[i] != "-" && c != mq.C[i] && c != q.B[i]) { // 표에 충돌로 보인 것만
+				if !(spec([]string{s}, m, u.k) && mq.C[i] != "-" && sigBody(c) != sigBody(mq.C[i]) && sigBody(c) != sigBody(q.B[i])) { // 표에 충돌로 보인 것만(syncMachines와 같은 내용 비교)
 					continue
 				}
 			} else if k != u.k {
@@ -73,26 +76,28 @@ func doPulls() {
 			pf := TMP + "/pull"
 			f, err := os.Create(pf)
 			if err != nil {
-				die("임시 파일을 쓰지 못했다: %s", pf)
+				pullFail("임시 파일을 쓰지 못했다: %s", pf)
 			}
 			rr := on(m, false, "r", u.k)
 			rr.Stdout = f
 			r1 := run(rr)
 			f.Close()
 			if r1 != 0 {
-				die("%s에서 %s를 가져오지 못했다", m, u.k)
+				pullFail("%s에서 %s를 가져오지 못했다", m, u.k)
 			}
 			in, _ := os.Open(pf)
 			r2 := runIn(macCmd("-", "w", u.k, sigx(c), c, STAMP), in, nil)
 			in.Close()
 			if r2 != 0 {
-				die("%s에서 %s를 가져오지 못했다", m, u.k)
+				pullFail("%s에서 %s를 가져오지 못했다", m, u.k)
 			}
+			pulled = append(pulled, u.k)
 			say("%s 가져옴 %s (%s)", LOCAL, u.k, m)
 			got++
 		}
 		if len(pl) > 0 {
 			ok, bad := pullTree(m, pl)
+			pulled = append(pulled, ok...)
 			for _, k := range ok {
 				say("%s 가져옴 %s (%s)", LOCAL, k, m)
 				got++
@@ -101,6 +106,7 @@ func doPulls() {
 				warn("%s에서 %s를 가져오지 못했다 (%s)", m, r[0], r[1])
 			}
 			if len(bad) > 0 {
+				unpull()
 				exit(1)
 			}
 		}
@@ -108,6 +114,40 @@ func doPulls() {
 			warn("%s에 가져올 것이 없다", s)
 		}
 	}
+}
+
+// pulled: 이번 --pull이 맥에 쓴 키 — 뒤에서 실패하면 되돌린다(앞 파일만 바뀐 채 멈추지 않게)
+var pulled []string
+
+func pullFail(f string, a ...any) {
+	unpull()
+	die(f, a...)
+}
+
+// unpull: 맥에 쓴 키를 조각이 남긴 bak/<시각>/의 처음 원본으로(살아 있는 링크면 가리키는 파일에) 되돌린다. 원본이 없던 파일은 지운다
+func unpull() {
+	for n := len(pulled) - 1; n >= 0; n-- {
+		p := strings.TrimSuffix(strings.SplitN(pulled[n], "#", 2)[0], "@")
+		dst, src := home+"/"+p, STATE+"/bak/"+STAMP+"/"+p
+		b, err := os.ReadFile(src)
+		fi, serr := os.Stat(src)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			err = os.Remove(dst)
+		case err == nil && serr == nil:
+			if li, lerr := os.Lstat(dst); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
+				err = os.WriteFile(dst, b, fi.Mode().Perm())
+			} else {
+				err = atomic.WriteFileMode(dst, b, fi.Mode().Perm())
+			}
+		}
+		if err != nil {
+			warn("%s 를 되돌리지 못했다 (%v) — 원본은 %s", dst, err, src)
+		} else {
+			say("%s 되돌림 %s", LOCAL, pulled[n])
+		}
+	}
+	pulled = nil
 }
 
 // pullTree: 나무 파일 묶음(pl: 「키 x 서명 키」 줄)을 그 기계에서 받아 맥에 쓴다. 맥에 쓴 키와 (키, 까닭).
@@ -167,16 +207,8 @@ func leak(i int) (bool, string) {
 	if !toolcfg.HasPatterns(CONF + "/private-patterns.txt") { // 검사를 못 하면 모으지 않는다(fail-closed)
 		return true, "개인 값 검사 못 함 — " + CONF + "/private-patterns.txt에 패턴이 없다"
 	}
-	p := TMP + "/leak"
-	f, err := os.Create(p)
-	if err != nil {
-		return true, "개인 값 검사 못 함"
-	}
-	c := mac("r", U[i].k)
-	c.Stdout = f
-	r := run(c)
-	f.Close()
-	if r != 0 {
+	p := macval(i) // 모음이 쓸 그 스냅샷을 검사한다(검사 뒤 바뀐 본문이 저장소로 가지 않게)
+	if !exists(p) {
 		return true, "개인 값 검사 못 함"
 	}
 	return toolcfg.Lint(CONF, false, []string{p}, io.Discard, io.Discard) != 0, "개인 값"

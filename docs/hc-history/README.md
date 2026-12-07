@@ -45,9 +45,9 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 ## 지난 기록 채우기 (backfill)
 
 - 이 기계 상태 표 전부(`ingest --state`와 같은 것)를 넣는다.
-- 이 기계와 `hc machine ls`의 연결된 기계마다 사건·병합기 일지·운영 기록(넘긴 `ops.tsv.1`까지)·쓸기 기록 전부와 병합기·착지 로그(`merger-logs/`·`land-logs/`)의 실패 줄 전부를 넣는다.
+- 이 기계와 `hc machine ls`의 연결된 기계마다 사건·병합기 일지·실행 기록·대기열 감시 기록·운영 기록(넘긴 `ops.tsv.1`까지)·쓸기 기록 전부(logs가 받는 파일 모두 — `TestBackfillCoversLogTable`)와 병합기·착지 로그(`merger-logs/`·`land-logs/`)의 실패 줄 전부를 넣는다.
 - 파일 칸은 `hc-lane logs`와 같은 글자라 나중에 logs로 같은 줄이 와도 한 열쇠다.
-- 다른 기계는 `hc exec --json`으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1).
+- 다른 기계는 `hc exec --json`으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1). 읽는 사이 파일이 줄면(넘기기) 짧게 온 조각은 버리고 그 앞의 완전한 줄까지 넣는다.
 - 실패 줄은 로그 50개씩 묶어 읽고, 4MB를 넘으면 묶음을 반으로 줄인다(로그 하나가 넘으면 그 기계는 실패).
 - 끝 줄바꿈 뒤 반쪽 줄은 받지 않는다(쓰는 중일 수 있다 — logs와 같다).
 - 기계 하나가 한 묶음이고, 못 읽은 기계·연결 안 된 기계가 있으면 그 기계는 넣지 않고 종료 1이다.

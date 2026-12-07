@@ -51,9 +51,13 @@ func (m *M) rwatch(r *rstate) {
 	if err != nil || !found || t.State != "live" {
 		return
 	}
+	trust := (t.Status == "" || t.Status == "blocked") && strings.TrimSpace(readS(r.dir+"/trusted")) != r.addr
+	if t.Status == "" && hcjson.SendBlocked(t, true, nil) == "" {
+		t.Status = m.rscreenIdle(r) // status를 알리지 않는 CLI(OSC 7501 없음): 화면이 바퀴 사이 그대로면 쉼
+	}
 	m.rsee(r.dir, cmpOr(t.Status, seenLive))
 	m.rwatchIdle(r, t)
-	if (t.Status == "" || t.Status == "blocked") && strings.TrimSpace(readS(r.dir+"/trusted")) != r.addr {
+	if trust {
 		m.rtrust(r, t)
 	}
 	sf := r.dir + "/stuck"

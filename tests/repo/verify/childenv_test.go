@@ -15,7 +15,7 @@ import (
 func TestChildEnvScrub(t *testing.T) {
 	ctl := []string{"HERDR_VERIFY_GATE", "HERDR_VERIFY_SHARD", "HERDR_VERIFY_PARTS", "HERDR_VERIFY_PARTS_FROM", "HERDR_VERIFY_ALL",
 		"HERDR_VERIFY_JOBS", "HERDR_VERIFY_NO_LOCK", "HERDR_VERIFY_RETRY", "HERDR_VERIFY_SCOPE", "HERDR_VERIFY_RAMTMP",
-		"HERDR_VERIFY_BOOT_TMPDIR", "HERDR_SPEC_VERIFY", "HERDR_SPEC_TREE", "HERDR_SPEC_BASE", "HERDR_VERIFIED_TREE"}
+		"HERDR_VERIFY_BOOT_TMPDIR", "HERDR_SPEC_VERIFY", "HERDR_SPEC_TREE", "HERDR_SPEC_BASE", "HERDR_VERIFIED_TREE", "HERDR_BUNDLE_FAST"}
 	for _, k := range ctl {
 		t.Setenv(k, "outer")
 	}
@@ -44,7 +44,7 @@ func TestChildEnvScrub(t *testing.T) {
 // 지킴: 검증 프로그램·검증 스크립트·계약 문서에 나오는 조종 변수 이름은 모두 자식에게서 빠진다(ctlVar) — childKeep만 예외.
 // 조종 변수를 새로 더하고 ctlVar를 그 이름에 맞게 안 고치면 여기서 실패한다
 func TestChildEnvGuard(t *testing.T) {
-	re := regexp.MustCompile(`HERDR_(?:VERIFY|SPEC)_[A-Z0-9_]*[A-Z0-9]|HERDR_VERIFIED_TREE`)
+	re := regexp.MustCompile(`HERDR_(?:VERIFY|SPEC)_[A-Z0-9_]*[A-Z0-9]|HERDR_VERIFIED_TREE|HERDR_BUNDLE_FAST`)
 	files := []string{"../../../.claude/herdr-verify.sh", "../../../docs/hc-lane/merger-spec-verify.md"}
 	srcs, err := os.ReadDir(".")
 	if err != nil {
@@ -65,7 +65,7 @@ func TestChildEnvGuard(t *testing.T) {
 			seen[k] = true
 		}
 	}
-	for _, k := range []string{"HERDR_VERIFY_GATE", "HERDR_VERIFY_SHARD", "HERDR_VERIFY_PARTS", "HERDR_SPEC_VERIFY", "HERDR_VERIFIED_TREE"} {
+	for _, k := range []string{"HERDR_VERIFY_GATE", "HERDR_VERIFY_SHARD", "HERDR_VERIFY_PARTS", "HERDR_SPEC_VERIFY", "HERDR_VERIFIED_TREE", "HERDR_BUNDLE_FAST"} {
 		if !seen[k] {
 			t.Errorf("이름 찾기가 %s를 못 봤다 — 정규식·파일 목록을 고쳐라", k)
 		}

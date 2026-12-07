@@ -53,6 +53,7 @@ func strList(v any) []string {
 // repoSync: 맥 ↔ 저장소 3-way. 모두 정한 뒤, 충돌이 하나라도 있으면 쓰지 않는다. 저장소는 줄마다 UD(범용 또는 개인)다.
 // 범용 저장소로 모을 맥 값에 개인 값이 있으면 충돌이다. 단계는 repo_steps.go
 func repoSync() {
+	dropSnaps()
 	q, ok := query("")
 	if !ok {
 		die("%s 값을 읽지 못했다", LOCAL)

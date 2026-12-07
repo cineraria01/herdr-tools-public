@@ -224,7 +224,7 @@ var appLimit = 15 * time.Second
 
 // appOut: herdr-app 부르기. 종료 코드가 0이 아니면 셸 판과 같은 문구로 실패(출력을 그대로 붙임)
 func appOut(ctx context.Context, args ...string) ([]byte, error) {
-	o, e, rc, err := runLim(ctx, appLimit, "herdr-app", args...)
+	o, e, rc, err := runLim(ctx, appLimit, toolPath("herdr-app"), args...) // hc와 같이 — launchd PATH에 ~/.local/bin이 없어도
 	if err != nil {
 		return nil, fmt.Errorf("herdr-app %s 실패: %v", strings.Join(args, " "), err)
 	}
@@ -466,9 +466,8 @@ func balance(ctx context.Context, main string, add, drop []string) (pyjson.Obj, 
 			workers = append(workers, w)
 		}
 	}
-	base := append([]string(nil), workers...)
-	for _, a := range add { // 셸 판처럼 맞춤 전 목록에 없는 것만(--add 안의 겹침은 그대로)
-		if !contains(base, a) {
+	for _, a := range add { // 맞춤 전 목록·앞 --add에 없는 것만 — 같은 터미널을 두 번 keep하면 맞춤이 깨졌다
+		if !contains(workers, a) {
 			workers = append(workers, a)
 		}
 	}

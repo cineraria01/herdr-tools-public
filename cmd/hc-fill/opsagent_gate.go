@@ -95,6 +95,7 @@ var oaDry = map[string]bool{"prio": true, "rm": true, "knob": true, "machine": t
 type oaRead struct {
 	sub         string
 	flags, vals []string
+	pos         int // 받는 이름 인자(대시 없는 낱말) 수 상한
 }
 
 var oaReads = map[string]oaRead{
@@ -107,7 +108,8 @@ var oaReads = map[string]oaRead{
 	"agent":    {sub: "status", flags: []string{"--json"}},
 	"machine":  {flags: []string{"--json"}},
 	"machines": {flags: []string{"--json"}},
-	"merger":   {sub: "status"}, // hc-merger status가 부른다 — restart는 조치
+	"merger":   {sub: "status"},         // hc-merger status가 부른다 — restart는 조치
+	"bundle":   {sub: "status", pos: 1}, // bundle status [<이름>] — land는 조치
 }
 
 // oaReadOnly: 아무것도 바꾸지 않는 부름 — 읽는 꼴(oaReads)과 미리 보기(아무것도 안 쓴다)
@@ -132,6 +134,8 @@ func oaReadOnly(cmd string, args []string) bool {
 		case has(f.flags, a):
 		case has(f.vals, a) && i+1 < len(args):
 			i++
+		case f.pos > 0 && !strings.HasPrefix(a, "-"):
+			f.pos--
 		default:
 			return false
 		}

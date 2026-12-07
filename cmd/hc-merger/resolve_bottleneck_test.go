@@ -147,6 +147,44 @@ func TestResolveDeadShellEmptyStatusGivesUp(t *testing.T) {
 	}
 }
 
+// status를 알리지 않는 CLI(OSC 7501 없음 — status null, 셸만 남은 것 아님): 화면이 바퀴 사이 그대로면 쉼으로 보아 깨우기·조기 포기 시계를
+// 켜고(옛 판은 idle·done만 봐서 resolve_max 1시간을 기다렸다), 화면이 움직이면 끈다
+func TestResolveNoStatusScreenIdle(t *testing.T) {
+	r, q := resolveFx(t, "none", "")
+	hf := os.Getenv("HCFAKE")
+	os.WriteFile(hf+"/get", []byte(hcGetJSON("box:t-merge-cx", "")), 0o666)
+	os.WriteFile(hf+"/screen", []byte("› 다음 할 일\n"), 0o666)
+	t.Setenv("HC_LANE_MERGER_RESOLVE_IDLE", "4")
+	r.rounds(3)
+	idlf := r.rdir(q) + "/idle"
+	if f := strings.Fields(readS(idlf)); len(f) != 3 || f[0] != "box:t-merge-cx" {
+		t.Fatalf("화면이 그대로인 status 없는 터미널은 쉼 기록: %q", readS(idlf))
+	}
+	os.WriteFile(hf+"/screen", []byte("› 다음 할 일\n• 고치는 중\n"), 0o666)
+	r.rounds(1)
+	if fileExists(idlf) {
+		t.Fatalf("화면이 움직이면 쉼 기록을 지운다: %q", readS(idlf))
+	}
+}
+
+// 병합 커밋이 든 제출이 충돌하면 풀이 rebase도 병합 모양을 지킨다(--rebase-merges — 옛 판은 병합 커밋을 버리고 한 줄로 폈다)
+func TestResolveKeepsMergeTopology(t *testing.T) {
+	r, q0 := resolveFx0(t, "none", "")
+	r.git(r.seed, "push", "-q", "origin", ":"+q0, ":"+strings.Replace(q0, "refs/merge-queue/", "refs/merge-queue-meta/", 1))
+	q, _ := r.sub2(1000000002, "mx", "", "", "c.txt", "lane\n", true)
+	r.mainC("main\n")
+	r.rounds(1)
+	wt := r.clone + ".merger-resolve/" + strings.TrimPrefix(q, "refs/merge-queue/")
+	if !fileExists(r.rdir(q) + "/st") {
+		t.Fatalf("병합 커밋 든 충돌 제출을 풀이로 넘겨야: %s", r.journal())
+	}
+	gd := r.git(wt, "rev-parse", "--absolute-git-dir")
+	todo := readS(gd+"/rebase-merge/done") + readS(gd+"/rebase-merge/git-rebase-todo")
+	if !strings.Contains(todo, "merge -C") {
+		t.Fatalf("풀이 rebase가 병합 커밋을 지켜야(--rebase-merges):\n%s", todo)
+	}
+}
+
 // 깨운 뒤 working→idle로 되돌아와도 woke 표식으로 같은 터미널을 다시 깨우지 않는다
 func TestResolveIdleWakesOnlyOnceAcrossFlicker(t *testing.T) {
 	r, q := resolveFx(t, "hang", "pass")

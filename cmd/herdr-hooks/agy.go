@@ -51,8 +51,13 @@ func parseAgyInput(in []byte) (map[string]any, bool) {
 	return m, true
 }
 
+// agyHost: 이번 훅 입력이 안티그레비티에서 왔다 — 그 부모(language_server)는 여러 대화의 훅을 띄우므로 임대 주인을 세션 ID로도 가른다
+var agyHost bool
+
 // callAgy: 안티그레비티 PreToolUse 훅 실행 — 종료 코드는 늘 0이고 차단·허용은 stdout JSON decision으로 알린다
 func callAgy(name string, m map[string]any, stdout, stderr io.Writer) (code int) {
+	agyHost = true
+	defer func() { agyHost = false }()
 	if ev, has := m["hookEventName"]; has {
 		evs, ok := ev.(string)
 		if !ok || (evs != "" && evs != "PreToolUse") {
@@ -191,23 +196,46 @@ func agyToolMap(tname string, args map[string]any) (string, map[string]any, bool
 		return "Bash", map[string]any{"command": cmd, "run_in_background": false, "file_path": ""}, true
 	case "write_file", "write_to_file":
 		fp, ok1 := agyFirstStr(args, "Path", "TargetFile", "file_path")
-		ct, ok2 := agyFirstStr(args, "Content", "CodeContent", "content")
+		ct, ok2 := agyOptFirst(args, "Content", "CodeContent", "content") // 빈 파일 만들기(EmptyFile)는 본문이 없다
 		if !ok1 || !ok2 {
 			return "", nil, false
 		}
 		return "Write", map[string]any{"file_path": fp, "content": ct, "command": ""}, true
 	case "edit_file", "replace_file_content", "multi_replace_file_content":
 		fp, ok1 := agyFirstStr(args, "Path", "TargetFile", "file_path")
-		rp, ok2 := agyFirstStr(args, "Replacement", "ReplacementContent", "new_string")
 		eds, ok3 := agyEdits(args)
-		if !ok1 || !ok2 || !ok3 {
+		rp, ok2 := agyFirstStr(args, agyNewKeys...)
+		if len(eds) > 0 && !agyHasAny(args, agyNewKeys...) { // 여러 조각 바꾸기는 바꿀 글이 조각마다
+			ok2 = true
+		}
+		od, ok4 := agyOptFirst(args, agyOldKeys...)
+		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return "", nil, false
 		}
-		ti := map[string]any{"file_path": fp, "new_string": rp, "command": ""}
+		ti := map[string]any{"file_path": fp, "old_string": od, "new_string": rp, "command": ""}
 		if len(eds) > 0 {
 			ti["edits"] = eds
 		}
 		return "Edit", ti, true
+	case "notebook_edit":
+		fp, ok := agyFirstStr(args, "NotebookPath", "Path", "TargetFile", "notebook_path", "file_path")
+		if !ok {
+			return "", nil, false
+		}
+		return "NotebookEdit", map[string]any{"file_path": fp, "command": ""}, true
+	case "manage_task":
+		act, ok := agyOptStr(args, "Action")
+		if !ok {
+			return "", nil, false
+		}
+		if act == "send_input" { // 돌고 있는 작업의 셸에 넣는 글은 명령으로 본다
+			in, ok := agyFirstStr(args, "Input")
+			if !ok {
+				return "", nil, false
+			}
+			return "Bash", map[string]any{"command": in, "run_in_background": false, "file_path": ""}, true
+		}
+		return tname, map[string]any{"file_path": "", "command": ""}, true
 	case "ask_question":
 		return "AskUserQuestion", map[string]any{"file_path": "", "command": ""}, true
 	default:
@@ -227,15 +255,36 @@ func agyOptStr(m map[string]any, key string) (string, bool) {
 	return s, ok
 }
 
+var (
+	agyNewKeys = []string{"Replacement", "ReplacementContent", "new_string"}
+	agyOldKeys = []string{"Target", "TargetContent", "old_string"}
+)
+
+// agyFirstStr: 필수 필드 — 후보 키 가운데 처음 있는 것의 문자열. 하나도 없으면 실패(스키마가 바뀌어 조용히 통과하지 않게)
 func agyFirstStr(m map[string]any, keys ...string) (string, bool) {
+	if !agyHasAny(m, keys...) {
+		return "", false
+	}
+	return agyOptFirst(m, keys...)
+}
+
+// agyOptFirst: 선택 필드 — 후보 키가 하나도 없으면 ""
+func agyOptFirst(m map[string]any, keys ...string) (string, bool) {
 	for _, k := range keys {
-		if m != nil {
-			if _, has := m[k]; has {
-				return agyOptStr(m, k)
-			}
+		if _, has := m[k]; has {
+			return agyOptStr(m, k)
 		}
 	}
 	return "", true
+}
+
+func agyHasAny(m map[string]any, keys ...string) bool {
+	for _, k := range keys {
+		if _, has := m[k]; has {
+			return true
+		}
+	}
+	return false
 }
 
 func agyEdits(args map[string]any) ([]map[string]any, bool) {
@@ -262,11 +311,12 @@ func agyEdits(args map[string]any) ([]map[string]any, bool) {
 		if !ok {
 			return nil, false
 		}
-		ns, ok := agyFirstStr(em, "Replacement", "ReplacementContent", "new_string")
-		if !ok {
+		ns, ok := agyFirstStr(em, agyNewKeys...)
+		od, ok2 := agyOptFirst(em, agyOldKeys...)
+		if !ok || !ok2 {
 			return nil, false
 		}
-		out = append(out, map[string]any{"new_string": ns})
+		out = append(out, map[string]any{"old_string": od, "new_string": ns})
 	}
 	return out, true
 }

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"herdr-tools/internal/clitest"
 	wm "herdr-tools/internal/workermac"
 )
 
@@ -91,7 +90,7 @@ func w2Mesh(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "ssh"), []byte(`#!/bin/bash
 # 인자: -n -o BatchMode=yes -o ConnectTimeout=8 -- <기계> <원격 명령>
 m=$7; cmd=$8
-s=$(printf '%s' "$cmd" | sed 's/.*echo \([A-Za-z0-9+/=]*\) | base64.*/\1/' | base64 -D)
+s=$(printf '%s' "$cmd" | sed 's/.*echo \([A-Za-z0-9+/=]*\) | base64.*/\1/' | base64 -d)
 if printf '%s' "$s" | grep -q 'echo "ts4='; then
   case $m in wa) n=1 ;; *) n=2 ;; esac
   printf 'user=u\nts4=192.0.2.%s\npub=ssh-ed25519 AAAAw2 %s\n' "$n" "$m"
@@ -102,7 +101,6 @@ elif printf '%s' "$s" | grep -q 'known_hosts'; then
 fi
 exit 0
 `), 0o755)
-	clitest.MacBase64(t, d) // 가짜 ssh가 원격 본문을 맥 꼴 base64 -D로 푼다
 	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", d)
 }

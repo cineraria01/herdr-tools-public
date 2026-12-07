@@ -247,7 +247,7 @@ func whoText(r map[string]any) string {
 	fmt.Fprintf(&b, "  배포        %s\n", cell(r, "deploy"))
 	ds, _ := r["defects"].([]map[string]any)
 	for _, d := range ds {
-		fmt.Fprintf(&b, "  닫은 결함   %s %s — %s\n", cell(d, "k")[:12], cell(d, "status"), cell(d, "title"))
+		fmt.Fprintf(&b, "  닫은 결함   %s %s — %s\n", short(cell(d, "k")), cell(d, "status"), cell(d, "title"))
 	}
 	return b.String()
 }

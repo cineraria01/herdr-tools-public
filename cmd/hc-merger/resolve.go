@@ -159,7 +159,7 @@ func (m *M) conflictTake(q, s, ln, rec, B, why string) (skip string) {
 		m.rdrop(r)
 		return "풀이 작업 트리를 만들지 못함(로그 " + lg + ")"
 	}
-	rc := inLog(wt, lg, "-c", "core.hooksPath=/dev/null", "rebase", "-q", "--reapply-cherry-picks", B)
+	rc := inLog(wt, lg, "-c", "core.hooksPath=/dev/null", "rebase", "-q", "--reapply-cherry-picks", keepMerges(B, s), B)
 	if rc == 0 || !m.rebasing(wt) {
 		fmt.Fprintf(os.Stderr, "hc-lane merger: %s 를 병합 쪽에서 다시 얹어 보니 충돌로 멈추지 않았다(종료 %d) — 지금처럼 반송\n", ln, rc)
 		m.rdrop(r)

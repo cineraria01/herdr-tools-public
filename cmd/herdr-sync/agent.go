@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -424,7 +425,7 @@ func lines(a, b string) int {
 	return n
 }
 
-// macval: 맥 값(단위 번호) → TMP/v<번호>
+// macval: 맥 값(단위 번호) → TMP/v<번호> — 한 번 읽은 스냅샷. 못 읽으면 파일을 남기지 않는다(빈 본문을 값으로 보내지 않게)
 func macval(i int) string {
 	p := fmt.Sprintf("%s/v%d", TMP, i)
 	if !exists(p) {
@@ -434,10 +435,48 @@ func macval(i int) string {
 		}
 		c := mac("r", U[i].k)
 		c.Stdout = f
-		run(c)
+		rc := run(c)
 		f.Close()
+		if rc != 0 {
+			os.Remove(p)
+		}
 	}
 	return p
+}
+
+// macsig: 스냅샷 macval(i)의 서명(실행 권한 칸은 조회 값 mv의 것), 못 읽으면 "". 조회(query) 뒤 맥 파일이 바뀌어도 보내고 적는
+// 본문과 서명이 맞게 — 조회 서명으로 보내면 바뀐 본문을 모든 기계가 「받은 내용이 깨졌다」로 거절했다
+func macsig(i int, mv string) string {
+	b, err := os.ReadFile(macval(i))
+	if err != nil {
+		return ""
+	}
+	return cksum.Dot(b) + "." + sigx(mv)
+}
+
+// treeSnap: 나무 파일 U[i]의 스냅샷(TMP/ts/<키>, 권한 그대로)과 그 서명, 못 읽으면 "" — 기계마다 같은 본문을 서명과 함께 보낸다
+func treeSnap(i int, mv string) string {
+	k := U[i].k
+	p := TMP + "/ts/" + k
+	b, err := os.ReadFile(p)
+	if err != nil {
+		fi, e1 := os.Stat(home + "/" + k)
+		b, err = os.ReadFile(home + "/" + k)
+		if e1 != nil || err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, b, 0o600) != nil || os.Chmod(p, fi.Mode().Perm()) != nil {
+			os.Remove(p)
+			return ""
+		}
+	}
+	return cksum.Dot(b) + "." + sigx(mv)
+}
+
+// dropSnaps: 스냅샷을 버린다 — 저장소 맞추기 한 바퀴·기계 맞추기마다 그때의 맥 값을 새로 잰다
+func dropSnaps() {
+	vs, _ := filepath.Glob(TMP + "/v[0-9]*")
+	for _, v := range vs {
+		os.Remove(v)
+	}
+	os.RemoveAll(TMP + "/ts")
 }
 
 // mpath: 맥 값이 든 파일

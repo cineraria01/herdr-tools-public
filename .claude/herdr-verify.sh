@@ -47,6 +47,16 @@ case ${1-} in --cheap-only | --flaky) ;; *)
   g_=$(command -v hc-lane 2>/dev/null) || g_=$HOME/.local/bin/hc-lane
   if [ -x "$g_" ]; then "$g_" verify-gate; r_=$?; [ "$r_" -lt 128 ] || exit "$r_"; fi ;;
 esac
+# 본문을 지은 임시 폴더는 끝날 때 지운다(옛 판은 exec로 넘겨 매번 남았다 — ht-full-audit-fix). exec 대신 자식으로 띄우고, INT·TERM·HUP을
+# 받으면 그 신호를 본문에 넘겨(본문이 도는 시험 무리를 끄고 128+신호로 끝낸다) 본문이 끝날 때까지 기다린 뒤 그 종료 코드로 끝난다.
+# 배경(&)으로 띄우는 것은 셸이 앞쪽 명령을 기다리는 동안에는 trap을 미루기 때문이다. 표준 입력은 그대로 물려준다(<&0 — 배경의 기본은 /dev/null)
 d=$(mktemp -d "${TMPDIR:-/tmp}/herdr-verify.XXXXXX") || exit 1
+trap 'rm -rf "$d"' EXIT
 go build -o "$d/verify" ./tests/repo/verify || { echo "실패 검증 본문(tests/repo/verify)을 못 지음"; exit 1; }
-exec "$d/verify" "$@"
+"$d/verify" "$@" <&0 &
+p_=$!
+for s_ in INT TERM HUP; do trap 'kill -'"$s_"' "$p_" 2>/dev/null' "$s_"; done
+wait "$p_"
+while kill -0 "$p_" 2>/dev/null; do wait "$p_"; done # 신호로 wait가 먼저(128+신호) 돌아왔다 — 본문이 끝날 때까지
+wait "$p_"; r_=$? # bash는 끝난 배경 자식의 종료 상태를 기억한다 — 본문의 종료 코드
+exit "$r_"

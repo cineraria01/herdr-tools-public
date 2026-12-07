@@ -82,6 +82,52 @@ func bundleEnvs(lane string) []string {
 	return nil
 }
 
+// bundleLaunchEnvs <레인>: 쓰기 레인 띄우기 환경의 쌓음·번들 몫 — 번들 하위 레인은 병합기를 거치지 않으니 쌓음 환경(stackEnvs)을 함께 주지 않는다
+func bundleLaunchEnvs(lane string) []string {
+	if be := bundleEnvs(lane); be != nil {
+		return be
+	}
+	return stackEnvs()
+}
+
+// bundleBase <레인> <기본 가지>: 번들 하위 레인의 선행 판정·rebase 기준 — FR(fetchProj 뒤)에 origin/bundle/<이름>이 있으면 그것,
+// 아직 없으면(첫 하위 레인 전·통합 착지 뒤 정리) 기본 가지. 번들 밖 레인은 기본 가지 그대로
+func bundleBase(lane, base string) string {
+	b := bundleOf(lane)
+	if b == "" || FR == "" {
+		return base
+	}
+	if _, rc := run("git", "-C", FR, "rev-parse", "-q", "--verify", "refs/remotes/origin/bundle/"+b+"^{commit}"); rc == 0 {
+		return "origin/bundle/" + b
+	}
+	return base
+}
+
+// bundleRm <레인>: rm이 대기열 잠금 안에서 — 하위 레인이면 그 기록을, 통합 레인 bundle-<이름>이면 그 번들 기록 모두를 걷는다
+// (빠진 하위 레인을 영영 기다려 통합 레인이 안 들어가거나, 지운 통합 레인을 bundleTick이 다시 넣지 않게)
+func bundleRm(lane string) {
+	var err error
+	switch b, isInt := strings.CutPrefix(lane, "bundle-"); {
+	case bundleOf(lane) != "":
+		err = bundlePut(lane, "")
+	case isInt && len(bundleMembers()[b]) > 0:
+		err = bundleDrop(b)
+	}
+	if err != nil {
+		say("경고: 번들 기록 정리 실패: %v", err)
+	}
+}
+
+// bundleDrop <번들>: 그 번들의 하위 레인 기록을 모두 지운다
+func bundleDrop(b string) error {
+	for _, ln := range bundleMembers()[b] {
+		if err := bundlePut(ln, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // bundleSec <레인>: 번들 하위 레인 run 지시문 끝 절
 func bundleSec(lane string) string {
 	b := bundleOf(lane)
@@ -133,7 +179,8 @@ func bundleTick() {
 	sort.Strings(names)
 	for _, b := range names {
 		iname := "bundle-" + b
-		if qrow(iname) != nil {
+		if q := qrow(iname); q != nil {
+			bundleFinish(b, q)
 			continue
 		}
 		lanes := ms[b]
@@ -163,6 +210,34 @@ func bundleTick() {
 	}
 }
 
+// bundleFinish <번들> <통합 줄>: 통합 레인이 main에 착지한 뒤에만 임시 번들 브랜치를 지우고 번들 기록을 걷는다 — 병합기가 반송하면
+// 브랜치를 남겨 그 위에서 다시 잇는다. 그 사이 누가 번들 브랜치를 옮겼으면(lease 불일치)·조회 실패면 지우지 않고 다음 바퀴에
+func bundleFinish(b string, q Row) {
+	if e, ok := rowEnd(q); !ok || e.Kind != endLanded || dry || fetchProj(q.F(qProj)) != 0 {
+		return
+	}
+	ref := "refs/heads/bundle/" + b
+	cur, rc := run("git", "-C", FR, "rev-parse", "-q", "--verify", "refs/remotes/origin/bundle/"+b)
+	switch rc {
+	case 0:
+		if _, prc := run("git", "-C", FR, "push", "-q", "--force-with-lease="+ref+":"+sub(cur), "origin", ":"+ref); prc != 0 {
+			say("번들 정리 미룸 %s: origin/bundle/%s 를 지우지 못함 — 다음 바퀴에", b, b)
+			return
+		}
+	case 1: // 이미 없음
+	default:
+		return
+	}
+	if withQ(func() {
+		if err := bundleDrop(b); err != nil {
+			say("경고: 번들 기록 정리 실패: %v", err)
+		}
+	}) != 0 {
+		return
+	}
+	say("번들 정리 %s: 통합 레인 bundle-%s 이 main에 착지 — origin/bundle/%s 와 번들 기록을 걷음", b, b, b)
+}
+
 func bundleEnqueueFinal(b, iname, proj, owner string, lanes []string) {
 	if dry {
 		say("%s번들 통합 레인 넣을 차례 %s (%s, 하위 %d개 모두 착지)", P, iname, proj, len(lanes))
@@ -176,7 +251,7 @@ func bundleEnqueueFinal(b, iname, proj, owner string, lanes []string) {
 		"1. `git fetch origin bundle/%[2]s && git reset --hard FETCH_HEAD && git rebase origin/main` — 충돌은 양쪽 내용을 살려 푼다.\n"+
 		"2. 전체 저장소 검증 `bash .claude/herdr-verify.sh`를 실행해 통과시킨다(오류가 있으면 고쳐 커밋하고 재검증).\n"+
 		"3. 아래 자동 감사·착지 절차대로 `hc-lane report 완료 HEAD \"번들 %[2]s 통합 검증 완료\"` → 감사 통과 뒤 `main`에 착지한다.\n"+
-		"4. 착지 제출 뒤 `git push origin :refs/heads/bundle/%[2]s`로 임시 번들 브랜치를 정리한다(실패해도 무시).\n",
+		"4. 임시 번들 브랜치 `origin/bundle/%[2]s`는 지우지 않는다 — 병합기가 반송하면 그 위에서 다시 잇는다. main 착지가 확인되면 hc-fill이 지운다.\n",
 		iname, b, len(lanes), strings.Join(lanes, ", "))
 	if os.MkdirAll(filepath.Dir(bf), 0o755) != nil || writeAtomic(bf, body) != nil {
 		say("번들 통합 보류 %s: 지시문 쓰기 실패", iname)

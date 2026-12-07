@@ -77,9 +77,27 @@ func gate(c *exec.Cmd) (*os.File, error) {
 		return nil, fmt.Errorf("관 만들기: %w", err)
 	}
 	fd := 3 + len(c.ExtraFiles)
+	sh := gateSh
+	if fd > 9 { // POSIX sh(리눅스 dash)의 재지정은 한 자리 fd만 — 두 자리면 bash로(부른 쪽의 ExtraFiles 자리는 그대로)
+		b, err := exec.LookPath("bash")
+		if err != nil {
+			r.Close()
+			w.Close()
+			return nil, fmt.Errorf("게이트 관이 fd %d인데 bash가 없다: %w", fd, err)
+		}
+		sh = b
+	}
 	c.ExtraFiles = append(c.ExtraFiles, r)
-	script := fmt.Sprintf(`IFS= read -r g <&%d && [ "$g" = go ] || exit 125; exec %d<&-; exec "$@"`, fd, fd)
-	c.Args = append([]string{"sh", "-c", script, "sh", c.Path}, c.Args[1:]...)
-	c.Path = "/bin/sh"
+	// argv[0]: 원래 Args[0](없으면 Path — exec와 같다)을 $0으로 — bash면 exec -a로 그대로 넘기고, POSIX sh는 정할 길이 없어 경로
+	argv0, rest := c.Path, []string(nil)
+	if len(c.Args) > 0 {
+		argv0, rest = c.Args[0], c.Args[1:]
+	}
+	script := fmt.Sprintf(`IFS= read -r g <&%d && [ "$g" = go ] || exit 125; exec %d<&-; [ -z "${BASH_VERSION-}" ] || exec -a "$0" "$@"; exec "$@"`, fd, fd)
+	c.Args = append([]string{"sh", "-c", script, argv0, c.Path}, rest...)
+	c.Path = sh
 	return w, nil
 }
+
+// gateSh: 게이트 셸(시험이 리눅스 /bin/sh 조건 — dash — 을 세우려 바꾼다)
+var gateSh = "/bin/sh"

@@ -38,7 +38,8 @@ type oaRun struct {
 	Addr     string   `json:"addr"`
 	Mode     string   `json:"mode"`
 	Dir      string   `json:"dir"`
-	Hash     string   `json:"hash"` // 띄울 명령·틀 지문 — 실행 중에 바뀌면 끔으로 두고 사람에게
+	Hash     string   `json:"hash"`           // 띄울 명령·틀 지문 — 실행 중에 바뀌면 끔으로 두고 사람에게(oaTampered)
+	Prof     string   `json:"prof,omitempty"` // 쓴 에이전트 프로필(ops_agent_profile — ops_agent_launch로 띄웠거나 옛 기록이면 빈 값)
 	By       string   `json:"by"`
 	Started  int64    `json:"started"`
 	Deadline int64    `json:"deadline"`
@@ -311,7 +312,7 @@ func oaStart(st *oaState, now time.Time, manual bool, why string) error {
 	}
 	st.LaunchFails, st.FailSent = 0, false
 	oaUpFlush(st)
-	run.Addr = addr
+	run.Addr, run.Prof, run.Hash = addr, usedProf, oaHashProf(usedProf)
 	st.Run = &run
 	say("운영 에이전트 띄움 %s → %s (방식 %s, 손댈 것 %d개, 상한 %d분%s)", id, addr, mode, len(hand), timeout, profNote(usedProf))
 	jotBy(run.By, "agent 띄우기", target, why, "띄움 "+addr, "-", "실행 "+id+" · 방식 "+mode+profNote(usedProf))
@@ -562,7 +563,7 @@ func oaFinish(st *oaState, now time.Time) {
 		}
 		hcLaneReport("막힘", oaFlat(a), "hc-fill-agent", alertOwner(a), "")
 	}
-	if h := oaHash(); h != r.Hash {
+	if oaTampered(r) {
 		e := knob.Entry{Name: "ops_agent", Value: "끔", By: "hc-fill 스스로", Why: "운영 에이전트 실행 중 띄울 명령·틀이 바뀜", At: now.Unix()}
 		if err := knob.Set(knob.Path(HOME), e, true, now); err != nil {
 			say("운영 에이전트: 손잡이를 끄지 못했다: %v", err)

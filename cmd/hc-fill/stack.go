@@ -192,7 +192,8 @@ func stackMetaKV(repo, ref, as string) map[string]string {
 // stackRowOK <줄>: 이 줄이 쌓아 띄움 대상인가 — 손잡이 stack에 든 프로젝트이고 --no-stack·읽기 감사가 아님.
 // 손잡이 stack_over_no_early=1이면 --no-early는 선행 완료 전 준비(먼저 띄움)만 끄고 쌓아 띄움은 허용한다.
 func stackRowOK(r Row) bool {
-	if !stackOn(r.F(qProj)) || strings.HasPrefix(dash(r.F(qAudit)), "audit=") {
+	// 번들 하위 레인은 병합기를 거치지 않고 번들 브랜치에 착지한다 — 병합 줄 위 쌓음은 그 길과 겹친다(bundle.go)
+	if !stackOn(r.F(qProj)) || strings.HasPrefix(dash(r.F(qAudit)), "audit=") || bundleOf(r.F(qName)) != "" {
 		return false
 	}
 	m := rowMode(r)

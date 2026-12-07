@@ -27,6 +27,25 @@ func TestMergerResolveAgentProfile(t *testing.T) {
 	}
 }
 
+// 따옴표로 감싼 자리({task}·{brief})도 지시문 경로·작업 글 그대로 한 인자 — 옛 판은 틀에 "$task"를 끼운 뒤 eval해 '{task}'는 글자 "$task",
+// "{task}"는 빈칸에서 여러 인자로 쪼개졌다(hc-lane shellWords처럼 먼저 단어로 나누고 자리를 바꾼다)
+func TestMergerResolveAgentQuotedSlot(t *testing.T) {
+	cfgDir := t.TempDir()
+	os.WriteFile(filepath.Join(cfgDir, "config"), []byte("agent.sq sq-cli --prompt '{task}' --brief={brief}\nagent.dq dq-cli \"{task}\" '$HOME'\n"), 0o644)
+	t.Setenv("HERDR_TOOLS_CONFIG", cfgDir)
+	m := &M{mj: t.TempDir()}
+	for prof, want := range map[string]string{
+		"sq": "sq-cli|--prompt|/d d/b.md 지시문을 읽고 진행하라.|--brief=/d d/b.md",
+		"dq": "dq-cli|/d d/b.md 지시문을 읽고 진행하라.|$HOME",
+	} {
+		t.Setenv("HC_LANE_MERGER_RESOLVE_AGENT", prof)
+		args, used, why := m.rlaunchProfile("resolve", "merge-x", "/wt", "/d d/b.md")
+		if got := strings.Join(args, "|"); !used || why != "" || got != "run|--bg|--name|merge-x|--cwd|/wt|--|"+want {
+			t.Errorf("%s: used=%v why=%q args=%q", prof, used, why, got)
+		}
+	}
+}
+
 func TestProbePoolMultiProxy(t *testing.T) {
 	bin := t.TempDir()
 	mk := func(name string, usable int) {

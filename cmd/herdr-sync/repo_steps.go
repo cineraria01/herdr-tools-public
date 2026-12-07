@@ -206,16 +206,28 @@ func (g *gather) bail(f string, a ...any) {
 // 나무 파일은 나무마다 tar 한 묶음으로 옮기고(실행 권한 포함) git add·rm도 한 번씩 한다
 func repoGather(q *qres, idx []int, acts map[int]string, RS []string) []string {
 	g := &gather{utool: true, uconf: true, mm: map[string][]string{}, mc: make([][]string, len(TR)), mr: make([][]string, len(TR))}
+	// 파일 줄은 스냅샷(macval — 개인 값 검사가 읽은 그 본문)의 서명으로 적고 쓴다 — 조회 뒤 맥 파일이 바뀌어도 서명·본문이 맞게
+	ms := map[int]string{}
+	for _, i := range idx {
+		if acts[i] == "모음" {
+			ms[i] = q.C[i]
+			if !U[i].tree && q.C[i] != "-" {
+				if ms[i] = macsig(i, q.C[i]); ms[i] == "" {
+					die("%s 값을 읽지 못했다: %s", LOCAL, U[i].k)
+				}
+			}
+		}
+	}
 	// 쓰기 전에 일지 — 쓰기와 커밋 사이에 죽어도 다음 실행이 자기 것만 되돌린다
 	for _, i := range idx {
 		if acts[i] == "모음" {
-			g.jes = append(g.jes, jentry{U[i].d, "", U[i].r, U[i].k, q.C[i], RS[i]})
+			g.jes = append(g.jes, jentry{U[i].d, "", U[i].r, U[i].k, ms[i], RS[i]})
 		}
 	}
 	writeJournal(g.jes)
 	for _, i := range idx {
 		if acts[i] == "모음" {
-			g.unit(U[i], q.C[i])
+			g.unit(i, ms[i])
 		}
 	}
 	for j, t := range TR {
@@ -226,7 +238,8 @@ func repoGather(q *qres, idx []int, acts map[int]string, RS []string) []string {
 }
 
 // unit: 모음 한 줄 — 나무 파일은 나무 묶음에 넣고, 아니면 바로 쓰고(지움이면 git rm) 스테이징
-func (g *gather) unit(u unit, m string) {
+func (g *gather) unit(i int, m string) {
+	u := U[i]
 	k := u.k
 	grp := "conf"
 	if u.d == REPO {
@@ -239,7 +252,7 @@ func (g *gather) unit(u unit, m string) {
 			g.mc[u.tj] = append(g.mc[u.tj], strings.TrimPrefix(k, TR[u.tj].k+"/"))
 		}
 	} else {
-		if why := collectFile(u, m); why != "" {
+		if why := collectFile(u, m, macval(i)); why != "" {
 			g.bail("%s", why)
 		}
 		if grp == "tool" {
@@ -252,11 +265,12 @@ func (g *gather) unit(u unit, m string) {
 	g.mm[grp] = append(g.mm[grp], LOCAL+" 모음 "+k)
 }
 
-// collectFile: 맥 값 m을 저장소 파일로(m이 "-"면 git rm) 쓰고 스테이징. 실패하면 멈출 까닭, 되면 ""
-func collectFile(u unit, m string) string {
-	k, d, r := u.k, u.d, u.d+"/"+u.r
+// collectFile: 맥 값 m(서명 — 본문은 그 서명을 잰 스냅샷 src)을 저장소 파일로(m이 "-"면 git rm) 쓰고 스테이징. 실패하면 멈출 까닭, 되면 "".
+// 같은 저장소 파일을 여러 줄(대상만 다른 줄)이 맡으면 지움이 두 번 온다 — 이미 색인에서 지워졌으면 성공(--ignore-unmatch)
+func collectFile(u unit, m, src string) string {
+	d, r := u.d, u.d+"/"+u.r
 	if m == "-" {
-		if _, rc := git("-C", d, "rm", "-q", "--", u.r); rc != 0 {
+		if _, rc := git("-C", d, "rm", "-q", "--ignore-unmatch", "--", u.r); rc != 0 {
 			return fmt.Sprintf("git rm 실패: %s", r)
 		}
 		return ""
@@ -264,14 +278,8 @@ func collectFile(u unit, m string) string {
 	tmp := fmt.Sprintf("%s.hsync.%d", r, os.Getpid())
 	ok := os.MkdirAll(filepath.Dir(r), 0o755) == nil
 	if ok {
-		f, err := os.Create(tmp)
-		ok = err == nil
-		if ok {
-			c := mac("r", k)
-			c.Stdout = f
-			ok = run(c) == 0
-			f.Close()
-		}
+		b, err := os.ReadFile(src)
+		ok = err == nil && os.WriteFile(tmp, b, 0o666) == nil
 	}
 	if ok {
 		mode := os.FileMode(0o644)

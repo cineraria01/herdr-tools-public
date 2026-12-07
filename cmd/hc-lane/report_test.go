@@ -123,8 +123,24 @@ func TestWdialog(t *testing.T) {
 	if e.wdialog(box) {
 		t.Error("평소 입력 칸을 창으로 봤다")
 	}
-	if e.wdialog("Do you want to proceed?") {
-		t.Error("가로줄 없는 화면은 창이 아니다")
+	// 가로줄(입력 칸)을 그리지 않는 CLI(codex·agy·grok·cursor)는 화면 전체에서 창 글자를 본다
+	if !e.wdialog("• 실행할게요\n\nDo you want to proceed?\n› 1. Yes") {
+		t.Error("가로줄 없는 CLI의 승인 창을 못 봤다")
+	}
+	if e.wdialog("› 다음 할 일\n  model · 100% context left") {
+		t.Error("가로줄 없는 평소 화면을 창으로 봤다")
+	}
+	// 기본 lane.watch_dialog: Claude Code 밖 CLI의 실제 승인 창 글자(각 CLI 실행 파일에 든 글자)
+	d := &ev{wdlg: regexp.MustCompile(watchDialogDef)}
+	for _, s := range []string{
+		"  Would you like to run the following command?\n\n  $ go test ./...\n\n› 1. Yes, proceed (y)\n  3. No, and tell Codex what to do differently (esc)", // codex
+		"┌──────────┐\n│ Run this command? │\n│ → Run (once) (y) │\n└──────────┘",                                                                            // cursor
+		"╭──────╮\n│ Do you want to proceed? │\n│ ● 1. Yes, accept this change │\n╰──────╯",                                                                  // agy
+		"  Edit main.go\n\n  ❯ Yes, allow once\n    Always allow: go test\n    No",                                                                           // grok
+	} {
+		if !d.wdialog(s) {
+			t.Errorf("기본 글자가 승인 창을 못 봤다: %q", s)
+		}
 	}
 	perm := "╌╌╌╌╌╌\n설명\nDo you want to proceed?\n❯ 1. Yes"
 	if !e.wdialog(perm) {

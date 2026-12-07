@@ -216,7 +216,7 @@ func main() {
 		ready(CONF)
 	}
 	// 걷힌 셸 판 줄·틀린 바이너리 줄·딸린 줄(Go 소스·곁 도구) 빠짐이면 맞추기 전에 멈춘다(--check도)
-	if toolcfg.SyncLint(REPO, CONF+"/sync.list", os.Stdout, os.Stderr) != 0 {
+	if toolcfg.SyncLint(REPO, CONF+"/sync.list", os.Stdout, os.Stderr, LOCAL, oldLocal) != 0 {
 		exit(2)
 	}
 	STAMP = time.Now().Format("20060102-150405")

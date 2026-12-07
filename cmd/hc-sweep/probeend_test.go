@@ -95,7 +95,43 @@ func TestProbeEndBeforeKill(t *testing.T) {
 	if got := c.all(); got != probeEndWant+"t7;\nkill t7" {
 		t.Fatalf("남은 세션 닫기도 끝 보고 먼저:\n%s", got)
 	}
+	if _, err := os.Stat(c.dir); !os.IsNotExist(err) {
+		t.Fatalf("세션을 닫았으면 임시 폴더를 거둔다(옛 판은 부를 때마다 하나씩 남겼다): %v", err)
+	}
+}
+
+// [42] 점검용 임시 폴더: 세션을 닫았으면 거두고(주소를 받은 길도), 못 닫았으면 남긴다(그 세션의 작업 폴더) — 폴더 믿음 장면 probeReap과 같은 규칙
+func TestProbeDirReaped(t *testing.T) {
+	probeQuick(t)
+	var c probeCalls
+	probeRun(probeFake(&c, "t9", 0), []string{"--", "agent", "{probe}"})
+	if _, err := os.Stat(c.dir); !os.IsNotExist(err) {
+		t.Fatalf("닫은 뒤 임시 폴더가 남음: %v", err)
+	}
+	c = probeCalls{}
+	f := probeFake(&c, "t9", 0)
+	noKill := func(d time.Duration, env []string, name string, args ...string) result {
+		if name == "hc" && len(args) > 0 && args[0] == "kill" {
+			return result{rc: 1}
+		}
+		return f(d, env, name, args...)
+	}
+	probeRun(noKill, []string{"--", "agent", "{probe}"})
 	if _, err := os.Stat(c.dir); err != nil {
-		t.Fatalf("임시 폴더는 그대로(지우지 않는다): %v", err)
+		t.Fatalf("못 닫은 세션의 임시 폴더를 지움: %v", err)
+	}
+	os.RemoveAll(c.dir)
+}
+
+// [42] killFg의 lsof도 holders.Path(PATH에 /usr/sbin이 없는 launchd 문맥에서도 찾는다) — 옛 판은 맨 「lsof」라 그 문맥에서 못 띄웠다
+func TestKillFgLsofPath(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "lsof"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	t.Setenv("PATH", d)
+	var got string
+	p := &prober{r: func(_ time.Duration, _ []string, name string, _ ...string) result { got = name; return result{} }}
+	p.killFg("/x/out")
+	if got != lsofPath() || got != filepath.Join(d, "lsof") {
+		t.Errorf("lsof 이름 %q, 바람 %q", got, lsofPath())
 	}
 }

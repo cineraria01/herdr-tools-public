@@ -29,15 +29,15 @@ import (
 var (
 	sevHead = []*regexp.Regexp{
 		regexp.MustCompile(`^\d+\.\s*\[?(높음|중간|낮음)\]?`),
-		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*(?:[HML]-?)?\d+)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`),
+		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*(?:[HML]-?)?\d+)?(?:\s*[,→][^\]]*)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`), // 「[낮음, 그대로 남음]」·「[중간 → 고쳐짐]」도
 		regexp.MustCompile(`^(?:[HML])-?\d+\.?\s*[\[(](높음|중간|낮음)[\])]`),
 		regexp.MustCompile(`^([HML])-?\d+\.?(?:\s|$|—|·|:)`),
 		regexp.MustCompile(`^(높음|중간|낮음)\s*\d*`),
 	}
 	sevWord    = regexp.MustCompile(`^(?:높음|중간|낮음)(?:\s|$)`) // 「M1 중간 — 제목」의 코드 뒤 낱말
 	sevLetter  = map[string]string{"H": "높음", "M": "중간", "L": "낮음"}
-	verdictRe  = regexp.MustCompile(`판정:[^\n]*?높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`) // 「판정: 감사 완료 — 높음 0 …」도
-	listItem   = regexp.MustCompile(`^\d+\.\s*\*\*\[?(높음|중간|낮음)\]?(?:\s*[HML]?-?\d+)?(.*)$`)  // 뒤 「**」는 listOf가 뗀다
+	verdictRe  = regexp.MustCompile(`판정(?:\s*요약)?(?::|[ \t]*\n)[^\n]*?높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`) // 「판정: 감사 완료 — 높음 0 …」·「판정 요약: **높음 0 …**」·「## 판정 요약」 다음 줄도
+	listItem   = regexp.MustCompile(`^\d+\.\s*\*\*\[?(높음|중간|낮음)\]?(?:\s*[HML]?-?\d+)?(.*)$`)                         // 뒤 「**」는 listOf가 뗀다
 	tickRe     = regexp.MustCompile("`([^`]+)`")
 	pathRe     = regexp.MustCompile(`^\.?[A-Za-z0-9_@-][A-Za-z0-9_.@/-]*\.[A-Za-z0-9]+(?::[0-9,\-–~]+)?$`)
 	parenHead  = regexp.MustCompile(`^\([^)]*\)\s*`)
@@ -120,6 +120,9 @@ func listOf(rest string) (title, file string) {
 // 「높음 n · 중간 n · 낮음 n」과 같아야 읽음 — 목록은 절 머리보다 느슨해 일부만 읽힐 수 있다(절 머리 꼴은 묶음 머리 「L-1·L-2·L-3 [낮음]」로
 // 실물 130개 가운데 6개가 수가 달라 견주지 않는다 — 견주면 읽은 지적까지 버린다)
 func parseAudit(text string) ([]finding, bool) {
+	if fs, ok, has := findingsBlock(text); has {
+		return fs, ok
+	}
 	var fs []finding
 	prev, sec, listed := false, false, false
 	cur := -1
@@ -145,7 +148,7 @@ func parseAudit(text string) ([]finding, bool) {
 				cur = len(fs) - 1
 			case lv <= 2:
 				prev = lv == 2 && prevSec(t)
-				sec = lv == 2 && strings.Contains(t, "지적")
+				sec = lv == 2 && (strings.Contains(t, "지적") || sevWord.MatchString(strings.TrimSpace(t[lv:]))) // 「## 낮음」 절의 목록도
 			}
 			continue
 		}
@@ -462,12 +465,13 @@ func readerOf(m string) reader {
 }
 
 // auditCand: 읽을 감사 보고서 — 장부 시작(baselineObs) 뒤에 착지한 레인의 마지막 차수, 아직 읽음 표식이 없는 것(그 앞 착지는 읽지도 않는다)
-const auditCand = `WITH last AS (SELECT lane, max(CAST(round AS INTEGER)) AS r FROM audits WHERE lane NOT IN ('','-') GROUP BY lane),
-land AS (SELECT lane, min(landed_at) AS t FROM provenance GROUP BY lane)
-SELECT a.aid AS aid, a.lane AS lane, CAST(a.round AS INTEGER) AS round, max(a.machine) AS machine, CAST(strftime('%s', land.t) AS INTEGER) AS at
+// 착지 시각은 유닉스 초로 견준다(sqlUnix — +0900 꼴은 strftime이 NULL이라 보고서가 스캔에서 빠졌고, 글 min은 오프셋이 섞이면 틀린다)
+var auditCand = `WITH last AS (SELECT lane, max(CAST(round AS INTEGER)) AS r FROM audits WHERE lane NOT IN ('','-') GROUP BY lane),
+land AS (SELECT lane, min(` + sqlUnix("landed_at") + `) AS t FROM provenance GROUP BY lane)
+SELECT a.aid AS aid, a.lane AS lane, CAST(a.round AS INTEGER) AS round, max(a.machine) AS machine, land.t AS at
 FROM audits a JOIN last ON last.lane = a.lane AND CAST(a.round AS INTEGER) = last.r JOIN land ON land.lane = a.lane
 WHERE NOT EXISTS (SELECT 1 FROM defect_obs o WHERE o.k = '' AND o.obs = 'report:' || a.aid)
-  AND CAST(strftime('%s', land.t) AS INTEGER) >= coalesce((SELECT at FROM defect_obs WHERE k = '' AND obs = '` + baselineObs + `'), 0)
+  AND land.t >= coalesce((SELECT at FROM defect_obs WHERE k = '' AND obs = '` + baselineObs + `'), 0)
 GROUP BY a.aid ORDER BY at, a.aid;`
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)

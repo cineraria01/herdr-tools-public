@@ -56,7 +56,8 @@ setbf() {   # setbf <파일>: 그 파일의 「키 서명」 줄들로 base를 �
   awk -F'\t' -v p="$1" 'BEGIN { while ((getline l < p) > 0) { sub(/\t.*/, "", l); v[l] = 1 } } !($1 in v)' "$B" > "$B.$$" \
     && cat "$1" >> "$B.$$" && mv -f "$B.$$" "$B" || { rm -f "$B.$$"; return 1; }
 }
-bak() { at "$1"; [ -f "$f" ] || return 0; o=$S/bak/$2/$p; mkdir -p "$(dirname "$o")" && cp -p "$f" "$o"; }
+# 백업은 한 실행(시각 $2) 안에서 처음 원본만 — 같은 파일을 두 줄이 맡아 두 번 써도 앞서 쓴 값으로 덮지 않는다
+bak() { at "$1"; [ -f "$f" ] || return 0; o=$S/bak/$2/$p; { [ -e "$o" ] || [ -L "$o" ]; } && return 0; mkdir -p "$(dirname "$o")" && cp -p "$f" "$o"; }
 # 나무 걷기. 링크는 따라가지 않고(L로 알린다), 이름이 .으로 시작하는 것·__pycache__·node_modules와 제외 파일의 상대 경로는 들어가지 않는다.
 # 7MB(512바이트 블록 14336개, hc exec 입출력 한도 8MB 아래 묶음 상한) 넘는 파일은 cksum하지 않고 G로 알린다. cksum·find는 폴더마다 몇 번만 돈다. 걷기·cksum이 하나라도 실패하면 종료 1(B08)
 # ponytail: 이름에 탭·줄바꿈이 든 파일, 제외 경로의 glob 글자([*?)는 다루지 않는다
@@ -122,8 +123,8 @@ W() {   # 받은 원본을 같은 파일 시스템의 임시 폴더에 풀고, c
     g=$G/$src
     if [ "$x" = x ]; then [ -x "$g" ] || chmod +x "$g"; elif [ -x "$g" ]; then chmod a-x "$g"; fi
     [ -d "${f%/*}" ] || mkdir -p "${f%/*}" || { printf 'E\t%s\t폴더를 만들지 못했다\n' "$k"; continue; }
-    if [ -f "$f" ]; then
-      o=$S/bak/$1/$k
+    o=$S/bak/$1/$k
+    if [ -f "$f" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then
       { [ -d "${o%/*}" ] || mkdir -p "${o%/*}"; } && cp -p "$f" "$o" || { printf 'E\t%s\t백업하지 못했다\n' "$k"; continue; }
     fi
     mv -f "$g" "$f" || { printf 'E\t%s\t바꿔 넣지 못했다\n' "$k"; continue; }
@@ -145,8 +146,9 @@ w() {
   at "$k"
   t=$f.hsync.$$
   case $k in
-    *'#body') [ -f "$f" ] && mark || return 3
-      cp -p "$f" "$t" && { head -n "$n" "$f"; cat "$T/c"; } > "$t" ;;
+    *'#body') if [ -f "$f" ]; then mark || return 3; cp -p "$f" "$t" && { head -n "$n" "$f"; cat "$T/c"; } > "$t"
+      elif [ -e "$f" ] && [ ! -L "$f" ]; then return 3
+      else gone "$f" || return 6; mkdir -p "$(dirname "$f")" && { echo "$MARK"; cat "$T/c"; } > "$t"; fi ;;   # 새 기계: 바탕이 없으면 표식 줄부터
     *'#codex-shared') [ -f "$f" ] || return 4
       if grep -q -x -F -- "$CS" "$f" && grep -q -x -F -- "$CE" "$f"; then
         cp -p "$f" "$t" && awk -v body="$T/c" -v s="$CS" -v e="$CE" '$0==s{print; while ((getline l < body) > 0) print l; skip=1; next} $0==e{skip=0} !skip' "$f" > "$t"
@@ -156,9 +158,11 @@ w() {
     *) mkdir -p "$(dirname "$f")" && cat "$T/c" > "$t" && if [ "$x" = x ]; then chmod +x "$t"; else chmod a-x "$t"; fi ;;
   esac || { rm -f "$t"; return 1; }
   bak "$k" "$4" || { rm -f "$t"; return 1; }
-  if [ -L "$f" ]; then cat "$t" > "$f" && rm -f "$t"; else mv -f "$t" "$f"; fi && printf '%s\t%s\n' "$k" "$want" > "$T/p" && setbf "$T/p"
+  # 살아 있는 링크는 가리키는 파일에 쓰고, 끊긴 링크는 새 파일로 바꾼다(가리킬 곳의 폴더가 없으면 쓸 수 없다)
+  if [ -L "$f" ] && [ -e "$f" ]; then cat "$t" > "$f" && rm -f "$t"; else mv -f "$t" "$f"; fi && printf '%s\t%s\n' "$k" "$want" > "$T/p" && setbf "$T/p"
 }
-d() { at "$1"; { [ -e "$f" ] || [ -L "$f" ]; } || return 0; o=$S/bak/$2/$p; mkdir -p "$(dirname "$o")" && mv "$f" "$o"; }
+d() { at "$1"; { [ -e "$f" ] || [ -L "$f" ]; } || return 0; o=$S/bak/$2/$p
+  if [ -e "$o" ] || [ -L "$o" ]; then rm -f "$f"; else mkdir -p "$(dirname "$o")" && mv "$f" "$o"; fi; }   # 처음 원본 백업은 덮지 않는다
 l() { at "$1"; { [ -e "$f" ] || [ -L "$f" ]; } && return 1; [ -e "$HOME/$2" ] || return 3; mkdir -p "$(dirname "$f")" && ln -s "$HOME/$2" "$f"; }
 op=$1; shift
 case $op in

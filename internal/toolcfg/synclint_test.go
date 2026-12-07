@@ -61,6 +61,30 @@ func TestSyncLintBinaryLines(t *testing.T) {
 	}
 }
 
+// 34: 바이너리 줄 대상에 이 기계 이름을 적으면 local·macos 소스 나무 줄이 덮는다(이 기계 이름을 모르는 기계로 보지 않음)
+func TestSyncLintLocalName(t *testing.T) {
+	r := syncRepo(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/hc-fill.tsv", []byte("local\there\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list := strings.ReplaceAll(srcLines, " all", " local") + "도구 .local/bin/hc-lane tools:cmd/hc-lane here\n도구 .local/bin/hc-merger tools:cmd/hc-merger here\n"
+	p := dir + "/sync.list"
+	if err := os.WriteFile(p, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, local := range [][]string{{"here"}, nil} { // herdr-sync는 이 기계 이름을 넘기고, 넘기지 않으면 hc-fill.tsv local 줄
+		var out, errb bytes.Buffer
+		if rc := SyncLint(r, p, &out, &errb, local...); rc != 0 || out.String() != "" {
+			t.Fatalf("이 기계 이름 대상(%v): %d %q %q", local, rc, out.String(), errb.String())
+		}
+	}
+	// 다른 기계 이름이 섞이면 그 기계는 여전히 소스 줄이 있어야 한다
+	if rc, out, _ := lintList(t, r, strings.ReplaceAll(list, " here\n", " here,w1\n")); rc != 1 || !strings.Contains(out, "here,w1") {
+		t.Fatalf("다른 기계 섞임: %d %q", rc, out)
+	}
+}
+
 // 걷힌 셸 판 줄이 남으면 멈춘다 — 그대로 두면 herdr-sync가 맥에 남은 옛 포장을 저장소로 다시 모은다
 func TestSyncLintStaleShellLines(t *testing.T) {
 	r := syncRepo(t)

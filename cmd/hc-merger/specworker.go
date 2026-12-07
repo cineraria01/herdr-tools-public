@@ -1,8 +1,8 @@
 package main
 
 // 워커 검증 증명 재사용(2026-12-06): 병합기가 새 추측 검증 일꾼을 띄우기 전에, 후보 트리가 이미 원격 refs/herdr/verified/<트리>에
-// 기록돼 있으면(워커가 깨끗한 트리에서 전체 검증을 통과해 올린 증명 포함) 일꾼을 띄우지 않고 즉시 통과(specPass)로 승격한다.
-// 최종 착지(hc-lane land verifiedEnv)는 여전히 verified.Lookup으로 트리·검증 스크립트 blob·툴체인 열쇠를 대조하므로 안전성은 그대로다.
+// 기록돼 있고 그 기록이 verified.Lookup으로 맞으면(트리·검증 스크립트 blob·이 기계 툴체인 열쇠 — 최종 착지 hc-lane land verifiedEnv와
+// 같은 판정) 일꾼을 띄우지 않고 즉시 통과(specPass)로 승격한다(워커가 깨끗한 트리에서 전체 검증을 통과해 올린 증명 포함).
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/proc"
 	"herdr-tools/internal/verified"
 )
@@ -61,6 +62,11 @@ func (m *M) specTryVerified(c *specCtx, st []specStep, now int64) (specRow, bool
 		tree = t
 	}
 	if c.refs[verified.Prefix+tree] == "" {
+		return specRow{}, false
+	}
+	// 참조가 있다만으로는 안 된다(ht-full-audit-fix 22) — 착지 건너뛰기와 같은 판정: 기록의 트리·그 트리의 스크립트 blob·이 기계의 툴체인 열쇠가
+	// 모두 맞을 때만(옛 꼴·다른 스크립트·다른 열쇠·모름이면 보통 추측 검증으로)
+	if _, st := verified.Lookup(".", tree, os.Stderr); st != gitx.Yes {
 		return specRow{}, false
 	}
 	id := specID(s.parent, s.g.key)

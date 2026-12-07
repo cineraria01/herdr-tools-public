@@ -92,4 +92,12 @@ func secClaimNote(k *K) {
 	k.check("⑥ --overlap-ok(겹침 안 봄): 경고 없음", k.rc == 0 && dws() == 0, k.out)
 	k.run("edit", "dw2", "--brief", brief("dw2b", "- 쓰기: internal/project"))
 	k.check("⑥ edit --brief 폴더 항목: 경고", k.rc == 0 && dws() == 1 && in(k.out, dirW("internal/project/")), k.out)
+
+	// ⑦ ht-full-audit-fix 19: 겹침이 실제로 보는 예약 키만 — overlap_ignore로 빠지는 폴더는 경고하지 않는다
+	k.confAppend("overlap_ignore app internal/project/*")
+	add("dw5", brief("dw5", "파일: internal/project/ · docs/prd/fr/"))
+	k.check("⑦ overlap_ignore에 든 폴더: 경고 없음(다른 폴더는 그대로)", k.rc == 0 && dws() == 1 && in(k.out, dirW("docs/prd/fr/")), k.out)
+	// ⑧ --then으로 이어 붙인 지시문의 폴더 예약도 add와 같이 경고(막지 않음)
+	add("dw6", brief("dw6", "파일: docs/prd/fr/"), "--then", "dw2")
+	k.check("⑧ --then 폴더 항목: 경고 한 줄·이어 붙임", k.rc == 0 && dws() == 1 && in(k.out, "이어 붙임 dw6 → dw2") && notes() == 0, k.out)
 }

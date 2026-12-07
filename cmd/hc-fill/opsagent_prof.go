@@ -36,6 +36,27 @@ func oaProfileHash() string {
 	return b.String()
 }
 
+// oaHashProf: 띄울 명령·쓴 프로필 틀·틀 파일의 지문 — 프로필 목록 손잡이(ops_agent_profile)의 차례·구성은 넣지 않는다(실행 중 손잡이를
+// 바꾼 것은 「띄울 명령 바뀜」이 아니다). prof가 빈 값(ops_agent_launch로 띄움)이면 옛 지문(oaHash, 프로필 없음)과 같다. 틀을 못 읽으면 빈 값
+func oaHashProf(prof string) string {
+	t, ok := readFile(oaTmplPath())
+	if !ok {
+		return ""
+	}
+	pv := ""
+	if prof != "" {
+		v, _, _ := toolcfg.Get(toolcfg.Dir(), "agent."+prof)
+		pv = prof + "=" + v
+	}
+	return sha256hex([]byte(confRaw(oaLaunchK) + "\n" + pv + "\n" + t))
+}
+
+// oaTampered: 도는 실행의 띄울 명령·쓴 프로필 틀·틀 파일이 바뀌었나. 쓴 프로필 기록이 없는 실행(ops_agent_launch·이 판 전 기록)은
+// 옛 지문(oaHash — 목록 포함)과도 다를 때만
+func oaTampered(r *oaRun) bool {
+	return r.Hash != oaHashProf(r.Prof) && (r.Prof != "" || r.Hash != oaHash())
+}
+
 // oaRunLaunch: ops_agent_profile이 있으면 프로필 폴백으로, 없으면 기존 ops_agent_launch로 띄운다
 func oaRunLaunch(launch string, profs []string, id, work, brief string) (addr, out, errOut, usedProf string, rc int) {
 	if len(profs) > 0 {
@@ -47,12 +68,26 @@ func oaRunLaunch(launch string, profs []string, id, work, brief string) (addr, o
 	return addr, out, errOut, "", rc
 }
 
-// oaLaunchProfile: 손잡이 ops_agent_profile 목록에서 로컬 풀 가용 첫 프로필을 골라 hc run --bg --json 으로 띄운다
+// oaLaunchProfile: 손잡이 ops_agent_profile 목록을 로컬 풀 상태 차례(풀 확인 → 미확인, 0·없음은 뺌 — agentPairs)로 하나씩
+// hc run --bg --json 으로 띄운다. 한 프로필이 못 뜨면(틀 없음·hc run 실패) 다음 프로필로 — 모두 못 뜨면 마지막 실패와 앞 실패들의 까닭
 func oaLaunchProfile(profs []string, id, work, brief string) (addr, out, errOut, prof string, rc int) {
-	prof, ok := agentPickOn(profs, LOCAL)
-	if !ok {
+	pairs := agentPairs(profs, []Machine{{Name: LOCAL}})
+	if len(pairs) == 0 {
 		return "", "", fmt.Sprintf("로컬 기계(%s)에 쓸 수 있는 에이전트 풀 없음(%s)", LOCAL, strings.Join(profs, ",")), "", 1
 	}
+	var whys []string
+	for _, pr := range pairs {
+		// 떴거나 떴는지 모르면(시간 넘김·주소 못 읽음) 다음 프로필로 또 띄우지 않는다 — 같은 이름 터미널이 둘 뜬다
+		if addr, out, errOut, prof, rc = oaLaunchOne(pr.prof, id, work, brief); rc == 0 || rc == proc.TimeoutCode {
+			return addr, out, errOut, prof, rc
+		}
+		whys = append(whys, fmt.Sprintf("%s: 종료 %d %s", pr.prof, rc, strings.TrimSpace(errOut)))
+	}
+	return addr, out, strings.Join(whys, "\n"), prof, rc
+}
+
+// oaLaunchOne: 프로필 하나로 hc run --bg --json 띄우기
+func oaLaunchOne(prof, id, work, brief string) (addr, out, errOut, usedProf string, rc int) {
 	task := brief + " 지시문을 읽고 그대로 진행하라."
 	cmdArgs, ok, why := expandAgentProf(prof, oaName, brief, LOCAL, "-", "-", "-", brief, task)
 	if !ok {

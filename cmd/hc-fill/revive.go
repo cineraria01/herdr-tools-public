@@ -318,7 +318,7 @@ func reviveSecs(q Row) (relSecs, int, string) {
 				EWAIT = atoi10(v)
 			}
 		}
-		return relSecs{esec: earlySec(q.F(qAfter), FB)}, rvDone, ""
+		return relSecs{esec: earlySec(q.F(qAfter), bundleBase(n, FB))}, rvDone, ""
 	}
 	r := stackRec(n)
 	if r == nil || r.F(skRID) != q.F(qRID) {

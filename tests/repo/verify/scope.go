@@ -458,8 +458,9 @@ type scopeRun struct {
 	skip []bool    // 실제로 건너뜀
 	secs []int     // can이면 기록의 초
 	put  []passRec // 끝에 쓸 통과 기록
-	// 병합기 추측 일꾼이 준 통과 조각 파일(parts.go) — 없으면 nil
-	parts *partsFile
+	// 병합기 추측 일꾼이 준 통과 조각 파일(parts.go) — 없으면 nil. partsN은 그 파일로 건너뛴 조각 수(줄어든 실행 — reducedRun)
+	parts  *partsFile
+	partsN int
 }
 
 type passRec struct {

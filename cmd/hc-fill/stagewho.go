@@ -21,7 +21,7 @@ const stBlk = "막힘("
 //	답했는데 레인이 쉼                                                → 막힘(지휘 판단): <답> 뒤 안 움직임  kBlocked
 //	그 밖                                                            → 막힘(지휘 판단): <까닭>      kBlocked
 func stWho(in stIn, why string) (string, string) {
-	human := strings.Contains(why, events.HumanMark)
+	human := strings.HasPrefix(strings.TrimSpace(why), events.HumanMark) // 막힘 글이 표지로 시작할 때만(docs/hc-fill/queue.md)
 	if human {
 		why = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(why), events.HumanMark+":"))
 	}

@@ -87,10 +87,9 @@ func TestHelpers(t *testing.T) {
 	if squeeze("proxy running\nusable now: 2\n") != "proxy running usable now: 2 " || squeeze("a   b") != "a b" {
 		t.Errorf("squeeze %q", squeeze("proxy running\nusable now: 2\n"))
 	}
-	re := connectedRe("w.1")
-	if !re.MatchString(`{"name":"w.1","state":"connected"}`) || re.MatchString(`{"name":"wx1","state":"connected"}`) ||
-		re.MatchString(`{"name":"w.1","state":"down"}`) || re.MatchString("{\"name\":\"w.1\",\n\"state\":\"connected\"}") {
-		t.Error("connectedRe")
+	if ls := `{"machines":[{"name":"w.1","state":"connected"}]}`; !connected(ls, "w.1") || connected(ls, "wx1") ||
+		connected(`{"machines":[{"name":"w.1","state":"down"}]}`, "w.1") || connected(`{"name":"w.1","state":"connected"}`, "w.1") {
+		t.Error("connected")
 	}
 	if n, ok := wm.PoolUsable("Usable Now: 3"); n != 3 || !ok {
 		t.Error("PoolUsable") // 꼴 전부는 internal/workermac 시험
@@ -255,7 +254,7 @@ func TestHcChecksPoolJSON(t *testing.T) {
 	d := t.TempDir()
 	os.WriteFile(filepath.Join(d, "hc"), []byte(`#!/bin/sh
 if [ "$1" = machine ] && [ "$2" = ls ]; then
-  echo '{"name":"w1","state":"connected"}'
+  echo '{"machines":[{"name":"w1","state":"connected"}]}'
   exit 0
 fi
 cmd="$*"

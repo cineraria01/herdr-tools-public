@@ -48,6 +48,7 @@ func (r *scopeRun) partsSkip(w io.Writer) {
 			k++
 		}
 	}
+	r.partsN = k
 	if k > 0 {
 		fmt.Fprintf(w, "이어 쓰기: 같은 트리 %.12s 에서 앞 실행이 통과한 조각 %d개 건너뜀(HERDR_VERIFY_PARTS)\n", r.parts.tree, k)
 	}

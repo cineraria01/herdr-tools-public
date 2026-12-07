@@ -64,7 +64,7 @@ func (j *job) restRun(a []string) (string, int) {
 	return o.String(), 0
 }
 
-var resumeRe = regexp.MustCompile(`--resume ([0-9a-f-]*)`)
+var resumeRe = regexp.MustCompile(`--resume ([0-9a-f-]+)`) // 빈 값(「--resume "$SID"」)에 먼저 걸려 뒤의 진짜 ID를 놓치지 않게
 
 func run(args []string) int {
 	proc.Who = me
@@ -197,7 +197,8 @@ func (j *job) step() {
 	default:
 		return // error·모르는 상태: 띄우지 않는다
 	}
-	if j.sid != "" && proc.Run(exec.Command("/usr/bin/pgrep", "-f", "--", "--resume "+j.sid)) == nil {
+	// 이 사용자 프로세스만(-u) — 다른 계정이 같은 ID 글을 띄워도 이 루프를 막지 않게
+	if j.sid != "" && proc.Run(exec.Command("/usr/bin/pgrep", "-u", strconv.Itoa(os.Getuid()), "-f", "--", "--resume "+j.sid)) == nil {
 		j.log("hc 밖에서 같은 세션(%s)이 돌고 있어 띄우지 않음", j.sid)
 		return
 	}

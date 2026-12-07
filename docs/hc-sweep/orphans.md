@@ -70,7 +70,7 @@
 - 켜는 법: 모든 기계면 개인 설정 저장소의 손잡이 설정 파일 `knobs.tsv`에 `sweep_leak_procs <이름>` 한 줄(herdr-sync가 모든 기계에 깐다), 한 기계만이면 `sweep_leak_procs@<기계> <이름>`. 잠깐이면 지휘 기계에서 `hc-fill knob set sweep_leak_procs <이름> --why …`(원격 참조로 읽는 기계 — `sweep.knobs_repo`를 둔 기계 — 에 닿는다).
 - 대상: `ps -A -o pid=,uid=,comm=`의 이름(경로의 끝 마디)이 목록의 한 이름과 글자 그대로 같고(무늬·부분 일치 없음) 이 사용자 것.
   리눅스 comm은 15자로 잘리니 더 긴 이름은 잘린 그대로 적는다.
-- 메모리: macOS는 `top -l 1 -stats pid,mem -pid …`의 MEM(스왑·압축분까지), 리눅스는 `/proc/<pid>/status`의 VmRSS+VmSwap. 못 재면 모름이라 끄지 않는다.
+- 메모리: macOS는 `top -l 1 -stats pid,mem -pid …`의 MEM(스왑·압축분까지), 리눅스는 `/proc/<pid>/status`의 VmRSS+VmSwap(스왑 없는 커널은 VmSwap 줄이 없어 0). 못 재면 모름이라 끄지 않는다.
 - 끄기: 문턱을 넘은 것이 있으면 이 기계의 도는 검증 수를 병합기와 같은 셈(`hc-lane merger --spec-idle`의 `verifies=`)으로 본다.
   - 0이면 이름마다 가장 큰 pid 하나에 SIGTERM — 끄기 직전 `ps -p <pid>`로 이름·주인을 다시 보고(pid 재사용), 다르거나 없으면 끄지 않는다.
   - 1 이상이면 이번 바퀴는 건너뛴다(다음 바퀴에 다시 본다). 셈을 못 하면(실패·꼴 모름) 끄지 않는다.

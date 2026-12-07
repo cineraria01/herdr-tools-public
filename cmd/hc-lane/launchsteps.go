@@ -16,9 +16,10 @@ import (
 	"herdr-tools/internal/toolcfg"
 )
 
-// queueOnly: 대기열만 — 지휘 터미널이 쓰기 레인을 HC_LANE_FILL=1·--direct 없이 띄우면 아무것도 만들기 전에 거절(true면 종료 2)
+// queueOnly: 대기열만 — 지휘 터미널이 쓰기 레인을 HC_LANE_FILL=1·--direct 없이 띄우면 아무것도 만들기 전에 거절(true면 종료 2).
+// --revive는 이미 있는 레인 작업 트리를 이어 띄우는 것(새 레인이 아님 — 대기열에 넣을 것이 없다)이라 거절하지 않는다
 func queueOnly(fill bool, tid string) bool {
-	if read || dry || fill {
+	if read || dry || fill || revive {
 		return false
 	}
 	if direct {

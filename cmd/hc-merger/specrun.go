@@ -552,6 +552,7 @@ func (m *M) specClean(c *specCtx, st []specStep) {
 			keepID[r.id], keepTree[r.tree] = true, true
 		}
 	}
+	pend, pok := m.pendingTrees(c)
 	var args []string
 	del := func(ref, sha string) { args = append(args, "--force-with-lease="+ref+":"+sha, ":"+ref) }
 	for _, p := range c.preDel {
@@ -571,7 +572,7 @@ func (m *M) specClean(c *specCtx, st []specStep) {
 			del(ref, sha)
 		} else if id, ok := strings.CutPrefix(ref, specShards); ok && !keepID[shardBase(id)] {
 			del(ref, sha)
-		} else if t, ok := strings.CutPrefix(ref, verified.Prefix); ok && !keepTree[t] {
+		} else if t, ok := strings.CutPrefix(ref, verified.Prefix); ok && !keepTree[t] && pok && !pend[t] {
 			del(ref, sha)
 		}
 	}

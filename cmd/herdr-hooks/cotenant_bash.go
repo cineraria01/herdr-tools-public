@@ -120,6 +120,10 @@ func (g *cg) bashWrite(dir, arg string, noglob bool) {
 		}
 		return
 	}
+	// 셸 쓰기는 무엇을 남길지 모른다 — 가드 훅을 담은 설정·훅 파일을 지우거나 덮어쓰는 것은 막는다
+	if sp := settingsAbs(a, ""); sp != "" && strings.Contains(g.guardFile(sp), guardHook) {
+		g.block(guardMsg(sp))
+	}
 	if !g.phys(a) || !g.tree(g.pd) {
 		return
 	}

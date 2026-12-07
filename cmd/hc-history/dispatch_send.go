@@ -226,7 +226,7 @@ func (d *disp) verdict(line, name string, reqAt int64) (string, error) {
 		}
 		sha := strings.ToLower(f[1])
 		rs, err := defectRead(d.db, fmt.Sprintf("SELECT 1 AS x FROM provenance WHERE (sha LIKE '%s%%' OR '%s' LIKE sha || '%%') AND lane <> '%s' "+
-			"AND CAST(strftime('%%s', landed_at) AS INTEGER) < %d LIMIT 1;", sha, sha, name, reqAt))
+			"AND %s < %d LIMIT 1;", sha, sha, name, sqlUnix("landed_at"), reqAt))
 		if err != nil {
 			return "", err
 		}

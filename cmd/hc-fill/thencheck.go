@@ -72,6 +72,10 @@ func thenMissing(q Row, names []string) ([]string, bool) {
 		say("이어 붙인 단계 확인 미룸 %s: 접수 시각·기본 가지를 모름 — 다음 바퀴에", q.F(qName))
 		return nil, false
 	}
+	// 번들 하위 레인의 이어 붙인 단계는 번들 브랜치에 든다(bundleBase — 브랜치가 정리된 뒤면 기본 가지)
+	fb := FB
+	FB = bundleBase(q.F(qName), FB)
+	defer func() { FB = fb }()
 	var miss []string
 	for _, tn := range names {
 		lms, lmf := LMS, LMFROM // lmark(onlandHit 안)는 선행 판정용 전역을 쓴다 — 이 바퀴의 다른 판정을 흐리지 않게 되돌린다(stallMerger와 같다)

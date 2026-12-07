@@ -59,16 +59,36 @@ func upRow(prev Row, m, line string) Row {
 	return r
 }
 
-// upPoolOK: 그 기계에 실물 점검 에이전트를 띄울 수 있나 — 풀 점검 설정이 있으면 실행 틀이 쓰는 풀(또는 전체 풀)이 좋음일 때만
+// upProf: 실물 점검을 띄울 에이전트 프로필 — 설정 upstream_launch가 없고 손잡이 lane_agent가 있으면 레인과 같이 그 기계에서 쓸 수 있는
+// 첫 프로필(agentPickOn), 아니면 빈 값(upstream_launch·launch 틀). 거짓 = lane_agent는 있는데 그 기계에 쓸 수 있는 풀이 없음
+func upProf(m string) (string, bool) {
+	if conf("upstream_launch") != "" {
+		return "", true
+	}
+	if profs := knobAgentList("lane_agent", ""); len(profs) > 0 {
+		return agentPickOn(profs, m)
+	}
+	return "", true
+}
+
+// upPoolOK: 그 기계에 실물 점검 에이전트를 띄울 수 있나 — 풀 점검 설정이 있으면 실행 틀(또는 lane_agent 프로필)이 쓰는 풀(또는 전체 풀)이 좋음일 때만
 func upPoolOK(m string) bool {
 	if poolCmd() == "" {
 		return true
+	}
+	prof, ok := upProf(m)
+	if !ok {
+		return false
 	}
 	tmpl := conf("upstream_launch")
 	if tmpl == "" {
 		tmpl = LAUNCH
 	}
-	if px := workermac.ProxyFromTemplate(tmpl, strings.Fields(poolCmd())); px != "" {
+	px := workermac.ProxyFromTemplate(tmpl, strings.Fields(poolCmd()))
+	if prof != "" {
+		px = agentProxyOf(prof)
+	}
+	if px != "" {
 		if st := poolAvail(m, px); st != tri.Unknown {
 			return st == tri.Yes
 		}
@@ -86,6 +106,11 @@ func upLaunchArgv(m string) ([]string, bool) {
 	LAUNCH = tmpl
 	args, ok := lcLaunchArgs("upstream-probe", "-", m, "-", "-", "-", "{probe}")
 	LAUNCH = saved
+	if prof, pok := upProf(m); !pok {
+		return nil, false
+	} else if prof != "" {
+		args, ok, _ = expandAgentProf(prof, "upstream-probe", "-", m, "-", "-", "-", "-", "{probe}")
+	}
 	if !ok || len(args) == 0 {
 		return nil, false
 	}

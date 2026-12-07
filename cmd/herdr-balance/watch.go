@@ -31,14 +31,29 @@ type seenAt struct {
 	at time.Time
 }
 
-// reattachTries: 떼다 만 맞춤(pending)의 되붙이기가 같은 까닭으로 이만큼 이어 지면 그 탭은 그만둔다. 2초 회차로 20초 —
-// 창 재시작·연결 끊김 같은 일시 오류는 대개 그 안에 풀리고, 그 뒤 되풀이는 포커스만 옮겼다 돌린다(2026-12-02 2초마다 깜빡임)
-const reattachTries = 10
+// reattachTries: 떼다 만 맞춤(pending)의 되붙이기가 같은 까닭으로 이만큼 이어 지면 회차마다 하지 않고 뜸을 둔다. 2초 회차로 20초 —
+// 창 재시작·연결 끊김 같은 일시 오류는 대개 그 안에 풀리고, 그 뒤 회차마다 되풀이는 포커스만 옮겼다 돌린다(2026-12-02 2초마다 깜빡임).
+// 뜸은 그 20초에서 두 배씩 reattachMaxWait까지 — 영영 그만두면 오래 걸린 장애가 풀린 뒤에도 사람이 pending을 지울 때까지 안 붙었다
+const (
+	roundEvery      = 2 * time.Second
+	reattachTries   = 10
+	reattachMaxWait = 10 * time.Minute
+)
 
-// retry: 탭의 되붙이기 실패 — 까닭과 이어 진 횟수
+// retry: 탭의 되붙이기 실패 — 까닭과 이어 진 횟수, 뜸을 둔 뒤 다음 시도 때
 type retry struct {
-	err string
-	n   int
+	err  string
+	n    int
+	next time.Time
+}
+
+// reattachWait: n번 이어 진 뒤의 뜸(n ≥ reattachTries)
+func reattachWait(n int) time.Duration {
+	w := time.Duration(reattachTries) * roundEvery
+	for i := reattachTries; i < n && w < reattachMaxWait; i++ {
+		w *= 2
+	}
+	return min(w, reattachMaxWait)
 }
 
 // round: --watch 한 회차. 맞춘 탭마다 「맞춤 {…}」 한 줄. 오류면 그 회차를 거기서 멈춘다(셸 판과 같다).
@@ -62,8 +77,8 @@ func round(ctx context.Context, remote []string, seen map[string]seenAt, fails m
 		if _, err := os.Stat(pendingPath(tid)); err == nil { // 떼다 만 맞춤이 남았다(R-26) — 목록이 같아도 바로 되붙인다
 			delete(seen, tid)
 			f := fails[tid]
-			if f.n >= reattachTries {
-				continue // 그만둠 — 사람이 pending을 지우거나 다른 실행이 맞추면 다시 센다
+			if f.n >= reattachTries && now().Before(f.next) {
+				continue // 뜸 — 사람이 pending을 지우거나 다른 실행이 맞추면 다시 센다
 			}
 			r, err := balance(ctx, main.Terminal, nil, nil)
 			if err != nil { // 되붙이기가 실패해도 다른 탭은 이 회차에 맞춘다
@@ -74,13 +89,16 @@ func round(ctx context.Context, remote []string, seen map[string]seenAt, fails m
 					f = retry{err: err.Error()}
 				}
 				f.n++
+				if f.n >= reattachTries {
+					f.next = now().Add(reattachWait(f.n))
+				}
 				fails[tid] = f
 				if f.n == 1 || f.n%10 == 0 {
 					fmt.Printf("%s 되붙이기 실패 %s %d번째: %v\n", stamp(), tid, f.n, err)
 				}
 				if f.n == reattachTries {
-					fmt.Printf("%s !! 사람이 볼 것: 탭 %s 되붙이기가 같은 까닭으로 %d번 이어 짐 — 더 시도하지 않음(%s 를 보고 지우면 다시)\n",
-						stamp(), tid, f.n, pendingPath(tid))
+					fmt.Printf("%s !! 사람이 볼 것: 탭 %s 되붙이기가 같은 까닭으로 %d번 이어 짐 — 회차마다 하지 않고 뜸을 두고(최대 %s) 다시(%s 를 보고 지우면 바로 다시)\n",
+						stamp(), tid, f.n, reattachMaxWait, pendingPath(tid))
 				}
 				continue
 			}
@@ -140,7 +158,7 @@ func watch(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(roundEvery):
 		}
 		err := round(ctx, remote, seen, fails)
 		if ctx.Err() != nil {

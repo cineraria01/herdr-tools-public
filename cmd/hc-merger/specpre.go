@@ -253,3 +253,33 @@ func (m *M) preStackReady(p preMark) bool {
 	m.stk[p.sha] = r
 	return true
 }
+
+// pendingTrees: 착지를 기다리는 제출(이 바퀴 큐 refs/merge-queue/*)과 미리 줄 표식(완료 보고한 커밋)의 트리 — 워커가 올린 증명
+// (hc-lane workerVerifyUpload)이 가리키는 트리라 추측 줄이 아직 없어도 specClean이 남긴다. 하나라도 못 읽으면 ok=false(모름 — 이 바퀴는
+// 증명을 지우지 않는다)
+func (m *M) pendingTrees(c *specCtx) (map[string]bool, bool) {
+	var revs []string
+	for _, line := range strings.Split(m.qs, "\n") {
+		if f := strings.Fields(line); len(f) == 2 && strings.HasPrefix(f[1], "refs/merge-queue/") {
+			revs = append(revs, f[0]+"^{tree}")
+		}
+	}
+	for _, p := range c.pre {
+		if p.mark != "" && !slices.Contains(c.preDel, [2]string{p.ref, p.mark}) { // 이 바퀴에 치우는 표식(나이 상한·제출됨 등)은 보호하지 않는다
+			revs = append(revs, p.mark+"^{tree}")
+		}
+	}
+	ts := map[string]bool{}
+	if len(revs) == 0 {
+		return ts, true
+	}
+	o, rc := out(append([]string{"rev-parse"}, revs...)...)
+	if rc != 0 {
+		fmt.Fprintln(os.Stderr, "hc-lane merger: 기다리는 제출의 트리를 읽지 못했다 — 이 바퀴는 검증 증명을 지우지 않는다")
+		return nil, false
+	}
+	for _, t := range strings.Fields(o) {
+		ts[t] = true
+	}
+	return ts, true
+}

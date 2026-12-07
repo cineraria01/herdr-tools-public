@@ -5,10 +5,10 @@
 ## 흐름
 
 1. 지휘가 같은 `--bundle <이름>`을 달아 하위 레인을 여러 개 넣는다(`hc-fill add <레인> <프로젝트> <지시문> --bundle <이름>`).
-2. 하위 레인은 기본으로 `no-audit`이며, `HC_LANE_BUNDLE=<이름>`·`HERDR_BUNDLE_FAST=1` 환경으로 `origin/bundle/<이름>`(없으면 `origin/<기본>`에서 자동 생성)에서 뜬다.
-3. 하위 레인이 완료해 `hc-lane land`를 부르면 `main` 병합기 큐 대신 `origin/bundle/<이름>`에 바로 rebase + 빠른 검증(`HERDR_BUNDLE_FAST=1`)으로 착지한다.
+2. 하위 레인은 기본으로 `no-audit`이며, `HC_LANE_BUNDLE=<이름>`·`HERDR_BUNDLE_FAST=1` 환경으로 `origin/bundle/<이름>`(없으면 `origin/<기본>`에서 자동 생성)에서 뜬다. 쌓아 띄움(`stack`) 대상이 아니고, 먼저 띄움·이어 가기의 선행 판정·rebase 기준과 `--then` 단계 착지 확인은 `origin/bundle/<이름>`(아직 없으면 기본 가지)이다.
+3. 하위 레인이 완료해 `hc-lane land`를 부르면 `main` 병합기 큐 대신 `origin/bundle/<이름>`에 바로 rebase + 빠른 검증(`HERDR_BUNDLE_FAST=1`)으로 착지하고 착지 표식을 남기며 레인 임대를 놓는다(`hc-lane clean`은 이 표식으로 착지를 안다). `hc-fill rm`으로 하위 레인을 빼면 그 번들 기록도 빠지고, 통합 레인을 빼면 그 번들 기록을 모두 걷는다.
 4. 번들에 속한 하위 레인이 모두 착지하면 `hc-fill run`의 `bundleTick`이 통합 레인 `bundle-<이름>`을 자동으로 대기열에 넣는다(수동 실행은 `hc-fill bundle land <이름>`).
-5. 통합 레인 `bundle-<이름>`은 `origin/bundle/<이름>`의 전체 변경을 `origin/<기본>` 기준으로 전체 검증·감사·병합기 제출까지 한 번에 끝내고 `main`에 착지한다.
+5. 통합 레인 `bundle-<이름>`은 `origin/bundle/<이름>`의 전체 변경을 `origin/<기본>` 기준으로 전체 검증·감사·병합기 제출까지 한 번에 끝내고 `main`에 착지한다. 번들 브랜치는 통합 레인이 `main`에 착지한 것을 확인한 뒤에만 `bundleTick`이 지우고 번들 기록을 걷는다(병합기 반송이면 남겨 그 위에서 다시 잇는다).
 
 ## 명령
 

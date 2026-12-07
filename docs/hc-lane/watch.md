@@ -143,8 +143,8 @@
     - 접어 넣은 옛 갈래: `wfilter`(--to 거름·주인 실행 거름·주인 확인) · `prevseen`(옛 주인 커서) · `alertSend`·`repoSend`(대표 커서·유예 `lane.watch_repo_grace`·`HC_LANE_WATCH_REPO_GRACE`·켠 때 `HC_LANE_ALERT_ONE_SINCE`) · `resolved`(같은 이름 뒤 사건 어림) · `repSaw`(대표 턴) · `digestable`(즉시·묶음 표) · `newEvents`의 정리됨 갈래(turn 비교·이 watch 커서의 쉼). 손잡이 `alert_route`는 watch가 더 읽지 않는다(hc-fill의 운영 에이전트 주인 싣기만).
     - 되돌리기: 이 커밋 되돌리기(지휘가 직전 판 배포로). 끄고 켜는 스위치는 두지 않는다.
   - **지휘가 질문·권한 창을 띄운 동안은 보내지 않는다**(watch-hold, 2026-11-19: 창이 떠 있을 때 보낸 알림 글이 그 창의 자유 입력 칸에 들어가 사용자 답으로 제출됐다).
-    보내기 직전 `hc get <지휘>`의 `status.state`가 `blocked`이거나, status가 `null`(하단 줄 실행기 안의 Claude처럼 상태를 hc에 안 알림)이고 `hc read` 화면 맨 아래 덩어리가 창이면 보내지 않고 커서에도 안 적는다 — 창이 닫힌 뒤 쌓인 사건을 한 번에(`‖`).
-    화면 판정: 평소 입력 칸(가로줄 `─`·`╌` 바로 아래 `❯` 줄, 그 아래 다시 가로줄)이 보이면 창 아님, 아니면 마지막 가로줄 아래 줄에서만 `lane.watch_dialog` 글자(기본: Claude Code 2.1 질문·권한·계획 창 글자)를 찾는다 — 대화 글에 인용한 창 글자에는 걸리지 않는다.
+    보내기 직전 `hc get <지휘>`의 `status.state`가 `blocked`이거나, 그 밖(status `null`·`working`·`idle` — 하단 줄 실행기 안의 Claude, 승인 창 동안에도 blocked를 안 알리는 codex 등)이고 `hc read` 화면 맨 아래 덩어리가 창이면 보내지 않고 커서에도 안 적는다 — 창이 닫힌 뒤 쌓인 사건을 한 번에(`‖`).
+    화면 판정: 평소 입력 칸(가로줄 `─`·`╌` 바로 아래 `❯` 줄, 그 아래 다시 가로줄)이 보이면 창 아님, 아니면 마지막 가로줄 아래 줄에서만(가로줄이 없는 codex·agy·grok·cursor 화면은 전체에서) `lane.watch_dialog` 글자(기본: Claude Code 2.1 질문·권한·계획 창 글자와 그 CLI들의 승인 창 글자)를 찾는다 — Claude 대화 글에 인용한 창 글자에는 걸리지 않는다.
     상태·화면을 못 읽으면 보낸다(알림을 잃지 않는 쪽).
     status `blocked`가 `lane.watch_hold_max`분(기본 30, `0`이면 막지 않음) 넘게 이어지면 보낸다(hc가 blocked에는 스스로 거절해 — watch는 `--force`를 안 쓴다 — 창이 닫힐 때까지 다음 바퀴에 다시 돈다).
     화면으로 잡은 창(status `null` — hc가 막지 않아 창에 답으로 들어간다)은 상한이 지나도 보내지 않고 stderr·`…/hc-lane/watch.log`에 「<지휘> 질문 창 n분째 — 보류 중」 한 줄만 남긴다.

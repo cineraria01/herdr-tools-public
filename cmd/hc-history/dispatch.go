@@ -290,15 +290,18 @@ func (d *disp) flush(s *stage) error {
 	if err != nil {
 		return err
 	}
+	// 옮김 줄: 지금 상태·고침 레인과 맞는 것 가운데 마지막에 넣은 것 하나 — 값(SET)과 조건(EXISTS)이 같은 줄을 본다(한 묶음에 같은 결함의 옮김이
+	// 둘이면 옛 판은 값을 아무 첫 줄에서 가져왔다)
+	const mv = "FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k AND x.from_st = defects.status AND (x.lane_eq = '' OR x.lane_eq = defects.fix_lane)"
+	const last = " ORDER BY x.rowid DESC LIMIT 1)"
 	sc := ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() + defectActsDDL +
 		"DROP TABLE IF EXISTS hc_xstage;\nCREATE TABLE hc_xstage(w, k, act, at, name, state, kind, note, from_st, to_st, lane_eq, lane_set, sha_set);\n" +
 		".mode csv\n.import " + q + " hc_xstage\n" +
-		"UPDATE defects SET status = (SELECT x.to_st FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
-		"  fix_lane = (SELECT CASE WHEN x.lane_set <> '' THEN x.lane_set ELSE defects.fix_lane END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
-		"  fix_sha = (SELECT CASE WHEN x.sha_set <> '' THEN x.sha_set ELSE defects.fix_sha END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k),\n" +
-		"  fix_at = (SELECT CASE WHEN x.sha_set <> '' THEN CAST(x.at AS INTEGER) ELSE defects.fix_at END FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k)\n" +
-		"  WHERE EXISTS (SELECT 1 FROM hc_xstage x WHERE x.w = 's' AND x.k = defects.k AND x.from_st = defects.status\n" +
-		"    AND (x.lane_eq = '' OR x.lane_eq = defects.fix_lane));\n" +
+		"UPDATE defects SET status = (SELECT x.to_st " + mv + last + ",\n" +
+		"  fix_lane = (SELECT CASE WHEN x.lane_set <> '' THEN x.lane_set ELSE defects.fix_lane END " + mv + last + ",\n" +
+		"  fix_sha = (SELECT CASE WHEN x.sha_set <> '' THEN x.sha_set ELSE defects.fix_sha END " + mv + last + ",\n" +
+		"  fix_at = (SELECT CASE WHEN x.sha_set <> '' THEN CAST(x.at AS INTEGER) ELSE defects.fix_at END " + mv + last + "\n" +
+		"  WHERE EXISTS (SELECT 1 " + mv + ");\n" +
 		"INSERT INTO defect_acts(k, act, at, name, state, kind, note) SELECT k, act, CAST(at AS INTEGER), name, state, kind, note FROM hc_xstage WHERE w = 'a'\n" +
 		"  ON CONFLICT(k, act) DO UPDATE SET state = excluded.state, note = excluded.note;\n" + // kind·at은 처음 값 그대로
 		"DELETE FROM defect_acts WHERE EXISTS (SELECT 1 FROM hc_xstage x WHERE x.w = 'd' AND x.k = defect_acts.k AND x.act = defect_acts.act);\n" +

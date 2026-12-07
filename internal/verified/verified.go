@@ -111,7 +111,7 @@ func blobIn(dir, tree, path string, stderr io.Writer) (string, gitx.State) {
 // 빈칸 없는 한 줄을 찍고 0으로 끝난다. 그 트리의 맨 위 파일(1MiB 이하 일반 파일)과 스크립트만 둔 임시 폴더에서, 그 기계의 검증 셸 환경
 // (shx.ZX — 병합기 shellCmd와 같은 길)으로 부른다 — 꺼내 둔 커밋과 상관없이 열쇠는 「트리·기계」만으로 정해진다.
 // 본문에 KeyEnv가 없으면(옛 판·다른 저장소) 부르지 않고 없음 — 부르면 전체 검증이 돈다. 불렀는데 실패·꼴 틀림이면 모름.
-// 로그인 셸이 앞에 섞는 출력은 끝 표식(shx.Tail·Cut) 앞 마지막 줄만 읽어 거른다
+// 로그인 셸이 앞에 섞는 출력은 스크립트 바로 앞 시작 표식(keyBegin)으로 떼고, 그 뒤 끝 표식(shx.Tail·Cut) 앞 줄은 keyLines가 읽는다
 func Tool(dir, tree string, stderr io.Writer) (string, gitx.State) {
 	sb, st := ScriptBlob(dir, tree, stderr)
 	if st != gitx.Yes {
@@ -136,17 +136,37 @@ func Tool(dir, tree string, stderr io.Writer) (string, gitx.State) {
 		fmt.Fprintln(stderr, "verified: 열쇠 임시 폴더를 못 채웠다 — 모름")
 		return "", gitx.Unknown
 	}
-	c := exec.Command("sh", "-c", shx.ZX, "herdr-verified", tmp, "1", "sh", "-c", shx.Tail(KeyEnv+"=1 bash "+Script+" </dev/null || exit 1"))
+	c := exec.Command("sh", "-c", shx.ZX, "herdr-verified", tmp, "1", "sh", "-c",
+		shx.Tail("printf '"+keyBegin+"\\n'; "+KeyEnv+"=1 bash "+Script+" </dev/null || exit 1"))
 	c.Dir, c.Stderr = tmp, stderr
 	o, err := proc.OutputMax(c, 2*time.Minute)
 	out, ok := shx.Cut(string(o), proc.Code(err))
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	k := lines[len(lines)-1]
-	if !ok || len(strings.Fields(k)) != 1 || k != strings.TrimSpace(k) || k == NoKey {
+	k := keyLines(out)
+	if !ok || k == "" || k == NoKey {
 		fmt.Fprintf(stderr, "verified: 열쇠 모드 출력을 못 읽었다(%v, %q) — 모름\n", err, o)
 		return "", gitx.Unknown
 	}
 	return k, gitx.Yes
+}
+
+// keyBegin: 스크립트를 부르기 바로 앞에 찍는 표식(\036 — 사람이 쓰는 글에 없다). 로그인 셸이 그 앞에 섞는 출력을 떼어 낸다
+const keyBegin = "\\036herdr-key-begin"
+
+// keyLines: 끝 표식 앞, 마지막 시작 표식 뒤의 열쇠 줄들 — 빈칸 없는 줄(계약의 꼴)을 차례대로 「/」로 잇는다. 여러 줄 판(런타임마다
+// 한 줄)의 앞 줄을 잃지 않게(ht-full-audit-fix — 옛 판은 마지막 줄만). 빈칸 든 줄은 bash 시작 파일(BASH_ENV) 등이 섞은 글이라 거른다.
+// 시작 표식이 없으면 빈 값(모름)
+func keyLines(out string) string {
+	i := strings.LastIndex(out, "\036herdr-key-begin\n")
+	if i < 0 {
+		return ""
+	}
+	var ks []string
+	for _, l := range strings.Split(out[i+len("\036herdr-key-begin\n"):], "\n") {
+		if l = strings.TrimSpace(l); l != "" && len(strings.Fields(l)) == 1 {
+			ks = append(ks, l)
+		}
+	}
+	return strings.Join(ks, "/")
 }
 
 // topFiles: 그 트리의 맨 위 일반 파일(1MiB 이하 — 판을 정하는 파일: go.mod·package.json·.tool-versions 등)을 to에 꺼낸다

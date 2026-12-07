@@ -8,7 +8,7 @@
 | 줄 | 칸 | 뜻 |
 |---|---|---|
 | `local` | 이름 | 이 기계(`--on` 없이 띄우는 기계)의 이름 — 곧 제어 기계(대기열이 도는 기계). 이 이름이 `hc machine ls`의 원격 기계인 곳에서 부르면 명령을 그 기계로 넘기고 `watch`·`run`·`web`은 거절한다([제어 기계](../ops/control-host.md)) |
-| `agent` | 종류 | 셀 에이전트(`hc ls --json`의 `agent`, 기본 `claude-code`) |
+| `agent` | 종류 | 셀 에이전트(`hc ls --json`의 `agent`, 기본 `claude-code` — 이 줄이 없고 에이전트 프로필(`lane_agent`·`audit_agent`·`add --agent`)을 쓰면 hc가 상태를 읽은 에이전트 모두 — 셸·env 터미널은 아님) |
 | `coord` | 주소 | 지휘 터미널. 주인 없는 줄을 local에 띄울 때 그 옆에 붙인다(`HC_FILL_COORD`가 앞선다, 주인 지휘가 있으면 그 옆). 없으면 붙이지 않는다 |
 | `task` | 문장 | 첫 지시. `{run}` 자리에 run 지시문 경로 |
 | `launch` | 명령 틀 | `hc-lane … --` 뒤 실행 명령(셸 문법으로 나눈다). `{task}` 자리에 첫 지시가 한 인자로. 모델·추론·실행기를 여기에 |

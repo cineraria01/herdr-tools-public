@@ -353,7 +353,7 @@ func waitRow(r Row) {
 			TURNNOW = append(TURNNOW, Row{name, rid}) // 띄울 차례 — advise·치우침이 이 판정만 본다(turn.go)
 		} else {
 			if ar == 1 && em.Src == srcNew && dash(em.Early) == "-" {
-				ELIST += "," + name + "=" + bBranch
+				ELIST += "," + name + "=" + bundleBase(name, bBranch) // 번들 하위 레인은 선행이 번들 브랜치에 든다
 			}
 			hold(name, ar == 1) // 판정 못 함(2)은 기다려도 안 풀릴 수 있다 — 놀고 있음 알림에 남긴다
 			return
@@ -379,7 +379,7 @@ func waitRow(r Row) {
 	RSRC, RSEC = srcNew, ""
 	switch em {
 	case mParked:
-		RSRC, RSEC = srcPark, resumeSec(name, after, bBranch)
+		RSRC, RSEC = srcPark, resumeSec(name, after, bundleBase(name, bBranch))
 	case mBounced: // 반송 다시 띄움(bounce.go) — 절이 없으면 띄우지 않는다(반송 커밋을 모르는 채 본 작업을 처음부터 하게 된다)
 		if RSEC = bounceSec(name); RSEC == "" {
 			say("실패 %s: 반송 절을 읽지 못함: %s", name, bounceFile(name))

@@ -194,6 +194,9 @@ func unknownTargets(bins []binUnit, osOf map[string]string) []string {
 			continue
 		}
 		for _, m := range strings.Split(b.t, ",") {
+			if localOf(m) == LOCAL { // 이 기계(옛 이름 「맥」도) — 릴리스를 짓는 기계라 OS를 안다
+				continue
+			}
 			if osOf[m] == "" && !seen[m] {
 				seen[m] = true
 				r = append(r, m)

@@ -52,9 +52,18 @@ func deployAutoTick(now time.Time) {
 	if deployHoldIf(st.Deploy, now) != "" {
 		return
 	}
+	// 지금 닿는(이 기계·연결 목록) 배포 대상(마지막 결과가 건너뜀이 아님)만 — 꺼진 기계·대상에서 뺀 기계의 밀림은 다시 돌려도 안 풀린다
 	var behind []string
+	var skip map[string]bool
 	for _, d := range st.Deploy {
-		if d.Behind != nil && *d.Behind > 0 && d.Machine != "" {
+		if d.Behind == nil || *d.Behind <= 0 || d.Machine == "" || d.Machine != LOCAL && !connHas(d.Machine) {
+			continue
+		}
+		if skip == nil {
+			ls, _ := deployLog()
+			skip = deployLastSkip(ls)
+		}
+		if !skip[d.Machine] {
 			behind = append(behind, d.Machine)
 		}
 	}
@@ -98,6 +107,23 @@ func deployAutoTick(now time.Time) {
 		return
 	}
 	say("자동 배포 복구: on-land %s 실행 (밀린 기계: %s)", name, strings.Join(pick, " "))
+}
+
+// deployLastSkip: 배포 기록에서 마지막 결과가 건너뜀인 기계(지금 배포 대상이 아님 — sh 없음·OS 다름·대상에서 뺌)
+func deployLastSkip(ls []string) map[string]bool {
+	o := map[string]bool{}
+	for _, l := range ls {
+		f := strings.Split(l, "\t")
+		if len(f) < 8 {
+			continue
+		}
+		for _, mr := range strings.Fields(f[7]) {
+			if m, r, ok := strings.Cut(mr, "="); ok {
+				o[deployMachine(m)] = r == "건너뜀"
+			}
+		}
+	}
+	return o
 }
 
 func deployAutoTrigger(name string, _ []string, _ time.Time) error {
