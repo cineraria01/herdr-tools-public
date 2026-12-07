@@ -29,9 +29,9 @@ func Limit(v string) (time.Duration, bool) {
 	return DefaultLimit, false
 }
 
-// Path: lsof는 /usr/sbin에 있는데 launchd 작업의 PATH에는 /usr/sbin이 없다. PATH가 먼저(시험의 가짜 lsof)
+// Path: lsof는 /usr/sbin(macOS)·/usr/bin(리눅스)에 있는데 launchd 작업의 PATH에는 /usr/sbin이 없다. PATH가 먼저(시험의 가짜 lsof)
 func Path() string {
-	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), "/usr/sbin", "/sbin") {
+	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), "/usr/sbin", "/sbin", "/usr/bin") {
 		p := filepath.Join(d, "lsof")
 		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
 			return p

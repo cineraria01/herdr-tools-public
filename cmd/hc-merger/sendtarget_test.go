@@ -74,7 +74,7 @@ func TestRtrustSkipsShellOnly(t *testing.T) {
 }
 
 // ht-grok-trust: 그록 폴더 신뢰 화면 — 경로가 풀이 작업 트리와 같으면 y 한 번, 다르면 손대지 않음
-// (앞 레인 5bd6c0e3에 Look·startCheck 시험은 있음 — 풀이 rtrust 장면만 이 레인에)
+// (Look·startCheck 시험은 trustq TestLookGrokDirectory·hc-lane TestStartCheckGrokTrustPath — 풀이 rtrust 장면만 여기에)
 func TestRtrustGrokOwnFolder(t *testing.T) {
 	bin := t.TempDir()
 	log := bin + "/calls.log"

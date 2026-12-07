@@ -111,11 +111,11 @@ func TestLsofLimit(t *testing.T) {
 	}
 }
 
-// launchd PATH(/usr/sbin 없음)에서도 /usr/sbin·/sbin의 lsof를 찾는다 — 찾기만, 띄우지 않는다
+// launchd PATH(/usr/sbin 없음)에서도 /usr/sbin·/sbin·/usr/bin(리눅스)의 lsof를 찾는다 — 찾기만, 띄우지 않는다
 func TestLsofPathFallback(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	want := "lsof"
-	for _, p := range []string{"/usr/sbin/lsof", "/sbin/lsof"} {
+	for _, p := range []string{"/usr/sbin/lsof", "/sbin/lsof", "/usr/bin/lsof"} {
 		if executable(p) {
 			want = p
 			break

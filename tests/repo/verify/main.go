@@ -933,7 +933,7 @@ func procs() (map[int]pinfo, error) {
 // lsofLimit: lsof 한 번의 상한(internal/holders DefaultLimit과 같은 값 — 검증 본문은 표준 라이브러리만이라 한 벌 더)
 const lsofLimit = 60 * time.Second
 
-// lsofPaths: pid → 그 pid가 연 경로들(lsof -F pn). 경로·인자는 internal/holders와 같은 꼴: lsof는 /usr/sbin에 있는데 launchd의 PATH에는
+// lsofPaths: pid → 그 pid가 연 경로들(lsof -F pn). 경로·인자는 internal/holders와 같은 꼴: lsof는 /usr/sbin(리눅스는 /usr/bin)에 있는데 launchd의 PATH에는
 // 없다(PATH가 먼저 — 시험의 가짜), -b는 응답 없는 마운트에서 멈출 커널 호출을 피하고(경고는 -w로 끔), 상한을 넘기면 거둔다.
 // 사라진 pid가 있으면 lsof는 1로 끝난다 — 읽은 만큼 쓴다(못 읽은 pid는 빠진다)
 func lsofPaths(pids []int, only ...string) map[int][]string {

@@ -27,6 +27,13 @@ func evAt(at time.Time, mach, lane, st, msg string) string {
 	return strings.Join([]string{at.UTC().Format("2006-01-02T15:04:05Z"), mach, mach + "/t9", lane, st, "abcdef12", msg, "0", "-", "-", "-", "-"}, "\t")
 }
 
+// ldNoon: 장면의 「지금」 — 오늘 정오. time.Now()에서 몇 분 앞 사건을 쓰면 자정 직후(00:00~00:30)에 사건이 어제로 넘어가
+// 「오늘 착지」에서 빠진다(2026-12-08 00:05 검증 실패). 장부는 나이(LedgerKeep 48시간)로만 걸러 반나절 앞뒤 사건도 남는다
+func ldNoon() time.Time {
+	y, m, d := time.Now().Date()
+	return time.Date(y, m, d, 12, 0, 0, 0, time.Local)
+}
+
 func ldNames(ls []opsstate.Landed) string {
 	var s []string
 	for _, x := range ls {
@@ -38,7 +45,7 @@ func ldNames(ls []opsstate.Landed) string {
 // 병합기 기계 착지 → 정리됨: 다음 바퀴 사건에 착지가 없어도(마지막 사건이 정리됨) 장부에 남고 state가 센다
 func TestLandedTickKeepsAfterClean(t *testing.T) {
 	ldFx(t)
-	now := time.Now()
+	now := ldNoon()
 	land := evAt(now.Add(-2*time.Minute), "mg", "lane-a", "착지", "병합기 착지 — 제출 1234abcd")
 	clean := evAt(now.Add(-time.Minute), "w", "lane-a", "정리됨", "hc-sweep R2")
 	EV = []string{land, clean}
@@ -69,7 +76,7 @@ func TestLandedNoLedger(t *testing.T) {
 // 차례·사건을 못 읽은 바퀴·사건 없는 바퀴. 병합기의 「이미 … 에 있음」 착지 사건은 처음부터 안 센다(셌다 빠지는 레인이 없다)
 func TestLandedTodayNeverShrinks(t *testing.T) {
 	ldFx(t)
-	now := time.Now()
+	now := ldNoon()
 	ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
 	a1 := evAt(ago(30), "mg", "lane-a", "착지", "병합기 착지 — 제출 1234abcd")
 	ac := evAt(ago(29), "w", "lane-a", "정리됨", "hc-sweep R2")
