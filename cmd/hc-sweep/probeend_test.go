@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,5 +134,35 @@ func TestKillFgLsofPath(t *testing.T) {
 	p.killFg("/x/out")
 	if got != lsofPath() || got != filepath.Join(d, "lsof") {
 		t.Errorf("lsof 이름 %q, 바람 %q", got, lsofPath())
+	}
+}
+
+// ht-upstream-killfg-claude: 전경 출력 파일을 Claude 본체도 쥔다(2.1.339 실측) — 본체·래퍼의 명령 줄에는 첫 지시(time.sleep·python)가 그대로
+// 들어 있어 옛 판은 본체를 SIGKILL했다. argv[0]이 파이썬인 것만, 터미널·세션 pid는 빼고 끈다
+func TestKillFgOnlyPython(t *testing.T) {
+	prompt := `python3 -c "import time; time.sleep(45)" # upstream-probe-bg 그다음 python3 -c "import time; time.sleep(100)" # upstream-probe-fg`
+	cmds := map[int]string{
+		100: "/usr/bin/python3 -c import time; time.sleep(100)", // 터미널 루트 pid — 명령 줄이 무엇이든 끄지 않는다
+		101: "/usr/bin/python3 -c import time; time.sleep(100)", // 세션 pid
+		200: "/home/u/.local/bin/claude --model claude-opus-5-5 " + prompt,
+		201: "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js " + prompt,
+		202: "/home/u/.local/bin/agent-wrapper run -- " + prompt, // 프록시 래퍼
+		203: `/bin/zsh -c python3 -c "import time; time.sleep(100)" # upstream-probe-fg`,
+		204: "sh -c python3 -c 'import time; time.sleep(100)'",
+		300: "/usr/bin/python3 -c import time; time.sleep(100)",
+		301: "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python -c import time; time.sleep(100)",
+		302: "  python3.12 -c import time; time.sleep(100)",
+		303: "/usr/bin/python3 -m http.server", // 파이썬이지만 이 점검의 sleep이 아님
+	}
+	var killed []int
+	p := &prober{t: map[string]any{"pid": 100.0}, sess: map[string]any{"pid": 101.0},
+		r: func(_ time.Duration, _ []string, _ string, _ ...string) result {
+			return result{out: "100\n101\n200\n201\n202\n203\n204\n300\n301\n302\n303\n"}
+		},
+		cmdOf: func(pid int) string { return cmds[pid] + "\n" },
+		kill:  func(pid int) { killed = append(killed, pid) }}
+	p.killFg("/x/out")
+	if got := fmt.Sprint(killed); got != "[300 301 302]" {
+		t.Fatalf("끈 pid %s, 바람 [300 301 302] (본체·래퍼·셸·터미널·세션 pid는 끄지 않는다)", got)
 	}
 }

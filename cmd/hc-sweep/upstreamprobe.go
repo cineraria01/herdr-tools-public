@@ -315,15 +315,21 @@ func (p *prober) drive() {
 
 var pyRe = regexp.MustCompile(`(?i)python`)
 
-// killFg: 그 출력 파일을 쥔 프로세스 가운데 명령 줄에 이 점검 표식이 든 파이썬만 그 pid로 끈다(이 점검이 띄운 것만)
+// killFg: 그 출력 파일을 쥔 프로세스 가운데 실행 파일(argv[0])이 파이썬이고 명령 줄에 time.sleep(이 든 것만 그 pid로 끈다(이 점검이
+// 띄운 것만). Claude 본체도 그 파일을 쥐고(2.1.339 실측) 본체·래퍼의 명령 줄에는 첫 지시(python·time.sleep)가 그대로 들어 있어,
+// 명령 줄 전체로 고르면 본체를 끈다 — 터미널·세션 pid는 빼고 argv[0]의 이름만 본다(# 표식은 셸 주석이라 파이썬 명령 줄에 없다)
 func (p *prober) killFg(f string) {
 	res := p.r(30*time.Second, nil, lsofPath(), "-t", "--", f) // launchd 문맥 PATH에는 /usr/sbin이 없다(holders.Path)
+	tpid, _ := p.t["pid"].(float64)
+	spid, _ := p.sess["pid"].(float64)
 	for _, s := range strings.Fields(res.out) {
 		pid, err := strconv.Atoi(s)
-		if err != nil || pid <= 1 {
+		if err != nil || pid <= 1 || pid == int(tpid) || pid == int(spid) {
 			continue
 		}
-		if c := p.cmdOf(pid); strings.Contains(c, "time.sleep(") && pyRe.MatchString(c) && !strings.Contains(c, "zsh") {
+		c := strings.TrimSpace(p.cmdOf(pid))
+		argv := strings.Fields(c)
+		if len(argv) > 0 && pyRe.MatchString(filepath.Base(argv[0])) && strings.Contains(c, "time.sleep(") {
 			p.kill(pid)
 		}
 	}
