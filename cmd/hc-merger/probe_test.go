@@ -69,6 +69,8 @@ func TestProbePool(t *testing.T) {
 		`[ "$2" = "--json" ] && printf '{"ok":true,"running":false,"usableCount":0,"totalCount":2}\n'`:                                                                                   "probe pool unknown 쓸 계정 수를 못 읽음(0)",
 		`[ "$2" = "--json" ] && printf '{"ok":false,"error":"remote_error"}\n' && exit 1`:                                                                                                "probe pool unknown 쓸 계정 수를 못 읽음(exit status 1)",
 		`[ "$2" = "--json" ] && exit 2; printf 'Usable now: 3/6 accounts\n'`:                                                                                                             "probe pool ok 쓸 계정 3",
+		// 미구성 로컬 풀(running:false·원격 아님·계정 0)은 모름이 아니라 0 — 격리·폴백 판정에서 zero로 빠진다
+		`[ "$2" = "--json" ] && printf '{"accounts":[],"ok":true,"pid":null,"pool":"agy","port":3458,"running":false,"totalCount":0,"usableCount":0}\n'`: "probe pool bad 쓸 계정 0",
 	} {
 		if got := probePool(prFake(t, body)); got != want {
 			t.Errorf("%s → %q, 바라는 것 %q", body, got, want)

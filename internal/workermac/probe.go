@@ -27,9 +27,21 @@ type poolStatusJSON struct {
 	Running     *bool  `json:"running"`
 	Pool        string `json:"pool"`
 	UsableCount *int   `json:"usableCount"`
-	Accounts    []struct {
+	TotalCount  *int   `json:"totalCount"`
+	// Remote: Rust판은 bool, Node판은 URL 문자열 — 타입이 갈려도 파싱이 깨지지 않게 날것으로 받는다
+	Remote   json.RawMessage `json:"remote"`
+	Accounts []struct {
 		Usable *bool `json:"usable"`
 	} `json:"accounts"`
+}
+
+// poolRemoteOn: remote 칸이 원격 풀을 가리키는가(없음·null·false·""은 아님, true·빈 아닌 문자열 등은 맞음)
+func poolRemoteOn(raw json.RawMessage) bool {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", "false", `""`:
+		return false
+	}
+	return true
 }
 
 func poolUsableJSON(out string) (n int, ok, isJSON bool) {
@@ -46,6 +58,12 @@ func poolUsableJSON(out string) (n int, ok, isJSON bool) {
 			return 0, false, true
 		}
 		if st.Running != nil && !*st.Running {
+			// 미구성 로컬 풀(원격 아님·계정이 명시적으로 0)은 멈춤이 아니라 쓸 계정 0
+			if !poolRemoteOn(st.Remote) &&
+				((st.TotalCount != nil && *st.TotalCount == 0 && len(st.Accounts) == 0) ||
+					(st.TotalCount == nil && st.Accounts != nil && len(st.Accounts) == 0 && ((st.OK != nil && *st.OK) || st.Pool != ""))) {
+				return 0, true, true
+			}
 			return 0, false, true
 		}
 		if st.UsableCount != nil && *st.UsableCount >= 0 {
@@ -86,7 +104,8 @@ func poolUsableJSON(out string) (n int, ok, isJSON bool) {
 
 // PoolUsable: 풀 프록시 `<명령> status [--json]` 출력의 지금 쓸 수 있는 계정 수.
 // JSON(로컬 usableCount · 원격 accounts[].usable)을 먼저 보고, 아니면 평문 「Usable now: <n>」을 본다.
-// 프록시 멈춤(running:false)·원격 오류(ok:false)·판독 불가는 ok 거짓(모름) — 계정 이름은 읽지 않는다
+// 프록시 멈춤(running:false)·원격 오류(ok:false)·판독 불가는 ok 거짓(모름) — 계정 이름은 읽지 않는다.
+// 다만 미구성 풀(running:false·원격 아님·계정 0 — totalCount 0 또는 accounts [])은 0, ok 참(zero)
 func PoolUsable(out string) (n int, ok bool) {
 	if n, ok, isJSON := poolUsableJSON(out); isJSON {
 		return n, ok
