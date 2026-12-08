@@ -236,7 +236,8 @@ func gocacheDirs(only string) []string {
 // trimGocache: Go 빌드 캐시 자리들의 <두 자리 16진>/<파일>과 <두 자리 16진>/<해시>-d/<파일> 항목 가운데 hours시간 넘게 안 쓴(mtime) 것만 지운다(부르는 쪽이 여유 문턱
 // 갈래·하루 정리 갈래 가운데 짧은 나이로). go는 쓰는 항목의 mtime을 1시간마다 새로 하니 go가 돌아도 쓰는 항목은 남는다 — Go 자체 정리(5일)와 같은 꼴, 지우기 바로
 // 앞에 본 mtime으로 고른다. 통째 비우기(go clean -cache)는 하지 않는다(도는 빌드가 깨진다). <해시>-d 안을 지워 비게 되면 그 폴더도
-// 지운다(파일이 남았으면 os.Remove가 실패해 남는다). 지운(dry면 지울) 개수·바이트와 훑은 자리
+// 지운다(파일이 남았으면 os.Remove가 실패해 남는다). -d 실행 파일은 go가 안쪽 파일이 아니라 <해시>-d 폴더의 mtime을 새로 하니(markUsed·
+// trimSubdir와 같은 꼴) 폴더 mtime도 함께 보고, 폴더와 안쪽 파일이 둘 다 오래됐을 때만 지운다. 지운(dry면 지울) 개수·바이트와 훑은 자리
 func trimGocache(hours float64, dry bool, only string) (n int, freed int64, dirs []string) {
 	cutoff := time.Now().Add(-time.Duration(hours * float64(time.Hour)))
 	dirs = gocacheDirs(only)
@@ -258,6 +259,11 @@ func trimGocache(hours float64, dry bool, only string) (n int, freed int64, dirs
 			st, err := os.Lstat(p)
 			if err != nil || !st.Mode().IsRegular() || st.ModTime().After(cutoff) {
 				return nil
+			}
+			if ddir { // 쓰는 -d 실행 파일은 폴더 mtime만 새것 — 폴더를 못 보면 건너뛴다
+				if dst, err := os.Lstat(filepath.Dir(p)); err != nil || dst.ModTime().After(cutoff) {
+					return nil
+				}
 			}
 			if !dry && os.Remove(p) != nil {
 				return nil
