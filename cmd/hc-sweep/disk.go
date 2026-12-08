@@ -22,6 +22,9 @@ const gb = 1e9
 
 var hexDir = regexp.MustCompile(`^[0-9a-f]{2}$`)
 
+// hexDDir: Go 캐시 <두 자리 16진>/ 아래 실행 파일 캐시 폴더(<해시>-d — go run·go tool이 만든 실행 파일이 그 안에 든다)
+var hexDDir = regexp.MustCompile(`^[0-9a-f]+-d$`)
+
 func lexists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // inJob: TMPDIR이 작업별 임시 폴더(표식 .hc-job — 레인·감사·병합기 일꾼 안에서 부름)
@@ -230,15 +233,26 @@ func gocacheDirs(only string) []string {
 	return dirs
 }
 
-// trimGocache: Go 빌드 캐시 자리들의 <두 자리 16진>/ 아래 항목 가운데 hours시간 넘게 안 쓴(mtime) 것만 지운다(부르는 쪽이 여유 문턱
+// trimGocache: Go 빌드 캐시 자리들의 <두 자리 16진>/<파일>과 <두 자리 16진>/<해시>-d/<파일> 항목 가운데 hours시간 넘게 안 쓴(mtime) 것만 지운다(부르는 쪽이 여유 문턱
 // 갈래·하루 정리 갈래 가운데 짧은 나이로). go는 쓰는 항목의 mtime을 1시간마다 새로 하니 go가 돌아도 쓰는 항목은 남는다 — Go 자체 정리(5일)와 같은 꼴, 지우기 바로
-// 앞에 본 mtime으로 고른다. 통째 비우기(go clean -cache)는 하지 않는다(도는 빌드가 깨진다). 지운(dry면 지울) 개수·바이트와 훑은 자리
+// 앞에 본 mtime으로 고른다. 통째 비우기(go clean -cache)는 하지 않는다(도는 빌드가 깨진다). <해시>-d 안을 지워 비게 되면 그 폴더도
+// 지운다(파일이 남았으면 os.Remove가 실패해 남는다). 지운(dry면 지울) 개수·바이트와 훑은 자리
 func trimGocache(hours float64, dry bool, only string) (n int, freed int64, dirs []string) {
 	cutoff := time.Now().Add(-time.Duration(hours * float64(time.Hour)))
 	dirs = gocacheDirs(only)
 	for _, dir := range dirs {
+		emptied := map[string]bool{} // 안의 파일을 지운 <해시>-d 폴더
 		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !hexDir.MatchString(filepath.Base(filepath.Dir(p))) {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				return nil
+			}
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			ddir := len(parts) == 3 && hexDir.MatchString(parts[0]) && hexDDir.MatchString(parts[1])
+			if !(len(parts) == 2 && hexDir.MatchString(parts[0])) && !ddir {
 				return nil
 			}
 			st, err := os.Lstat(p)
@@ -248,9 +262,15 @@ func trimGocache(hours float64, dry bool, only string) (n int, freed int64, dirs
 			if !dry && os.Remove(p) != nil {
 				return nil
 			}
+			if !dry && ddir {
+				emptied[filepath.Dir(p)] = true
+			}
 			n, freed = n+1, freed+blocks(st)
 			return nil
 		})
+		for d := range emptied {
+			os.Remove(d) // 비었을 때만 지워진다 — 새 파일이 남은 폴더는 실패해 그대로
+		}
 	}
 	return
 }
