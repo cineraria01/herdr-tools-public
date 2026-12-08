@@ -15,6 +15,7 @@ import (
 )
 
 const partsVerify = `#!/bin/bash
+[ -n "${HERDR_VERIFY_KEY-}" ] && { echo testkey; exit 0; }
 t=$(git rev-parse 'HEAD^{tree}')
 done=" "
 if [ -n "$HERDR_VERIFY_PARTS" ] && [ -f "$HERDR_VERIFY_PARTS" ]; then

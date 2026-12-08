@@ -127,7 +127,7 @@ func TestFreezeMemberGoneRebuilds(t *testing.T) {
 func scriptPar(t *testing.T, n int) *sfx {
 	s := parFx(t, n)
 	os.WriteFile(s.seed+"/.claude/herdr-land.sh", []byte("#!/bin/bash\nexit 0\n"), 0o777)
-	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\nif [ -e bad.txt ] || [ -e flaky.txt ]; then echo '--- FAIL: TestBad (0.00s)'; exit 1; fi\n"), 0o777)
+	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\nif [ -e bad.txt ] || [ -e flaky.txt ]; then echo '--- FAIL: TestBad (0.00s)'; exit 1; fi\n"), 0o777)
 	s.git(s.seed, "add", "-A")
 	s.git(s.seed, "commit", "-qm", "script land")
 	s.git(s.seed, "push", "-q", "origin", "main")

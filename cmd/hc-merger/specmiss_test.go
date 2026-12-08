@@ -31,7 +31,7 @@ func flakyFx(t *testing.T) (*sfx, string) {
 	s := specFx(t)
 	fl := s.dir + "/flaky"
 	t.Setenv("FLAKY", fl)
-	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\nif [ -e bad.txt ] || [ -e \"$FLAKY\" ]; then echo '--- FAIL: TestFlaky (0.00s)'; exit 1; fi\n"), 0o777)
+	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\nif [ -e bad.txt ] || [ -e \"$FLAKY\" ]; then echo '--- FAIL: TestFlaky (0.00s)'; exit 1; fi\n"), 0o777)
 	s.git(s.seed, "add", "-A")
 	s.git(s.seed, "commit", "-qm", "flaky verify")
 	s.git(s.seed, "push", "-q", "origin", "main")

@@ -188,6 +188,11 @@ func (m *M) specDecide() (specDecision, string) {
 		if how := m.specKillLive(st[0].row); how != "" {
 			fmt.Printf("hc-lane merger: 추측 검증 이미 통과 — 잔여 일꾼 끝냄(%s, %s)\n", st[0].row.machine, how)
 		}
+		if st[0].row.noSkip {
+			fmt.Printf("hc-lane merger: 추측 검증 통과 — %s (트리 %s, %s) 열쇠 모드 없음 — 워커에서 착지 검증\n", st[0].g.lanes, first8(st[0].row.tree), st[0].row.machine)
+			m.vw = vwhy{why: "열쇠 모드 없음", noSkip: true}
+			return d, ""
+		}
 		fmt.Printf("hc-lane merger: 추측 검증 통과 — %s (트리 %s, %s) 착지가 검증을 건너뛴다\n", st[0].g.lanes, first8(st[0].row.tree), st[0].row.machine)
 		m.vw = vwhy{why: "통과", id: first8(st[0].row.id), mach: st[0].row.machine, at: st[0].row.at}
 		return d, st[0].row.tree
@@ -312,24 +317,25 @@ func (m *M) specLoad() (*specCtx, bool) {
 		r.id, r.commit, r.tree = strings.TrimPrefix(f[0], specRefs), f[1], f[2]
 		c.rows = append(c.rows, r)
 	}
-	failed, ver := map[string]bool{}, map[string]bool{}
+	failed, ver, noSkip := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for ref := range c.refs {
 		if id, ok := strings.CutPrefix(ref, specFails); ok {
 			failed[id] = true
 		}
 	}
-	// 통과 기록은 참조가 「있다」만으로 읽지 않는다(ht-crossos-verify-upprobe — 다른 툴체인 열쇠의 워커 기록으로 가벼운 착지를 불러 착지가
-	// 직접 검증했다): 착지와 같은 판정(verified.Passed — 트리·스크립트 blob·이 기계 열쇠, 열쇠 모드 없는 저장소는 tool=NoKey). 맞지 않으면
-	// 일꾼이 같은 열쇠로 덮어쓸(verified.Record) 때까지 도는 중
+	// 통과 기록은 착지와 같은 판정(verified.PassedRec — 트리·스크립트 blob·이 기계 열쇠, 열쇠 모드 없는 저장소는 tool=NoKey).
+	// 맞지 않으면 일꾼이 덮어쓸(verified.Record) 때까지 도는 중. tool=NoKey 통과는 추측 재시도는 막되 착지 건너뛰기 불가(noSkip)
 	for _, r := range c.rows {
 		if _, seen := ver[r.tree]; !seen && c.refs[verified.Prefix+r.tree] != "" {
-			ver[r.tree] = verified.Passed(".", r.tree, os.Stderr) == gitx.Yes
+			rec, st := verified.PassedRec(".", r.tree, os.Stderr)
+			ver[r.tree], noSkip[r.tree] = st == gitx.Yes, st == gitx.Yes && rec.Tool == verified.NoKey
 		}
 	}
 	now, start := time.Now().Unix(), specStartMax()
 	specResolve(c.rows, ver, failed, now, specTimeout())
 	for i := range c.rows {
 		r := &c.rows[i]
+		r.noSkip = r.state == specPass && noSkip[r.tree]
 		switch {
 		case r.state == specRun && c.refs[specStarts+r.id] == "" && now-r.at >= start:
 			fmt.Fprintf(os.Stderr, "hc-lane merger: 추측 %s — %s 일꾼이 %d초 안에 뜨지 않았다(모름)\n", first8(r.id), r.machine, start)

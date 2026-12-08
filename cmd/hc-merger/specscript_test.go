@@ -19,7 +19,7 @@ func scriptFx(t *testing.T, script bool, hook, out string) (*sfx, string) {
 	hl := s.dir + "/hook.log"
 	t.Setenv("HOOKLOG", hl)
 	w := func(p, body string) { os.WriteFile(s.seed+"/"+p, []byte(body), 0o777) }
-	w(".claude/herdr-verify.sh", "#!/bin/bash\necho verify >>\"$HOOKLOG\"\n[ ! -e bad.txt ] || exit 1\ngrep -q ok gen.txt && exit 0\ncat <<'EOF'\n"+out+"\nEOF\nexit 1\n")
+	w(".claude/herdr-verify.sh", "#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\necho verify >>\"$HOOKLOG\"\n[ ! -e bad.txt ] || exit 1\ngrep -q ok gen.txt && exit 0\ncat <<'EOF'\n"+out+"\nEOF\nexit 1\n")
 	w(".claude/herdr-setup.sh", "#!/bin/bash\necho setup >>\"$HOOKLOG\"\n")
 	w("gen.txt", "old\n")
 	if script {

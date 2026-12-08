@@ -111,9 +111,14 @@ type landChoice struct {
 // 적는다(맨 앞이 먼저). 짓기 뒤에야 직접 검증이 정해지는 바퀴(맨 앞 기다림 상한 등)는 착지 때 이 바퀴에 맡기고 남은 기계에서 고른다
 func (m *M) landFirst(c *specCtx, st []specStep, busy map[string]bool, ff frontFail, disp bool) {
 	m.pc, m.pbusy = c, busy
-	switch {
-	case len(st) == 0 || specFront(st) != specLand:
-		return // 통과(미리 검증한 판 그대로 착지)·도는 중
+	if len(st) == 0 {
+		return
+	}
+	switch d := specFront(st); {
+	case d == specLandFast && st[0].row != nil && st[0].row.noSkip:
+		// 열쇠 모드 없는(NoKey) 추측 통과 — 착지가 검증을 건너뛰지 못하므로 이번 바퀴 착지 기계를 뒤 추측보다 먼저 고른다
+	case d != specLand:
+		return // 열쇠 일치 통과(미리 검증한 판 그대로 착지)·도는 중·착지 중
 	case !disp:
 	case ff.kind != ffUnknown || st[0].row.state == specConflict:
 		return // 반송·줄이기·다시 맡김·맨 앞을 짓기 전(짓기가 맨 앞부터 고른다)·충돌(검증 전 rebase에서 멈춤)
@@ -309,7 +314,7 @@ func (m *M) unclaim(sha string) bool {
 // (runRemote), 아니면 지금처럼(runCandidate)
 func (m *M) landExec() int {
 	nc := m.localNoCmd()
-	if m.vw.id != "" && nc == "" { // 맨 앞 추측 통과 — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
+	if m.vw.id != "" && !m.vw.noSkip && nc == "" { // 맨 앞 추측 통과(열쇠 일치) — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
 		return m.runLocal("")
 	}
 	lp := m.lp

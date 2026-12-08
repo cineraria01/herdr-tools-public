@@ -75,6 +75,7 @@ type specRow struct {
 	busy                bool   // 제목의 state=busy(그 기계 일꾼이 바빠 검증하지 않음)
 	gone                bool   // 이 바퀴에 끝내고 참조를 지움(frontsteady.go specKill) — 길은 없는 것으로 본다
 	fly                 bool   // 워커에서 착지 중인 맨 앞(원격 추측 아님 — landfly.go flyRow): 통과처럼 앞으로, 기계는 착지 기계
+	noSkip              bool   // 열쇠 모드 없는(tool=NoKey) 추측 통과 — 추측 재시도는 막되 착지가 검증을 건너뛰지 못해 워커로 착지 분산
 	lost                string // 모름의 까닭(시간 넘김·안 뜸·못 띄움·준비 실패 — 일지 「직접 검증(추측 <까닭>)」, 모르면 빈 값)
 }
 

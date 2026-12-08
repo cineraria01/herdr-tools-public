@@ -18,7 +18,7 @@ import (
 // parFx: culpritFx + 검증 기계 n대(v1…vn). 검증 스크립트는 PASS_ALL이 있으면 bad.txt가 있어도 통과(흔들리는 시험)
 func parFx(t *testing.T, n int) *sfx {
 	s := culpritOut(t, "--- FAIL: TestBad (0.00s)")
-	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"$PASS_ALL\" ] && exit 0\nif [ -e bad.txt ]; then echo '--- FAIL: TestBad (0.00s)'; exit 1; fi\n"), 0o777)
+	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\n[ -n \"$PASS_ALL\" ] && exit 0\nif [ -e bad.txt ]; then echo '--- FAIL: TestBad (0.00s)'; exit 1; fi\n"), 0o777)
 	s.git(s.seed, "add", "-A")
 	s.git(s.seed, "commit", "-qm", "verify flaky knob")
 	s.git(s.seed, "push", "-q", "origin", "main")

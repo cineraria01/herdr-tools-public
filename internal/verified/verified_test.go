@@ -242,9 +242,25 @@ func TestPassed(t *testing.T) {
 	if st := Passed(b, tree, io.Discard); st != gitx.Yes {
 		t.Fatalf("같은 열쇠 Passed = %v", st)
 	}
+	if r, st := PassedRec(b, tree, io.Discard); st != gitx.Yes || r.Tool == "" || r.Tool == NoKey {
+		t.Fatalf("같은 열쇠 PassedRec = %+v %v, 기대 열쇠 있음", r, st)
+	}
 	t.Setenv("FAKE_FAIL", "1")
 	if st := Passed(b, tree, io.Discard); st != gitx.Unknown {
 		t.Fatalf("열쇠 못 읽음 Passed = %v, 기대 모름", st)
+	}
+	// 열쇠 모드 없는 스크립트: PassedRec은 있음이되 r.Tool == NoKey로 착지 건너뛰기 불가임을 알린다
+	t.Setenv("FAKE_FAIL", "")
+	os.WriteFile(a+"/.claude/herdr-verify.sh", []byte("#!/bin/sh\nexit 0\n"), 0o777)
+	git(t, a, "commit", "-qam", "nokey script")
+	git(t, a, "push", "-q", "origin", "main")
+	git(t, b, "fetch", "-q", "origin", "main")
+	nkTree := git(t, a, "rev-parse", "HEAD^{tree}")
+	if st := Record(a, Rec{Tree: nkTree, Machine: "mac", At: 2}, io.Discard); st != gitx.Yes {
+		t.Fatalf("NoKey Record = %v", st)
+	}
+	if r, st := PassedRec(b, nkTree, io.Discard); st != gitx.Yes || r.Tool != NoKey {
+		t.Fatalf("NoKey PassedRec = %+v %v, 기대 tool=%s", r, st, NoKey)
 	}
 }
 

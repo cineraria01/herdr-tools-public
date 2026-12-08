@@ -42,7 +42,7 @@ type sfx struct {
 func specFx(t *testing.T) *sfx {
 	f := newFx(t)
 	os.MkdirAll(f.seed+"/.claude", 0o777)
-	os.WriteFile(f.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ ! -e bad.txt ]\n"), 0o777)
+	os.WriteFile(f.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\n[ ! -e bad.txt ]\n"), 0o777)
 	f.git(f.seed, "add", "-A")
 	f.git(f.seed, "commit", "-qm", "verify script")
 	f.git(f.seed, "push", "-q", "origin", "main", "main:refs/herdr/merger/box")

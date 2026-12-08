@@ -23,7 +23,7 @@ func culpritFx(t *testing.T, failLine bool) *sfx {
 // culpritOut: specFx + 검증 스크립트가 bad.txt면 out을 찍고 종료 1
 func culpritOut(t *testing.T, out string) *sfx {
 	s := specFx(t)
-	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\nif [ -e bad.txt ]; then cat <<'EOF'\n"+out+"\nEOF\nexit 1; fi\n"), 0o777)
+	os.WriteFile(s.seed+"/.claude/herdr-verify.sh", []byte("#!/bin/bash\n[ -n \"${HERDR_VERIFY_KEY-}\" ] && { echo testkey; exit 0; }\nif [ -e bad.txt ]; then cat <<'EOF'\n"+out+"\nEOF\nexit 1; fi\n"), 0o777)
 	s.git(s.seed, "add", "-A")
 	s.git(s.seed, "commit", "-qm", "verify prints fail output")
 	s.git(s.seed, "push", "-q", "origin", "main")

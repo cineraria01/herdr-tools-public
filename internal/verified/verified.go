@@ -213,12 +213,19 @@ func Lookup(dir, tree string, stderr io.Writer) (Rec, gitx.State) {
 	return r, st
 }
 
+// PassedRec: Passed와 같되 통과한 기록(Rec)도 돌려준다 — 호출자가 r.Tool == NoKey(열쇠 모드 없는 저장소 — 추측 통과는 서되
+// 착지가 검증을 건너뛰지 못함)를 git 호출을 늘리지 않고 가를 수 있게 한다.
+func PassedRec(dir, tree string, stderr io.Writer) (Rec, gitx.State) {
+	r, _, st := look(dir, tree, "", true, stderr)
+	return r, st
+}
+
 // Passed: 병합기의 「추측 통과」 판정(cmd/hc-merger specLoad·specNoResult — 2026-12-08 ht-crossos-verify-upprobe: 참조가 「있다」만으로
 // 통과로 읽어, 리눅스 워커가 올린 기록으로 맥 병합기가 가벼운 착지를 불렀고 착지가 열쇠 불일치로 31분 직접 검증했다).
 // Lookup이 있음이면 있음. 더해 Record 계약대로 열쇠 모드 없는 검증 스크립트의 기록(tool=NoKey)은 그 트리의 스크립트에 지금도 열쇠 모드가
 // 없으면 있음(추측 통과는 서고, 착지는 Lookup이 없음이라 건너뛰지 않는다). 다른 열쇠·옛 꼴·다른 스크립트·깨진 기록은 없음, 못 읽으면 모름
 func Passed(dir, tree string, stderr io.Writer) gitx.State {
-	_, _, st := look(dir, tree, "", true, stderr)
+	_, st := PassedRec(dir, tree, stderr)
 	return st
 }
 

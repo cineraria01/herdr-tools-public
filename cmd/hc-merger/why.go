@@ -27,6 +27,7 @@ import (
 type vwhy struct {
 	why, id, mach string
 	at            int64
+	noSkip        bool // 열쇠 모드 없는(NoKey) 추측 통과 — 착지가 검증을 건너뛰지 못해 병합기 로컬 대신 워커로 분산
 }
 
 // preWhen: 통과한 맨 앞 추측을 띄운 때가 착지 무리의 마지막 제출보다 앞이면 mergerstate.PreBefore(미리 줄 — 완료 보고 뒤 감사 동안 띄운
@@ -168,7 +169,7 @@ func (m *M) vtag() string {
 	switch {
 	case m.vw.why == "":
 		return ""
-	case m.vw.id == "":
+	case m.vw.id == "" || m.vw.noSkip:
 		return ", 직접 검증(" + m.vw.why + ")"
 	}
 	b, err := os.ReadFile(m.lgf)
