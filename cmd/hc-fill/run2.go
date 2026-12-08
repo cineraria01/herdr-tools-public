@@ -41,14 +41,7 @@ func launchRows() {
 		}
 	}
 	if !dry {
-		var b strings.Builder
-		for _, t := range TERMS {
-			if t.Name != "-" && t.Name != "" {
-				b.WriteString(t.M + "\t" + t.Name + "\t" + t.Addr + "\n")
-			}
-		}
-		b.WriteString(rowsText(SEENOFF))
-		if err := writeAtomic(DATA+"/seen.tsv", b.String()); err != nil {
+		if err := writeAtomic(DATA+"/seen.tsv", seenText()); err != nil {
 			fmt.Fprintf(os.Stderr, "hc-fill: %v\n", err)
 		}
 	}

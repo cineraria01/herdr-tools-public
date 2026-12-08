@@ -81,10 +81,27 @@ func tsvEsc(s string) string {
 // parseTerms: hc ls --json → 터미널 표(hcjson.ParseList — 주소 없는 항목이 있으면 목록 전체를 못 읽음, 주소만 읽히는 항목은 모름으로 남김).
 // 없음·null 칸은 「-」(agent 「-」는 유형 모름 — countSeats가 그 기계에 새 일을 놓지 않는다). ok=false면 못 읽음(모름)
 func parseTerms(raw string) ([]Term, bool) {
+	ts, _, _, ok := parseTermsConn(raw)
+	return ts, ok
+}
+
+// parseTermsConn: parseTerms와 같고, 그 응답의 machines 칸에서 연결(connected)인 기계도 — 칸이 없으면 known=false(이 목록으로는 연결을
+// 모름). 목록을 모으는 동안 늦게 답한 원격 기계는 터미널이 빠지고 machines 칸에 연결이 아니게 온다(ht-fill-false-dead-fix)
+func parseTermsConn(raw string) (ts []Term, conn []string, known, ok bool) {
 	l, err := hcjson.ParseList([]byte(raw))
 	if err != nil {
-		return nil, false
+		return nil, nil, false, false
 	}
+	for _, m := range l.Machines {
+		if m.State == "connected" {
+			conn = append(conn, m.Name)
+		}
+	}
+	return termsOf(l), conn, l.HasMachines, true
+}
+
+// termsOf: 읽은 hc ls 목록 → 터미널 표
+func termsOf(l hcjson.List) []Term {
 	ts := make([]Term, 0, len(l.Terminals))
 	for _, t := range l.Terminals {
 		m := LOCAL
@@ -94,7 +111,7 @@ func parseTerms(raw string) ([]Term, bool) {
 		// 모름 항목(R-3M01)은 칸이 비어 「-」 — agent 「-」라 countSeats가 그 기계에 새 일을 놓지 않고, 주소는 남아 「없음」으로 읽히지 않는다
 		ts = append(ts, Term{tsvEsc(m), tsvEsc(t.Address), tsvEsc(orDash(t.Agent)), tsvEsc(orDash(t.Name)), tsvEsc(orDash(t.Status)), tsvEsc(orDash(t.Cwd))})
 	}
-	return ts, true
+	return ts
 }
 
 func orDash(s string) string {

@@ -249,8 +249,9 @@ const rowEndBncMax = 10
 // rowEndRemoteFile: 프로젝트마다 마지막으로 원격을 읽은 초 「프로젝트 초」
 func rowEndRemoteFile() string { return DATA + "/rowend-remote.tsv" }
 
-// rowEndTick: run 바퀴 — 끝 칸이 없는 떠 있음·되돌려줌 줄(감사 줄 포함)을 rowEndJudge로 보고 끝이면 적는다. 「끝남」·「반송끝」으로 적힌 줄에
-// 그 뒤 착지가 보이면 착지로 고친다(사건으로만 — git·원격 안 부름). 사건으로 끝을 모르는 조용한 줄(터미널 없음·모름)이 있는 프로젝트는 rowEndRemoteEvery마다 ls-remote 한 번으로
+// rowEndTick: run 바퀴 — 끝 칸이 없는 떠 있음·되돌려줌 줄(감사 줄 포함)을 rowEndJudge로 보고 끝이면 적는다. 「끝남」·「반송끝」·「죽음」으로
+// 적힌 줄에 그 뒤 착지가 보이면 착지로 고친다(사건으로만 — git·원격 안 부름). 「죽음」 줄의 터미널이 살아 있는 에이전트로 보이면 끝 칸을
+// 지운다(원격이 늦게 답한 바퀴의 거짓 죽음 — ht-fill-false-dead-fix). 사건으로 끝을 모르는 조용한 줄(터미널 없음·모름)이 있는 프로젝트는 rowEndRemoteEvery마다 ls-remote 한 번으로
 // 착지 표식·반송 참조·병합기 줄을 함께 본다. 쓰기는 대기열 잠금 안에서 한 번(그 사이 바뀐 줄 — 상태가 다르거나 이미 끝 칸 — 은 건너뜀)
 func rowEndTick() {
 	var cand []Row
@@ -258,7 +259,7 @@ func rowEndTick() {
 		if st := r.F(qState); st != "up" && st != "sent" || r.F(qName) == "" {
 			continue
 		}
-		if e, ok := rowEnd(r); ok && e.Kind != endCleaned && e.Kind != endBounce {
+		if e, ok := rowEnd(r); ok && e.Kind != endCleaned && e.Kind != endBounce && e.Kind != endDead {
 			continue
 		}
 		cand = append(cand, r)
@@ -322,16 +323,23 @@ func rowEndTick() {
 		addr string // 판정 때의 주소 — 잠금 밖 판정과 쓰기 사이에 다시 띄운(같은 줄 ID·새 주소) 줄에 옛 판정을 적지 않게
 	}
 	got := map[string]judged{}
+	clr := map[string]string{} // 거짓 「죽음」을 지울 줄 → 판정 때의 주소
 	for _, r := range cand {
 		if e, ok := rowEndJudge(r, f); ok && rowEndNew(r, e) {
 			got[r.F(qName)+"\x00"+r.F(qRID)] = judged{e, r.F(qAddr)}
+		} else if o, had := rowEnd(r); had && o.Kind == endDead {
+			// 「죽음」으로 적힌 줄의 터미널이 살아 있는 에이전트로 보인다(빈 셸 「-」·모름 「?」 아님) — 원격이 늦게 답한 바퀴의 거짓 죽음:
+			// 끝 칸을 지워 진행 단계가 다시 보이게(ht-fill-false-dead-fix)
+			if v := f.Live(r.F(qAddr), r.F(qName)); v != "" && v != "-" && !strings.HasPrefix(v, "?") {
+				clr[r.F(qName)+"\x00"+r.F(qRID)] = r.F(qAddr)
+			}
 		}
 	}
-	if len(got) == 0 {
+	if len(got) == 0 && len(clr) == 0 {
 		return
 	}
 	if dry {
-		say("%s줄 끝 %d줄 적음", P, len(got))
+		say("%s줄 끝 %d줄 적음 · %d줄 지움", P, len(got), len(clr))
 		return
 	}
 	n := 0
@@ -339,6 +347,13 @@ func rowEndTick() {
 	if rc := withQ(func() {
 		rs := qRowsW()
 		for i, r := range rs {
+			if a, ok := clr[r.F(qName)+"\x00"+r.F(qRID)]; ok {
+				if o, had := rowEnd(r); had && o.Kind == endDead && r.F(qAddr) == a {
+					rs[i] = rowEndClear(r)
+					n++
+				}
+				continue
+			}
 			j, ok := got[r.F(qName)+"\x00"+r.F(qRID)]
 			e := j.e
 			if !ok || r.F(qAddr) != j.addr || (e.Kind == endSent) != (r.F(qState) == "sent") || e.Kind != endSent && r.F(qState) != "up" || !rowEndNew(r, e) {
@@ -369,11 +384,11 @@ func rowEndTick() {
 	}
 }
 
-// rowEndNew: 그 줄에 이 끝을 적을까 — 끝 칸이 없거나, 「끝남」·「반송끝」을 착지로 고칠 때만(한 번 적은 끝은 그대로). 반송끝: 반송을
-// 그만둔 뒤 hc-fill requeue로 다시 내 착지한 줄(12-02 lf-e2e10)
+// rowEndNew: 그 줄에 이 끝을 적을까 — 끝 칸이 없거나, 「끝남」·「반송끝」·「죽음」을 착지로 고칠 때만(한 번 적은 끝은 그대로). 반송끝: 반송을
+// 그만둔 뒤 hc-fill requeue로 다시 내 착지한 줄(12-02 lf-e2e10). 죽음: 늦게 답한 원격을 죽음으로 잘못 본 뒤 그 레인이 착지한 줄
 func rowEndNew(r Row, e rowEndV) bool {
 	o, had := rowEnd(r)
-	return !had || (o.Kind == endCleaned || o.Kind == endBounce) && e.Kind == endLanded
+	return !had || (o.Kind == endCleaned || o.Kind == endBounce || o.Kind == endDead) && e.Kind == endLanded
 }
 
 // rowEndRemote: 사건으로 착지를 모르는 조용한 떠 있음 줄(터미널 없음·모름)이 있는 프로젝트마다, 마지막으로 읽은 지 rowEndRemoteEvery 넘었으면

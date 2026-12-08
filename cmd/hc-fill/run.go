@@ -248,15 +248,16 @@ func readTables() {
 	if rc != 0 || sub(raw) == "" {
 		die("hc ls 실패, 이번 바퀴는 띄우지 않았다")
 	}
-	var ok bool
-	if TERMS, ok = parseTerms(raw); !ok {
+	var ok, lk, lk2 bool
+	var lc, lc2 []string // 두 목록 응답의 machines 칸에서 연결인 기계(lk·lk2 = 그 칸이 있었다)
+	if TERMS, lc, lk, ok = parseTermsConn(raw); !ok {
 		die("hc ls --json 출력을 읽지 못했다, 이번 바퀴는 띄우지 않았다")
 	}
 	// 라벨 목록도 전체 목록과 같은 기준(주소가 빈 글이 아닌 항목만 — 하나라도 빠지면 못 읽음, 재감사 R-04)
 	raw, rc = hcOut("ls", "--label", "hc-lane=1", "--json")
 	var lt []Term
 	if rc == 0 {
-		lt, ok = parseTerms(raw)
+		lt, lc2, lk2, ok = parseTermsConn(raw)
 	}
 	if rc != 0 || !ok {
 		die("hc ls --label hc-lane=1 실패, 이번 바퀴는 띄우지 않았다")
@@ -282,9 +283,12 @@ func readTables() {
 	if !found {
 		die("경고: hc ls에 %s 종류가 하나도 없다(지휘 자신도 그 종류라 늘 하나는 있어야 한다). 설정 agent 값이나 hc의 이름이 바뀌었는지 본다. 이번 바퀴는 띄우지 않았다", AGENT)
 	}
+	// 앞뒤 machine ls만으로는 모자란다 — 가운데 hc ls를 모으는 동안 늦게 답한 원격 기계는 터미널이 목록에서 빠지고 그 응답의 machines 칸에
+	// 연결이 아니게 온다. 그 기계를 연결로 보면 살아 있는 레인 전부가 「없음」(lsGone)으로 읽혀 꺼져 죽음으로 적혔다(ht-fill-false-dead-fix).
+	// 두 목록 응답이 machines 칸을 줬으면 거기서도 연결인 기계만(칸이 없는 옛 판 응답은 앞뒤만)
 	CONN = nil
 	for _, m := range machinesUp() {
-		if has(before, m) {
+		if has(before, m) && (!lk || has(lc, m)) && (!lk2 || has(lc2, m)) {
 			CONN = append(CONN, m)
 		}
 	}

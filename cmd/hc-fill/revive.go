@@ -499,6 +499,21 @@ func reviveAutoTick() {
 	}
 }
 
+// DEADWAIT: 이 바퀴 deadTick이 표에서 빠졌지만 hc get으로 죽음을 확정하지 못해(모름·살아 있음) 미룬 터미널 「기계 이름 주소」 — 바퀴가
+// seen.tsv에 함께 적어 다음 바퀴에 다시 본다(ht-fill-false-dead-fix)
+var DEADWAIT []Row
+
+// seenText: 이번 바퀴 seen.tsv 「기계 이름 주소」 — 표의 이름 있는 터미널, 끊긴 기계의 지난 터미널(SEENOFF), deadTick이 미룬 터미널(DEADWAIT)
+func seenText() string {
+	var b strings.Builder
+	for _, t := range TERMS {
+		if t.Name != "-" && t.Name != "" {
+			b.WriteString(t.M + "\t" + t.Name + "\t" + t.Addr + "\n")
+		}
+	}
+	return b.String() + rowsText(SEENOFF) + rowsText(DEADWAIT)
+}
+
 // seenHas: 앞 바퀴 seen.tsv에 그 터미널(기계·이름·주소)
 func seenHas(seen []Row, m, n, a string) bool {
 	for _, s := range seen {
@@ -514,6 +529,7 @@ func seenHas(seen []Row, m, n, a string) bool {
 // 줄을 알리지 않게) 주인 지휘에 막힘 한 번(키 hf:<레인>:dead:<옛 주소>, 기록 「알림」). 기계가 다시 닿은 바퀴(REACHED)면 「죽음(재시동)」 —
 // 스스로 이어 띄우기가 켜졌으면(revive_max > 0) 막힘 대신 reviveAutoTick의 결과가 알림이다
 func deadTick() {
+	DEADWAIT = nil
 	if EVBAD || !nonEmpty(Q) {
 		return
 	}
@@ -529,6 +545,20 @@ func deadTick() {
 			l := evLast(n, a)
 			if !seenHas(seen, m, n, a) || reviveEnded(l) {
 				continue
+			}
+			// 표에서 빠진 것만으로 적지 않는다 — 원격 기계가 몇 초 늦게 답한 바퀴엔 살아 있는 레인도 목록에서 빠진다(ht-fill-false-dead-fix).
+			// 죽음을 적기 전 hc get 한 번: 모름(오류)·그 이름의 살아 있는 에이전트면 건너뜀. 표에 그 주소·이름이 있던 꼴은 deadCand의
+			// shellLeft가 이미 hc get으로 빈 셸을 확인했다
+			// 건너뛴 터미널은 다음 바퀴 seen.tsv에 남겨(DEADWAIT) 다음 바퀴에 다시 본다 — 한 번 모름으로 영영 놓치지 않게.
+			// 기계가 다시 닿은 바퀴의 모름(재시동 뒤 코어가 덜 뜸)은 스스로 이어 띄우기가 켜졌으면 기록한다 — reviveAutoTick의 reviveRow가 같은
+			// hc get으로 다시 보고 모름이면 기다리며(알림 없음), 다시 닿음은 이 바퀴에만 보인다
+			if !lalive(a, n) {
+				t, found, err := hcGet(a)
+				st, _ := hcjson.AgentState(t)
+				if err != nil && !(REACHED[m] && auto) || err == nil && found && t.State == "live" && (!t.HasName || t.Name == n) && st != tri.No {
+					DEADWAIT = append(DEADWAIT, Row{m, n, a})
+					continue
+				}
 			}
 			what := "죽음"
 			if REACHED[m] { // 기계가 다시 닿은 바퀴에 없어졌다 — 재시동(reviveAutoTick이 스스로 이어 띄운다)

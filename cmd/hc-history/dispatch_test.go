@@ -181,9 +181,13 @@ func (r *dRig) yesterday() {
 		"fix_at = CASE WHEN fix_at > 0 THEN fix_at - 86400 ELSE 0 END;")
 }
 
-func man(sig string) sighting {
+func man(sig string) sighting { return manAt(sig, time.Now()) }
+
+// manAt: 처음 본 때는 한 시간 전, 단 오늘(이 기계 날짜) 0시보다 앞으로 가지 않는다 — 00:00~00:59에 한 시간 전은 어제라
+// yesterday()로 하루 당기면 그저께가 되어 요약의 어제 범위에서 빠졌다(ht-history-midnight-test)
+func manAt(sig string, now time.Time) sighting {
 	return sighting{source: "manual", sig: sig, tool: "cmd/hc-fill/" + sig + ".go", title: "제목 " + sig, evidence: "증거 " + sig,
-		obs: "o-" + sig, at: time.Now().Add(-time.Hour).Unix()}
+		obs: "o-" + sig, at: max(dayStart(now), now.Add(-time.Hour).Unix())}
 }
 
 // 보통 결함 → 분류 레인 하나(요청 0, 장부 「분류」) → 분류가 새결함이면 받은편지 요청 하나(.brief.md 먼저, .req 마지막), 장부는
@@ -494,6 +498,35 @@ func TestDispatchSummaryAndDry(t *testing.T) {
 	if len(sum) != 1 || !strings.HasPrefix(sum[0], "결함 장부(") ||
 		!strings.Contains(sum[0], "새로 찾음 2 · 분류 1 · 자동 요청 1 · 착지 0 · 결정 필요 1 · 구조 필요 0 · 잡음 0 · 착지 기다림 1 — hc-history defect ls") {
 		t.Errorf("요약 한 번: %q", sum)
+	}
+}
+
+// 하루 요약 — 이 기계 시각 00:05(자정 직후)에도 어제 처음 본 것은 어제 범위에 든다(ht-history-midnight-test: 한 시간 전이 그저께로 밀려
+// 「새로 찾음 0」). 시계는 disp.now로 고정 — 어제 00:05에 본 둘, 오늘 00:05에 요약
+func TestDispatchSummaryMidnight(t *testing.T) {
+	r := newDRig(t)
+	now := time.Date(2026, 12, 9, 0, 5, 0, 0, time.Local)
+	prev := now.AddDate(0, 0, -1)
+	if err := storeDefects(r.db, []sighting{manAt("n1", prev), manAt("n2", prev)}, prev.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	first := &disp{db: r.db, now: prev, out: &bytes.Buffer{}}
+	if err := first.flush(&stage{}); err != nil { // 표 만들기 + 첫날 start 기록
+		t.Fatal(err)
+	}
+	if err := first.summary(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	d := &disp{db: r.db, now: now, dry: true, out: &out}
+	if err := d.loadActs(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.summary(); err != nil {
+		t.Fatal(err)
+	}
+	if want := "결함 장부(" + prev.Format("2006-01-02") + "): 새로 찾음 2 · "; !strings.Contains(out.String(), want) {
+		t.Errorf("요약에 %q 없음:\n%s", want, out.String())
 	}
 }
 
