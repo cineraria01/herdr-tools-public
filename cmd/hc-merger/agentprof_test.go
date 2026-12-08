@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"herdr-tools/internal/workermac"
 )
 
 func TestMergerResolveAgentProfile(t *testing.T) {
@@ -55,7 +57,28 @@ func TestProbePoolMultiProxy(t *testing.T) {
 	mk("pxa", 0)
 	mk("pxb", 3)
 	mk("pxc", 0)
+	// 미구성 로컬 풀(running:false·원격 아님·계정 0)과 원격 오류(모름) 풀
+	os.WriteFile(filepath.Join(bin, "pxd"), []byte("#!/bin/sh\necho '{\"accounts\":[],\"ok\":true,\"pool\":\"pxd\",\"running\":false,\"totalCount\":0,\"usableCount\":0}'\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "pxe"), []byte("#!/bin/sh\necho '{\"ok\":false,\"error\":\"remote_error\"}'\nexit 1\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	// 정상 풀 + 미구성 풀 → ok, 미구성 풀은 0
+	if got := probePool("pxb pxd"); !strings.HasPrefix(got, "probe pool ok 쓸 계정 3") || !strings.Contains(got, "pxb 3·pxd 0") {
+		t.Fatalf("정상+미구성은 ok: %q", got)
+	}
+	// 모두 미구성 → bad
+	if got := probePool("pxd pxc"); !strings.HasPrefix(got, "probe pool bad 쓸 계정 0") || !strings.Contains(got, "pxd 0·pxc 0") {
+		t.Fatalf("모두 미구성이면 bad: %q", got)
+	}
+	// 모름 풀 + 미구성 풀 → 기계 전체는 모름(격리 안 함), 괄호 요약은 풀별 상태 그대로
+	got := probePool("pxe pxd pxc")
+	if !strings.HasPrefix(got, "probe pool unknown 풀 확인 못 함") || !strings.Contains(got, "pxe 모름(") || !strings.Contains(got, "pxd 0") {
+		t.Fatalf("모름이 섞이면 unknown: %q", got)
+	}
+	ps := workermac.ParsePoolSummary(got)
+	if ps["pxe"].State != "unknown" || ps["pxd"].State != "zero" || ps["pxc"].State != "zero" {
+		t.Fatalf("요약 파싱: %+v", ps)
+	}
 
 	// 하나라도 쓸 계정이 있으면 ok (총합 + 풀별 수)
 	if got := probePool("pxa pxb"); !strings.HasPrefix(got, "probe pool ok 쓸 계정 3") || !strings.Contains(got, "pxa 0·pxb 3") {

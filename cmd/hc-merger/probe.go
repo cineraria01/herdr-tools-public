@@ -135,7 +135,7 @@ func probeUpstream() string {
 }
 
 // probePool: <명령> status의 쓸 계정 수(worker-mac-check와 같은 판정 — workermac.PoolUsable).
-// 공백으로 여러 풀을 적으면 동시에 모두 점검해 하나라도 쓸 계정이 있으면 ok, 응답한 풀이 모두 0일 때만 bad. 출력은 싣지 않는다(계정 이름)
+// 공백으로 여러 풀을 적으면 동시에 모두 점검해 하나라도 쓸 계정이 있으면 ok, 모름이 없고 응답한 풀이 모두 0일 때만 bad, 모름이 섞이면 unknown. 출력은 싣지 않는다(계정 이름)
 func probePool(cmd string) string {
 	cmds := strings.Fields(cmd)
 	if len(cmds) <= 1 {
@@ -157,7 +157,7 @@ func probePool(cmd string) string {
 		}()
 	}
 	wg.Wait()
-	total, known, zero := 0, 0, 0
+	total, known, zero, unknown := 0, 0, 0, 0
 	var parts []string
 	for i, c := range cmds {
 		r := rs[i]
@@ -173,6 +173,7 @@ func probePool(cmd string) string {
 		case "missing":
 			parts = append(parts, c+" 없음")
 		default:
+			unknown++
 			parts = append(parts, c+" 모름("+r.note+")")
 		}
 	}
@@ -180,7 +181,7 @@ func probePool(cmd string) string {
 	switch {
 	case total > 0:
 		return fmt.Sprintf("probe pool ok 쓸 계정 %d (%s)", total, summary)
-	case known > 0 && zero == known:
+	case known > 0 && zero == known && unknown == 0:
 		return fmt.Sprintf("probe pool bad 쓸 계정 0 (%s)", summary)
 	default:
 		return fmt.Sprintf("probe pool unknown 풀 확인 못 함 (%s)", summary)

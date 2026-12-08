@@ -52,7 +52,7 @@
   | 항목 | 해 보는 것 | 나쁨 | 언제 |
   |---|---|---|---|
   | 원격 쓰기 | `--remote-auth`와 같은 폴더에서 `git push --dry-run --no-verify --porcelain origin HEAD:refs/herdr/probe-write`(읽기와 동시에, 상한 8초) — receive-pack까지 가되 아무것도 보내지 않는다 | 원격 로그인과 같은 거절 글. 원격 로그인이 이미 거절이면 모름(같은 까닭 두 번 안 알림) | 원격 로그인과 같은 호출(7분), 나쁘면 바퀴마다 |
-  | 에이전트 풀 | 설정 `worker.proxy`(worker-mac-check와 같은 키)가 있으면 그 기계에서 `<명령> status`의 「Usable now: <n>」(`internal/workermac` `PoolUsable` — 두 도구가 같은 판정) | 쓸 계정 0이라고 분명히 말함. 명령 없음·안 끝남(5초)·수를 못 읽음은 모름 | 7분, 나쁘면 바퀴마다 |
+  | 에이전트 풀 | 설정 `worker.proxy`(worker-mac-check와 같은 키)가 있으면 그 기계에서 `<명령> status`의 「Usable now: <n>」(`internal/workermac` `PoolUsable` — 두 도구가 같은 판정) | 쓸 계정 0이라고 분명히 말함(미구성 로컬 풀 — `running:false`·원격 아님·계정 0 — 도 0). 명령 없음·안 끝남(5초)·수를 못 읽음·원격이거나 계정 있는 풀의 멈춤·오류는 모름. 풀이 여럿이면 하나라도 모름이 섞일 때 기계 전체는 모름(격리 안 함) | 7분, 나쁘면 바퀴마다 |
   | 키체인(macOS) | hc-sweep 건강 점검과 같은 `security show-keychain-info`(`workermac.KeychainArgs`) | 종료 36(User interaction is not allowed). 안 끝남(5초)·다른 종료는 모름, 리눅스는 해당 없음 | 저장소 읽기 조각마다(2분) |
   | 임시 폴더 | 작업별 임시 뿌리(설정 `jobtmp.root`)에 파일 하나 만들고 지우기 | 쓰기 오류, 5초 안에 안 끝남(저장소 읽기와 같은 까닭 — 막힌 쓰기는 레인도 막는다). 뿌리 끔은 해당 없음 | 저장소 읽기 조각마다(2분) |
   | 시계 | 조각 셸의 `date +%s`와 부른 쪽 시각 — 부른 때와 받은 때 사이(오가는 시간)면 차 0 | 차가 120초 넘음 — **격리하지 않고 알리기만** | 조각마다 |
