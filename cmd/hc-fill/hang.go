@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/rest"
 )
 
 // hangShellMark: Claude Code의 Bash 도구 셸(포그라운드·배경 모두)이 명령 줄에 담는 글자 — hc-lane lane.wait_procs 기본과 같다.
@@ -114,13 +115,19 @@ func hangTick(now time.Time) {
 		if q.F(qState) != "up" || strings.HasPrefix(q.F(qAudit), "audit=") || n == "" || dash(a) == "-" || !lalive(a, n) {
 			continue
 		}
-		if !hangIsClaude(termAgent(a)) {
+		ag := termAgent(a)
+		isAgy := rest.IsAgy(ag) // agy는 그 꼴의 화면·도구 셸·배경 일로(hang_agy.go) — Claude 판정은 그대로
+		if !isAgy && !hangIsClaude(ag) {
 			continue
 		}
 		if m != LOCAL && !connHas(m) {
 			continue
 		}
-		if r := hangLane(q, alive(a), prev[n], now, lim); r != nil {
+		look := hangLane
+		if isAgy {
+			look = hangAgy
+		}
+		if r := look(q, alive(a), prev[n], now, lim); r != nil {
 			keep = append(keep, r.Line())
 		}
 	}

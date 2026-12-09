@@ -27,12 +27,16 @@
 - 재귀 막기: `HC_PEER_DEPTH`가 2 이상이면 거절하고, 자식에는 `HC_PEER_CALL=1`·`HC_PEER_DEPTH=<d+1>`을 준다.
 - 자식 환경에서 부른 지휘 세션의 표식(이름이 `_SESSION_SUPERVISED`로 끝나는 풀 감독 표식·`CLAUDECODE`·`CLAUDE_PID`·`CLAUDE_CODE_*`)은 뺀다 — 동료는 다른 터미널에서 띄운 별개 실행이다(2026-12-07 실측: Claude 지휘 안에서 Claude 풀 래퍼 `run`이 「nested supervised Claude launch」 종료 75).
 - `--on <기계>`는 그 기계의 `hc-lane peer ask`에 질문을 표준 입력으로 넘긴다(세션 파일도 그 기계에 남는다).
+- 위임 임대(2026-12-09 ht-group-lead-hardening, `peerowner.go`): `--allow-write` 자식에만 리드 표식 `HC_PEER_OWNER_PID`·`HC_PEER_OWNER_START`(`LC_ALL=C TZ=UTC ps -o lstart=`)·`HC_PEER_OWNER_TERM`(`HC_TERMINAL_ID`)을 준다. 편집 가드가 그 동료의 임대에 리드를 적어, 리드만 동료의 미커밋 작업물을 고치고 커밋한다(`docs/herdr-hooks/hooks.md` 「동료 위임 임대」).
+  부른 쪽에 이미 표식이 있으면(동료 안에서 다시 부름) 덮지 않고 최상위 리드를 넘긴다. 없으면 이 프로세스의 조상을 16단까지 거슬러 처음 만나는 에이전트 — `CLAUDE_PID`, Claude 세션 등록부(`<설정>/sessions/<pid>.json`, MCP 서버에는 `CLAUDE_PID`가 없다), 실행 이름이 `claude`·`codex`·`agy`·`antigravity-cli`·`grok`·`cursor-agent`인 것 — 이고, 못 찾으면 주지 않는다(위임 없음 — 리드가 막힐 뿐 남의 파일이 풀리지는 않는다).
+  읽기 전용 자식과 다른 기계(`--on`)에는 주지 않고, 부른 쪽 환경의 표식은 `peerChildEnv`가 뺀 뒤 쓰기 자식에만 다시 붙인다.
 
 ## 배경 동료 터미널 (`spawn`·`send`·`read`·`list`·`close`)
 
 - `hc-lane peer spawn --agent <종류> [--name] [--cwd] [--on] [--allow-write] [-- <첫 지시>]`: `hc run --bg`로 띄우고 「주소<탭>이름」을 찍는다.
-- 라벨은 `hc-peer=1`·`hc-peer-agent=<종류>`·`hc-peer-owner=$HC_TERMINAL_ID`이고, 실행은 개인 설정 `agent.<종류>`(`{task}`·`{brief}` 자리에 첫 지시)가 있으면 그것, 없으면 `<풀> run -- <첫 지시>`다.
+- 라벨은 `hc-peer=1`·`hc-peer-agent=<종류>`·`hc-peer-owner=$HC_TERMINAL_ID`(`--on`·MCP `machine`으로 다른 기계에 띄우면 `<이 기계>/$HC_TERMINAL_ID`, 이 기계 이름을 모르면 `?/$HC_TERMINAL_ID` — 그 기계의 hc-sweep이 고아로 오판하지 않게, [정말 쉬는가 「고아 동료」](../hc-sweep/busy-idle.md))이고, 실행은 개인 설정 `agent.<종류>`(`{task}`·`{brief}` 자리에 첫 지시)가 있으면 그것, 없으면 `<풀> run -- <첫 지시>`다.
 - 첫 지시 앞에 ask와 같은 머리말(읽기 전용 안내 포함)을 붙인다.
+- `--allow-write`이고 `--on`이 없으면 `env` 인자에 ask와 같은 리드 표식을 붙인다(`hc run`은 이 프로세스 환경을 물려주지 않는다).
 - `send <주소|이름> [--file] [<글…>]`: `hc get`으로 받는 쪽이 살아 있고 에이전트가 있을 때만(`hcjson.SendTarget`) `hc send`.
 - `read <주소|이름> [--lines 80] [--wait <초>] [--json]`: `--wait`면 `working`이 끝나거나 상한까지 기다린 뒤 상태(`state`·`status`·`turn`)와 화면 끝 줄.
 - `list [--all] [--json]`: 기본은 이 지휘가 띄운 동료(지휘 밖이면 전체).

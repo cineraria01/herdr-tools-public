@@ -375,7 +375,8 @@ func stateCollectF(now time.Time) (opsstate.State, opsstate.Facts) {
 	s.Events = stateEvents(last)
 	var ld opsstate.Source
 	s.LandedToday, ld = stateLandedToday(rows, now)
-	stateModels(&s, rows) // 회사·모델·추론 배지 칸(statemodel.go — 이미 읽은 터미널 인자와 이 기계 실행 기록만)
+	stateModels(&s, rows)                           // 회사·모델·추론 배지 칸(statemodel.go — 이미 읽은 터미널 인자와 이 기계 실행 기록만)
+	stateGroups(&s, f.Addr, last, hterms, htermsOK) // 그룹 안쪽 하위 작업·동료(statepeers.go — 이번 hc ls·쉼 까닭·last.tsv만)
 	dep := stateDeploy(&s, now)
 	f.DeployHold = deployHoldIf(s.Deploy, now)
 	s.DeployHold = f.DeployHold // 웹 「밀림 n대」도 이 값(S-8)

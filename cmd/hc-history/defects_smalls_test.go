@@ -97,8 +97,9 @@ func TestParseAuditNumberedList(t *testing.T) {
 		len(fs) != 2 || fs[0].title != "끝 줄이 빠진다" || fs[0].file != "cmd/a.go" || fs[1].sev != "중간" || fs[1].title != "수를 두 번 센다" {
 		t.Errorf("굵게 안에 파일: %v %+v", ok, fs)
 	}
-	// 판정 수 대조는 번호 목록 꼴에만 — 절 머리 꼴은 묶음 머리(「L-1·L-2·L-3 [낮음]」)로 수가 달라도 읽은 지적을 버리지 않는다
-	if fs, ok := parseAudit("판정: **높음 0 · 중간 0 · 낮음 3**\n\n## 지적\n### L-4 [낮음] 새 것\n### L-1·L-2·L-3 [낮음] 앞 차수 그대로\n"); !ok || len(fs) != 2 {
+	// 판정 수 대조는 번호 목록 꼴에만 — 절 머리 꼴은 수가 달라도 읽은 지적을 버리지 않는다. 묶음 머리(「L-1·L-2·L-3 [낮음]」)는 코드마다 하나
+	// (ht-group-lead-hardening D-1 — 전에는 하나로 읽어 수가 달랐다, TestParseAuditGroupedHead)
+	if fs, ok := parseAudit("판정: **높음 0 · 중간 0 · 낮음 3**\n\n## 지적\n### L-4 [낮음] 새 것\n### L-1·L-2·L-3 [낮음] 앞 차수 그대로\n"); !ok || len(fs) != 4 {
 		t.Errorf("절 머리 꼴: %v %+v", ok, fs)
 	}
 }

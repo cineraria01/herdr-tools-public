@@ -28,11 +28,18 @@ func auditReportPath(aid string) string {
 // auditPublish: 판정 사건 글(「감사 완료 <ID> …」)의 감사 보고를 지금 저장소의 원격에 올린다. 실패는 경고만(판정 사건은 이미 적혔다)
 // ponytail: 참조는 쌓이기만 한다 — 많아지면 gc에서 오래된 refs/hc-audit/*를 지운다
 func auditPublish(msg string) {
+	if aid, ok := auditMsgID(msg); ok {
+		auditPush(aid, readPushRepo()) // 읽기 사본 안이면 원래 저장소에서(사본은 push가 막혔다)
+	}
+}
+
+// auditMsgID: 판정 사건 글 「감사 완료 <ID> …」의 차수 ID — 올리기(auditPublish)와 판정 관문(auditGate)이 같은 보고 파일을 보게 한 곳에서
+func auditMsgID(msg string) (string, bool) {
 	f := strings.Fields(msg)
 	if len(f) < 3 || f[0] != "감사" || f[1] != "완료" || !idChars(f[2]) {
-		return
+		return "", false
 	}
-	auditPush(f[2], readPushRepo()) // 읽기 사본 안이면 원래 저장소에서(사본은 push가 막혔다)
+	return f[2], true
 }
 
 // auditPush: 이 기계의 보고 audit-<ID>.md를 repo(빈 값이면 지금 폴더)의 origin refs/hc-audit/<ID>에. 종료 0 올림, 1 보고 없음·올리기 실패

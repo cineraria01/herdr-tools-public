@@ -338,14 +338,24 @@ func thenAdd(tl, pre, prj, brief string) int {
 		return 75
 	}
 	defer rf.Close()
-	rc := withQ(func() { thenLocked(tl, pre, prj, brief) })
+	var up *thenUp
+	rc := withQ(func() { up = thenLocked(tl, pre, prj, brief) })
 	if rc == 75 {
 		fmt.Fprintln(os.Stderr, "hc-fill: run 바퀴나 대기열 잠금이 끝나지 않아 그만뒀다, 다시 부른다")
 	}
-	return rc
+	if rc != 0 || up == nil {
+		return rc
+	}
+	rf.Close() // 떠 있는 선행: 레인 기계 쓰기·hc send(최대 20초)가 run 바퀴를 붙들지 않게 잠금을 놓고 보낸다
+	if noteDeliver(pre, up.m, up.addr, up.text) != 0 {
+		return 1
+	}
+	say("이어 보냄 %s → %s @%s (지휘 지시·다음 감사에도 반영)", tl, pre, up.m)
+	return 0
 }
 
-func thenLocked(tl, pre, prj, brief string) {
+// thenLocked: 대기 선행이면 지시문 사본에 이어 붙이고 nil, 떠 있는(구현 중) 선행이면 보낼 지휘 지시(thenUpPlan — note와 같은 길)
+func thenLocked(tl, pre, prj, brief string) *thenUp {
 	row := qrow(pre)
 	if row == nil {
 		if x := thenof(pre); x != "" {
@@ -354,13 +364,13 @@ func thenLocked(tl, pre, prj, brief string) {
 		refuse("선행이 대기열에 없다: %s", pre)
 	}
 	pp, pb, ps, pst, pr, pk := row.F(qProj), row.F(qBrief), row.F(qState), dash(row.F(qStuck)), dash(row.F(qReply)), dash(row.F(qAudit))
-	if ps != "wait" {
-		refuse("%s: 이미 떴다(%s) — --after %s으로 넣거나 그 레인에 hc send", pre, ps, pre)
+	if ps != "wait" && ps != "up" {
+		refuse("%s: 이미 끝났다(%s) — --after %s으로 새 레인", pre, ps, pre)
 	}
 	if pst != "-" {
 		refuse("%s: 상태 안 잡힘으로 남긴 터미널이 있다(%s) — 정리하고 rm 뒤 다시 add, 또는 --after %s", pre, pst, pre)
 	}
-	if !strings.HasPrefix(pb, DATA+"/briefs/added/") {
+	if ps == "wait" && !strings.HasPrefix(pb, DATA+"/briefs/added/") {
 		refuse("%s: 지시문이 사본이 아니다(%s) — rm 뒤 다시 add", pre, pb)
 	}
 	if pr != "-" {
@@ -381,6 +391,9 @@ func thenLocked(tl, pre, prj, brief string) {
 	if why, b := briefBad(brief); b {
 		refuse("지시문을 읽지 못함(%s): %s", why, brief)
 	}
+	if ps == "up" {
+		return thenUpPlan(row, tl, pre, brief)
+	}
 	old, err1 := os.ReadFile(pb)
 	add, err2 := os.ReadFile(brief)
 	add, ext := carryPrep(pre, prj, add, carryTaken(pre), true) // 사본 폴더는 선행 레인 것(carry.go)
@@ -396,6 +409,7 @@ func thenLocked(tl, pre, prj, brief string) {
 	if dash(row.F(qOverlap)) == "-" { // 이어 붙인 예약도 선행 줄의 겹침에 든다 — add와 같은 폴더 경고
 		claimDirWarn(prj, brief)
 	}
+	return nil
 }
 
 func usage() {

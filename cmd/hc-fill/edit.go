@@ -136,7 +136,7 @@ func editCmd(args []string) {
 		bf := ""
 		if brief != "" {
 			if st != "wait" {
-				die("%s: 이미 떴다(%s) — 떠 있는 레인의 지시문은 바꾸지 않는다. 덧말은 hc-fill note %s <글|파일>", name, st, name)
+				die("%s: 이미 떴다(%s) — 떠 있는 레인의 지시문은 바꾸지 않는다. 덧말은 hc-fill note %s <글|파일>, 이어 할 일은 hc-fill add --name <새 이름> --project %s --brief <파일> --then %s(구현 중이면 같은 note 길로 보낸다)", name, st, name, prj, name)
 			}
 			if len(thenNames(r.F(qBrief))) > 0 {
 				die("%s: 지시문에 「## 이어서:」(--then으로 붙인 일)가 있다 — 바꾸면 그 일을 잃는다. 새 지시문에 그 절까지 넣어 rm --force 뒤 다시 add", name)
@@ -205,9 +205,7 @@ func editCmd(args []string) {
 	say("바꿈 %s (%s)", name, strings.TrimPrefix(note, ", "))
 	wakeTouch()
 	jot("edit", name, why, "됨", undo, "상태 "+st+" · "+strings.TrimPrefix(note, ", "))
-	if rejDrop(name) > 0 { // 띄우기 거절로 멈춘 줄은 고친 뒤 다시 시도(reject.go)
-		say("다시 시도 %s — 띄우기 거절 멈춤을 풀었다", name)
-	}
+	launchFree(name) // 띄우기 거절 멈춤·연속 실패 백오프는 고친 뒤 다시 시도(reject.go·launch_backoff.go)
 	claimNoteEdit(name, brief != "")
 	// 떠 있는 레인: 이미 병합기 큐에 냈으면 그 큐 메타도(prio와 같은 길)
 	if prio != "" && st != "wait" && prioMeta(name, prj, plabel(prio)) == 1 {
@@ -269,6 +267,7 @@ func rmCmd(args []string) {
 		if r != nil && (rejRow(name, r.F(qRID), "reject") != nil || rejRow(name, r.F(qRID), "fail") != nil) {
 			rejEdit(func(x Row) bool { return x.F(rjRID) != r.F(qRID) }, nil)
 		}
+		lfForget(name) // 띄우기 연속 실패 백오프 기록도(launch_backoff.go)
 		agentDel(name)
 		bundleRm(name)
 		jot("rm", name, why, "됨", undo, "상태 "+st) // 잠금 안 — 소유 맞추기가 줄 없음과 이 기록을 함께 본다(overlap2.go — rm된 줄의 쓰기 소유를 풂)

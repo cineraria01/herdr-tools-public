@@ -36,7 +36,8 @@
                 터미널이 있으면 「이미 돎」 10(목록 모름 1). 만들기·설정 훅·풀기·임대 잡기 없이 지금 임대(같은 레인·기계일 때만 — 다르면 10,
                 없으면 11)를 HC_LANE_LEASE로 이어 쓴다. 파일에 손대지 않고 실패해도 작업 트리를 지우지 않는다. --brief가 있어야 하고
                 사본에 「재시동 뒤 이어 가기」 절, 첫 글이 그 사본인 레인 대화가 있으면 레인 환경 HC_LANE_CONTINUE=--resume=<id>
-                (같은 폴더의 감사 대화는 고르지 않는다. docs/hc-lane/revive.md)
+                (agy 레인은 작업 트리의 최상위 agy 대화를 --conversation=<id>로, 못 찾으면 경고 1줄 뒤 새 대화.
+                같은 폴더의 감사 대화는 고르지 않는다. docs/hc-lane/revive.md)
   --continue-from <사본>  --revive에 --brief 대신: 사본을 이미 둔 쪽(hc-fill revive — 절은 --print-steps --revive로 받는다)이
                 그 경로를 준다. 첫 글이 그 경로로 시작하는 대화를 잇는다
   --carry       이 기계 tar 묶음을 작업 트리를 만든 직후(설정 훅 뒤·임대 전) 그 안에 푼다(--on이면 hc exec -i). 못 풀면 작업 트리를

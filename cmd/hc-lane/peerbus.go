@@ -57,6 +57,20 @@ func peerSpawnArgv(k peerKind, task string) ([]string, error) {
 }
 
 // peerSpawn: 띄우고 주소. 첫 지시 앞에 동료 머리말(+읽기 전용)을 붙인다
+// peerOwnerLabel: 동료 주인 라벨(hc-peer-owner) 값. 같은 기계면 띄운 터미널 주소 그대로(me), 다른 기계(--on)면 「<이 기계>/<me>」 —
+// 그 기계의 hc-sweep은 접두 없는 주인을 자기 터미널로 읽는다(감사 atprtzs-bvpvw2 M1: 살아 있는 주인의 원격 동료를 고아로 닫을 수 있었다).
+// 이 기계 이름(self — hc 기계 이름, toolcfg.Self)을 모르면 「?/<me>」: 어느 기계와도 안 맞아 고아 규칙이 「모름」으로 본다(닫지 않음). me가 없으면 ""
+func peerOwnerLabel(me, machine string, self func() string) string {
+	if me == "" || machine == "" || strings.Contains(me, "/") {
+		return me
+	}
+	s := self()
+	if s == "" {
+		s = "?"
+	}
+	return s + "/" + me
+}
+
 func peerSpawn(r peerSpawnReq) (addr, tname string, err error) {
 	k, ok := peerKindOf(r.Agent)
 	if !ok {
@@ -86,8 +100,8 @@ func peerSpawn(r peerSpawnReq) (addr, tname string, err error) {
 		return "", "", err
 	}
 	a := []string{"run", "--bg", "--json", "--name", tname, "--label", "hc-peer=1", "--label", "hc-peer-agent=" + k.Name}
-	if me := os.Getenv("HC_TERMINAL_ID"); me != "" {
-		a = append(a, "--label", "hc-peer-owner="+me)
+	if o := peerOwnerLabel(os.Getenv("HC_TERMINAL_ID"), r.Machine, func() string { return toolcfg.Self("", nil, nil, toolcfg.TailscaleSelf) }); o != "" {
+		a = append(a, "--label", "hc-peer-owner="+o)
 	}
 	if r.Cwd != "" {
 		a = append(a, "--cwd", r.Cwd)
@@ -95,7 +109,11 @@ func peerSpawn(r peerSpawnReq) (addr, tname string, err error) {
 	if r.Machine != "" {
 		a = append(a, "--on", r.Machine)
 	}
-	a = append(append(a, "env", "HC_PEER_CALL=1", "HC_PEER_DEPTH="+strconv.Itoa(peerDepth()+1)), argv...)
+	a = append(a, "env", "HC_PEER_CALL=1", "HC_PEER_DEPTH="+strconv.Itoa(peerDepth()+1))
+	if r.AllowWrite && r.Machine == "" { // 같은 기계 쓰기 동료만 리드 표식(위임 임대 — peerowner.go). hc run은 환경을 물려주지 않는다
+		a = append(a, peerOwnerVars(os.Environ())...)
+	}
+	a = append(a, argv...)
 	o, rc := hcRun(60, errMerge, a...)
 	if addr = firstAddr(o); rc != 0 || addr == "" {
 		return "", "", fmt.Errorf("hc run 실패(종료 %d): %s", rc, clip(strings.TrimSpace(o), 300))

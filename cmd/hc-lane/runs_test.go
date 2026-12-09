@@ -88,7 +88,7 @@ func TestMultiAgentRunsAndRevive(t *testing.T) {
 	}{
 		{[]string{"claude", "hi"}, "~/.claude/projects/-wt/", true},
 		{[]string{"codex", "--no-daemon", "hi"}, "~/.codex/sessions/", false},
-		{[]string{"agy", "-i", "hi"}, "~/.gemini/antigravity-cli/brain/", false},
+		{[]string{"agy", "-i", "hi"}, "~/.gemini/antigravity-cli/brain/", true}, // agy도 대화를 잇는다(--conversation — launchrevive_agy.go)
 		{[]string{"grok", "hi"}, "~/.grok/", false},
 		{[]string{"teambuild", "run", "--", "hi"}, "~/.cursor/chats/", false},
 	} {

@@ -24,7 +24,7 @@
       커밋 안 된 변경이 hc-fill이 실어 보낸 자료(`--carry`, 작업 트리 git 폴더의 `hc-carry` 목록)의 새 파일뿐이면 깨끗함으로 본다 — 바깥 clean이 그대로인 것을 거두고, 레인이 바꾼 것이 있으면 멈춘다.
     - 닫은 뒤 순서는 하나다: `closeTerm`(kill → finished 확인) → `hc exec … env -u HC_TERMINAL_ID HC_LANE=<레인> HC_LANE_JOB=<그 실행 열쇠> hc-lane clean --repo <메인 저장소> --branch <가지>`.
       실행 열쇠는 레인 환경의 `HC_LANE_JOB`(hc get argv), 없으면 `<주소>@<created_ms>` — clean이 그 실행의 판정을 수거한 끝난 감사 터미널을 닫는다(`auditDone`).
-      그 폴더를 쓰는 터미널·쥔 프로세스 0은 clean이 지우기 직전 본다(termGate·holdGate — 쥔 프로세스 판정은 `internal/holders` 하나: 이 쓸기의 임시 찌꺼기·쉼 판정과 같은 lsof 한 번, 닫힌 세션의 자식이 끝나는 사이를 2초 간격으로 두 번 더, 정확한 pid를 죽이지 않고 누가 쥐었는지만). 남거나 모르면 clean은 지우지 않고 종료 75·`{"clean":"held"}`.
+      그 폴더를 쓰는 터미널·쥔 프로세스 0은 clean이 지우기 직전 본다(termGate·holdGate — 쥔 프로세스 판정은 `internal/holders` 하나: 이 쓸기의 임시 찌꺼기·쉼 판정과 같은 lsof 한 번, 닫힌 세션의 자식이 끝나는 사이를 2초 간격으로 두 번 더, 정확한 pid를 죽이지 않고 누가 쥐었는지만 — 그 앞에 그 작업 트리 전용 CodeGraph 데몬만 소켓 경로·명령 줄로 확인해 SIGTERM, 다른 기계면 `hc-sweep --quiesce-cg <작업 트리>`, docs/hc-lane/gc.md). 남거나 모르면 clean은 지우지 않고 종료 75·`{"clean":"held"}`.
       clean이 종료 75거나 일시 오류(결과 줄 `{"clean":…}`이 없음 — 못 띄움·시간 넘김·hc 연결·코어 재시작)로 끝나면 closed.log에 「작업 트리 정리 다음 바퀴(hc-lane clean <가지>) — <clean 첫 줄>[ — 그 폴더를 쥔 프로세스 n개: pid <pid> <명령 이름> <경로>, …]」(쥔 프로세스로 멈췄으면 누가 쥐었는지 — 인자 없이 명령 이름만, 2026-12-03 ht-stop-first-gaps), clean이 스스로 멈춘 것(종료 1 — 남길 변경·표식 없음)은 지금처럼 「작업 트리 정리(hc-lane clean <가지>) 실패」 한 줄로 다시 하지 않는다.
       다음 바퀴는 터미널 쓸기 앞에 closed.log에서 저장소·가지마다 마지막 정리 줄이 「다음 바퀴」인 것을 터미널 없이 다시 하고, 잇달아 12번(5분 바퀴로 한 시간)이면 「작업 트리 정리 그만둠(…)」 한 줄로 그친다(hc-lane gc·지휘가 본다).
       「다음 바퀴」 줄의 세션 칸은 「<실행 열쇠|-> <작업 트리 표식>」(표식 = 그 폴더 `.git` 파일의 수정 시각) — 다시 할 때 같은 자리에 새 작업 트리(같은 이름 새 실행)가 생겼으면 clean을 부르지 않고 「그만둠 — 같은 자리에 새 작업 트리」(감사 atpdw11 낮음 1).

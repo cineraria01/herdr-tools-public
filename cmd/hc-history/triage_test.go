@@ -268,7 +268,8 @@ func TestTriageRiskFiles(t *testing.T) {
 	}
 }
 
-// 표본 30건(검토가 다시 흘려 넣은 자가 점검 요청)을 후보 파일 꼴로 장부에 넣으면 30건 모두 분류로 가고 요청은 0
+// 표본 30건(검토가 다시 흘려 넣은 자가 점검 요청)을 후보 파일 꼴로 장부에 넣으면 29뿌리 모두 분류로 가고 요청은 0 — 28·29번은 잘린
+// 꼬리(요청 ID)만 다른 같은 「PR 열기 실패」라 한 뿌리다(서명 맞추기 scSigNorm, ht-group-lead-hardening D-1)
 func TestTriageSample30(t *testing.T) {
 	r := newDRig(t)
 	writeFile(t, filepath.Join(os.Getenv("HERDR_TOOLS_CONFIG"), "knobs.tsv"), "defect_triage_day 30 # 시험\n")
@@ -283,16 +284,16 @@ func TestTriageSample30(t *testing.T) {
 		t.Fatalf("후보 30: %d", len(ss))
 	}
 	r.add(ss...)
-	if n := len(askJSON(t, "SELECT k FROM defects WHERE status = '열림' AND risk = ''")); n != 30 {
-		t.Fatalf("열림 30(위험 영역 0): %d", n)
+	if n := len(askJSON(t, "SELECT k FROM defects WHERE status = '열림' AND risk = ''")); n != 29 {
+		t.Fatalf("열림 29(위험 영역 0): %d", n)
 	}
 	r.run()
 	if l := r.launches(); len(l) != 1 || len(r.reqs()) != 0 {
 		t.Fatalf("첫 부름 분류 하나: %v %v", l, r.reqs())
 	}
 	r.through(func(string) string { return "분류: 모름 — 표본\n" })
-	if l := r.launches(); len(l) != 30 || len(r.reqs()) != 0 {
-		t.Fatalf("30건 모두 분류·요청 0: %d %v", len(l), r.reqs())
+	if l := r.launches(); len(l) != 29 || len(r.reqs()) != 0 {
+		t.Fatalf("29뿌리 모두 분류·요청 0: %d %v", len(l), r.reqs())
 	}
 }
 

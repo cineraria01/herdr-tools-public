@@ -343,13 +343,15 @@ func rowEndTick() {
 		return
 	}
 	n := 0
-	var out []Row // 바깥 길 착지로 닫은 줄(쓴 뒤 사건 한 줄씩 — donestale.go doneOutReport)
+	var out []Row    // 바깥 길 착지로 닫은 줄(쓴 뒤 사건 한 줄씩 — donestale.go doneOutReport)
+	var healed []Row // 거짓 죽음 끝 칸을 지운 줄 — 쓴 뒤 revive.tsv의 그 죽음 일화 기록도 지운다(revive_recover.go, 결함 aba3fa3e)
 	if rc := withQ(func() {
 		rs := qRowsW()
 		for i, r := range rs {
 			if a, ok := clr[r.F(qName)+"\x00"+r.F(qRID)]; ok {
 				if o, had := rowEnd(r); had && o.Kind == endDead && r.F(qAddr) == a {
 					rs[i] = rowEndClear(r)
+					healed = append(healed, r)
 					n++
 				}
 				continue
@@ -368,7 +370,7 @@ func rowEndTick() {
 		if n > 0 {
 			if err := writeAtomic(Q, rowsText(rs)); err != nil {
 				fmt.Fprintf(os.Stderr, "hc-fill: 줄 끝: %v\n", err)
-				n, out = 0, nil
+				n, out, healed = 0, nil, nil
 			}
 		}
 	}); rc != 0 {
@@ -377,6 +379,9 @@ func rowEndTick() {
 	}
 	if n > 0 {
 		say("줄 끝 %d줄 적음", n)
+	}
+	for _, r := range healed {
+		rvRecover(r.F(qName), r.F(qRID), r.F(qAddr))
 	}
 	for _, r := range out {
 		e, _ := rowEnd(r)

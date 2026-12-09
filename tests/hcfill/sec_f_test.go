@@ -261,7 +261,8 @@ func secF(k *K) {
 	s0 = k.fQsum()
 	k.run("add", "--name", "n3", "--project", "app", "--brief", k.T+"/n3.md", "--then", "q1")
 	k.check("--then: 프로젝트가 다름 → 종료 2", k.rc == 2 && strings.Contains(k.out, "q1: 프로젝트가 다르다(tools)") && k.fQsum() == s0)
-	for _, x := range []string{"up|6|이미 떴다(up)", "sent|6|이미 떴다(sent)", "box-1|inbox11|받은편지 줄에는", "audit=p9|15|자동 감사 줄에는", "box-1=box-1/p1|9|상태 안 잡힘으로 남긴 터미널이 있다"} {
+	// 구현 중(up) 선행은 이제 note로 이어 보낸다(then_up_test.go) — 여기 줄은 기계·주소가 없어 보낼 곳을 모르니 거절, 제출(sent) 뒤는 끝난 것
+	for _, x := range []string{"up|6|떠 있는데 기계·주소를 모른다(-/-)", "sent|6|이미 끝났다(sent)", "box-1|inbox11|받은편지 줄에는", "audit=p9|15|자동 감사 줄에는", "box-1=box-1/p1|9|상태 안 잡힘으로 남긴 터미널이 있다"} {
 		f := strings.Split(x, "|")
 		v, c, why := f[0], f[1], f[2]
 		copyFile(k.t, k.Q, k.Q+".keep")
@@ -284,7 +285,7 @@ func secF(k *K) {
 	}
 	k.fQset("p1", 6, "up")
 	k.run("add", "--name", "n4", "--project", "app", "--brief", k.T+"/n4.md", "--then", "p1")
-	k.check("--then: 떠 있는 선행 → 「이미 떴다(up) — --after p1」", strings.Contains(k.out, "이미 떴다(up) — --after p1으로 넣거나 그 레인에 hc send"))
+	k.check("--then: 떠 있는데 주소 모르는 선행 → 「hc send <주소> … 또는 --after p1」", k.rc == 2 && strings.Contains(k.out, "주소를 본 뒤 hc send <주소> <글>, 또는 --after p1으로 새 레인"))
 	k.fQset("p1", 6, "wait")
 	k.run("ls")
 	k.check("ls: 선행 줄 비고에 「이어서 n1」", grep(k.out, `^p1 .*이어서 n1`))

@@ -75,6 +75,8 @@
 - 모델 배지(2026-12-07 ht-cross-model-bus — 업계 표준 인라인 배지 + 펼침 상세): 레인 줄 프로젝트 칩 옆에 작업 모델(감사 모델이 있으면 「감사: …」도), 펼친 상세에 「모델」·「감사 모델」, 기계 카드 요약 줄 첫 일과 하는 일 목록 각 줄, 오늘 착지 줄에 `modelBadge` 하나씩.
   글은 「회사 · 줄인 모델 추론」(`claude`·`claude-opus-5-5`·`high` → 「Claude · Opus 5.5 high」, `codex`·`gpt-6-astra` → 「Codex · gpt-6-astra」, 모델 없는 `agy` → 「Antigravity」)이고 마우스를 올리면 원문 전체다.
   회사마다 은은한 색(`.mb-claude`·`.mb-codex`·`.mb-agy`·`.mb-grok`·`.mb-cursor`, 라이트·다크 토큰)이고, 검색창은 회사·모델·추론 글로도 거른다(`opus`·`codex`·`antigravity`). 값은 상태 한 장의 `agent`·`model`·`effort` 칸([상태 한 장](state.md)).
+- 그룹 안쪽 배지(2026-12-09 ht-group-lead-hardening — 한 워크트리 그룹 리드가 안에서 돌리는 하위 작업·타사 동료가 상황판에 안 보였다): 레인 줄 모델 배지 뒤에 있을 때만 「서브 n」(`lanes[].sub_summary`의 「n개」, 수가 없으면 「서브」)과 「동료 n」(`lanes[].peers` 수)을 테두리 배지(`.gb`)로 둔다. 마우스를 올리면 원문(요약 글·동료마다 「이름 · 종류 · 상태 (주소)」), 펼친 상세에는 「하위 작업」·「동료」 줄이다.
+  사람용 `hc-fill state`의 레인 줄에는 같은 값이 꼬리표 「[하위 <요약>]」·「[동료 n: 이름(상태)·…]」로 붙는다. 재료는 상태 한 장이 이미 읽은 것뿐이다(이번 `hc ls` 라벨·쉼 까닭·`last.tsv` — hc 호출 수 그대로).
 
 ## NAS
 

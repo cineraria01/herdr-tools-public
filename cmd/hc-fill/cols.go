@@ -313,7 +313,7 @@ const (
 	rcAlerted = 4
 	rcLanes   = 5
 
-	// 꺼져 죽음·이어 띄움 revive.tsv(revive.go) 「레인 줄ID 옛주소 무엇 새주소 시각(초) 어떻게」 — 무엇: 죽음·죽음(재시동)·알림·이어 띄움·묶기만·못 띄움·상한
+	// 꺼져 죽음·이어 띄움 revive.tsv(revive.go) 「레인 줄ID 옛주소 무엇 새주소 시각(초) 어떻게」 — 무엇: 죽음·죽음(재시동)·알림·이어 띄움·묶기만·못 띄움·상한·복구(거짓 죽음에서 돌아옴 — revive_recover.go)
 	rvLane = 1
 	rvRID  = 2
 	rvOld  = 3

@@ -34,6 +34,9 @@ hc-lane --revive [--on <기계>] --brief <지시문> --name <레인> --repo <저
   실행 명령 틀이 CLI 인자 자리에 `$HC_LANE_CONTINUE`(따옴표 없이 — 없으면 사라진다, sh·zsh 같음)를 두면 이어 가고, 고를 세션이 없거나 틀에 그 자리가 없으면 같은 지시문으로 새로 시작한다.
   예: `zsh -c 'exec claude $HC_LANE_CONTINUE --model … "$1"' _ {task}`.
   확인이 실패하면 띄우지 않는다(종료 1). 아주 긴 경로(Claude가 이름을 잘라 해시를 붙이는 약 200자 넘음)는 찾지 못해 새로 시작한다.
+- agy 대화(2026-12-09 ht-group-lead-hardening, `cmd/hc-lane/launchrevive_agy.go`): 실행 명령이 agy(`workermac.AgentKind` — `agy`·`teamagy` 등)면 대상 기계(`--on`이면 `hc exec`로 그 기계에서)의 `~/.gemini/antigravity-cli/conversation_summaries.db`를 `sqlite3 -readonly`로 한 번 읽어, `workspace_uris`에 작업 트리 실제 경로(빈칸 등은 `%` 꼴도)가 온전히 든(뒤가 경로 글자로 이어지지 않게) 가장 새 최상위(`nesting_depth` 0) 대화를 골라 레인 환경에 `HC_LANE_CONTINUE=--conversation=<대화 id>`(Claude와 같은 한 낱말 계약)를 넣는다.
+  SQL·고르기·sqlite3 인자는 쉼 판정과 같은 `internal/rest/agy.go` 한 곳이다. DB·sqlite3가 없거나 조회가 실패하거나 고를 대화가 없으면 띄우지 않는 대신 `hc-lane: --revive: agy 대화를 잇지 못함(<까닭>) — 새 대화로 띄운다` 한 줄만 찍고 같은 지시문으로 새로 띄운다(지시문 사본의 「재시동 뒤 이어 가기」 절이 작업 트리에서 일을 잇게 한다).
+  같은 작업 트리를 쓴 다른 최상위 agy 대화(그 폴더에서 손으로 띄운 agy 등)가 더 새로우면 그것을 고른다 — 지시문 사본 경로로 가르는 Claude와 달리 agy 요약에는 첫 지시 칸을 확인하지 못했다.
 - 쌓아 띄운 레인(`HC_LANE_STACK`)도 선행 제출을 다시 확인하지 않는다(작업 트리가 이미 있어 시작점을 쓰지 않는다). 그 환경은 레인 환경에 그대로 넘긴다.
 
 ## 실측 (2026-11-28, 설계가 확인 못 한 셋)

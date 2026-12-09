@@ -7,10 +7,14 @@ import (
 	"testing"
 )
 
-// TestAgyCLIComm: ps comm 첫 줄의 마지막 경로 조각이 agy·antigravity-cli일 때만 터미널 CLI(대화가 달라도 pid로 가름)
+// TestAgyCLIComm: ps comm 첫 줄의 마지막 경로 조각이 agy·antigravity-cli일 때만 터미널 CLI(대화가 달라도 pid로 가름).
+// macOS 실측 `LC_ALL=C /bin/ps -o comm= -p <agy pid>`는 실행 파일 전체 경로, 리눅스는 이름(15자에서 잘림 — antigravity-cli는 딱 15자)
 func TestAgyCLIComm(t *testing.T) {
 	for in, want := range map[string]bool{
 		"agy\n": true, "/Users/u/.local/bin/agy\n": true, "  antigravity-cli  \n": true, "/opt/x/antigravity-cli": true,
+		"/usr/local/bin/agy\n": true, "/home/u/.local/bin/agy\n": true, "antigravity-cli\n": true,
+		"/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm\n": false,
+		"language_server\n": false, "/usr/local/bin/agy-wrapper\n": false, "/home/u/agy/bin/node\n": false,
 		"/Applications/Antigravity.app/Contents/Resources/bin/language_server\n": false, "language_server_macos_arm\n": false,
 		"tests.test\n": false, "agy-helper\n": false, "": false, "\n": false, "sh\nagy\n": false,
 	} {

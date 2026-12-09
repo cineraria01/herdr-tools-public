@@ -23,156 +23,6 @@ import (
 	"herdr-tools/internal/toolcfg"
 )
 
-// 감사 지적 절 머리 꼴(실제 reports/audit-*.md에서 본 것): 「낮음 1 — 제목」·「낮음 1 · 제목」·「[낮음] 1. 제목」·「[낮음 1] 제목」·
-// 「[낮음] L2 제목」·「[중간 M-1] 제목」·「L2(낮음) 제목」·「L-1 [낮음] 제목」·「M1 — 제목」·「1. [낮음] 제목」. 심각도 낱말이 머리 맨 앞에 있어야 한다
-// (「앞 차수에서 남은 낮음」 같은 묶음 머리는 지적이 아니다). 머리 말고 「## 지적」 절의 번호 목록 「1. **낮음** · `파일:줄` · 글」도 지적이다(listItem)
-var (
-	sevHead = []*regexp.Regexp{
-		regexp.MustCompile(`^\d+\.\s*\[?(높음|중간|낮음)\]?`),
-		regexp.MustCompile(`^\[(높음|중간|낮음)(?:\s*(?:[HML]-?)?\d+)?(?:\s*[,→][^\]]*)?\]\s*(?:[HML]-?\d+\s|\d+\.?)?`), // 「[낮음, 그대로 남음]」·「[중간 → 고쳐짐]」도
-		regexp.MustCompile(`^(?:[HML])-?\d+\.?\s*[\[(](높음|중간|낮음)[\])]`),
-		regexp.MustCompile(`^([HML])-?\d+\.?(?:\s|$|—|·|:)`),
-		regexp.MustCompile(`^(높음|중간|낮음)\s*\d*`),
-	}
-	sevWord    = regexp.MustCompile(`^(?:높음|중간|낮음)(?:\s|$)`) // 「M1 중간 — 제목」의 코드 뒤 낱말
-	sevLetter  = map[string]string{"H": "높음", "M": "중간", "L": "낮음"}
-	verdictRe  = regexp.MustCompile(`판정(?:\s*요약)?(?::|[ \t]*\n)[^\n]*?높음\s*(\d+)\s*·\s*중간\s*(\d+)\s*·\s*낮음\s*(\d+)`) // 「판정: 감사 완료 — 높음 0 …」·「판정 요약: **높음 0 …**」·「## 판정 요약」 다음 줄도
-	listItem   = regexp.MustCompile(`^\d+\.\s*\*\*\[?(높음|중간|낮음)\]?(?:\s*[HML]?-?\d+)?(.*)$`)                         // 뒤 「**」는 listOf가 뗀다
-	tickRe     = regexp.MustCompile("`([^`]+)`")
-	pathRe     = regexp.MustCompile(`^\.?[A-Za-z0-9_@-][A-Za-z0-9_.@/-]*\.[A-Za-z0-9]+(?::[0-9,\-–~]+)?$`)
-	parenHead  = regexp.MustCompile(`^\([^)]*\)\s*`)
-	fixedWords = []string{"고쳐짐", "이미 됨", "고침 확인", "에서 고침"}
-)
-
-func isFixed(s string) bool {
-	for _, w := range fixedWords {
-		if strings.Contains(s, w) {
-			return true
-		}
-	}
-	return false
-}
-
-// pathOf: 백틱 글 가운데 처음 파일 경로처럼 생긴 것(뒤 「:줄」 뺌)
-func pathOf(s string) string {
-	for _, g := range tickRe.FindAllStringSubmatch(s, -1) {
-		if p := strings.TrimSpace(g[1]); pathRe.MatchString(p) {
-			p, _, _ = strings.Cut(p, ":")
-			return strings.TrimPrefix(p, "./")
-		}
-	}
-	return ""
-}
-
-// headOf: 「###」 머리 줄의 지적(심각도·제목·머리의 파일) — 지적 머리가 아니면 false
-func headOf(h string) (sev, title, file string, ok bool) {
-	for _, re := range sevHead {
-		g := re.FindStringSubmatch(h)
-		if g == nil {
-			continue
-		}
-		sev = g[1]
-		if s, ok := sevLetter[sev]; ok {
-			sev = s
-		}
-		rest := strings.TrimSpace(h[len(g[0]):])
-		for {
-			r := strings.TrimLeft(rest, " —–:·.-")
-			r = sevWord.ReplaceAllString(parenHead.ReplaceAllString(r, ""), "")
-			if r == rest {
-				break
-			}
-			rest = r
-		}
-		parts := strings.Split(rest, " — ")
-		for len(parts) > 1 {
-			last := strings.TrimSpace(parts[len(parts)-1])
-			if p := pathOf(last); p != "" && strings.Trim(last, "`") == strings.Trim(tickRe.FindString(last), "`") {
-				file = p
-			} else if !isFixed(last) {
-				break
-			}
-			parts = parts[:len(parts)-1]
-		}
-		title = strings.TrimSpace(strings.Join(parts, " — "))
-		return sev, title, file, title != "" // 제목 없는 「## 높음」은 묶음 머리
-	}
-	return "", "", "", false
-}
-
-// prevSec: 앞 차수 지적을 되짚는 절(「앞 지적의 고침」·「앞 차수 지적 — 고쳐졌나」·「앞 감사 지적 — 모두 고쳐짐」) — 그 안의 지적은 「그대로」가 아니면 고쳐진 것
-func prevSec(h string) bool {
-	return strings.Contains(h, "앞") && (strings.Contains(h, "고침") || strings.Contains(h, "고쳐"))
-}
-
-// listOf: 번호 목록 지적 줄의 나머지 「** · `파일:줄` · 글」·「 · `파일:줄`** — 글」 → 제목·파일(맨 앞이 백틱 경로면 그것, 아니면 글의 첫 백틱 경로)
-func listOf(rest string) (title, file string) {
-	const sep = " —–:·-"
-	t := strings.TrimLeft(strings.ReplaceAll(rest, "**", ""), sep)
-	if g := tickRe.FindStringIndex(t); g != nil && g[0] == 0 && pathOf(t[:g[1]]) != "" {
-		return strings.TrimSpace(strings.TrimLeft(t[g[1]:], sep)), pathOf(t[:g[1]])
-	}
-	return strings.TrimSpace(t), pathOf(t)
-}
-
-// parseAudit: 보고서 글 → 지적. 절 머리(##~#### 꼴)와 「지적」 절(##)의 번호 목록만 믿는다 — 지적은 심각도로 시작하는 머리·목록 줄, 아니면 「##」는 새 절.
-// 지적이 하나도 없는데 판정 줄이 0·0·0이 아니거나 판정 줄도 없으면 못 읽음. 번호 목록을 하나라도 읽었으면 앞 차수 절 밖 지적 수가 판정 줄의
-// 「높음 n · 중간 n · 낮음 n」과 같아야 읽음 — 목록은 절 머리보다 느슨해 일부만 읽힐 수 있다(절 머리 꼴은 묶음 머리 「L-1·L-2·L-3 [낮음]」로
-// 실물 130개 가운데 6개가 수가 달라 견주지 않는다 — 견주면 읽은 지적까지 버린다)
-func parseAudit(text string) ([]finding, bool) {
-	if fs, ok, has := findingsBlock(text); has {
-		return fs, ok
-	}
-	var fs []finding
-	prev, sec, listed := false, false, false
-	cur := -1
-	n := map[string]int{} // 앞 차수 절 밖 지적 수(심각도마다)
-	add := func(f finding) {
-		fs = append(fs, f)
-		if !prev {
-			n[f.sev]++
-		}
-	}
-	for _, l := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "#") {
-			lv := len(t) - len(strings.TrimLeft(t, "#"))
-			cur = -1
-			sev, title, file, ok := headOf(strings.TrimSpace(t[lv:]))
-			switch {
-			case lv >= 2 && ok:
-				if lv == 2 {
-					prev, sec = false, false
-				}
-				add(finding{sev: sev, title: title, file: file, fixed: isFixed(t) || prev && !strings.Contains(t, "그대로")})
-				cur = len(fs) - 1
-			case lv <= 2:
-				prev = lv == 2 && prevSec(t)
-				sec = lv == 2 && (strings.Contains(t, "지적") || sevWord.MatchString(strings.TrimSpace(t[lv:]))) // 「## 낮음」 절의 목록도
-			}
-			continue
-		}
-		if g := listItem.FindStringSubmatch(t); g != nil && sec {
-			title, file := listOf(g[2])
-			add(finding{sev: g[1], title: title, file: file, fixed: isFixed(t) || prev && !strings.Contains(t, "그대로")})
-			listed, cur = listed || !prev, -1
-			continue
-		}
-		if cur >= 0 && fs[cur].file == "" {
-			fs[cur].file = pathOf(t)
-		}
-	}
-	g := verdictRe.FindStringSubmatch(text)
-	if listed {
-		ok := g != nil && strconv.Itoa(n["높음"]) == g[1] && strconv.Itoa(n["중간"]) == g[2] && strconv.Itoa(n["낮음"]) == g[3]
-		return fs, ok
-	}
-	if len(fs) > 0 {
-		return fs, true
-	}
-	return nil, g != nil && g[1] == "0" && g[2] == "0" && g[3] == "0"
-}
-
 // 읽는 쪽 결함 서명 — 보고서를 못 읽음·감사 기계를 모름은 그 레인 프로젝트가 아니라 이 저장소(parseAudit·scan 기계)의 고칠 거리라
 // 레인이 어느 프로젝트든 범위 안이다(scopeOf, 감사 atpg56u 중간 1)
 const (
@@ -450,8 +300,9 @@ func selfcheckSightings(host, body string, now int64) []sighting {
 		}
 		ev := fmt.Sprintf("%s — 키 %s · 규칙 %s · 레인 최대 %s번 · 레인 %s개 · 위험 영역 %s · known %s · 처음 %s · 마지막 %s · 도구 %s · 기계 %s\n서명: %s\n견본: %s",
 			ev0, key, f(2), f(3), f(4), f(5), f(6), f(7), last, f(9), f(10), sig, strings.Join(c[11:], "\t"))
-		out = append(out, sighting{source: "selfcheck", sig: sig, tool: scTool(sig, strings.TrimSpace(c[2])),
-			title: "자가 점검 후보 " + cutLine(sig, 160), evidence: ev, obs: keyOf(key, last), at: at, risk: cutLine(risk, 40)})
+		ns := scSigNorm(sig) // 열쇠는 맞춘 서명(판·임시 경로·잘린 자리만 다른 같은 뿌리를 한 줄로 — defects_scsig.go), 증거는 받은 서명
+		out = append(out, sighting{source: "selfcheck", sig: ns, tool: scTool(ns, strings.TrimSpace(c[2])),
+			title: "자가 점검 후보 " + cutLine(ns, 160), evidence: ev, obs: keyOf(key, last), at: at, risk: cutLine(risk, 40)})
 	}
 	return append(out, stale...)
 }

@@ -110,7 +110,7 @@ type landChoice struct {
 // front_dispatch 0 · 맨 앞 추측의 실패·모름이 손잡이 front_local 1·착지 스크립트로) 착지 실행 기계를 뒤 추측·미리 줄보다 먼저 골라 busy에
 // 적는다(맨 앞이 먼저). 짓기 뒤에야 직접 검증이 정해지는 바퀴(맨 앞 기다림 상한 등)는 착지 때 이 바퀴에 맡기고 남은 기계에서 고른다
 func (m *M) landFirst(c *specCtx, st []specStep, busy map[string]bool, ff frontFail, disp bool) {
-	m.pc, m.pbusy = c, busy
+	m.pc, m.pbusy, m.lp = c, busy, landChoice{} // 지난 바퀴 선점은 이 바퀴 것이 아니다(landon_lp.go)
 	if len(st) == 0 {
 		return
 	}
@@ -313,15 +313,13 @@ func (m *M) unclaim(sha string) bool {
 // landExec: 착지 실행 — 직접 검증이면 기계를 골라(짓기 전에 골랐으면 그것 — landFirst, 아니면 landChoose) 일지에 한 줄, 워커면 그 클론에서
 // (runRemote), 아니면 지금처럼(runCandidate)
 func (m *M) landExec() int {
-	nc := m.localNoCmd()
+	nc, lp := m.localNoCmd(), m.lpTake()           // 가벼운 착지로 가도 이 바퀴 선점은 꺼내 비운다(landon_lp.go)
 	if m.vw.id != "" && !m.vw.noSkip && nc == "" { // 맨 앞 추측 통과(열쇠 일치) — 착지가 검증을 건너뛴다(병합기 기계에서 가볍게)
 		return m.runLocal("")
 	}
-	lp := m.lp
 	if !lp.set {
 		lp = m.landChoose()
 	}
-	m.lp = landChoice{}
 	v, why, ev := lp.v, lp.why, lp.ev
 	if why == "" {
 		return m.runLocal(nc)

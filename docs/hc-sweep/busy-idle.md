@@ -40,11 +40,17 @@
   - 마지막 활동: 주 기록 `<세션 id>.jsonl`·하위 기록·배경 작업 출력 파일의 가장 늦은 수정 시각. 그것이 상태가 바뀐 때보다 1분 넘게 뒤면 쉰 시간을 그때부터 다시 센다(제출 뒤 0분 빠른 닫기도 그때는 R2 문턱부터).
   - 주 기록에는 턴이 끝난 뒤에도 줄이 붙는다(Stop 훅 결과 등) — 훅이 1분 넘게 돌면 닫힘이 그만큼 늦어진다(닫지 않는 쪽).
   - 화면 무늬(`busyRe`·`screenTail`)는 그대로 둔다 — 에이전트 목록이 길면 화면 무늬가 못 본다, 그래서 파일로 본다.
-  - 신호 없음(지금 규칙 그대로): 세션 파일이 없고 Claude가 아닌 터미널 — `hc get`의 `status.app`이 Claude가 아닌 CLI(Codex·Cursor 등)이거나 상태가 없는 셸(hc keep이 남긴 셸 포함). 세션 폴더가 없는 기계는 ps도 안 부른다.
+  - 신호 없음(지금 규칙 그대로): 세션 파일이 없고 Claude가 아닌 터미널 — `hc get`의 `status.app`이 Claude·agy가 아닌 CLI(Codex·Grok·Cursor 등)이거나 상태가 없는 셸(hc keep이 남긴 셸 포함). 세션 폴더가 없는 기계는 ps도 안 부른다. agy는 아래 「agy」 절의 판정을 탄다.
   - 모름(닫지 않음): ps 실패, 세션 파일·기록·meta를 못 읽음·JSON 아님, 세션 id 꼴이 아님, 끝 표시 없는 배경 작업이 있는데 쥔 프로세스를 못 읽음(lsof 없음·실패·꼴 다름), **Claude인데 세션 자료 없음**(`status.app`에 `claude`가 들었는데 그 pid 나무에 세션 파일이 없다·세션 폴더가 아예 없다 — 「Claude인데 세션 자료 없음」), **앱 모름**(상태는 있는데 `status.app`이 없거나 꼴이 다르다). 모름이어도 상태가 `sweep_r3`만큼 그대로면(R3) 지금처럼 닫는다 — 끝없이 남지 않게.
     - 까닭(ht-rest-one-gate, 2026-11-28): 옛 판은 세션 파일을 못 찾으면 모두 「Claude가 아님 = 쉼」으로 봐, Claude의 폴더·파일 꼴이 바뀌면 조용히 쉼으로 떨어졌다. Claude 판별은 코어가 화면으로 읽은 앱 이름(`status.app`, 실측 `claude-code`)이고, 이름이 바뀐 판도 `claude`가 들면 Claude로 본다.
     - 세션 자리: Claude 자신의 규칙 `<설정 집>/sessions/<pid>.json`(설정 집 = `CLAUDE_CONFIG_DIR` 또는 `~/.claude`)은 macOS·리눅스 같은 코드다(Claude 2.1.332 바이너리 — `join(<설정 집>, "sessions")`). 리눅스 워커에서 Claude를 띄우면 같은 자리에 생긴다. `CLAUDE_CONFIG_DIR`로 다른 집에 띄운 Claude는 그 자리를 못 찾아 모름이다(닫지 않는 쪽 — R3에 닫힘).
-- 닫는 길은 하나다: 모든 규칙(R1·R2·R3, 착지·제출·주차한 레인 교착 풀기, 분리·깨끗한 작업 트리, 끝난 keep 셸)은 `judge`에서 나오고, `settle`(judge + quiet)이 낸 쉼 판정을 받아야 `closeTerm`이 hc kill을 한다(쉼이 아닌 판정·0값은 거절). `TestEveryCloseGoesThroughSettle`이 hc kill은 closeTerm에만, closeTerm은 settle 뒤에만 있는지 본다.
+- 고아 동료(2026-12-09 ht-group-lead-hardening, `cmd/hc-sweep/peer_reap.go`): `hc-lane peer spawn`·MCP `peer_spawn`이 띄운 동료 터미널(라벨 `hc-peer=1`·`hc-peer-owner=<띄운 터미널>`)은 리드의 작업 트리에서 돌아 「작업 트리 남음」으로 끝없이 남았다. 동료 규칙은 보호 관문(live·idle·done·이름·keep 목록·셸 칸) 다음, R1과 작업 트리 검사 앞에서 판정한다.
+  - 주인 칸이 이번 `hc ls`에 살아 있으면 — 주소 그대로나 기계 접두(`기계/`)를 뗀 끝 칸, hc가 기록한 `parent`도 같이 본다, 상태 칸이 `finished`가 아니면 살아 있음 — 어떤 규칙으로도 닫지 않는다(`보호: 동료 주인 <주인> 살아 있음`). 목록에 그 동료 자신도 없으면 목록을 못 믿어 모름이고, 이때도 닫지 않는다.
+  - 다른 기계에서 `--on`으로 띄운 동료의 주인 칸은 `<띄운 기계>/<tN>`이다(감사 atprtzs-bvpvw2 M1 — 접두가 없으면 이 기계 목록에서 주인을 못 찾아 살아 있는 리드의 동료를 고아로 닫았다). 그 기계가 이 기계(`toolcfg.Self` — NAS 단계와 같은 hc 기계 이름)면 접두를 떼고 위처럼 견주고, 다른 기계·`?`(띄운 쪽이 자기 이름을 모름)·이 기계 이름 모름이면 모름(`보호: 동료 주인 <주인> 살았는지 모름(다른 기계 주인)`)이다. 접두 없는 주인 칸은 같은 기계 동료로 본다(옛 꼴 그대로).
+  - 주인이 없으면 쉰 지 R2 문턱(`sweep_r2`, 0 이하면 10분)이 지나야 R2다. 그 전에는 `고아 동료(주인 <주인> 없음), 쉰 지 n분(R2 m분 전)`으로 남긴다. working·blocked는 보호 관문에서 이미 남는다.
+  - 닫기는 다른 규칙처럼 `settle`(쉼 판정) → `closeTerm` 한 길이다. 동료를 닫아도 작업 트리는 건드리지 않는다(그 폴더는 리드 것).
+  - 주인 칸이 없는 동료(주인 없이 띄운 옛 동료)는 지금 규칙 그대로다.
+- 닫는 길은 하나다: 모든 규칙(R1·R2·R3, 고아 동료, 착지·제출·주차한 레인 교착 풀기, 분리·깨끗한 작업 트리, 끝난 keep 셸)은 `judge`에서 나오고, `settle`(judge + quiet)이 낸 쉼 판정을 받아야 `closeTerm`이 hc kill을 한다(쉼이 아닌 판정·0값은 거절). `TestEveryCloseGoesThroughSettle`이 hc kill은 closeTerm에만, closeTerm은 settle 뒤에만 있는지 본다.
 - 기록: 쉼 판정으로 남긴 터미널은 실제 쓸기에서 `남김: <주소> <이름> — 안에서 일이 도는 중(<신호>)` 또는 `— 쉼 모름(<까닭>)` 한 줄을 찍고 `~/.claude-tasks/closed.log`에 「남김(안에서 일이 도는 중)」·「남김(쉼 모름)」을 적는다 — 같은 주소·이름·세션·종류는 한 번만(바퀴마다 되풀이하지 않음).
 - `--dry-run`은 판정과 까닭만 찍고 closed.log에 쓰지 않는다.
 - 닫지 않은 터미널의 작업 임시 폴더는 그대로다(작업 임시 지우기는 닫힘을 따른다 — [작업별 임시 폴더](job-tmp.md)).
@@ -52,6 +58,21 @@
 - 바퀴 시간: 규칙이 나온 후보에만 본다(ps 한 번·기록 폴더 훑기, r3 안에 바뀐 하위 에이전트마다 자기 기록 끝 64KB, 임시 뿌리 훑기와 r3 안에 바뀐 배경 작업 파일마다 끝 64바이트, 남길 때 closed.log 한 번). 실측(대화 기록 폴더 559개): 후보 하나 있는 dry-run 0.91~0.97초(옛 판) → 0.94~0.96초. 배경 작업 보기(임시 뿌리 폴더 37개·그 세션 파일 12개): 후보 하나에 0.12ms(quiet 전체 17ms), 후보 없는 dry-run 0.25~0.67초 → 0.25~0.60초.
 - 끄는 법: 손잡이·스위치는 두지 않았다. 되돌리려면 이 변경 커밋을 되돌린다(`git revert`).
 - 대기열의 판정·표시도 이 판정을 쓴다 — 아래 「턴 끝과 쉼」.
+
+## agy(Antigravity CLI) (ht-group-lead-hardening, 2026-12-09)
+
+- 일: 옛 판은 agy 터미널을 Claude가 아닌 CLI로 보고 늘 쉼이라, 턴 끝(done)인데 하위 에이전트(`invoke_subagent`)·배경 명령·타이머가 도는 agy 레인도 R2가 닫을 수 있었다. agy가 주력이 되어 Claude와 같은 「정말 쉬는가」를 agy 자료로 본다(`internal/rest/agy.go` — `status.app`에 `antigravity`나 `agy`가 들면 Claude 길 대신 이 길, 판 확인은 Claude 판 묶음 몫이라 건너뜀).
+- 재료(2026-12-09 실측 구조, 자료 폴더 `~/.gemini/antigravity-cli` — 시험은 `rest.AgyDir`로 바꾼다):
+  - 그 터미널 pid와 자손(ps 한 번)이 연 파일에서 `presence/<대화 id>.lock`·`conversations/<대화 id>.db`의 대화 id를 찾는다. 연 파일은 그 pid들만 읽는다 — 리눅스 `/proc/<pid>/fd`, 맥 `lsof -p <pid,…>`(상한 30초). 한 기계에 agy 레인이 여럿이라 내 프로세스 전체의 열린 경로로는 어느 대화가 그 터미널 것인지 못 가른다.
+  - `conversation_summaries.db`(SQLite WAL)를 시스템 `sqlite3` CLI로 읽기 전용(`-readonly`, `.timeout 1000`, 상한 5초) 한 번: 그 대화와 모든 자손(`WITH RECURSIVE` — `conversation_parents(conversation_id, parent_id)`·`conversation_summaries.parent_conversation_id` 두 길, 깊이 32까지)의 `status`·`not_fully_idle`·`killed`·`last_modified_time`.
+- 판정 순서:
+  1. 그 대화가 `CASCADE_RUN_STATUS_RUNNING` → 활동 「agy 대화 진행 중」, `not_fully_idle` 1 → 「agy 배경 작업·타이머 진행 중」(둘 다면 둘 다 적는다).
+  2. 자손 대화 가운데 RUNNING이거나 `not_fully_idle` 1인 것(`killed` 1은 빼고) → 「agy 하위 에이전트 N개 도는 중」.
+  3. 그 대화·자손의 `brain/<id>/.system_generated/tasks/*.log` 가운데 살아 있는 프로세스가 쥔 것(Claude 배경 작업과 같은 쥠 검사 — 후보가 있을 때만 lsof 한 번) → 「agy 배경 명령 N개 도는 중」. 1·2로 이미 활동이어도 센다(멈춤 감지가 「진행만」인지 가른다 — `rest.AgyBackground`).
+  4. 활동이 없고 그 대화가 `CASCADE_RUN_STATUS_IDLE`·`not_fully_idle` 0 → 쉼. 마지막 활동은 그 대화·자손의 `last_modified_time`(초·ms·µs·ns는 크기로, 날짜 글은 RFC 3339 — 맥 실측 꼴 `2026-12-09 09:21:22.598464+00:00`처럼 날짜와 시각 사이가 공백이어도)·`conversations/<id>.db`와 `<id>.db-wal`(WAL은 체크포인트 전까지 `-wal`만 바뀐다)·배경 로그의 가장 늦은 시각.
+  5. 모름(모두 곧 풀리는 모름 `WhyUnread` 계열 — 닫지 않고 미룬다, R3 상한은 그대로): 자료 폴더·DB 없음, 그 터미널이 연 대화 없음(agy가 끝났거나 아직 안 뜸), 연 파일을 못 읽음, sqlite3 없음·실패·시간 넘김·스키마 다름(칸·표 없음), 요약에 그 대화 없음, 모르는 상태 값(「agy 대화 상태 못 읽음(<값>)」), 배경 로그를 쥔 프로세스를 못 읽음.
+- 받아들인 한계: 씨앗 대화끼리 부모·자식이면 부모 쪽을 그 터미널 대화로 본다(agy 안에서 다른 agy를 띄운 꼴). 대화 요약은 agy가 적는 값이라 agy가 RUNNING인 채 죽으면 그 대화가 남은 동안 활동으로 읽힌다(R3 상한).
+- 시험 `internal/rest/agy_test.go`(가짜 DB를 시험 안에서 sqlite3로 만든다 — 없으면 건너뜀), `cmd/hc-sweep/multiagent_test.go`(agy DB 없음 = 모름이라 R2로 안 닫음).
 
 ## 한 문: 닫거나 손을 뗀 것으로 치는 길 모두 (ht-rest-one-gate, 2026-11-28)
 

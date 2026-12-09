@@ -20,7 +20,7 @@ import (
 // 6 띄웠고 주소는 있으나 시작 확인 미확정(hc-lane 종료 8)
 func launch(lane, brief, m, repo, dest, owner string) int {
 	LSSNAP = false // 새 주소가 생긴다 — 터미널 표의 「없음」을 더 믿지 않는다(lsGone)
-	LFWHY = ""
+	LFWHY, LFHELD = "", false
 	// 본문을 먼저 읽어 둔다: 못 읽으면 착지 줄만 든 빈 레인을 띄우지 않는다
 	raw, err := os.ReadFile(brief)
 	body := sub(string(raw))
@@ -218,7 +218,7 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 		rejParse(out)
 		return 4
 	case heldHC: // 이 기계의 앞 실행 폴더를 아직 쥔 쪽이 있다 — 아무것도 안 만들었다. 실패가 아니라 정상 넘김(ht-rm-mid-launch — 「실패」로 적혀 자가 점검이 결정 필요로 올렸다)
-		LFWHY = "다음 기계로 넘김(" + mm + " 옛 폴더를 아직 쥔 쪽 있음 — 그 기계 hc-sweep이 다음 바퀴에 거둠)"
+		LFWHY, LFHELD = "다음 기계로 넘김("+mm+" 옛 폴더를 아직 쥔 쪽 있음 — 그 기계 hc-sweep이 다음 바퀴에 거둠)", true // 백오프에 안 셈
 		say("넘김 %s @%s: %s", lane, mm, LFWHY)
 		tryMark(lane, mm, "")
 		return 1
@@ -357,20 +357,21 @@ func lcTail3(s string) string {
 // 낮은 기계부터(모르거나 비슷하면 machine 차례 — steer, loadsteer.go. 자동 감사 줄은 machine 차례 그대로).
 // placed 띄움 · bad 지시문을 못 읽어 이 바퀴엔 그만. stuck을 고쳐 적는다. 쓰기 줄은 터미널 주소를 받은 때 실행 기록에 적고 GOTADDR
 func place(lane, p, brief, only, reply, owner, after string) {
-	placed, bad, GOTADDR, ONLYFULL = false, false, false, ""
+	placed, bad, GOTADDR, ONLYFULL, LFR = false, false, false, "", lfRound{}
 	if why := rejHeld(lane, p, owner, reply); why != "" { // 띄우기 거절로 멈춘 줄 — 지휘가 retry·edit·rm 하거나 임대가 풀릴 때까지(reject.go)
 		say("멈춤 %s: 띄우기 거절 — %s (hc-fill retry %s)", lane, why, lane)
+		bad = true
+		return
+	}
+	if why := lfHeld(lane, owner, reply); why != "" { // 띄우기 연속 실패 쉼 창·4번째 뒤 멈춤(launch_backoff.go)
+		say("%s", why)
 		bad = true
 		return
 	}
 	isa := strings.HasPrefix(dash(AK), "audit=")
 	failed, full, n0 := false, "", len(NOW)
 	defer func() {
-		if placed || GOTADDR {
-			rejOK(lane)
-		} else if failed {
-			rejFail(lane, LFWHY, owner, reply)
-		}
+		placeEnd(lane, owner, reply, placed || GOTADDR, failed)                // 일시 실패·연속 실패 셈과 지움(launch_backoff.go)
 		if isa && len(NOW) == n0 && full != "" && !placed && !bad && !failed { // 감사가 자리 없어 못 뜸
 			aseatWait(lane, full)
 		}
@@ -413,6 +414,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 		}
 		lr := launch(lane, brief, m, repo, reply, owner)
 		LPROF = ""
+		lfObserve(lr)
 		if lr == 4 && AGREJ && !agentAllRejected(pairs, skipProf, skipMach, prof) { // 그 프로필 설정만의 거절 — 다음 프로필로(같은 기계 포함)
 			skipProf[prof] = true
 			continue

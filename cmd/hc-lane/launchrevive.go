@@ -104,21 +104,26 @@ ls -t "$d" | while IFS= read -r f; do
   if grep -m1 '"type":"user"' "$d/$f" | grep -qF -- "\"content\":\"$2"; then printf '%s\n' "${f%.jsonl}"; break; fi
 done`
 
-// reviveUsesClaude: Claude JSONL 대화 이어 가기(--resume)를 쓸 명령인가.
-// 비-Claude CLI(codex·agy·grok·cursor)로 확인되고 명령에 HC_LANE_CONTINUE가 없으면 대화 이어 가기를 건너뛴다.
+// reviveUsesClaude: 대화 이어 가기(Claude --resume·agy --conversation — HC_LANE_CONTINUE)를 쓸 명령인가. 에이전트 종류는 reviveKind에
+// 둔다(reviveSession·reviveEnv가 그 종류의 길로). 다른 CLI(codex·grok·cursor)로 확인되고 명령에 HC_LANE_CONTINUE가 없으면 건너뛴다.
+// (이름은 launch.go가 부르는 옛 이름 그대로 — agy도 참)
 func reviveUsesClaude(rest []string) bool {
+	reviveKind = workermac.AgentKind(rest)
 	for _, a := range rest {
 		if strings.Contains(a, "HC_LANE_CONTINUE") {
 			return true
 		}
 	}
-	kind := workermac.AgentKind(rest)
-	return kind == "" || kind == "claude"
+	return reviveKind == "" || reviveKind == "claude" || reviveKind == "agy"
 }
 
 // reviveSession: 대상 기계에서 이어 갈 레인 세션 id(없으면 빈 값 — 같은 지시문으로 새로). 모르면 띄우지 않는다. runBrief가 정해진 뒤에 부른다.
+// agy는 그 대화 요약 DB에서(launchrevive_agy.go — 못 찾으면 경고 뒤 새로).
 // shortcut: Claude는 아주 긴 폴더 이름(약 200자 넘음)을 잘라 해시를 붙인다 — 그 꼴은 찾지 못해 새로 시작한다(레인 경로가 그만큼 길어지면 고친다)
 func reviveSession() string {
+	if reviveKind == "agy" {
+		return reviveAgySession()
+	}
 	p := revivePhys
 	if p == "" {
 		p = wt

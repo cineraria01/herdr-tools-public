@@ -136,16 +136,8 @@ func (g *cg) alive(pid, st string) bool {
 	if g.aok[pid+" "+st] {
 		return true
 	}
-	ls, ok := g.psc[pid]
-	if !ok {
-		s, known := psLstart(pid)
-		ls = norm(s)
-		if !known {
-			ls = psUnknown
-		}
-		g.psc[pid] = ls
-	}
-	if ls == psUnknown {
+	ls, known := g.lstartOf(pid)
+	if !known {
 		return true
 	}
 	if ls == "" {
@@ -154,7 +146,7 @@ func (g *cg) alive(pid, st string) bool {
 	if st == "" {
 		return true
 	}
-	if ls == norm(st) {
+	if m, _ := g.startIs(pid, st); m { // lstart 글자, 리눅스 등록부의 시작 틱은 /proc으로(cotenant_peer.go)
 		g.aok[pid+" "+st] = true
 		return true
 	}
@@ -187,13 +179,16 @@ func readLine(path string) (string, bool, bool) {
 	return s, false, true
 }
 
+// setOwner: 임대 줄 「sid pid 시작 aid 이름 때 경로 [리드pid 리드시작]」 — 8·9칸은 동료 위임(cotenant_peer.go), 옛 7칸 줄은 빈 값
 func (g *cg) setOwner(line string) {
-	f := bashRead(line, 0x1f, 7)
+	f := bashRead(line, 0x1f, 9)
 	g.oSID, g.oPID, g.oStart, g.oAID, g.oName, g.oSince, g.oPath = f[0], f[1], f[2], f[3], f[4], f[5], f[6]
+	g.oParentPID, g.oParentStart = f[7], f[8]
 }
 
 func (g *cg) owner(ld string) bool {
 	g.oSID, g.oPID, g.oStart, g.oAID, g.oName, g.oSince, g.oPath = "", "", "", "", "", "", ""
+	g.oParentPID, g.oParentStart = "", ""
 	fi, err := os.Stat(ld + "/owner")
 	if err != nil || !fi.Mode().IsRegular() {
 		return false
@@ -208,23 +203,32 @@ func (g *cg) owner(ld string) bool {
 
 func (g *cg) mine() bool {
 	if g.oPID != g.mypid {
-		return false
+		return g.delegated() // 내가 띄운 쓰기 동료의 임대(8·9칸)만 — 형제 동료·외부 세션은 남
 	}
 	if g.oStart != "" && g.oStart != g.mystart && norm(g.oStart) != norm(g.mystart) {
-		return false
+		// 리눅스 Claude는 등록부에 세션이 있으면 시작 틱, 없으면(/clear 뒤) ps lstart — 꼴만 다를 수 있어 내 실제 시작과 견준다(감사 M2)
+		if m, known := g.startIs(g.mypid, g.oStart); !known || !m {
+			return false
+		}
 	}
 	// 안티그레비티 데스크톱의 상주 부모(language_server) 하나는 여러 대화의 훅을 띄운다 — pid가 같아도 대화가 다르면 남이다.
 	// 터미널 CLI(agy)는 터미널 하나에 프로세스 하나 — 그 안의 대화는 리드와 그 리드가 띄운 서브에이전트뿐이라 Claude처럼
 	// pid·시작 시각으로 가른다(2026-12-09 ht-cotenant-agy-cli-pid). 같은 pid·다른 대화를 처음 만났을 때만 부모 이름을 본다.
 	// Claude 프로세스는 한 번에 한 세션이라 pid로 가른다(/clear·등록부에 없는 세션도 자기 임대 — 계약 L1)
 	if g.myShared && g.oSID != "" && g.sid != "" && g.oSID != g.sid {
-		if !g.myKindDone {
-			g.myKindDone = true
-			g.myShared = !agyCLIProc(g.mypid)
-		}
-		return !g.myShared
+		return !g.sharedParent()
 	}
 	return true
+}
+
+// sharedParent: 훅의 부모가 여러 대화를 띄우는 상주 프로세스인가 — 안티그레비티(agyHost)이고 처음 물을 때 부모 이름이 터미널
+// CLI(agy·antigravity-cli)가 아니면 참(ps 한 번)
+func (g *cg) sharedParent() bool {
+	if g.myShared && !g.myKindDone {
+		g.myKindDone = true
+		g.myShared = !agyCLIProc(g.mypid)
+	}
+	return g.myShared
 }
 
 // agyCLIProc: pid가 안티그레비티 터미널 CLI 프로세스(agy·antigravity-cli)인가 — `LC_ALL=C /bin/ps -o comm= -p PID` 첫 줄의
@@ -252,7 +256,12 @@ func agyCLIComm(out string) bool {
 // own: 임대 주인 줄을 원자로 쓴다 — 쓴 줄을 돌려준다(되돌릴 때 세대 확인용)
 func (g *cg) own(ld, rel string) string {
 	g.me()
-	line := strings.Join([]string{g.sid, g.mypid, g.mystart, g.aid, g.myname, time.Now().Format("2006-01-02 15:04:05"), rel}, us) + "\n"
+	f := []string{g.sid, g.mypid, g.mystart, g.aid, g.myname, time.Now().Format("2006-01-02 15:04:05"), rel}
+	if pp, ps := g.peerParent(); pp != "" { // 쓰기 동료 — 맡긴 리드를 8·9칸에(위임 없으면 옛 7칸 그대로)
+		f[4] = peerName(g.myname, pp)
+		f = append(f, pp, ps)
+	}
+	line := strings.Join(f, us) + "\n"
 	// 파일 fsync·닫기·rename·폴더 fsync의 오류까지 본다 — 디스크에 남기 전에 편집을 허용하지 않게(재감사 R-M03)
 	if err := atomic.WriteFile(ld+"/owner", []byte(line), 0o666); err != nil { // 임대를 남기지 못한 채 허용하면 다음 에이전트가 이 편집을 모른다(아스트라 E06 — 셸 판은 통과)
 		var ce *atomic.CommitError
@@ -422,13 +431,17 @@ func (g *cg) lease(rel, mode string) {
 		return
 	}
 	if g.mine() {
+		if g.oPID != g.mypid { // 내가 띄운 동료의 위임 줄 — 이어 고치면 주인을 나로(동료가 끝난 뒤 남이 넘겨받지 않게, 감사 H1)
+			g.takeover(ld, rel)
+			return
+		}
 		// R-M202: 앞 호출이 rename 뒤 폴더 동기화에서 막혔으면(*atomic.CommitError) 주인 줄은 이미 자기 것 — 그 동기화를 마친 뒤에만 허용.
 		// ponytail: 표식 없이 자기 임대 재편집마다 폴더 fsync 한 번 — 느려지면 CommitError 표식을 둔다
 		if err := atomic.SyncDir(ld); err != nil {
 			g.block(rel + ": 자기 임대의 폴더 동기화를 마치지 못했다(" + err.Error() + "). 판정을 남길 수 없어 막았다. 디스크·권한을 사람에게 알려라.")
 		}
 		touch(ld + "/owner")
-		if g.oAID != g.aid {
+		if g.oPID == g.mypid && g.oAID != g.aid { // 위임 줄(내가 띄운 동료)은 같은 세션의 다른 에이전트가 아니다
 			aid := g.oAID
 			if aid == "" {
 				aid = "메인"
@@ -527,7 +540,7 @@ func (g *cg) changedLeases() {
 	var fd []string
 	for _, l := range lines {
 		g.setOwner(l)
-		if g.oPID == g.mypid && g.mine() {
+		if g.mine() { // 내 임대와 내가 띄운 쓰기 동료의 위임 임대
 			continue
 		}
 		if g.alive(g.oPID, g.oStart) {

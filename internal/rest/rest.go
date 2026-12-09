@@ -125,18 +125,7 @@ func sessionOf(pid int, ps PS) (map[string]any, error) {
 			if !ok {
 				return nil, errors.New(WhyPS)
 			}
-			children = map[int][]int{}
-			for _, l := range strings.Split(out, "\n") {
-				f := strings.Fields(l)
-				if len(f) != 2 {
-					continue
-				}
-				c, e1 := strconv.Atoi(f[0])
-				pp, e2 := strconv.Atoi(f[1])
-				if e1 == nil && e2 == nil {
-					children[pp] = append(children[pp], c)
-				}
-			}
+			children = psKids(out)
 		}
 		for _, c := range children[p] {
 			if !seen[c] {
@@ -146,6 +135,23 @@ func sessionOf(pid int, ps PS) (map[string]any, error) {
 		}
 	}
 	return nil, nil
+}
+
+// psKids: `ps -A -o pid=,ppid=` 출력 → 부모 pid마다 자식 pid들(sessionOf·agy subtree가 같은 읽기)
+func psKids(out string) map[int][]int {
+	kids := map[int][]int{}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 {
+			continue
+		}
+		c, e1 := strconv.Atoi(f[0])
+		pp, e2 := strconv.Atoi(f[1])
+		if e1 == nil && e2 == nil {
+			kids[pp] = append(kids[pp], c)
+		}
+	}
+	return kids
 }
 
 func msOf(fi os.FileInfo) float64 { return float64(fi.ModTime().UnixNano()) / 1e6 }
@@ -168,6 +174,9 @@ func Look(t map[string]any, now, r3 float64, ps PS, held Held) Verdict {
 var UpFile = upstream.Path()
 
 func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict {
+	if agyApp(t) { // agy(Antigravity)는 Claude 세션 파일 대신 그 대화 요약 DB로 본다(agy.go — 판 확인은 Claude 세션 판 묶음 몫)
+		return agyOf(t, ps, held)
+	}
 	pid, _ := t["pid"].(float64)
 	sess, err := sessionOf(int(pid), ps)
 	if err != nil {

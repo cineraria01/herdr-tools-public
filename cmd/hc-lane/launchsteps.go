@@ -247,8 +247,8 @@ func laneEnvs(tid string) []string {
 	} else {
 		envs = append(envs, "LANE_WORKTREE="+wt, "LANE_BRANCH="+branch, "LANE_BASE="+base)
 	}
-	if reviveSess != "" { // 실행 명령 틀이 $HC_LANE_CONTINUE를 CLI 인자 자리에 둔다 — 한 낱말(zsh는 변수를 나누지 않는다, docs/hc-lane/revive.md)
-		envs = append(envs, "HC_LANE_CONTINUE=--resume="+reviveSess)
+	if e := reviveEnv(); e != "" { // 실행 명령 틀이 $HC_LANE_CONTINUE를 CLI 인자 자리에 둔다 — 한 낱말(zsh는 변수를 나누지 않는다, docs/hc-lane/revive.md)
+		envs = append(envs, e)
 	}
 	// 레인 안에서도 주인 지휘를 알게(사건 11칸). 지휘 터미널에서 바로 띄우면 그 지휘, 모르면 *(주인 없음)
 	lenvO := os.Getenv("HC_LANE_OWNER")

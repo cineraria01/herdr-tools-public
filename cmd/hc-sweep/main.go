@@ -338,6 +338,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--holders" { // 그 폴더를 쥔 프로세스(stopfirst.go — hc-lane clean이 지우기 직전 묻는다, 읽기만)
 		os.Exit(holdersMain(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--quiesce-cg" { // 그 작업 트리 전용 CodeGraph 데몬 정상 종료(stopfirst.go — 다른 기계 hc-lane clean이 holdGate 앞에 부른다)
+		os.Exit(quiesceMain(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--later" { // 그 작업 트리 정리를 다음 바퀴로(stopfirst.go — 같은 이름 다시 띄우기 앞 clean이 막혔을 때)
 		os.Exit(laterMain(os.Args[2:]))
 	}

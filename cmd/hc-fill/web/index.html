@@ -240,7 +240,15 @@ function modelBadge(a, m, e, pre) {
   if (!a && !m) return "";
   return `<span class="mb mb-${esc(a || "x")}" title="${esc((pre || "") + mbFull(a, m, e))}">${esc((pre || "") + mbText(a, m, e))}</span>`;
 }
-const laneBadges = (l) => modelBadge(l.agent, l.model, l.effort) + modelBadge(l.audit_agent, l.audit_model, l.audit_effort, "감사: ");
+const laneBadges = (l) => modelBadge(l.agent, l.model, l.effort) + modelBadge(l.audit_agent, l.audit_model, l.audit_effort, "감사: ") + groupBadges(l);
+// 그룹 안쪽 배지(ht-group-lead-hardening): 동료 n(lanes[].peers) · 서브 n(sub_summary의 「n개」, 없으면 「서브」) — 있을 때만, 원문은 title과 펼침 상세
+const peerTx = (p) => [p.name || p.addr, p.agent, p.status].filter(Boolean).join(" · ") + (p.name ? " (" + p.addr + ")" : "");
+const peersTx = (l) => (l.peers || []).map(peerTx).join(", ");
+function groupBadges(l) {
+  const n = /(\d+)개/.exec(l.sub_summary || ""), ps = l.peers || [];
+  return (l.sub_summary ? `<span class="gb" title="${esc(l.sub_summary)}">서브${n ? " " + n[1] : ""}</span>` : "")
+    + (ps.length ? `<span class="gb" title="${esc(peersTx(l))}">동료 ${ps.length}</span>` : "");
+}
 const bar = (v, cls) => has(v) ? `<i class="bar ${cls}" style="--v:${Math.min(1, Math.max(0, v)).toFixed(3)}"></i>` : "";
 function machine(x) {
   const open = V.open.has(x.name), off = x.reach !== "ok", ws = x.work || [], w = ws[0];
@@ -286,7 +294,7 @@ function laneRow(l, ended) {
   const age = has(ageSec) ? dur(ageSec) : "";
   const slow = !ended && has(ageSec) && ageSec >= 1800 && (k === "merge" || k === "audit" || stuck(k));
   const det = [["단계", l.stage], ["마지막 사건", l.last_event], ["기계", l.machine], ["모델", mbFull(l.agent, l.model, l.effort)], ["감사 모델", mbFull(l.audit_agent, l.audit_model, l.audit_effort)],
-    ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr]]
+    ["기다림", l.wait && l.wait.kind + (l.wait.on ? " " + l.wait.on : "")], ["PR", l.pr], ["하위 작업", l.sub_summary], ["동료", peersTx(l)]]
     .filter((d) => d[1]).map(([t, v]) => `<p><span class="k">${t}</span><span>${esc(v)}</span></p>`).join("");
   return `<div class="ln k-${esc(k)} ${stuck(k) ? "blocked" : ""} ${ended ? "ended" : ""}" id="l-${esc(l.name)}"><button class="btn lr" data-l="${esc(l.name)}" aria-expanded="${open}"><span class="a"><span class="wn">${esc(l.name)}</span>${l.project ? `<span class="pj">${esc(l.project)}</span>` : ""}${laneBadges(l)}</span>`
     + `<span class="b" title="${esc(l.stage)}"><span class="kd k-${esc(k)}">${k === "done" ? "끝남" : esc(KIND[k] || k)}</span>${esc([stuck(k) ? l.stage : brief(l.stage, k), l.machine].filter(Boolean).join(" · "))}</span><span class="el ${slow ? "slow" : ""}">${age}</span></button>`

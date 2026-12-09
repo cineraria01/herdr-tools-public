@@ -131,18 +131,20 @@ func TestHangTick(t *testing.T) {
 				}
 			}
 			log := DATA + "/calls.log"
-			wr("hc-lane", "#!/bin/sh\nprintf 'hc-lane %s\\n' \"$*\" >>"+log+"\n")
+			// 스크립트 속 경로는 따옴표로 — 시험 이름(임시 폴더 이름)의 괄호가 sh 문법 오류를 내 hc read가 실패하고 지난 기록만 남아 헛통과했다
+			ql, D := "'"+log+"'", "'"+DATA+"'"
+			wr("hc-lane", "#!/bin/sh\nprintf 'hc-lane %s\\n' \"$*\" >>"+ql+"\n")
 			wr("scr.txt", c.scr)
 			wr("ps.txt", c.ps)
-			wr("ps", "#!/bin/sh\ncat "+DATA+"/ps.txt\n")
+			wr("ps", "#!/bin/sh\ncat "+D+"/ps.txt\n")
 			get := c.get
 			if get == "" {
 				get = `{"address":"m/w","state":"live","name":"w","pid":61774,"created_ms":1,"cwd":"/wt","status":null}`
 			}
 			wr("get.json", get+"\n")
-			wr("hc", "#!/bin/sh\nprintf 'hc %s\\n' \"$*\" >>"+log+"\ncase $1 in\n"+
-				"read) cat "+DATA+"/scr.txt;;\n"+
-				"get) cat "+DATA+"/get.json;;\n"+
+			wr("hc", "#!/bin/sh\nprintf 'hc %s\\n' \"$*\" >>"+ql+"\ncase $1 in\n"+
+				"read) cat "+D+"/scr.txt;;\n"+
+				"get) cat "+D+"/get.json;;\n"+
 				"esac\nexit 0\n")
 			t.Setenv("PATH", DATA+":"+os.Getenv("PATH"))
 			aud := c.aud
@@ -178,6 +180,8 @@ func TestHangTick(t *testing.T) {
 				if strings.Contains(calls, "hc read") {
 					t.Fatalf("대상 아닌 터미널 화면을 읽었다: %q", calls)
 				}
+			} else if !strings.Contains(calls, "hc read m/w") { // 대상이면 화면을 읽는다 — 가짜 도구가 깨져(경로 글자) 헛통과하지 않게
+				t.Fatalf("화면을 읽지 않음(가짜 도구 실패?): %q", calls)
 			}
 			h, _ := os.ReadFile(DATA + "/hang.tsv")
 			got := ""

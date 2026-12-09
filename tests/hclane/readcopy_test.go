@@ -98,7 +98,8 @@ func readCopyLane(k *K) {
 	k.check("원래 폴더를 바꾸면 알림 한 번(중간·손으로)", strings.Count(evf(), told) == 1 && strings.Contains(evf(), "손으로"))
 
 	// 감사 보고 올리기(판정)는 원래 저장소(LANE_REPO)에서 — 사본 push가 막혀도 된다
-	k.sh(k.T, `mkdir -p "$1" && printf '감사\n' >"$1/audit-a1b2.md"`, filepath.Join(k.T, ".local", "share", "hc-fill", "reports"))
+	// 판정 수가 든 판정은 보고서 끝 hc-findings 목록이 맞아야 받힌다(reportaudit.go) — 지적 0이면 빈 울타리
+	k.sh(k.T, "mkdir -p \"$1\" && printf '감사\\n\\n```hc-findings\\n```\\n' >\"$1/audit-a1b2.md\"", filepath.Join(k.T, ".local", "share", "hc-fill", "reports"))
 	k.runIn(cp, lenv, "report", "판정", head, "감사 완료 a1b2 높음 0·중간 0·낮음 0")
 	k.check("판정의 감사 보고는 원래 저장소에서 원격 refs/hc-audit/에 올라간다", k.gitOK(org, "show-ref", "-q", "--verify", "refs/hc-audit/a1b2"))
 	k.sh(k.T, `printf '감사2\n' >"$1/audit-b3c4.md"`, filepath.Join(k.T, ".local", "share", "hc-fill", "reports"))

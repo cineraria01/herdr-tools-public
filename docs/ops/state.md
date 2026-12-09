@@ -195,6 +195,12 @@
 | `lanes[].agent`·`.model`·`.effort`·`.audit_agent`·`.audit_model`·`.audit_effort` | 작업 모델(살아 있는 레인 터미널 — `machines[].work[]`와 같은 값, 정리된 뒤는 `runs.tsv` 작업 실행)과 감사 모델(그 레인을 감사하는 `audit-<ID>` 실행 — 지금 도는 감사가 먼저, 아니면 `runs.tsv`의 마지막 차수, 감사 줄 15칸·`audit.tsv`로 레인에 잇는다). `landed_today[]`도 `runs.tsv`에 있으면 `agent`·`model`·`effort`. 모르면 칸 없음, 지문 밖 |
 | `lanes[].pr` | PR 거울이 연 PR `PR #n <주소>`([PR 거울](../hc-fill/pr.md)) — PR이 없으면 칸이 없다 |
 | `lanes[].bg_cmd` | 터미널이 턴 끝인데 안에서 일이 돎(run 바퀴의 쉼 한 문 `rest.tsv` — [정말 쉬는가 「턴 끝과 쉼」](../hc-sweep/busy-idle.md)) — 그 까닭(「배경 작업 n개 도는 중」·「배경 하위 에이전트 n개 안 끝남」), 아니면 칸이 없다. 끝난 줄이면 [손댈 것](advise.md) `lane-bg-left` |
+| `lanes[].sub_summary` | 그룹 안쪽 하위 작업 요약(ht-group-lead-hardening): 터미널이 살아 있는 레인만 — `bg_cmd`가 하위 에이전트·배경 작업 까닭이면 그 글, 마지막 사건이 「중간」이면 「중간: <글>」(`last.tsv`의 한 줄 글), 둘은 「 · 」로. 없으면 칸 없음. 보이기만(지문·손댈 것 밖) |
+| `lanes[].peers` | 그 레인 터미널을 주인으로 둔 살아 있는 동료 터미널(이번 `hc ls`의 라벨 `hc-peer=1`·`hc-peer-owner` — 기계까지 맞춘다: 접두 없는 주인 칸은 같은 기계 동료라 동료 주소의 기계 접두를 붙이고, `--on`으로 띄운 동료의 `<띄운 기계>/<tN>`은 그대로, `?/<tN>`은 어느 레인과도 안 맞음, 추가 hc 호출 없음). 없으면 칸 없음, 지문 밖 |
+| `lanes[].peers[].addr` | 동료 주소(다른 기계면 `기계/tN`) |
+| `lanes[].peers[].name` | 동료 터미널 이름 |
+| `lanes[].peers[].agent` | 동료 종류(라벨 `hc-peer-agent`, 없으면 hc의 agent 칸) |
+| `lanes[].peers[].status` | 동료 hc 상태(working·idle·done 등) |
 | `merge` | 병합 줄(프로젝트마다) |
 | `merge[].project` | 프로젝트 |
 | `merge[].length` | 줄 길이 |

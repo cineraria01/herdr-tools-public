@@ -199,6 +199,8 @@ func TestJSONKeysMatchDoc(t *testing.T) {
 	s.Queue.Waits = []Waiting{{Lane: "w", AgeS: 60, Why: "겹침 a", WhyKind: "겹침", WhyS: ip(60)}}
 	s.Attention = Attention(s, append(Advise(s, Facts{}, th), Item{Key: "free-wait@2:w", Kind: "free-wait", Stage: 2, Up: true}), attTh, HandleFacts{})
 	s.RecentActs = []Act{{At: t0, By: "사람", Action: "knob set", Target: "idle", Why: "시험", Result: "됨", Undo: "hc-fill knob unset idle"}}
+	// 그룹 안쪽 칸(lane.go — 칸 없음이 기본)
+	s.Lanes[0].LaneGroup = LaneGroup{SubSummary: "배경 작업 1개 도는 중", Peers: []LanePeer{{Addr: "t9", Name: "peer-a", Agent: "codex", Status: "idle"}}}
 	if len(s.Attention) == 0 {
 		t.Fatal("가짜 상태에 봐야 할 것이 없다 — 칸을 못 본다")
 	}

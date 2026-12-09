@@ -40,7 +40,8 @@ type facts struct {
 	tail               *string
 	submitted          bool
 	wtwhy              string
-	detached           bool // 분리·깨끗한 읽기 전용 작업 트리(detachedClean) — worker가 아니어도 R2로 본다
+	detached           bool     // 분리·깨끗한 읽기 전용 작업 트리(detachedClean) — worker가 아니어도 R2로 본다
+	peer               peerFact // 동료 터미널(라벨 hc-peer=1)의 주인이 살아 있나(peer_reap.go) — 0값은 동료 규칙 밖
 }
 
 // isWorker: 지휘가 띄운 worker(parent 있음) 또는 hc-lane 레인(라벨 hc-lane=1 — hc-fill 레인은 parent가 없다)
@@ -82,6 +83,9 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 	}
 	if v, ok := num(t, "status_ms"); ok && v != 0 {
 		changed = v
+	}
+	if rule, why, ok := peerRule(f.peer, now, changed); ok { // 동료: 주인이 살아 있으면 남기고, 고아면 R2 문턱(작업 트리는 리드 것)
+		return rule, why
 	}
 	turn, turnOK := num(t, "turn")
 	if !worker && turnOK && turn == 0 && changed-created < minute && now-created >= float64(lim.r1)*minute {

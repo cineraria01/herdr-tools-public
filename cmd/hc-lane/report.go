@@ -198,6 +198,10 @@ func reportMain(a []string) int {
 			lane = ""
 		}
 	}
+	// 감사 레인의 판정은 보고서 맨 끝 hc-findings 목록이 판정 수와 맞을 때만(reportaudit.go)
+	if rc := auditGate(st, lane, msg, os.Stderr); rc != 0 {
+		return rc
+	}
 	// 병합기에 제출만 한 커밋의 「착지」는 적지 않는다 — 착지는 병합기가 적는다
 	if st == "착지" && sha != "-" && lane != "" {
 		switch reportPending(lane, sha) {

@@ -175,6 +175,7 @@ type Lane struct {
 	// Wait: 대기열이 스스로 세워 둔 정상 기다림 한 칸(lane.go) — 「같은 단계 오래」와 hc-fill 「완료 뒤 멈춤」이 이 칸만 본다
 	Wait       *WaitOn `json:"wait"`
 	LaneModels         // 작업·감사 모델(model.go — 웹 상황판 배지, 지문에는 넣지 않는다)
+	LaneGroup          // 그룹 안쪽 하위 작업 요약·동료(lane.go — 보이기만, 지문에는 넣지 않는다)
 }
 
 type MergeLine struct {
@@ -504,7 +505,7 @@ func Human(w io.Writer, s State) error {
 		if l.PR != "" {
 			pr = "  " + l.PR
 		}
-		p("  %s  %s  %s  %s  마지막 %s%s", l.Name, or(l.Machine, "-"), l.Stage, laneAge(s, l), or(l.LastEvent, "없음"), pr)
+		p("  %s  %s  %s  %s  마지막 %s%s%s", l.Name, or(l.Machine, "-"), l.Stage, laneAge(s, l), or(l.LastEvent, "없음"), pr, GroupTag(l))
 	}
 	if hid.Lanes > 0 {
 		p("  끝난 레인 %d줄 숨김(--all)", hid.Lanes)

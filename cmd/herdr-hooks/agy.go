@@ -51,7 +51,10 @@ func parseAgyInput(in []byte) (map[string]any, bool) {
 	return m, true
 }
 
-// agyHost: 이번 훅 입력이 안티그레비티에서 왔다 — 그 부모(language_server)는 여러 대화의 훅을 띄우므로 임대 주인을 세션 ID로도 가른다
+// agyHost: 이번 훅 입력이 안티그레비티에서 왔다 — 훅의 부모가 둘 중 무엇인지는 mine()이 같은 pid·다른 대화를 처음 만날 때
+// 부모 이름(ps comm, agyCLIComm)으로 가린다: 터미널 CLI(agy·antigravity-cli)는 터미널 하나에 프로세스 하나라 Claude처럼
+// pid·시작 시각으로(리드와 그 리드가 invoke_subagent로 띄운 서브에이전트는 한 주인), 데스크톱 상주 서버(language_server*)는
+// 여러 창·대화의 훅을 띄우므로 같은 pid라도 대화(conversationId = 세션 ID)로 가른다(2026-12-09 ht-cotenant-agy-cli-pid)
 var agyHost bool
 
 // callAgy: 안티그레비티 PreToolUse 훅 실행 — 종료 코드는 늘 0이고 차단·허용은 stdout JSON decision으로 알린다

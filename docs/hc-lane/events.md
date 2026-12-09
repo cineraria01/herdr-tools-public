@@ -10,6 +10,11 @@
   hc-fill 「감사·착지」 부록과 `--print-steps`의 완료 보고 줄은 `hc-lane report 완료 HEAD …` 꼴이다.
   `제출`은 `hc-lane land`만 적는다(12칸 키 `submit:<제출 ID>`, ID 꼴 `<기계>-<UTC yyyymmddThhmmss>-<pid>`) — 그 키가 없거나 ID 꼴이 아닌 report 제출은 사건을 쓰지 않고 「제출은 hc-lane land가 적는다 …」와 종료 2(2026-11-23 fix-inbox-submit-id — 레인이 손으로 적은 `report 제출 감사 완료 …`의 첫 낱말 「감사」가 제출 ID로 읽혀 받은편지 회신이 이틀 멈췄다).
   읽는 쪽(hc-fill 회신·마지막 보고·겹침, `hc-lane stats`)도 제출 ID는 `events.SubmitID` 하나로 읽는다: 12칸 `submit:<ID>`를 먼저, 키 없는 옛 줄은 한 줄 칸 첫 낱말이 ID 꼴일 때만. ID 없는 `제출`은 제출로 치지 않고 그 앞의 진짜 제출을 본다(없으면 병합기 결과를 기다리지 않는다).
+  감사 레인(이름이 `audit-`로 시작)의 `판정`은 한 줄 칸에 판정 수(`높음 n·중간 n·낮음 n` — hc-fill이 받는 꼴)가 있으면 감사 보고서를 먼저 검사한다(`cmd/hc-lane/reportaudit.go`, 2026-12-09 ht-group-lead-hardening C-2 — 결함 장부가 보고서의 사람 글 머리를 짐작해 읽다 못 읽거나 잘못 셌다).
+  보고서는 `HC_AUDIT_REPORT`(있으면), 없으면 이 기계 `~/.local/share/hc-fill/reports/audit-<글의 차수 ID>.md`(감사 틀의 `{report}`이자 판정이 `refs/hc-audit/<ID>`로 올리는 그 파일 — `auditMsgID`)다.
+  글의 토큰이 40자 sha(옛 꼴 `감사 완료 <sha> …`)이거나 그 ID의 파일이 없으면 레인 이름 `audit-<레인 접미>.md`를 본다(hc-fill 감사 레인은 `audit-<ID>`라 둘이 같다). CRLF 보고서도 같게 읽는다. 맨 끝 `` ```hc-findings `` 울타리(줄마다 `등급<TAB>파일:줄 또는 -<TAB>제목`, 지적이 없으면 빈 울타리 — 꼴의 정의는 `internal/findings` 한 곳, 결함 장부도 같은 것을 읽는다)의 등급별 줄 수가 판정 수와 같아야 사건을 쓴다.
+  울타리 없음·안 닫힘·탭 3칸이 아닌 줄·수가 다름이면 사건을 쓰지 않고 종료 2와 「기대: 높음 X·중간 Y·낮음 Z / 실제 hc-findings: <울타리 없음|n번째 줄이 탭 3칸 꼴이 아님|높음 a·중간 b·낮음 c(n줄)>」 — 감사가 그 자리에서 보고서를 고쳐 같은 줄을 다시 부른다.
+  보고서 파일이 없으면 지금 동작 그대로(손 감사·단위 시험), 단 `HC_AUDIT_REPORT`를 적었는데 없으면 종료 2. 감사 레인이 아니거나 판정 수가 없는 글은 보지 않는다.
   그 기계 `${XDG_STATE_HOME:-~/.local/state}/hc-lane/events.tsv`에 한 줄을 더한다(지우지 않음).
   칸: 시각(UTC `2026-11-16T02:00:00Z`)·기계(`HC_LANE_MACHINE`, 없으면 hostname)·터미널(`$HC_TERMINAL_ID`)·레인·상태·sha·한 줄(탭·줄바꿈은 빈칸)·그때의 hc turn(`hc get`, 터미널 밖이면 `-`. 옛 7칸 줄도 읽는다).
   13칸 저장소(2026-11-24 watch-project-route): `--name` 없이 부르면 지금 폴더 저장소의 origin 원문(`git config remote.origin.url` — insteadOf를 풀지 않음)을 정규화한 「호스트/경로」(소문자, 사용자·포트·끝 `.git` 뗌 — scp 꼴·ssh·https가 같은 값)를 더 싣는다.

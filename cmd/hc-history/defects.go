@@ -87,8 +87,12 @@ func storeMarks(db string, ss []sighting, marks, held []string, now int64, scope
 		return fmt.Errorf("임시 폴더: %w", err)
 	}
 	defer os.RemoveAll(tmp)
+	mv, ss, err := scMigrate(db, ss) // 자가 점검 서명 맞추기 — 옛 줄 옮기기와 새 봄의 뿌리(defects_scsig.go)
+	if err != nil {
+		return err
+	}
 	p := filepath.Join(tmp, "defects.csv")
-	if err := writeDefectStage(p, ss, marks, held, now, scope); err != nil {
+	if err := writeDefectStage(p, ss, mv, marks, held, now, scope); err != nil {
 		return err
 	}
 	q, err := dotArg(p)
@@ -101,9 +105,9 @@ func storeMarks(db string, ss []sighting, marks, held []string, now int64, scope
 	return nil
 }
 
-// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now·p 범위 프로젝트 — k가 이름·h 놓인 고침 레인 이름, 받은편지를 모르면 「*」 하나), k,
-// source, sig, tool, title, evidence, obs, at, risk, status0. 같은 (k, obs)는 한 번
-func writeDefectStage(p string, ss []sighting, marks, held []string, now int64, scope []string) error {
+// writeDefectStage: w(s 봄·m 표식 — 표식의 때는 now·p 범위 프로젝트 — k가 이름·h 놓인 고침 레인 이름, 받은편지를 모르면 「*」 하나·
+// r 옛 줄 옮기기 — k 옛 열쇠, sig 맞춘 서명, title 새 열쇠), k, source, sig, tool, title, evidence, obs, at, risk, status0. 같은 (k, obs)는 한 번
+func writeDefectStage(p string, ss []sighting, mv []scMove, marks, held []string, now int64, scope []string) error {
 	f, err := os.Create(p)
 	if err != nil {
 		return fmt.Errorf("임시 CSV 만들기: %w", err)
@@ -132,6 +136,9 @@ func writeDefectStage(p string, ss []sighting, marks, held []string, now int64, 
 	}
 	for _, m := range marks {
 		put([]string{"m", "", "", "", "", "", "읽음", m, strconv.FormatInt(now, 10), "", ""})
+	}
+	for _, m := range mv {
+		put([]string{"r", m.from, "", m.sig, "", m.to, "", "", "0", "", ""})
 	}
 	for _, s := range scope {
 		put([]string{"p", s, "", "", "", "", "", "", "0", "", ""})
@@ -180,7 +187,7 @@ func defectScript(csvArg string, now int64, scoped bool) string {
 	}
 	return ".timeout 30000\n.bail on\nBEGIN IMMEDIATE;\n" + ddl() + defectActsDDL +
 		"DROP TABLE IF EXISTS hc_dstage;\nCREATE TABLE hc_dstage(w, k, source, sig, tool, title, evidence, obs, at, risk, st0);\n" +
-		".mode csv\n.import " + csvArg + " hc_dstage\n" +
+		".mode csv\n.import " + csvArg + " hc_dstage\n" + scMigrateSQL() +
 		"UPDATE defects SET fix_sha = coalesce(" + sha + ", ''), fix_at = coalesce(" + at + ", 0)\n" +
 		"  WHERE status = '레인';\n" +
 		"UPDATE defects SET status = CASE WHEN last_at > fix_at THEN '구조 필요' ELSE '착지' END WHERE status = '레인' AND fix_sha <> '';\n" +

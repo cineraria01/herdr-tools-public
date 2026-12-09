@@ -160,6 +160,20 @@ func holdersMain(args []string) int {
 	return 1
 }
 
+// quiesceMain: hc-sweep --quiesce-cg <작업 트리> — 다른 기계(--on)의 hc-lane clean이 터미널 0 뒤·--holders 앞에 그 기계에서 부른다. 그 작업 트리
+// 전용 CodeGraph 데몬에만 SIGTERM(internal/holders.StopCodegraph — 이 기계 clean의 cgStopWorktree와 같은 판정), 결과 한 줄을 찍는다.
+// 실패해도 종료 0(쥔 프로세스 0은 --holders가 본다), 사용 오류만 2
+func quiesceMain(args []string) int {
+	if len(args) != 1 || !strings.HasPrefix(args[0], "/") {
+		fmt.Fprintln(os.Stderr, "hc-sweep: 사용법: hc-sweep --quiesce-cg <절대 경로 작업 트리>")
+		return 2
+	}
+	if msg := holders.StopCodegraph(args[0]); msg != "" {
+		fmt.Println(msg)
+	}
+	return 0
+}
+
 // runKey: 그 레인 실행의 열쇠 — 레인 환경의 HC_LANE_JOB(hc get argv의 「HC_LANE_JOB=…」 — 감사 판정 파일·사건이 이 값을 쓴다, hc-fill asEnv와 같음),
 // 없으면 <주소>@<created_ms>(hc-lane lvmyrun과 같은 꼴)
 func runKey(t map[string]any) string {

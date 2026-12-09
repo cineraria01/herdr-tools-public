@@ -228,6 +228,7 @@ func cleanMain(args []string) int {
 	// 2.9) 보관(.qa 복사·archive push)하는 사이 그 폴더에 터미널이 다시 붙었을 수 있다 — 지우기 전에 다시 확인(R-207)
 	if dir && !dry {
 		termGate("보관 뒤 ")
+		cgQuiesce() // 터미널 0 뒤 남은 작업 트리 전용 CodeGraph 데몬을 정상 종료(codegraph_stop.go) — 쥔 프로세스 0은 holdGate가 본다
 		holdGate("지우기 직전 ")
 	}
 	// 3) teardown(있으면, 실패해도 계속) → worktree remove → 남은 폴더(이번 실행이 등록을 지운 폴더는 추적 파일이 있어도 지움, 처음부터

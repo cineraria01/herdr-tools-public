@@ -208,7 +208,8 @@ func TestRejectNewRowID(t *testing.T) {
 // ③⑥ 일시 실패(1)·모르는 종료(42 — 미확정)는 멈추지 않고 다음 바퀴에 다시
 func TestRejectTransientRetries(t *testing.T) {
 	x := rejSetup(t)
-	x.place() // here 1 → far 1
+	x.place()      // here 1 → far 1 — 확정 실패 판이라 2분 쉼(launch_backoff.go)
+	lfExpire(t, x) // 쉼 창이 지난 차림 — 이 시험은 일시 실패 셈(rejFail)만 본다
 	t.Setenv("HC_T_RC_here", "42")
 	x.place() // here 42: 미확정 — 이 바퀴는 그만(지금처럼)
 	if got := x.read("calls"); got != "here\nfar\nhere\n" {
@@ -232,6 +233,7 @@ func TestRejectTransientWarnOnce(t *testing.T) {
 	old := strconv.FormatInt(time.Now().Add(-6*time.Minute).Unix(), 10)
 	recent := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
 	rejW(t, x.d+"/reject.tsv", strings.Join([]string{"r1", "l1", "fail", old, recent, "-", "-", "x"}, "\t")+"\n")
+	t.Setenv("HC_T_RC_here", "42") // 미확정(모르는 종료)은 바퀴마다 다시 — 확정 실패(1)는 쉬어 간다(launch_backoff_test.go)
 	for i := 0; i < 3; i++ {
 		x.place()
 	}
@@ -239,8 +241,8 @@ func TestRejectTransientWarnOnce(t *testing.T) {
 	if strings.Count(rep, "report 막힘") != 1 || !strings.Contains(rep, "l1 띄우기가 6분째 실패") || !strings.Contains(rep, "--key hf:l1:fail:r1:"+old) {
 		t.Fatalf("사건 %q, 바람 한 번", rep)
 	}
-	if got := strings.Count(x.read("calls"), "\n"); got != 6 {
-		t.Fatalf("시도 %d번, 바람 6(바퀴마다 계속)", got)
+	if got := strings.Count(x.read("calls"), "\n"); got != 3 {
+		t.Fatalf("시도 %d번, 바람 3(바퀴마다 계속 — 미확정이라 here에서 그 바퀴 그만)", got)
 	}
 	// 성공하면 지운다
 	rejOK("l1")
@@ -260,6 +262,7 @@ func TestRejectTransientOffAndReset(t *testing.T) {
 	confLines[len(confLines)-1] = "launch_fail_warn 5"
 	stale := strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
 	rejW(t, x.d+"/reject.tsv", strings.Join([]string{"r1", "l1", "fail", stale, stale, "-", "-", "x"}, "\t")+"\n")
+	lfExpire(t, x) // 첫 바퀴 확정 실패의 쉼 창이 지난 차림(launch_backoff.go)
 	x.place()
 	if r := rejRow("l1", "r1", "fail"); r == nil || r.F(rjFirst) == stale || x.read("reports") != "" {
 		t.Fatalf("오래 쉰 뒤 새로 세지 않음 %q · %q", r, x.read("reports"))

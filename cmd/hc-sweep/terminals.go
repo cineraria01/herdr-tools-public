@@ -36,7 +36,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 			}
 			continue
 		}
-		f := facts{worktree: triOf(linkedWorktree(str(t, "cwd")))}
+		f := facts{worktree: triOf(linkedWorktree(str(t, "cwd"))), peer: peerFacts(t, list)}
 		var wtRepo, wtBranch, wtTop string
 		sub := submitted(t, "")
 		if isWorker(t) && f.worktree == yes && (sub || now-orNow(t, now) >= 30*minute) {

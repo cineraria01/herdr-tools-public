@@ -56,6 +56,9 @@ type cg struct {
 	aok                    map[string]bool
 
 	oSID, oPID, oStart, oAID, oName, oSince, oPath string
+	oParentPID, oParentStart                       string // 동료 위임 임대 8·9칸 — 그 동료를 띄운 리드(cotenant_peer.go)
+	ppDone                                         bool   // 이 훅이 동료면 맡긴 리드(ppPID·ppStart)를 한 번 가렸다
+	ppPID, ppStart                                 string
 
 	warn     string
 	claimAge int64

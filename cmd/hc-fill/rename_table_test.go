@@ -29,6 +29,7 @@ var rnNoCols = map[string]string{
 	"items.json":        "운영 에이전트 실행 폴더의 그 바퀴 사본(다시 쓰지 않는다)",
 	"knobs-remote.tsv":  "올린 손잡이 지문",
 	"landed.tsv":        "레인 프로젝트 착지 초",
+	"launch-fail.tsv":   "레인 연속횟수 시각 마지막까닭(글) 줄ID 처음 알림키 — 띄우기 연속 실패 백오프(기계 칸 없음)",
 	"last.tsv":          "레인 마지막 사건(기계·주소 없음)",
 	"localsync.tsv":     "프로젝트 메인 폴더 개수 까닭 뒤처짐 미커밋(로컬 맞춤 경보 — 바퀴마다 다시 씀)",
 	"lows.tsv":          "넣은 초 차수 레인 후속 n",

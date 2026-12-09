@@ -72,7 +72,7 @@ func (g *cg) scanForeign() {
 		if !ok || !nl {
 			continue
 		}
-		if g.oPID == g.mypid && g.mine() {
+		if g.mine() { // 내 임대와 내가 띄운 쓰기 동료의 위임 임대(cotenant_peer.go)
 			continue
 		}
 		if g.aok[g.oPID+" "+g.oStart] || g.alive(g.oPID, g.oStart) {

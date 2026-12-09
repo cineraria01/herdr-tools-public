@@ -368,6 +368,9 @@ func peerExec(r peerAskReq, argv []string, stdin string) (string, error) {
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir = r.Cwd
 	c.Env = append(peerChildEnv(os.Environ()), "HC_PEER_CALL=1", "HC_PEER_DEPTH="+strconv.Itoa(peerDepth()+1))
+	if r.AllowWrite { // 쓰기 동료만 리드 표식(위임 임대 — peerowner.go). --on은 그 기계의 ask가 정한다
+		c.Env = append(c.Env, peerOwnerVars(os.Environ())...)
+	}
 	c.Stdin = strings.NewReader(stdin)
 	var ob, eb bytes.Buffer
 	c.Stdout, c.Stderr = &ob, &eb
@@ -383,13 +386,14 @@ func peerExec(r peerAskReq, argv []string, stdin string) (string, error) {
 
 // peerChildEnv: 부르는 지휘 세션의 표식을 뺀 환경 — 동료는 다른 터미널에서 띄운 별개 실행이다. 2026-12-07 실측: Claude 지휘 안에서
 // Claude 풀 래퍼 run이 물려받은 감독 표식(<풀>_SESSION_SUPERVISED=1)으로 「nested supervised Claude launch」 종료 75(다른 풀 래퍼는 스스로
-// env -u 한다). Claude Code 세션 표식(CLAUDECODE·CLAUDE_PID·CLAUDE_CODE_*)도 지휘 세션 것이라 넘기지 않는다
+// env -u 한다). Claude Code 세션 표식(CLAUDECODE·CLAUDE_PID·CLAUDE_CODE_*)도 지휘 세션 것이라 넘기지 않는다.
+// 리드 표식(HC_PEER_OWNER_*)도 여기서 빼고, 쓰기 동료에만 peerOwnerVars가 (부른 쪽 값을 덮지 않고) 다시 붙인다
 func peerChildEnv(env []string) []string {
 	var out []string
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.HasSuffix(k, "_SESSION_SUPERVISED") || k == "CLAUDECODE" || k == "CLAUDE_PID" || strings.HasPrefix(k, "CLAUDE_CODE_") ||
-			k == "HC_PEER_CALL" || k == "HC_PEER_DEPTH" {
+			k == "HC_PEER_CALL" || k == "HC_PEER_DEPTH" || strings.HasPrefix(k, "HC_PEER_OWNER_") {
 			continue
 		}
 		out = append(out, kv)

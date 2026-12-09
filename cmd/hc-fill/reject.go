@@ -52,30 +52,7 @@ func rejRow(lane, rid, kind string) Row {
 // rejEdit: 대기열 잠금 안에서 기록을 고쳐 쓴다 — keep이 거짓인 줄은 지우고, add가 있으면 덧붙인다. 대기열에 없는 줄 ID의 기록은 함께 거둔다.
 // 0 됨 · 그 밖은 못 씀
 func rejEdit(keep func(Row) bool, add Row) int {
-	rc := 1
-	if w := withQ(func() {
-		live := map[string]bool{}
-		for _, q := range qRows() {
-			live[q.F(qRID)] = true
-		}
-		var out []Row
-		for _, r := range readRows(DATA + "/reject.tsv") {
-			if live[r.F(rjRID)] && keep(r) {
-				out = append(out, r)
-			}
-		}
-		if add != nil {
-			out = append(out, add)
-		}
-		if err := writeAtomic(DATA+"/reject.tsv", rowsText(out)); err != nil {
-			say("경고: 띄우기 거절 기록을 쓰지 못함: %v", err)
-			return
-		}
-		rc = 0
-	}); w != 0 {
-		return w
-	}
-	return rc
+	return tsvEditQ(DATA+"/reject.tsv", rjRID, "띄우기 거절 기록", keep, add) // launch_backoff.go — 백오프 기록과 같은 길
 }
 
 // rejPut: 그 줄ID·종류 기록을 r로 바꾼다
@@ -147,15 +124,7 @@ func rejLeaseNow(lane, m, repo string) (sha, subj string, ok bool) {
 
 // rejUp <기록> <주인> <어떻게>: 알린 거절 막힘이 풀렸다 — 같은 열쇠 + :up 중간 한 번(못 적으면 그 레인의 뒤 보고가 풀림 노릇)
 func rejUp(r Row, owner, how string) {
-	if t := r.F(rjTold); t != "-" && t != "" && !dry {
-		ao := owner
-		if ao == "-" {
-			ao = ""
-		}
-		if hcLaneReport("중간", r.F(rjLane)+" 띄우기 거절 풀림 — "+how, r.F(rjLane), ao, t+":up") != 0 {
-			say("경고 %s: 거절 풀림 사건을 못 적음(그 레인의 뒤 보고가 풀림 노릇)", r.F(rjLane))
-		}
-	}
+	escUp(r.F(rjLane), r.F(rjTold), owner, "띄우기 거절 풀림 — "+how)
 }
 
 func rejMsg(r Row, repo string) string {
@@ -246,7 +215,7 @@ func rejWhy(lane, rid string) string {
 	return ""
 }
 
-// retry <레인>: 띄우기 거절로 멈춘 줄을 다음 바퀴에 다시 띄운다
+// retry <레인>: 띄우기 거절로 멈춘 줄·연속 실패 백오프(launch_backoff.go) 중인 줄을 다음 바퀴에 다시 띄운다
 func retryCmd(args []string) {
 	args, why := takeWhy(args)
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
@@ -257,14 +226,25 @@ func retryCmd(args []string) {
 		DRC = 2
 		noLane(name)
 	}
-	held := rejWhy(name, curRid(name))
-	switch n := rejDrop(name); {
-	case n < 0:
+	held, lf := rejWhy(name, curRid(name)), lfRow(name, curRid(name))
+	if rejDrop(name) < 0 {
 		die("띄우기 거절 기록을 고치지 못했다: %s", DATA+"/reject.tsv")
-	case held == "":
-		say("멈춘 줄이 아니다 %s — 그대로(다음 바퀴에 평소대로)", name)
-	default:
-		say("다시 시도 %s — 다음 바퀴에 띄운다(지난 거절: %s)", name, held)
-		jot("retry", name, why, "됨", "-", "지난 거절: "+held)
 	}
+	if lfDrop(name, "지휘가 풀었다(retry) — 다음 바퀴에 다시 띄운다") < 0 {
+		die("띄우기 연속 실패 기록을 고치지 못했다: %s", lfPath())
+	}
+	var st []string // 일지 한 줄(부름 하나 = 조치 하나)의 상태
+	if held != "" {
+		say("다시 시도 %s — 다음 바퀴에 띄운다(지난 거절: %s)", name, held)
+		st = append(st, "지난 거절: "+held)
+	}
+	if lf != nil {
+		say("다시 시도 %s — 다음 바퀴에 띄운다(띄우기 연속 실패 %s회 백오프를 풀었다, 마지막: %s)", name, lf.F(lfCount), lf.F(lfWhy))
+		st = append(st, "지난 연속 실패 "+lf.F(lfCount)+"회: "+lf.F(lfWhy))
+	}
+	if len(st) == 0 {
+		say("멈춘 줄이 아니다 %s — 그대로(다음 바퀴에 평소대로)", name)
+		return
+	}
+	jot("retry", name, why, "됨", "-", strings.Join(st, " · "))
 }

@@ -492,7 +492,7 @@ func reviveAutoTick() {
 		case rvUnk:
 		default:
 			msg := fmt.Sprintf("기계 %s 재시동 — 레인 %s 이어 띄우지 못함: %s — 손으로: hc-fill revive %s", m, n, line, n)
-			if aesc(n, own, msg, "hf:"+n+":revive-fail:"+a) == 0 {
+			if aesc(n, own, msg, "hf:"+n+":revive-fail:"+a+rvEpoch(led, n, rid, a)) == 0 {
 				rvAdd(n, rid, a, "못 띄움", "-", "스스로")
 			}
 		}
@@ -551,11 +551,13 @@ func deadTick() {
 			// shellLeft가 이미 hc get으로 빈 셸을 확인했다
 			// 건너뛴 터미널은 다음 바퀴 seen.tsv에 남겨(DEADWAIT) 다음 바퀴에 다시 본다 — 한 번 모름으로 영영 놓치지 않게.
 			// 기계가 다시 닿은 바퀴의 모름(재시동 뒤 코어가 덜 뜸)은 스스로 이어 띄우기가 켜졌으면 기록한다 — reviveAutoTick의 reviveRow가 같은
-			// hc get으로 다시 보고 모름이면 기다리며(알림 없음), 다시 닿음은 이 바퀴에만 보인다
+			// hc get으로 다시 보고 모름이면 기다리며(알림 없음), 다시 닿음은 이 바퀴에만 보인다.
+			// 그 주소의 살아 있는 터미널이 이 레인 이름이 아니면(이름 없음·빈 이름 포함 — 레인 터미널은 늘 이름이 있다) 주소 재사용이라 죽음이다
+			// (결함 4c66c22d: 이름 없는 재사용을 「그 레인일 수 있음」으로 읽어 죽음을 영영 미루고 바퀴마다 hc get을 다시 불렀다)
 			if !lalive(a, n) {
 				t, found, err := hcGet(a)
 				st, _ := hcjson.AgentState(t)
-				if err != nil && !(REACHED[m] && auto) || err == nil && found && t.State == "live" && (!t.HasName || t.Name == n) && st != tri.No {
+				if err != nil && !(REACHED[m] && auto) || err == nil && found && t.State == "live" && t.HasName && t.Name == n && st != tri.No {
 					DEADWAIT = append(DEADWAIT, Row{m, n, a})
 					continue
 				}
@@ -573,7 +575,7 @@ func deadTick() {
 		}
 		msg := fmt.Sprintf("%s 꺼져 죽음 — @%s 터미널 %s 이 없다(마지막 보고 %s), 작업 트리 %s 는 남았을 수 있다 — 이어 띄우기: hc-fill revive %s",
 			n, m, a, dash(evF(evLast(n, a), evState)), strings.TrimSuffix(repoOf(q.F(qProj), m), "/")+".wt/"+n, n)
-		if aesc(n, dash(q.F(qOwner)), msg, "hf:"+n+":dead:"+a) == 0 {
+		if aesc(n, dash(q.F(qOwner)), msg, "hf:"+n+":dead:"+a+rvEpoch(led, n, rid, a)) == 0 { // 거짓 죽음 복구 뒤엔 새 키(revive_recover.go)
 			rvAdd(n, rid, a, "알림", "-", "-")
 			led = append(led, Row{n, dash(rid), a, "알림"})
 		}
