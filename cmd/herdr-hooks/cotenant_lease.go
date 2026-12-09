@@ -209,15 +209,16 @@ func (g *cg) mine() bool {
 	if g.oPID != g.mypid {
 		return false
 	}
-	// 안티그레비티는 상주 부모(language_server) 하나가 여러 대화의 훅을 띄운다 — pid가 같아도 세션이 다르면 남이다.
-	// Claude 프로세스는 한 번에 한 세션이라 pid로 가른다(/clear·등록부에 없는 세션도 자기 임대 — 계약 L1)
-	if g.myShared && g.oSID != "" && g.sid != "" && g.oSID != g.sid {
+	if g.oStart != "" && g.oStart != g.mystart && norm(g.oStart) != norm(g.mystart) {
 		return false
 	}
-	if g.oStart == "" || g.oStart == g.mystart {
-		return true
+	// 안티그레비티는 상주 부모(language_server) 하나가 여러 대화의 훅을 띄운다 — pid가 같아도 세션이 다르면 남이다.
+	// 다만 이 대화가 invoke_subagent로 띄운 자손 대화(같은 agy 프로세스의 서브에이전트)의 임대는 자기 것 — 형제·조상·별개 대화는 남.
+	// Claude 프로세스는 한 번에 한 세션이라 pid로 가른다(/clear·등록부에 없는 세션도 자기 임대 — 계약 L1)
+	if g.myShared && g.oSID != "" && g.sid != "" && g.oSID != g.sid {
+		return g.agyDesc(g.oSID)
 	}
-	return norm(g.oStart) == norm(g.mystart)
+	return true
 }
 
 // own: 임대 주인 줄을 원자로 쓴다 — 쓴 줄을 돌려준다(되돌릴 때 세대 확인용)
