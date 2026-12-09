@@ -234,43 +234,67 @@ FROM tree t LEFT JOIN conversation_summaries s ON s.conversation_id = t.id GROUP
 }
 
 // AgyTopSQL: 작업 폴더(실제 경로 — 여럿이면 어느 것이든)를 workspace_uris에 담은 최상위(nesting_depth 0) 대화를 새것부터(id·workspace_uris).
-// 경로는 SQL 글(따옴표 겹침)로 넣는다. 끝 경계(끝이거나 agyPathEnd 글자)도 SQL 안에서 거른다 — LIMIT 50이 형제 폴더(/x/a-b·/x/a가)
-// 대화로 차서 정답이 잘리지 않게(결함 3eb94a742cf6). 마지막 고르기(AgyPick)는 부르는 쪽이 한다(이 꼴은 hc-lane --revive가 대상 기계에서 돌린다)
+// 경로는 SQL 글(따옴표 겹침)로 넣는다. 앞·뒤 경계(agyBounded와 같은 두 목록)도 SQL 안에서 한 자리씩 함께 거른다 — LIMIT 50이 형제 폴더
+// (/x/a-b·/x/a가 — 결함 3eb94a742cf6)나 남의 상위 폴더 아래 같은 이름(/y/x/a — 감사 atps4rc-nii363) 대화로 차서 정답이 잘리지 않게.
+// 글 처음·끝은 w 앞뒤에 붙인 char(1)로 같은 instr 하나에 든다. 마지막 고르기(AgyPick)는 부르는 쪽이 한다(이 꼴은 hc-lane --revive가 대상 기계에서 돌린다)
 func AgyTopSQL(paths ...string) string {
-	var or []string
-	for _, p := range paths {
-		q := "'" + strings.ReplaceAll(p, "'", "''") + "'"
-		or = append(or, "substr(w, -length("+q+")) = "+q)
-		for _, c := range []byte(agyPathEnd) {
-			or = append(or, "instr(w, "+q+" || char("+strconv.Itoa(int(c))+")) > 0")
-		}
+	ps := make([]string, len(paths))
+	for i, p := range paths {
+		ps[i] = "('" + strings.ReplaceAll(p, "'", "''") + "')"
 	}
-	return `SELECT conversation_id, replace(replace(w, char(9), ' '), char(10), ' ') FROM
+	return `WITH pth(t) AS (VALUES ` + strings.Join(ps, ",") + `),
+pre(t) AS (VALUES ('` + agyURIHead + `'),` + agySQLChars(agyPathStart) + `),
+post(t) AS (VALUES ` + agySQLChars(agyPathEnd) + `)
+SELECT conversation_id, replace(replace(w, char(9), ' '), char(10), ' ') FROM
 (SELECT conversation_id, last_modified_time, coalesce(workspace_uris, '') AS w FROM conversation_summaries WHERE coalesce(nesting_depth, 0) = 0)
-WHERE ` + strings.Join(or, " OR ") + ` ORDER BY last_modified_time DESC LIMIT 50;`
+WHERE EXISTS (SELECT 1 FROM pth WHERE instr(w, pth.t) > 0 AND EXISTS (SELECT 1 FROM pre, post
+  WHERE instr(char(1) || w || char(1), pre.t || pth.t || post.t) > 0))
+ORDER BY last_modified_time DESC LIMIT 50;`
+}
+
+// agySQLChars: 글자 목록을 VALUES 줄로(글자마다 char(N) — 따옴표·제어 글자를 SQL 글에 그대로 넣지 않는다). 맨 앞 char(1)은 글 처음·끝 자리
+func agySQLChars(cs string) string {
+	vs := []string{"(char(1))"}
+	for _, c := range []byte(cs) {
+		vs = append(vs, "(char("+strconv.Itoa(int(c))+"))")
+	}
+	return strings.Join(vs, ",")
 }
 
 // agyPathEnd: workspace_uris(file:// URI의 JSON 배열)에서 경로 한 칸이 끝났음을 분명히 뜻하는 글자 — 허용 목록이다(이 밖의 글자, 곧
 // 비-ASCII·%-인코딩·- _ . 같은 이름 글자가 이어지면 다른 폴더: /x/a는 /x/a-b·/x/a가·/x/a%EA%B0%80에 걸리지 않는다). / 는 하위 폴더(/x/a/b)도
-// 그 폴더의 대화로 친다. AgyTopSQL(SQL 거르기)과 AgyPick(Go 거르기)이 같은 목록을 쓴다
+// 그 폴더의 대화로 친다. AgyTopSQL(SQL 거르기)과 AgyPick(Go 거르기 — agyBounded)이 같은 목록을 쓴다
 const agyPathEnd = "/\\\"',}])?#& \t\n\r"
 
-// AgyPick: AgyTopSQL의 줄 가운데 workspace_uris에 그 경로가 온전히(뒤가 끝이거나 agyPathEnd 글자) 든 첫(가장 새) 대화 id. 없으면 빈 값
+// agyPathStart·agyURIHead: 경로 한 칸이 시작됨을 분명히 뜻하는 바로 앞 글자(허용 목록 — agyPathEnd의 짝)와 URI 머리 끝(file:///w/a의
+// /w/a 앞). 이 밖의 글자가 앞에 붙으면 남의 상위 폴더 아래 같은 이름이다: /w/a는 file:///x/w/a(앞이 x)에 걸리지 않는다
+const (
+	agyPathStart = "\"'[,{( \t\n\r"
+	agyURIHead   = "://"
+)
+
+// agyBounded: s[i:i+n]의 경로가 앞뒤 경계에 맞는가 — 앞은 글 처음·agyURIHead 뒤·agyPathStart 글자 뒤, 뒤는 글 끝·agyPathEnd 글자 앞
+func agyBounded(s string, i, n int) bool {
+	front := i == 0 || strings.HasSuffix(s[:i], agyURIHead) || strings.IndexByte(agyPathStart, s[i-1]) >= 0
+	rest := s[i+n:]
+	return front && (rest == "" || strings.IndexByte(agyPathEnd, rest[0]) >= 0)
+}
+
+// AgyPick: AgyTopSQL의 줄 가운데 workspace_uris에 그 경로가 온전히(agyBounded) 든 첫(가장 새) 대화 id. 없으면 빈 값
 func AgyPick(rows [][]string, paths ...string) string {
 	for _, r := range rows {
 		if len(r) != 2 || !sidRe.MatchString(r[0]) {
 			continue
 		}
 		for _, p := range paths {
-			for s := r[1]; p != ""; {
-				i := strings.Index(s, p)
+			for off := 0; p != ""; off++ { // 한 글자씩 밀어 겹친 자리도 본다(앞 경계는 원래 글에서 보므로 자르지 않는다)
+				i := strings.Index(r[1][off:], p)
 				if i < 0 {
 					break
 				}
-				if rest := s[i+len(p):]; rest == "" || strings.IndexByte(agyPathEnd, rest[0]) >= 0 {
+				if off += i; agyBounded(r[1], off, len(p)) {
 					return r[0]
 				}
-				s = s[i+len(p):]
 			}
 		}
 	}
@@ -321,7 +345,9 @@ func AgyQuery(sql string) ([][]string, error) {
 		return nil, errors.New("DB 없음")
 	}
 	run := func(target string) ([]byte, error) {
-		c := exec.Command(bin, append(AgyFlags(), target, sql)...) // -readonly = mode=ro(경로를 URI 글자 탈 없이 — 셸로 읽는 쪽과 같은 꼴)
+		// target은 DB 경로(일반 -readonly — URI 글자 탈 없이) 또는 agyImmutableURI(file:…?mode=ro&immutable=1 — %·?·# 이스케이프).
+		// 어느 쪽이든 AgyFlags(-readonly 등)는 같다 — 셸로 읽는 쪽(hc-lane reviveAgySh)과 같은 꼴
+		c := exec.Command(bin, append(AgyFlags(), target, sql)...)
 		return proc.OutputMax(c, AgyMax)
 	}
 	immutable := func() ([]byte, error) {

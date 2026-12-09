@@ -13,15 +13,20 @@ import (
 	"time"
 )
 
-// peerGet: 가짜 hc get 답 — 동료 터미널(codex — 세션 자료 없음이라 쉼 판정은 규칙 그대로), 주인 owner, 쉰 지 idle분
+// peerGet: 가짜 hc get 답 — 동료 터미널(codex — 세션 자료 없음이라 쉼 판정은 규칙 그대로), 주인 owner, 쉰 지 idle분.
+// 실제 hc get처럼 parent 칸이 있다: hc run이 띄운 터미널(주인)을 적고, 주인 없이 띄운 동료는 null(빠지면 동료가 worker로 오판되는 회귀를 놓친다)
 func peerGet(addr, owner, state, cwd string, idle int) string {
 	now := time.Now().UnixMilli()
-	return `{"address":"` + addr + `","name":"peer-` + addr + `","state":"live","agent":"codex","status":{"state":"` + state + `","app":"codex"},` +
+	parent := "null"
+	if owner != "" {
+		parent = `"` + owner + `"`
+	}
+	return `{"address":"` + addr + `","name":"peer-` + addr + `","state":"live","agent":"codex","status":{"state":"` + state + `","app":"codex"},"parent":` + parent + `,` +
 		`"labels":{"hc-peer":"1","hc-peer-agent":"codex","hc-peer-owner":"` + owner + `"},"created_ms":` + strconv.FormatInt(now-3*3600_000, 10) +
 		`,"status_ms":` + strconv.FormatInt(now-int64(idle)*60_000, 10) + `,"turn":4,"cwd":"` + cwd + `"}`
 }
 
-// peerSweepDry: 가짜 hc(get <주소>는 gets 그대로, 그 밖은 실패)로 쓸기 한 바퀴(dry-run)의 출력
+// peerSweepDry: 가짜 hc(get <주소>는 gets 그대로, read <주소>는 쉬는 화면, 그 밖은 실패)로 쓸기 한 바퀴(dry-run)의 출력
 func peerSweepDry(t *testing.T, list []any, gets map[string]string) string {
 	t.Helper()
 	d := t.TempDir()
@@ -32,8 +37,8 @@ func peerSweepDry(t *testing.T, list []any, gets map[string]string) string {
 		}
 	}
 	sh := "#!/bin/sh\ncase \"$1 $2\" in\n"
-	for a, g := range gets {
-		sh += "  \"get " + a + "\") echo '" + g + "' ;;\n"
+	for a, g := range gets { // 화면은 배경 실행 흔적 없는 쉼(못 읽음은 busyRe로 남겨 worker 오판을 가린다)
+		sh += "  \"get " + a + "\") echo '" + g + "' ;;\n  \"read " + a + "\") printf '결과: 끝\\n> \\n' ;;\n"
 	}
 	sh += "  *) exit 1 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte(sh), 0o755); err != nil {
@@ -116,8 +121,8 @@ func TestPeerOrphanWorkingOrFreshKept(t *testing.T) {
 }
 
 // 감사 atprtzs-bvpvw2 M1: 다른 기계(--on)에서 띄운 동료의 주인 라벨은 「<띄운 기계>/<tN>」 — 그 기계가 이 기계면 접두를 떼고 이 기계
-// 목록과 견준다. 다른 기계(또는 「?」·이 기계 이름 모름)면 주인 생사를 모르니 동료 규칙(주인 살아 있음 보호·고아 R2) 밖으로 떨어져 옛 규칙
-// 그대로다(결함 c18edfcc8d15 — 모름 보호로 R3 안전망까지 막아 주인이 사라져도 영원히 안 닫혔다): 작업 트리 보호, R3 전 남김, R3 지나면 닫음
+// 목록과 견준다. 다른 기계(또는 「?」·이 기계 이름 모름)면 주인 생사를 모르니 원격 동료 갈래다(결함 c18edfcc8d15 — 모름 보호로 R3 안전망까지
+// 막아 주인이 사라져도 영원히 안 닫혔다): 작업 트리 보호, R3 전 남김, R3 지나면 닫음(peerGet에 parent 칸이 있어도 worker R2로 안 떨어짐)
 func TestPeerRemoteOwner(t *testing.T) {
 	old := peerSelf
 	t.Cleanup(func() { peerSelf = old })
@@ -135,8 +140,8 @@ func TestPeerRemoteOwner(t *testing.T) {
 		"닫을 것: R3 t8 peer-t8", // 「?」 주인도 같다
 		"남김: t7 peer-t7 — 보호: 동료 주인 box-1/t1 살아 있음",
 		"닫을 것: R2 t6 peer-t6", // 이 기계 접두 주인이 없음 = 고아
-		"남김: t3 peer-t3 — worker 아님, 쉰 지 31분(R3 6시간 전)", // 다른 기계 주인 + R3 전: 고아 R2로 닫지 않음
-		"남김: t4 peer-t4 — 작업 트리 남음",                     // 다른 기계 주인 + 작업 트리: R3 지나도 남김(옛 판과 같다)
+		"남김: t3 peer-t3 — 보호: 원격 동료(주인 w9/t5 생사 모름), 쉰 지 31분(R3 6시간 전)", // 다른 기계 주인 + R3 전: R2로 닫지 않음
+		"남김: t4 peer-t4 — 작업 트리 남음",                                     // 다른 기계 주인 + 작업 트리: R3 지나도 남김(옛 판과 같다)
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("원격 주인 판정 %q 없음:\n%s", want, out)
@@ -149,6 +154,70 @@ func TestPeerRemoteOwner(t *testing.T) {
 	p := map[string]any{"address": "t9", "labels": map[string]any{"hc-peer": "1", "hc-peer-owner": "box-1/t1"}}
 	if got := peerFacts(p, []any{map[string]any{"address": "t9", "state": "live"}}); got.alive != missing || !got.remote {
 		t.Errorf("이 기계 이름 모름인데 %+v", got)
+	}
+}
+
+// 감사 atps4rc-nii363 중간 1: 실제 hc get에는 parent 칸이 있어(원격 동료는 「<띄운 기계>/<tN>」) 옛 판은 동료 규칙 밖으로 넘긴 원격 동료를
+// worker로 보고 R2(쉰 지 30분)에 닫았다. 역할은 roleOf 한 곳의 4갈래 — 원격 동료(주인 칸 없는 동료 포함)는 R2·worker 길을 타지 않고
+// 작업 트리 안이면 남김, 밖이면 R3 전 남김·R3 지나면 닫음. 동료는 레인 착지 정리(landedClean) 길도 타지 않는다(작업 트리는 리드 것)
+func TestPeerRemoteParentRole(t *testing.T) {
+	old := peerSelf
+	t.Cleanup(func() { peerSelf = old })
+	peerSelf = func() string { return "box-1" }
+	gone := filepath.Join(t.TempDir(), "gone")
+	wt := linkedWT(t)
+	out := peerSweepDry(t, []any{brief("t3", "idle"), brief("t9", "done"), brief("t4", "idle"), brief("t2", "idle")},
+		map[string]string{"t3": peerGet("t3", "w9/t5", "idle", gone, 31), "t9": peerGet("t9", "w9/t5", "done", gone, 400),
+			"t4": peerGet("t4", "w9/t5", "idle", wt, 400), "t2": peerGet("t2", "", "idle", gone, 31)})
+	for _, want := range []string{
+		"남김: t3 peer-t3 — 보호: 원격 동료(주인 w9/t5 생사 모름), 쉰 지 31분(R3 6시간 전)\n", // R2 문턱(30분) 지나도 R3 전이면 남김
+		"닫을 것: R3 t9 peer-t9",         // R3(6시간) 지나면 닫음
+		"남김: t4 peer-t4 — 작업 트리 남음\n", // 작업 트리 안: R3 지나도 남김(착지 정리 길의 까닭이 붙지 않음)
+		"남김: t2 peer-t2 — 보호: 원격 동료(주인 - 생사 모름), 쉰 지 31분(R3 6시간 전)\n", // 주인 칸 없는 동료도 같은 갈래
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("원격 동료 역할 판정 %q 없음:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "닫을 것:") != 1 {
+		t.Errorf("닫을 것 수가 1이 아님:\n%s", out)
+	}
+}
+
+// 동료는 parent 유무와 상관없이 동료 갈래다: 사람이 연 칸(where) 보호·worker 규칙에 걸리지 않는다(동료의 where는 herdr-balance가 붙인 자리)
+func TestPeerRoleIgnoresParentAndWhere(t *testing.T) {
+	now := float64(time.Now().UnixMilli())
+	for _, parent := range []any{nil, "t1"} {
+		tm := map[string]any{"address": "t9", "state": "live", "status": map[string]any{"state": "idle", "app": "codex"}, "parent": parent,
+			"labels": map[string]any{"hc-peer": "1", "hc-peer-owner": "t1", "hc-lane": "1", "where": "proj / 1"}, "status_ms": now - 31*minute, "turn": 4.0}
+		f := facts{worktree: yes, peer: peerFact{owner: "t1", alive: no}}
+		if rule, why := judge(tm, f, now, nil); rule != "R2" { // 고아 동료: where·작업 트리에도 R2
+			t.Errorf("parent %v 고아 동료: %q %q", parent, rule, why)
+		}
+		if roleOf(tm, f.peer) != rolePeerLocal || isWorker(tm) {
+			t.Errorf("parent %v 동료 역할 %v, worker %v", parent, roleOf(tm, f.peer), isWorker(tm))
+		}
+	}
+	cases := []struct {
+		t    map[string]any
+		p    peerFact
+		want termRole
+	}{
+		{map[string]any{"parent": "t0", "labels": map[string]any{"where": "p / 1"}}, peerFact{}, roleWorker},
+		{map[string]any{"labels": map[string]any{"hc-lane": "1"}}, peerFact{}, roleWorker},
+		{map[string]any{"labels": map[string]any{"where": "p / 1"}}, peerFact{}, rolePlain},
+		{map[string]any{"parent": "w9/t5", "labels": map[string]any{"hc-peer": "1"}}, peerFact{owner: "w9/t5", alive: missing, remote: true}, rolePeerRemote},
+		{map[string]any{"labels": map[string]any{"hc-peer": "1"}}, peerFact{}, rolePeerRemote}, // 주인 칸 없는 동료 = 생사 모름
+	}
+	for i, c := range cases {
+		if got := roleOf(c.t, c.p); got != c.want {
+			t.Errorf("%d: 역할 %v, 바란 것 %v", i, got, c.want)
+		}
+	}
+	plain := map[string]any{"address": "t5", "state": "live", "status": map[string]any{"state": "idle", "app": "codex"},
+		"labels": map[string]any{"where": "p / 1"}, "status_ms": now - 400*minute}
+	if rule, why := judge(plain, facts{worktree: no}, now, nil); rule != "" || why != "보호: 사람이 연 칸(where)" { // 일반 칸의 where 보호는 그대로
+		t.Errorf("사람이 연 일반 칸: %q %q", rule, why)
 	}
 }
 

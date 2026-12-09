@@ -41,18 +41,51 @@ type facts struct {
 	submitted          bool
 	wtwhy              string
 	detached           bool     // 분리·깨끗한 읽기 전용 작업 트리(detachedClean) — worker가 아니어도 R2로 본다
-	peer               peerFact // 동료 터미널(라벨 hc-peer=1)의 주인이 살아 있나(peer_reap.go) — 0값은 동료 규칙 밖
+	peer               peerFact // 동료 터미널(라벨 hc-peer=1)의 주인이 살아 있나(peer_reap.go) — 동료인데 0값이면 roleOf가 원격 동료(생사 모름)로 본다
 }
 
-// isWorker: 지휘가 띄운 worker(parent 있음) 또는 hc-lane 레인(라벨 hc-lane=1 — hc-fill 레인은 parent가 없다)
+// termRole: 터미널 역할 — roleOf 한 곳에서 서로 배타적인 4갈래로 가른다(감사 atps4rc-nii363 — 동료 규칙과 worker 판정이 따로 놀아
+// parent 칸이 있는 원격 동료가 worker R2로 닫혔다). 동료(라벨 hc-peer=1)는 parent·hc-lane 라벨과 상관없이 동료 갈래다
+type termRole int
+
+const (
+	rolePlain      termRole = iota // 그 밖 일반 터미널: R1 → 작업 트리 → 분리 작업 트리면 R2 → R3
+	roleWorker                     // 지휘가 띄운 worker(parent 있음) 또는 hc-lane 레인(라벨 hc-lane=1 — hc-fill 레인은 parent가 없다): 작업 트리 → R2 → R3
+	rolePeerLocal                  // 이 기계 주인의 동료(peerRule — 주인 살았거나 모르면 보호, 고아면 R2 문턱. 작업 트리는 리드 것)
+	rolePeerRemote                 // 주인 생사를 이 기계 목록으로 모르는 동료(다른 기계 주인·주인 칸 없음): 작업 트리 → R3만
+)
+
+// roleOf: t의 역할(p는 peerFacts — 동료가 아니면 0값). 동료인데 주인 사실이 없으면(0값) 생사 모름 쪽(rolePeerRemote — R2로 안 닫음)
+func roleOf(t map[string]any, p peerFact) termRole {
+	switch {
+	case str(obj(t, "labels"), "hc-peer") == "1" && p.owner != "" && !p.remote:
+		return rolePeerLocal
+	case str(obj(t, "labels"), "hc-peer") == "1":
+		return rolePeerRemote
+	case truthy(t["parent"]) || str(obj(t, "labels"), "hc-lane") == "1":
+		return roleWorker
+	}
+	return rolePlain
+}
+
+// isWorker: worker 갈래인가(terminals.go가 레인 착지 정리·R2 재료를 모을지 가른다 — 동료는 라벨로 먼저 빠지니 동료 사실이 필요 없다)
 func isWorker(t map[string]any) bool {
-	return truthy(t["parent"]) || str(obj(t, "labels"), "hc-lane") == "1"
+	return roleOf(t, peerFact{}) == roleWorker
+}
+
+// wtKept: 작업 트리 때문에 남기는 까닭(모르는 까닭이 있으면 붙인다)
+func wtKept(f facts) string {
+	if f.wtwhy != "" {
+		return "작업 트리 남음 — " + f.wtwhy
+	}
+	return "작업 트리 남음"
 }
 
 // judge: (닫을 규칙 또는 "", 남기는 까닭 — --dry-run이 찍는다)
 func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string, string) {
 	status, isObj := t["status"].(map[string]any)
-	name, labels, worker := str(t, "name"), obj(t, "labels"), isWorker(t)
+	role := roleOf(t, f.peer)
+	name, labels, worker := str(t, "name"), obj(t, "labels"), role == roleWorker
 	st := str(status, "state")
 	// 착지로 끝난 keep 셸 레인: hc keep이 켜진 레인 터미널은 에이전트가 끝나면 셸로 바뀌어 status 없이 live로 남는다(2026-11-21
 	// mini-m4 land-claim-net 13시간). 레인이 제출·착지로 끝났고 작업 트리가 없으면 상태 없음 보호를 풀어 R2로 본다. 사람 keep 목록·
@@ -69,7 +102,7 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 		{strings.Contains(name, "loop") || strings.HasSuffix(name, "-proxy"), "보호: 이름(loop·-proxy)"},
 		{keep[name] || keep[str(t, "address")], "보호: keep 목록"},
 		{strings.HasPrefix(name, "lane-watch-") || str(labels, "hc-lane-watch") == "1", "보호: hc-lane 감시"},
-		{(truthy(t["where"]) || truthy(labels["where"])) && !worker, "보호: 사람이 연 칸(where)"},
+		{(truthy(t["where"]) || truthy(labels["where"])) && role == rolePlain, "보호: 사람이 연 칸(where)"}, // worker·동료의 where는 herdr-balance 자리
 		{truthy(t["shell"]) && !endedKeep, "보호: 셸 칸"},
 	}
 	for _, g := range guards {
@@ -84,19 +117,15 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 	if v, ok := num(t, "status_ms"); ok && v != 0 {
 		changed = v
 	}
-	if rule, why, ok := peerRule(f.peer, now, changed); ok { // 동료: 주인이 살아 있으면 남기고, 고아면 R2 문턱(작업 트리는 리드 것)
-		return rule, why
+	if role == rolePeerLocal || role == rolePeerRemote { // 동료는 worker·일반 규칙(R1·R2)으로 떨어지지 않는다(peer_reap.go)
+		return peerRule(role, f, now, changed)
 	}
 	turn, turnOK := num(t, "turn")
 	if !worker && turnOK && turn == 0 && changed-created < minute && now-created >= float64(lim.r1)*minute {
 		return "R1", ""
 	}
 	if f.worktree != no { // 남은 워크트리이거나 모름
-		why := "작업 트리 남음"
-		if f.wtwhy != "" {
-			why += " — " + f.wtwhy
-		}
-		return "", why
+		return "", wtKept(f)
 	}
 	idle := int((now - changed) / minute)
 	why := "worker 아님"

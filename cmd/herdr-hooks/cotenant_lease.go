@@ -326,9 +326,17 @@ func (g *cg) checkIgnore(rel string) bool {
 	return rc == 0
 }
 
-// refuseLive: 산 주인은 미커밋 파일을, 깨끗해도 10분 안에 손댄 파일을 지킨다. 무시된 파일은 바로 넘긴다
+// refuseLive: 산 주인은 미커밋 파일을, 깨끗해도 10분 안에 손댄 파일을 지킨다. 무시된 파일은 바로 넘긴다.
+// 위임 줄(9칸)은 ownerAlive처럼 리드가 살아 있으면 리드도 주인이다 — 끝난 동료 pid만 대면 기다릴 대상이 없다(atps4rc-nii363)
 func (g *cg) refuseLive(ld, rel string) {
-	busy := rel + " 은 " + g.oName + "(pid " + g.oPID + ", since " + g.oSince + ")이 고치는 중이다(임대는 그 프로세스가 끝나면 풀린다)"
+	who, until := "pid "+g.oPID, "그 프로세스가"
+	if g.oParentPID != "" && g.oParentStart != "" && g.alive(g.oParentPID, g.oParentStart) {
+		who, until = "동료 pid "+g.oPID+"는 끝남", "맡긴 리드 pid "+g.oParentPID+"가"
+		if g.aok[g.oPID+" "+g.oStart] || g.alive(g.oPID, g.oStart) {
+			who, until = "동료 pid "+g.oPID+"·리드 pid "+g.oParentPID, "둘 다"
+		}
+	}
+	busy := rel + " 은 " + g.oName + "(" + who + ", since " + g.oSince + ")이 고치는 중이다(임대는 " + until + " 끝나면 풀린다)"
 	out := "다른 일을 먼저 하고 나중에 다시 시도하거나 지휘에 알리거나, 꼭 지금이면 git worktree add -b <슬러그> ../" + baseName(g.root) + ".wt/<슬러그> origin/main 에서 하라."
 	if g.dirty(rel) {
 		g.block(busy + "(미커밋 변경 있음). " + out)

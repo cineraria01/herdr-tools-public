@@ -77,7 +77,7 @@ func TestLocalSyncFF(t *testing.T) {
 	if err := os.MkdirAll(ld, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wr(t, ld+"/owner", strings.Join([]string{"s", strconv.Itoa(os.Getpid()), "-", "-", "n", "-", "new.txt"}, "\x1f")+"\n")
+	wr(t, ld+"/owner", strings.Join([]string{"s", strconv.Itoa(os.Getpid()), leaseLstartUTC(t, os.Getpid()), "-", "n", "-", "new.txt"}, "\x1f")+"\n")
 	wr(t, work+"/new.txt", "쓰는 중\n")
 	if msg, _ := localSyncRepo("app", work, time.Now()); msg != "" {
 		t.Fatalf("임대 중인데 손댐: %q", msg)
@@ -246,4 +246,79 @@ func readF(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// leaseLstartUTC: 편집 가드가 임대 줄 시작 칸에 적는 꼴 — LC_ALL=C TZ=UTC ps -o lstart(공백 정규화, herdr-hooks psLstart·hc-lane peerLstart)
+func leaseLstartUTC(t *testing.T, pid int) string {
+	t.Helper()
+	c := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	c.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+	o, err := c.Output()
+	if err != nil {
+		t.Fatalf("ps %d: %v", pid, err)
+	}
+	return strings.Join(strings.Fields(string(o)), " ")
+}
+
+// deadPID: 띄워 거둔 자식의 pid — 끝난 주인
+func deadPID(t *testing.T) int {
+	t.Helper()
+	c := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return c.Process.Pid
+}
+
+// localLeaseBusy는 herdr-hooks ownerAlive와 같은 생존 규칙 — 주인(1칸 pid·2칸 시작)이 그 프로세스로 살았거나, 위임 줄(9칸)이면 맡긴 리드
+// (7칸 pid·8칸 시작)가 살았으면 바쁨. 시작 칸이 다르면(pid 재사용) 죽은 주인. 이 기계 시간대가 UTC가 아니어도 UTC 글자를 맞게 견준다
+func TestLocalLeaseBusyOwnerAlive(t *testing.T) {
+	work, _, _ := lsKit(t)
+	gd := filepath.Join(work, ".git")
+	ld := filepath.Join(gd, "agent-leases", "x1")
+	if err := os.MkdirAll(ld, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wr(t, work+"/new.txt", "쓰는 중\n")
+	me, dead := os.Getpid(), deadPID(t)
+	st := leaseLstartUTC(t, me)
+	// 이 기계 시간대를 UTC가 아닌 곳(+9)으로 — ps(자식)와 이 프로세스의 time.Local 둘 다
+	oldLoc := time.Local
+	t.Cleanup(func() { time.Local = oldLoc })
+	t.Setenv("TZ", "XST-9")
+	time.Local = time.FixedZone("XST", 9*3600)
+	line := func(f ...string) { wr(t, ld+"/owner", strings.Join(f, "\x1f")+"\n") }
+	pid := strconv.Itoa
+	for _, c := range []struct {
+		name string
+		f    []string
+		busy bool
+	}{
+		{"주인 생존(UTC lstart)", []string{"s", pid(me), st, "-", "n", "-", "new.txt"}, true},
+		{"옛 줄 시작 칸 빔", []string{"s", pid(me), "", "-", "n", "-", "new.txt"}, true},
+		{"pid 재사용(시작 불일치)", []string{"s", pid(me), "Mon Jan  1 00:00:00 2001", "-", "n", "-", "new.txt"}, false},
+		{"주인 종료", []string{"s", pid(dead), st, "-", "n", "-", "new.txt"}, false},
+		{"동료 종료·리드 생존(9칸 위임)", []string{"s", pid(dead), st, "-", "n via peer t1", "-", "new.txt", pid(me), st}, true},
+		{"동료·리드 둘 다 종료", []string{"s", pid(dead), st, "-", "n via peer t1", "-", "new.txt", pid(dead), st}, false},
+		{"리드 pid 재사용(시작 불일치)", []string{"s", pid(dead), st, "-", "n via peer t1", "-", "new.txt", pid(me), "Mon Jan  1 00:00:00 2001"}, false},
+		{"리드 시작 칸 없음(8칸)", []string{"s", pid(dead), st, "-", "n via peer t1", "-", "new.txt", pid(me)}, false},
+	} {
+		line(c.f...)
+		if got := localLeaseBusy(work, gd); (got != "") != c.busy {
+			t.Errorf("%s: localLeaseBusy = %q, 바람 바쁨 %v", c.name, got, c.busy)
+		}
+	}
+	// 리눅스 등록부 procStart(숫자만 = /proc/<pid>/stat 시작 틱)
+	if b, err := os.ReadFile("/proc/self/stat"); err == nil {
+		s := string(b)
+		f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+		line("s", pid(dead), "1", "-", "n via peer t1", "-", "new.txt", pid(me), f[19])
+		if localLeaseBusy(work, gd) == "" {
+			t.Error("리드 시작 틱이 맞는데 바쁘지 않음")
+		}
+		line("s", pid(me), f[19]+"1", "-", "n", "-", "new.txt")
+		if got := localLeaseBusy(work, gd); got != "" {
+			t.Errorf("시작 틱 불일치인데 바쁨 %q", got)
+		}
+	}
 }

@@ -44,7 +44,7 @@ var (
 
 func lfPath() string { return DATA + "/launch-fail.tsv" }
 
-// lfGapHook: 시험 자리(평소 nil) — 기록을 읽은 뒤·쓰기 전 틈에서 다른 프로세스의 retry(lfDrop)가 끼는 차례를 만든다
+// lfGapHook: 시험 자리(평소 nil) — 기록을 읽은 뒤·쓰기 전 틈에서 다른 프로세스의 retry(lfDrop·rejDrop — reject.go rejUpdate·rejTell도 이 자리를 쓴다)가 끼는 차례를 만든다
 var lfGapHook func()
 
 // lfObserve <launch 결과>: place가 launch마다 부른다

@@ -108,3 +108,43 @@ func TestOwnerAliveDelegated(t *testing.T) {
 		}
 	}
 }
+
+// atps4rc-nii363 낮음 1: 위임 줄(9칸)을 막을 때 안내는 실제로 살아 있는 주인을 가리킨다 — 동료가 끝나고 리드만 살아 있는데
+// 끝난 동료 pid만 대며 「그 프로세스가 끝나면 풀린다」고 하면 기다릴 대상이 없다. 둘 다 살아 있으면 둘 다 댄다
+func TestPeerLeaseRefuseNamesLiveOwner(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		endPeer bool
+	}{{"동료 끝남·리드 삶", true}, {"동료·리드 둘 다 삶", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newPeerBox(t)
+			b.session("lead", "")
+			b.session("peer", "")
+			b.session("ext", "")
+			if rc, e := b.edit("peer", "a.txt", b.delegate("lead")...); rc != 0 {
+				t.Fatalf("동료 편집 rc=%d %s", rc, e)
+			}
+			b.write("a.txt")
+			if c.endPeer {
+				b.end("peer")
+			}
+			peer, lead := strconv.Itoa(b.pids["peer"]), strconv.Itoa(b.pids["lead"])
+			rc, e := b.edit("ext", "a.txt")
+			if rc != 2 || !strings.Contains(e, "고치는 중") {
+				t.Fatalf("외부 세션 편집 rc=%d(want 2) %s", rc, e)
+			}
+			if !strings.Contains(e, "리드 pid "+lead) {
+				t.Errorf("안내에 산 리드 pid %s 가 없다: %s", lead, e)
+			}
+			if strings.Contains(e, "그 프로세스가 끝나면") {
+				t.Errorf("위임 줄인데 한 프로세스만 기다리라는 안내: %s", e)
+			}
+			if c.endPeer && strings.Contains(e, "(pid "+peer+", since") {
+				t.Errorf("끝난 동료 pid %s 를 주인으로 안내했다: %s", peer, e)
+			}
+			if !c.endPeer && !strings.Contains(e, "동료 pid "+peer) {
+				t.Errorf("산 동료 pid %s 가 안내에 없다: %s", peer, e)
+			}
+		})
+	}
+}

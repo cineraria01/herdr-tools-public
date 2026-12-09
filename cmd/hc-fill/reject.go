@@ -60,6 +60,27 @@ func rejPut(r Row) int {
 	return rejEdit(func(x Row) bool { return x.F(rjRID) != r.F(rjRID) || x.F(rjKind) != r.F(rjKind) }, r)
 }
 
+// rejUpdate <레인> <줄ID> <종류> <고칠 일>: 대기열 잠금 하나 안에서 그 기록(없으면 nil)을 읽어 upd가 준 줄로 바꿔 쓴다(nil이면 쓰지 않음) —
+// 읽은 뒤·쓰기 전에 retry(rejDrop)가 끼어 지운 기록을 되살리지 않게(launch_backoff.go lfUpdate와 같은 꼴, 시험 틈도 같은 lfGapHook).
+// 쓴 줄(안 썼으면 nil)과 0 됨 · 그 밖은 못 씀
+func rejUpdate(lane, rid, kind string, upd func(Row) Row) (nr Row, rc int) {
+	if w := withQ(func() {
+		cur := rejRow(lane, rid, kind)
+		if lfGapHook != nil {
+			lfGapHook()
+		}
+		if nr = upd(cur); nr != nil {
+			rc = rejPut(nr) // 이미 쥔 잠금 안 — withQ가 그대로 부른다
+		}
+	}); w != 0 {
+		return nil, w
+	}
+	if rc != 0 {
+		return nil, rc
+	}
+	return nr, 0
+}
+
 // rejOwner: 알릴 지휘 — 받은편지 줄은 주인 없음(-, 모든 지휘. stallTick과 같음)
 func rejOwner(owner, reply string) string {
 	if _, _, inbox := replyOf(dash(reply)); inbox {
@@ -68,15 +89,25 @@ func rejOwner(owner, reply string) string {
 	return dash(owner)
 }
 
-// rejTell: 아직 안 알린 기록이면 알리고 키를 적는다(넘기기 실패면 다음 바퀴에 다시 — 같은 키라 hc-lane report가 한 번만 낸다)
+// rejTell: 아직 안 알린 기록이면 알리고 키를 적는다(넘기기 실패면 다음 바퀴에 다시 — 같은 키라 hc-lane report가 한 번만 낸다). 키는
+// 잠금 안에서 그 줄이 아직 있고 처음 시각이 같을 때만 적는다 — 알리는 사이 retry가 지운 기록·새로 센 기록을 되살리거나 덮지 않는다
 func rejTell(r Row, owner, msg string) {
 	if r.F(rjTold) != "-" {
 		return
 	}
 	key := "hf:" + r.F(rjLane) + ":" + r.F(rjKind) + ":" + r.F(rjRID) + ":" + r.F(rjFirst)
-	if aesc(r.F(rjLane), owner, msg, key) == 0 && !dry {
-		rejPut(r.Set(rjTold, key))
+	if aesc(r.F(rjLane), owner, msg, key) != 0 || dry {
+		return
 	}
+	if lfGapHook != nil { // 알린 뒤·잠금 잡기 전 틈
+		lfGapHook()
+	}
+	rejUpdate(r.F(rjLane), r.F(rjRID), r.F(rjKind), func(cur Row) Row {
+		if cur == nil || cur.F(rjFirst) != r.F(rjFirst) || cur.F(rjTold) != "-" {
+			return nil
+		}
+		return cur.Set(rjTold, key)
+	})
 }
 
 // rejHeld <레인> <프로젝트> <주인> <되돌릴곳>: 이 줄(RID)이 띄우기 거절로 멈춰 있으면 그 까닭(아직 못 알렸으면 알린다), 아니면 빈 값.
@@ -163,15 +194,17 @@ func rejFail(lane, why, owner, reply string) {
 		return
 	}
 	now := time.Now().Unix()
-	r := rejRow(lane, RID, "fail")
-	if r == nil || now-int64(num(r.F(rjLast))) > int64(lim)*60 {
-		r = Row{RID, lane, "fail", strconv.FormatInt(now, 10), "", "-", "-", ""}
-	}
 	if why == "" {
 		why = "까닭은 hc-fill 바퀴 출력에"
 	}
-	r = r.Set(rjLast, strconv.FormatInt(now, 10)).Set(rjWhy, flat1(why))
-	if rejPut(r) != 0 {
+	// 읽기·판정·쓰기를 한 잠금 안에서 — 그 사이에 retry가 지운 기록을 처음 시각 그대로 되살리지 않는다
+	r, rc := rejUpdate(lane, RID, "fail", func(old Row) Row {
+		if old == nil || now-int64(num(old.F(rjLast))) > int64(lim)*60 {
+			old = Row{RID, lane, "fail", strconv.FormatInt(now, 10), "", "-", "-", ""}
+		}
+		return old.Set(rjLast, strconv.FormatInt(now, 10)).Set(rjWhy, flat1(why))
+	})
+	if rc != 0 {
 		return
 	}
 	if mins := (now - int64(num(r.F(rjFirst)))) / 60; mins >= int64(lim) {

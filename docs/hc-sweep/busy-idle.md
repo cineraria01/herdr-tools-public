@@ -44,12 +44,24 @@
   - 모름(닫지 않음): ps 실패, 세션 파일·기록·meta를 못 읽음·JSON 아님, 세션 id 꼴이 아님, 끝 표시 없는 배경 작업이 있는데 쥔 프로세스를 못 읽음(lsof 없음·실패·꼴 다름), **Claude인데 세션 자료 없음**(`status.app`에 `claude`가 들었는데 그 pid 나무에 세션 파일이 없다·세션 폴더가 아예 없다 — 「Claude인데 세션 자료 없음」), **앱 모름**(상태는 있는데 `status.app`이 없거나 꼴이 다르다). 모름이어도 상태가 `sweep_r3`만큼 그대로면(R3) 지금처럼 닫는다 — 끝없이 남지 않게.
     - 까닭(ht-rest-one-gate, 2026-11-28): 옛 판은 세션 파일을 못 찾으면 모두 「Claude가 아님 = 쉼」으로 봐, Claude의 폴더·파일 꼴이 바뀌면 조용히 쉼으로 떨어졌다. Claude 판별은 코어가 화면으로 읽은 앱 이름(`status.app`, 실측 `claude-code`)이고, 이름이 바뀐 판도 `claude`가 들면 Claude로 본다.
     - 세션 자리: Claude 자신의 규칙 `<설정 집>/sessions/<pid>.json`(설정 집 = `CLAUDE_CONFIG_DIR` 또는 `~/.claude`)은 macOS·리눅스 같은 코드다(Claude 2.1.332 바이너리 — `join(<설정 집>, "sessions")`). 리눅스 워커에서 Claude를 띄우면 같은 자리에 생긴다. `CLAUDE_CONFIG_DIR`로 다른 집에 띄운 Claude는 그 자리를 못 찾아 모름이다(닫지 않는 쪽 — R3에 닫힘).
-- 고아 동료(2026-12-09 ht-group-lead-hardening, `cmd/hc-sweep/peer_reap.go`): `hc-lane peer spawn`·MCP `peer_spawn`이 띄운 동료 터미널(라벨 `hc-peer=1`·`hc-peer-owner=<띄운 터미널>`)은 리드의 작업 트리에서 돌아 「작업 트리 남음」으로 끝없이 남았다. 동료 규칙은 보호 관문(live·idle·done·이름·keep 목록·셸 칸) 다음, R1과 작업 트리 검사 앞에서 판정한다.
-  - 주인 칸이 이번 `hc ls`에 살아 있으면 — 주소 그대로나 기계 접두(`기계/`)를 뗀 끝 칸, hc가 기록한 `parent`도 같이 본다, 상태 칸이 `finished`가 아니면 살아 있음 — 어떤 규칙으로도 닫지 않는다(`보호: 동료 주인 <주인> 살아 있음`). 목록에 그 동료 자신도 없으면 목록을 못 믿어 모름이고, 이때도 닫지 않는다.
-  - 다른 기계에서 `--on`으로 띄운 동료의 주인 칸은 `<띄운 기계>/<tN>`이다(감사 atprtzs-bvpvw2 M1 — 접두가 없으면 이 기계 목록에서 주인을 못 찾아 살아 있는 리드의 동료를 고아로 닫았다). 그 기계가 이 기계(`toolcfg.Self` — NAS 단계와 같은 hc 기계 이름)면 접두를 떼고 위처럼 견주고, 다른 기계·`?`(띄운 쪽이 자기 이름을 모름)·이 기계 이름 모름이면 이 기계 목록으로는 주인 생사를 영영 모르니 동료 규칙 밖이다 — 고아 R2로 닫지 않고, 옛 규칙 그대로 작업 트리 안이면 `작업 트리 남음`으로 남기고, 작업 트리 밖이면 R3(`sweep_r3`, 6시간) 문턱 전에는 `worker 아님, 쉰 지 n분(R3 6시간 전)`으로 남기다가 지나면 R3로 닫는다(결함 c18edfcc8d15 — 이를 모름 보호로 묶었을 때는 주인이 사라져도 영원히 안 닫혀 옛 판보다 나빴다). 접두 없는 주인 칸은 같은 기계 동료로 본다(옛 꼴 그대로).
+- 터미널 역할 4갈래(2026-12-09 ht-sweep-peer-role-cleanup, `cmd/hc-sweep/judge.go` `roleOf`): `judge`는 터미널마다 역할을 한 곳에서 서로 배타적으로 가르고, 보호 관문과 규칙이 모두 그 역할만 본다. 옛 판은 동료 규칙(`peerRule`)과 worker 판정(`isWorker` — `parent` 있음·`hc-lane=1`)이 따로 놀아, 동료 규칙 밖으로 넘긴 원격 동료를 실제 hc가 적는 `parent` 칸(`hc run`을 부른 터미널) 때문에 worker로 보고 R3(6시간) 대신 R2(쉰 지 `sweep_r2`)에 닫았다(감사 atps4rc-nii363 — 시험 대역에 `parent` 칸이 없어 놓쳤다).
+
+  | 역할 | 가르는 기준 | 규칙(보호 관문 다음) |
+  |---|---|---|
+  | `rolePeerLocal` 이 기계 주인 동료 | 라벨 `hc-peer=1` + 주인 칸 있음 + 주인이 이 기계 | 주인이 살았거나 모르면 남김, 고아면 R2 문턱(작업 트리를 보지 않음) |
+  | `rolePeerRemote` 원격 동료 | 라벨 `hc-peer=1` + (주인이 다른 기계·`?`·이 기계 이름 모름, 또는 주인 칸 없음) | 작업 트리 → R3만(R1·R2 없음) |
+  | `roleWorker` worker·레인 | 동료가 아니고 `parent` 있음 또는 라벨 `hc-lane=1` | R1 없음 → 작업 트리 → R2 → R3 |
+  | `rolePlain` 일반 | 그 밖 | R1 → 작업 트리 → 분리·깨끗한 작업 트리면 R2 → R3 |
+
+  - 동료는 `parent`·`hc-lane` 라벨과 상관없이 동료 갈래다. 사람이 연 칸(`where`) 보호는 일반 갈래에만 먹는다 — worker·동료의 `where` 라벨은 herdr-balance가 붙인 자리일 뿐이다. 끝난 keep 셸(착지한 레인의 대체 셸)은 worker 갈래에만 있다.
+  - 쓸기 한 바퀴(`terminals.go`)가 레인 착지 정리(`landedClean` → 닫은 뒤 `hc-lane clean`)와 R2 재료(`git cherry`·화면 끝)를 모으는 것도 같은 판정(`isWorker` = worker 갈래)이라, 동료의 작업 트리(리드 것)는 레인 착지 정리 길을 타지 않는다.
+- 고아 동료(2026-12-09 ht-group-lead-hardening, `cmd/hc-sweep/peer_reap.go` `peerRule`): `hc-lane peer spawn`·MCP `peer_spawn`이 띄운 동료 터미널(라벨 `hc-peer=1`·`hc-peer-owner=<띄운 터미널>`)은 리드의 작업 트리에서 돌아 「작업 트리 남음」으로 끝없이 남았다. 동료 규칙은 보호 관문(live·idle·done·이름·keep 목록·셸 칸) 다음, R1과 작업 트리 검사 앞에서 동료 갈래에만 판정한다.
+  - 이 기계 주인 동료: 주인 칸이 이번 `hc ls`에 살아 있으면 — 주소 그대로나 기계 접두(`기계/`)를 뗀 끝 칸, hc가 기록한 `parent`도 같이 본다, 상태 칸이 `finished`가 아니면 살아 있음 — 어떤 규칙으로도 닫지 않는다(`보호: 동료 주인 <주인> 살아 있음`). 목록에 그 동료 자신도 없으면 목록을 못 믿어 모름이고, 이때도 닫지 않는다(`보호: 동료 주인 <주인> 살았는지 모름(hc ls에 자기도 없음)`).
   - 주인이 없으면 쉰 지 R2 문턱(`sweep_r2`, 0 이하면 10분)이 지나야 R2다. 그 전에는 `고아 동료(주인 <주인> 없음), 쉰 지 n분(R2 m분 전)`으로 남긴다. working·blocked는 보호 관문에서 이미 남는다.
-  - 닫기는 다른 규칙처럼 `settle`(쉼 판정) → `closeTerm` 한 길이다. 동료를 닫아도 작업 트리는 건드리지 않는다(그 폴더는 리드 것).
-  - 주인 칸이 없는 동료(주인 없이 띄운 옛 동료)는 지금 규칙 그대로다.
+  - 다른 기계에서 `--on`으로 띄운 동료의 주인 칸은 `<띄운 기계>/<tN>`이다(감사 atprtzs-bvpvw2 M1 — 접두가 없으면 이 기계 목록에서 주인을 못 찾아 살아 있는 리드의 동료를 고아로 닫았다). 그 기계가 이 기계(`toolcfg.Self` — NAS 단계와 같은 hc 기계 이름)면 접두를 떼고 위처럼 견준다. 접두 없는 주인 칸은 같은 기계 동료로 본다(옛 꼴 그대로).
+  - 원격 동료(다른 기계·`?`(띄운 쪽이 자기 이름을 모름)·이 기계 이름 모름, 그리고 주인 칸 없이 띄운 동료): 이 기계 목록으로는 주인 생사를 영영 모르니 R2로 닫지 않는다. 작업 트리 안이면 `작업 트리 남음`으로 남기고, 작업 트리 밖이면 R3(`sweep_r3`, 6시간) 문턱 전에는 `보호: 원격 동료(주인 <주인> 생사 모름), 쉰 지 n분(R3 6시간 전)`(주인 칸이 없으면 주인 `-`)으로 남기다가 지나면 R3로 닫는다(결함 c18edfcc8d15 — 이를 모름 보호로 묶었을 때는 주인이 사라져도 영원히 안 닫혀 옛 판보다 나빴다).
+  - 닫기는 다른 규칙처럼 `settle`(쉼 판정) → `closeTerm` 한 길이다. 동료를 닫아도 레인 착지 정리(`hc-lane clean`)는 하지 않는다(그 폴더는 리드 것).
+  - 시험: `cmd/hc-sweep/peer_reap_test.go`(`peerGet` 대역은 실제 hc get처럼 `parent` 칸을 싣는다) — `TestPeerRemoteParentRole`(원격 동료 31분 남김·400분 R3·작업 트리 안 남김·주인 칸 없음), `TestPeerRoleIgnoresParentAndWhere`(4갈래·`where`), `TestPeerRemoteOwner`·`TestPeerOrphanReaped`·`TestPeerOwnerAliveKept`·`TestPeerOrphanWorkingOrFreshKept`·`TestPeerUntrustedListKept`.
 - 닫는 길은 하나다: 모든 규칙(R1·R2·R3, 고아 동료, 착지·제출·주차한 레인 교착 풀기, 분리·깨끗한 작업 트리, 끝난 keep 셸)은 `judge`에서 나오고, `settle`(judge + quiet)이 낸 쉼 판정을 받아야 `closeTerm`이 hc kill을 한다(쉼이 아닌 판정·0값은 거절). `TestEveryCloseGoesThroughSettle`이 hc kill은 closeTerm에만, closeTerm은 settle 뒤에만 있는지 본다.
 - 기록: 쉼 판정으로 남긴 터미널은 실제 쓸기에서 `남김: <주소> <이름> — 안에서 일이 도는 중(<신호>)` 또는 `— 쉼 모름(<까닭>)` 한 줄을 찍고 `~/.claude-tasks/closed.log`에 「남김(안에서 일이 도는 중)」·「남김(쉼 모름)」을 적는다 — 같은 주소·이름·세션·종류는 한 번만(바퀴마다 되풀이하지 않음).
 - `--dry-run`은 판정과 까닭만 찍고 closed.log에 쓰지 않는다.

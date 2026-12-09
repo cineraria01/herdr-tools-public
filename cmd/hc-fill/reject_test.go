@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/lockx"
 )
 
 // fill-reject-hold 시험 차림: 기계 둘(here 로컬·far 원격, 차례 here → far), 대기열에 레인 줄 하나(줄 ID r1), 가짜 hc-lane — 띄우기는
@@ -266,5 +268,81 @@ func TestRejectTransientOffAndReset(t *testing.T) {
 	x.place()
 	if r := rejRow("l1", "r1", "fail"); r == nil || r.F(rjFirst) == stale || x.read("reports") != "" {
 		t.Fatalf("오래 쉰 뒤 새로 세지 않음 %q · %q", r, x.read("reports"))
+	}
+}
+
+// rejOtherRetry: 다른 프로세스의 hc-fill retry 흉내(launch_backoff_test.go lfOtherRetry와 같은 꼴) — retry 틈(lfGapHook)마다 대기열
+// 잠금을 제 fd로 비켜 잡아 보고, 잡히면 그 틈에 띄우기 거절 기록을 지운다(한 번). 못 잡으면(이 프로세스가 쥠) 끼지 못한다 — 막힌 수를 센다
+func rejOtherRetry(t *testing.T, x *rejT) (busy *int) {
+	t.Helper()
+	busy = new(int)
+	done := false
+	lfGapHook = func() {
+		if done {
+			return
+		}
+		f, b, err := lockx.TryLock(DATA + "/queue.lock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b {
+			*busy++
+			return
+		}
+		defer f.Close()
+		rejW(t, x.d+"/reject.tsv", "")
+		done = true
+	}
+	t.Cleanup(func() { lfGapHook = nil })
+	return busy
+}
+
+// rejFail이 기록을 잠금 밖에서 읽고 잠금 안에서 쓰면, 그 틈에 retry(rejDrop)가 지운 일시 실패 기록을 처음 시각 그대로 되살린다 —
+// 읽기·판정·쓰기가 한 잠금 안(rejUpdate)이라 retry는 그 틈에 끼지 못하고(잠금 막힘) 뒤에 지운다
+func TestRejectFailAtomicVsRetry(t *testing.T) {
+	x := rejSetup(t)
+	confLines = append(confLines, "launch_fail_warn 5")
+	first := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
+	rejW(t, x.d+"/reject.tsv", strings.Join([]string{"r1", "l1", "fail", first, first, "-", "-", "x"}, "\t")+"\n")
+	busy := rejOtherRetry(t, x)
+	rejFail("l1", "git fetch 실패", "t9", "-")
+	if *busy == 0 {
+		t.Fatalf("기록을 읽은 뒤·쓰기 전 틈에 대기열 잠금이 비어 있었다 — retry가 끼어 지운 기록이 되살아남: %q", x.read("reject.tsv"))
+	}
+	if r := rejRow("l1", "r1", "fail"); r == nil || r.F(rjFirst) != first || r.F(rjWhy) != "git fetch 실패" {
+		t.Fatalf("이어 센 기록 %q, 바람 처음 %s 그대로·까닭 갱신", r, first)
+	}
+	if rejDrop("l1") != 1 || rejRow("l1", "r1", "fail") != nil {
+		t.Fatalf("retry 뒤 남은 기록 %q", rejRow("l1", "r1", "fail"))
+	}
+}
+
+// rejTell이 막힘을 알린 뒤 알림 키를 적기 전에 retry가 기록을 지웠으면 그 기록을 되살리지 않는다(잠금 안에서 같은 처음 시각 줄이 있을 때만 적음)
+func TestRejectTellNoRevive(t *testing.T) {
+	x := rejSetup(t)
+	rejW(t, x.d+"/reject.tsv", strings.Join([]string{"r1", "l1", "reject", "1700000000", "1700000000", "-", "here", "막힘 (@here)", "-"}, "\t")+"\n")
+	r := rejRow("l1", "r1", "reject")
+	rejOtherRetry(t, x)
+	rejTell(r, "t9", "l1 띄우기 거절")
+	if !strings.Contains(x.read("reports"), "--key hf:l1:reject:r1:1700000000") {
+		t.Fatalf("막힘을 알리지 않음: %q", x.read("reports"))
+	}
+	if b := x.read("reject.tsv"); b != "" {
+		t.Fatalf("retry가 지운 기록이 알림 키 쓰기로 되살아남: %q", b)
+	}
+}
+
+// rejTell은 잠금 안에서 처음 시각이 다른 줄(그 사이 새로 센 기록)에 옛 키를 적지 않는다
+func TestRejectTellOtherFirst(t *testing.T) {
+	x := rejSetup(t)
+	row := func(first string) string {
+		return strings.Join([]string{"r1", "l1", "fail", first, first, "-", "-", "x"}, "\t") + "\n"
+	}
+	rejW(t, x.d+"/reject.tsv", row("1700000000"))
+	r := rejRow("l1", "r1", "fail")
+	rejW(t, x.d+"/reject.tsv", row("1700000600"))
+	rejTell(r, "t9", "l1 띄우기가 실패")
+	if got := rejRow("l1", "r1", "fail"); got == nil || got.F(rjTold) != "-" || got.F(rjFirst) != "1700000600" {
+		t.Fatalf("새로 센 기록 %q, 바람 처음 1700000600·알림 키 없음", got)
 	}
 }

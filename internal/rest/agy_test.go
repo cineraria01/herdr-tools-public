@@ -237,12 +237,73 @@ func TestIsAgyAndPick(t *testing.T) {
 			t.Errorf("AgyPick(%s, /w/app/foo) 맞음 = %v, 바람 %v", uri, got, want)
 		}
 	}
+	// 감사 atps4rc-nii363 낮음 3: 앞 경계도 허용 목록 — 남의 상위 폴더 아래 같은 이름(/x/w/proj)은 다른 폴더다
+	for uri, want := range map[string]bool{
+		`["file:///x/w/proj"]`: false, `["file:///xw/proj"]`: false, `["file:///w/proj"]`: true, `["/w/proj"]`: true,
+		`/w/proj`: true, `['/w/proj']`: true, `{"a": /w/proj}`: true, `(/w/proj)`: true, `[x,/w/proj]`: true,
+		`["file:///x/w/proj", "file:///w/proj"]`: true, `["file:///x/w/proj", "file:///w/proj-b"]`: false,
+	} {
+		if got := AgyPick([][]string{{"c1", uri}}, "/w/proj") == "c1"; got != want {
+			t.Errorf("AgyPick(%s, /w/proj) 맞음 = %v, 바람 %v", uri, got, want)
+		}
+	}
 	// 맥 실측(감사 L6): last_modified_time은 「2026-12-09 09:21:22.598464+00:00」 꼴(공백·T 둘 다 읽는다)
 	mac := float64(time.Date(2026, 12, 9, 9, 21, 22, 598464000, time.UTC).UnixNano()) / 1e6
 	for in, want := range map[string]float64{"1700000000": 1.7e12, "1700000000000": 1.7e12, "1700000000000000": 1.7e12, "2023-11-14T22:13:20Z": 1.7e12, "x": 0,
 		"2026-12-09 09:21:22.598464+00:00": mac, "2026-12-09T09:21:22.598464+00:00": mac, "2026-12-09 18:21:22.598464+09:00": mac} {
 		if got := agyMs(in); got != want {
 			t.Errorf("agyMs(%q) = %v, 바람 %v", in, got, want)
+		}
+	}
+}
+
+// 감사 atps4rc-nii363 낮음 3: 남의 상위 폴더 아래 같은 이름(file:///x/w/proj) 대화가 LIMIT 50을 넘게 더 새로 쌓여도 앞 경계 거르기가
+// SQL 안에서 먼저 돌아 진짜 file:///w/proj를 놓치지 않는다. 한 칸에 앞만 맞는 경로와 뒤만 맞는 경로가 따로 든 줄도 SQL이 거른다
+func TestAgyTopSQLFrontBoundary(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`INSERT INTO conversation_summaries VALUES('c-real',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,100,'["file:///w/proj"]',0);`)
+	for i := 0; i < 60; i++ {
+		fmt.Fprintf(&b, `INSERT INTO conversation_summaries VALUES('c-up%d',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,%d,'["file:///x/w/proj"]',0);`, i, 1000+i)
+		fmt.Fprintf(&b, `INSERT INTO conversation_summaries VALUES('c-mix%d',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,%d,'["file:///x/w/proj", "file:///w/proj-b"]',0);`, i, 2000+i)
+	}
+	agyFake(t, b.String())
+	rows, err := AgyQuery(AgyTopSQL("/w/proj"))
+	if err != nil {
+		t.Fatalf("AgyQuery: %v", err)
+	}
+	if got := AgyPick(rows, "/w/proj"); got != "c-real" {
+		t.Fatalf("앞·뒤 경계에 안 맞는 120줄이 더 새로워도 진짜 대화: %q (줄 %d개)", got, len(rows))
+	}
+	if len(rows) != 1 {
+		t.Fatalf("SQL이 앞·뒤 경계를 한 자리에서 함께 걸러 진짜 한 줄만: %d줄", len(rows))
+	}
+}
+
+// AgyTopSQL(SQL 거르기)과 AgyPick(Go 거르기)이 같은 경계 규칙: 줄마다 SQL이 남긴 것 = AgyPick이 고르는 것
+func TestAgyTopSQLMatchesPick(t *testing.T) {
+	uris := []string{
+		`["file:///w/proj"]`, `["/w/proj"]`, `/w/proj`, `['/w/proj']`, `(/w/proj)`, `{"a": /w/proj}`, `[x,/w/proj]`,
+		`["file:///w/proj/sub"]`, `["file:///w/proj?x=1"]`, `["file:///w/proj#h"]`, `["file:///w/proj", "file:///x"]`,
+		`["file:///x/w/proj"]`, `["file:///xw/proj"]`, `["file:///w/proj-b"]`, `["file:///w/proj가"]`, `["file:///w/proj.wt"]`,
+		`["file:///x/w/proj", "file:///w/proj"]`, `["file:///x/w/proj", "file:///w/proj-b"]`, "[\t/w/proj\n]",
+	}
+	var b strings.Builder
+	for i, u := range uris {
+		fmt.Fprintf(&b, "INSERT INTO conversation_summaries VALUES('c%d',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,%d,'%s',0);", i, i, strings.ReplaceAll(u, "'", "''"))
+	}
+	agyFake(t, b.String())
+	rows, err := AgyQuery(AgyTopSQL("/w/proj"))
+	if err != nil {
+		t.Fatalf("AgyQuery: %v", err)
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r[0]] = true
+	}
+	for i, u := range uris {
+		id := fmt.Sprintf("c%d", i)
+		if want := AgyPick([][]string{{id, u}}, "/w/proj") == id; got[id] != want {
+			t.Errorf("%s: SQL 남김 = %v, AgyPick = %v", u, got[id], want)
 		}
 	}
 }

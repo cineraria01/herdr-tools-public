@@ -295,7 +295,7 @@ func localFF(dir, b string, g func(...string) (string, int)) string {
 	return "앞당김 " + a + "→" + n
 }
 
-// localLeaseBusy: git 공용 폴더 agent-leases(herdr-hooks 편집 가드)의 임대 가운데 주인 pid가 살아 있고 그 파일에 미커밋 변경(추적 안 됨
+// localLeaseBusy: git 공용 폴더 agent-leases(herdr-hooks 편집 가드)의 임대 가운데 주인이 살아 있고(leaseOwnerAlive) 그 파일에 미커밋 변경(추적 안 됨
 // 포함)이 있는 것 — 까닭, 없으면 빈 값. 임대 폴더를 못 읽으면 바쁨으로 본다(건드리지 않는 쪽)
 func localLeaseBusy(dir, gd string) string {
 	es, err := os.ReadDir(gd + "/agent-leases")
@@ -313,12 +313,8 @@ func localLeaseBusy(dir, gd string) string {
 		if err != nil {
 			continue
 		}
-		f := strings.Split(strings.TrimRight(string(b), "\n"), "\x1f") // sid·pid·시작·aid·이름·때·경로(cmd/herdr-hooks own)
-		if len(f) < 7 {
-			continue
-		}
-		pid, err := strconv.Atoi(f[1])
-		if err != nil || pid <= 0 || !proc.Alive(pid) {
+		f := strings.Split(strings.TrimRight(string(b), "\n"), "\x1f") // sid·pid·시작·aid·이름·때·경로[·리드pid·리드시작](cmd/herdr-hooks own)
+		if len(f) < 7 || !leaseOwnerAlive(f) {
 			continue
 		}
 		if o, rc := run("git", "-C", dir, "status", "--porcelain", "--", f[6]); rc != 0 || strings.TrimSpace(o) != "" {
@@ -326,6 +322,59 @@ func localLeaseBusy(dir, gd string) string {
 		}
 	}
 	return ""
+}
+
+// leaseOwnerAlive <임대 칸>: herdr-hooks ownerAlive와 같은 규칙 — 주인(1칸 pid·2칸 시작)이 그 프로세스로 살았거나, 위임 줄(8·9칸)이면
+// 맡긴 리드(7칸 pid·8칸 시작)가 살았다. 리드 시작이 빈 줄은 pid 재사용을 못 가려 주인만 본다
+func leaseOwnerAlive(f []string) bool {
+	if leasePidAlive(f[1], f[2]) {
+		return true
+	}
+	return len(f) >= 9 && f[7] != "" && f[8] != "" && leasePidAlive(f[7], f[8])
+}
+
+// leasePidAlive <pid> <시작>: pid가 있고 기록한 때 시작한 그 프로세스인가(herdr-hooks cg.alive·startIs와 같은 판정). 시작 칸은 편집 가드가
+// 적는 꼴 — 숫자만이면 리눅스 시작 틱(/proc/<pid>/stat 22칸, 리눅스 Claude 등록부 procStart), 아니면 UTC ps lstart 글자(맥 등록부·psLstart·
+// hc-lane 리드 표식)라 이 기계 시간대로 옮겨 proc.StartTime과 견준다. 빈 칸(옛 줄)·ps를 못 읽음은 산 것(임대를 지킨다), 못 푸는 글자는 다름
+func leasePidAlive(p, st string) bool {
+	pid, err := strconv.Atoi(strings.TrimSpace(p))
+	if err != nil || pid <= 1 || !proc.Alive(pid) {
+		return false
+	}
+	st = strings.Join(strings.Fields(st), " ")
+	if st == "" {
+		return true
+	}
+	if strings.Trim(st, "0123456789") == "" {
+		if t, ok := leaseStartTicks(pid); ok {
+			return t == st
+		}
+	}
+	now, err := proc.StartTime(pid)
+	if err != nil {
+		return true
+	}
+	loc := proc.FromUTC(st)
+	return loc != "" && proc.SameStart(loc, now, nil)
+}
+
+// leaseStartTicks: /proc/<pid>/stat의 시작 틱 — comm(2칸)에 공백·괄호가 들 수 있어 마지막 ')' 뒤로 센다(3칸이 첫째라 20번째).
+// 못 읽으면(맥·없는 pid·권한) ok=false
+func leaseStartTicks(pid int) (string, bool) {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return "", false
+	}
+	s := string(b)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 {
+		return "", false
+	}
+	f := strings.Fields(s[i+1:])
+	if len(f) < 20 || f[19] == "" || strings.Trim(f[19], "0123456789") != "" {
+		return "", false
+	}
+	return f[19], true
 }
 
 // localBrief: 출고 레인 지시문 — 레인 작업 트리(origin/<기본> 기준)에 백업 가지의 미반영 커밋을 차례로 cherry-pick
