@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+// TestAgyCLIComm: ps comm 첫 줄의 마지막 경로 조각이 agy·antigravity-cli일 때만 터미널 CLI(대화가 달라도 pid로 가름)
+func TestAgyCLIComm(t *testing.T) {
+	for in, want := range map[string]bool{
+		"agy\n": true, "/Users/u/.local/bin/agy\n": true, "  antigravity-cli  \n": true, "/opt/x/antigravity-cli": true,
+		"/Applications/Antigravity.app/Contents/Resources/bin/language_server\n": false, "language_server_macos_arm\n": false,
+		"tests.test\n": false, "agy-helper\n": false, "": false, "\n": false, "sh\nagy\n": false,
+	} {
+		if got := agyCLIComm(in); got != want {
+			t.Errorf("agyCLIComm(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestParseAgyInput(t *testing.T) {
 	cases := []struct {
 		name string

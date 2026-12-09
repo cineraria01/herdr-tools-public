@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -212,13 +213,40 @@ func (g *cg) mine() bool {
 	if g.oStart != "" && g.oStart != g.mystart && norm(g.oStart) != norm(g.mystart) {
 		return false
 	}
-	// 안티그레비티는 상주 부모(language_server) 하나가 여러 대화의 훅을 띄운다 — pid가 같아도 세션이 다르면 남이다.
-	// 다만 이 대화가 invoke_subagent로 띄운 자손 대화(같은 agy 프로세스의 서브에이전트)의 임대는 자기 것 — 형제·조상·별개 대화는 남.
+	// 안티그레비티 데스크톱의 상주 부모(language_server) 하나는 여러 대화의 훅을 띄운다 — pid가 같아도 대화가 다르면 남이다.
+	// 터미널 CLI(agy)는 터미널 하나에 프로세스 하나 — 그 안의 대화는 리드와 그 리드가 띄운 서브에이전트뿐이라 Claude처럼
+	// pid·시작 시각으로 가른다(2026-12-09 ht-cotenant-agy-cli-pid). 같은 pid·다른 대화를 처음 만났을 때만 부모 이름을 본다.
 	// Claude 프로세스는 한 번에 한 세션이라 pid로 가른다(/clear·등록부에 없는 세션도 자기 임대 — 계약 L1)
 	if g.myShared && g.oSID != "" && g.sid != "" && g.oSID != g.sid {
-		return g.agyDesc(g.oSID)
+		if !g.myKindDone {
+			g.myKindDone = true
+			g.myShared = !agyCLIProc(g.mypid)
+		}
+		return !g.myShared
 	}
 	return true
+}
+
+// agyCLIProc: pid가 안티그레비티 터미널 CLI 프로세스(agy·antigravity-cli)인가 — `LC_ALL=C /bin/ps -o comm= -p PID` 첫 줄의
+// 마지막 경로 조각으로 본다(macOS는 실행 파일 전체 경로, 리눅스는 이름). ps 실패·시간 넘김·빈 출력과 그 밖의 이름
+// (language_server*·시험 실행기 등)은 아니다 — 대화로 가르는 쪽(남으로 읽어 막는다)
+func agyCLIProc(pid string) bool {
+	out, _, rc := hookRun([]string{"ps"}, 0, append(os.Environ(), "LC_ALL=C"), "", "/bin/ps", "-o", "comm=", "-p", pid)
+	return rc == 0 && agyCLIComm(out)
+}
+
+// agyCLIComm: ps comm 출력 첫 줄이 agy·antigravity-cli 실행 파일인가
+func agyCLIComm(out string) bool {
+	line, _, _ := strings.Cut(out, "\n")
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return false
+	}
+	switch filepath.Base(line) {
+	case "agy", "antigravity-cli":
+		return true
+	}
+	return false
 }
 
 // own: 임대 주인 줄을 원자로 쓴다 — 쓴 줄을 돌려준다(되돌릴 때 세대 확인용)

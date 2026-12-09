@@ -20,6 +20,8 @@
   Go 도구가 직접 부르는 `hc send`·`hc keys`도 보내기 전에 같은 판정(`hcjson.SendBlocked` — 셸만 남음·서비스 터미널이면 보내지 않음)을 거친다(2026-11-25 ht-send-target-live): hc-fill의 감사 깨움·다시 맞춤·nudge·멈춤 끊기(못 보냄 길 — 일지 `send-skip`에 「받는 쪽 …」), 병합기의 레인 알림(세 번 뒤 사건만)·풀이 터미널 신뢰 질문 키, `hc-lane send`(보류 줄), 띄울 때 질문 넘기기 키, 감시의 지휘 확인(`coordCheck`). `hc get` 실패·판정 모름은 지금처럼 보낸다(막 뜬 레인·옛 hc의 깨움을 끊지 않게), 이미 받은 `hc get`이 있으면 다시 묻지 않는다.
   뜻밖의 패닉은 편의 막 넷 0·cotenant 1. 시험 `claude/hooks/tests/*_test.go`: settings.json과 같은 명령 줄을 밖에서 불러 종료 코드·문구·임대 파일을 본다(HOME마다 `~/.local/bin/herdr-hooks`에 `-tags hookstest` 시험 빌드 — 시험 손잡이 `HERDR_HOOKS_TEST_*`는 그 빌드에만).
 - **안티그레비티 `hooks.json` `PreToolUse` 어댑터**: 입력 JSON에 `tool_name`·`tool_input` 없이 안티그레비티 `toolCall`·`hookEventName`·`conversationId`가 있으면 다섯 훅 판정을 그대로 거친 뒤 종료 `0`과 `{"decision":"allow"|"deny","reason":"…"}` JSON을 내보낸다(안티그레비티는 0 아닌 종료를 오류로 보아 통과시키므로 차단·`cotenant-guard` 입력 오류·패닉 모두 종료 `0` + `"decision":"deny"`로 막는다).
-  상주 부모(language_server) 하나가 여러 대화의 훅을 띄우므로 임대 주인은 pid에 더해 대화(`conversationId`)로도 가른다(Claude는 pid로 — `/clear` 뒤에도 자기 임대).
-  다만 같은 pid·시작 시각에서 이 대화가 `invoke_subagent`로 띄운 자손 대화(여러 단계, 깊이 8까지)의 임대는 자기 것으로 읽어 리드가 서브에이전트 작업물을 고치고 `git add`·`commit` 한다 — 자손은 `~/.gemini/antigravity-cli/brain/<대화>/.system_generated/logs/transcript*.jsonl`(옛 `antigravity/brain`도)의 `invoke_subagent` 호출·응답에서 읽고, 형제·조상·별개 대화와 기록을 못 읽은 경우는 그대로 남이다(2026-12-09 ht-cotenant-agy-subagent).
+  임대 주인은 훅의 부모 프로세스로 가른다(2026-12-09 ht-cotenant-agy-cli-pid — 비공개 대화 기록을 읽어 서브에이전트를 짐작하던 판은 걷었다).
+  터미널 CLI(`agy`·`antigravity-cli`)는 터미널 하나에 프로세스 하나이고 그 안의 대화는 리드와 리드가 띄운 서브에이전트뿐이라, Claude처럼 pid·시작 시각이 같으면 대화가 달라도 자기 임대다(리드가 서브에이전트 작업물을 고치고 `git add`·`commit` 한다, 다른 `agy` 프로세스의 미커밋 파일은 막는다).
+  데스크톱 상주 서버(`language_server` 등)는 하나가 여러 창·대화의 훅을 띄우므로 pid에 더해 대화(`conversationId`)로도 가른다(Claude는 pid로 — `/clear` 뒤에도 자기 임대).
+  부모 이름은 같은 pid·다른 대화의 임대를 처음 만났을 때만 훅 실행당 한 번 `LC_ALL=C /bin/ps -o comm= -p <pid>`의 마지막 경로 조각으로 보고, `ps` 실패·시간 넘김·빈 출력·그 밖의 이름은 대화로 가른다(막는 쪽).
   `notebook_edit`은 NotebookEdit, `manage_task`의 `send_input`은 그 `Input`을 Bash 명령으로 보고, 필수 인자 키가 하나도 없으면(스키마가 바뀜) 판정 못 함으로 막는다(2026-12-07 ht-full-audit-fix 29·30).

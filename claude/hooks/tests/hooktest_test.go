@@ -73,6 +73,9 @@ func buildHooks(t *testing.T) string {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv(agyParentEnv) == "1" { // 이 시험 바이너리 사본이 안티그레비티 부모 프로세스 노릇을 한다(cotenant_agycli_test.go)
+		os.Exit(agyParentLoop())
+	}
 	rc := m.Run()
 	for _, d := range []string{hooksBinDir, homeDefault} {
 		if d != "" {

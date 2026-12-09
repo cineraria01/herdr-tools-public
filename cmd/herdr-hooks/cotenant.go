@@ -50,8 +50,8 @@ type cg struct {
 	regDone, meDone        bool
 	reg                    string
 	mypid, mystart, myname string
-	myShared               bool            // 훅의 부모가 여러 대화를 띄우는 상주 프로세스다(안티그레비티 — agyHost)
-	desc                   map[string]bool // 이 대화가 invoke_subagent로 띄운 자손 대화 ID(소문자) — agyDesc가 한 번 모은다
+	myShared               bool // 훅의 부모가 여러 대화를 띄우는 상주 프로세스다(안티그레비티 — agyHost, 터미널 CLI agy면 mine이 끈다)
+	myKindDone             bool // myShared를 부모 프로세스 이름(ps comm)으로 한 번 가렸다
 	psc                    map[string]string
 	aok                    map[string]bool
 
