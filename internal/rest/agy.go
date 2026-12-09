@@ -283,7 +283,23 @@ func AgyRows(out string) [][]string {
 	return rows
 }
 
-// AgyQuery: 이 기계 <AgyDir>/conversation_summaries.db에 SQL 한 번(읽기 전용·AgyMax). sqlite3 없음·실패·시간 넘김은 오류
+// agyNoWalShm: -wal·-shm이 둘 다 정확히 없음(os.IsNotExist)일 때만 true(권한 오류 등 모름은 false — fail-closed)
+func agyNoWalShm(db string) bool {
+	_, errWal := os.Stat(db + "-wal")
+	_, errShm := os.Stat(db + "-shm")
+	return os.IsNotExist(errWal) && os.IsNotExist(errShm)
+}
+
+var agyURIEsc = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+
+// agyImmutableURI: SQLite URI 특수문자(%·?·#)를 이스케이프해 읽기 전용 불변(immutable=1) URI로 감싼다
+func agyImmutableURI(db string) string {
+	return "file:" + agyURIEsc.Replace(db) + "?mode=ro&immutable=1"
+}
+
+// AgyQuery: 이 기계 <AgyDir>/conversation_summaries.db에 SQL 한 번(읽기 전용·AgyMax). sqlite3 없음·실패·시간 넘김은 오류.
+// 체크포인트가 끝난 WAL DB(-wal·-shm 둘 다 없음)는 macOS sqlite3에서 -readonly 일반 경로가 열지 못하므로, 그 경우에 한해
+// immutable=1 URI로 한 번 폴백하고 읽는 사이 -wal·-shm이 생겼으면 결과를 버리고 일반 -readonly를 한 번 다시 실행한다.
 func AgyQuery(sql string) ([][]string, error) {
 	bin, err := exec.LookPath("sqlite3")
 	if err != nil {
@@ -293,10 +309,26 @@ func AgyQuery(sql string) ([][]string, error) {
 	if _, err := os.Stat(db); err != nil {
 		return nil, errors.New("DB 없음")
 	}
-	c := exec.Command(bin, append(AgyFlags(), db, sql)...) // -readonly = mode=ro(경로를 URI 글자 탈 없이 — 셸로 읽는 쪽과 같은 꼴)
-	out, err := proc.OutputMax(c, AgyMax)
+	run := func(target string) ([]byte, error) {
+		c := exec.Command(bin, append(AgyFlags(), target, sql)...) // -readonly = mode=ro(경로를 URI 글자 탈 없이 — 셸로 읽는 쪽과 같은 꼴)
+		return proc.OutputMax(c, AgyMax)
+	}
+	out, err := run(db)
+	if err == nil {
+		return AgyRows(string(out)), nil
+	}
+	if !agyNoWalShm(db) {
+		return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
+	}
+	out, err = run(agyImmutableURI(db))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
+	}
+	if !agyNoWalShm(db) {
+		out, err = run(db)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
+		}
 	}
 	return AgyRows(string(out)), nil
 }

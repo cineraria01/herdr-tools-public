@@ -18,13 +18,24 @@ import (
 // reviveKind: 이어 띄울 실행 명령의 에이전트 종류(workermac.AgentKind — reviveUsesClaude가 정한다)
 var reviveKind string
 
-// reviveAgySh: 대상 기계에서 agy 대화 요약 DB를 읽기 전용으로 한 번 — 첫 줄 ok(그 뒤 sqlite3 출력)·nodb·nosqlite. $1 SQL, 나머지는 sqlite3 인자
+// reviveAgySh: 대상 기계에서 agy 대화 요약 DB를 읽기 전용으로 조회 — 첫 줄 ok(그 뒤 sqlite3 출력)·nodb·nosqlite. $1 SQL, 나머지는 sqlite3 인자.
+// 체크포인트 완료 후 -wal/-shm이 없는 WAL DB는 macOS Apple sqlite3 3.54.0에서 -readonly 일반 경로로 열리지 않아(RC=1),
+// -wal/-shm 부재 확인 시에만 immutable=1 URI로 폴백하고 조회 도중 -wal/-shm이 생기면 일반 -readonly로 1회 재시도한다.
 const reviveAgySh = `db=$HOME/` + rest.AgyRel + `/conversation_summaries.db
 [ -f "$db" ] || { echo nodb; exit 0; }
 command -v sqlite3 >/dev/null 2>&1 || { echo nosqlite; exit 0; }
 q=$1; shift
+out=$(sqlite3 "$@" "$db" "$q"); rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$db-wal" ] && [ ! -e "$db-shm" ]; then
+  uri=$(printf '%s\n' "$db" | sed 's/%/%25/g; s/?/%3F/g; s/#/%23/g')
+  out=$(sqlite3 "$@" "file:${uri}?mode=ro&immutable=1" "$q"); rc=$?
+  if [ "$rc" -eq 0 ] && { [ -e "$db-wal" ] || [ -e "$db-shm" ]; }; then
+    out=$(sqlite3 "$@" "$db" "$q"); rc=$?
+  fi
+fi
+[ "$rc" -eq 0 ] || exit "$rc"
 echo ok
-exec sqlite3 "$@" "$db" "$q"`
+if [ -n "$out" ]; then printf '%s\n' "$out"; fi`
 
 // reviveAgySession: 대상 기계에서 이어 갈 agy 대화 id(없으면 빈 값 — 경고 한 줄 뒤 새 대화로)
 func reviveAgySession() string {

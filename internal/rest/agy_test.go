@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -230,4 +232,232 @@ func TestIsAgyAndPick(t *testing.T) {
 			t.Errorf("agyMs(%q) = %v, 바람 %v", in, got, want)
 		}
 	}
+}
+
+// 체크포인트가 끝나 -wal·-shm이 없는 WAL DB 실물 회귀 시험: macOS Apple sqlite3 3.54.0에서 -readonly 일반 경로가
+// unable to open database file (14)로 실패하던 장애와 특수문자 경로 URI 폴백·사이드카 미생성을 검증
+func TestAgyWalCheckpointed(t *testing.T) {
+	bin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("이 기계에 sqlite3 없음 — agy 판정은 sqlite3 CLI로 읽는다")
+	}
+	const ms = 1_700_000_000_000
+	for _, c := range []struct {
+		name, sub string
+	}{
+		{"기본 경로", "agy"},
+		{"특수문자 경로", "dir with space %50 #hash ?q"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dirs(t)
+			oD, oH := AgyDir, AgyHeld
+			AgyDir = filepath.Join(t.TempDir(), c.sub)
+			t.Cleanup(func() { AgyDir, AgyHeld = oD, oH })
+			if err := os.MkdirAll(filepath.Join(AgyDir, "presence"), 0o755); err != nil {
+				t.Fatalf("폴더 생성: %v", err)
+			}
+			db := filepath.Join(AgyDir, "conversation_summaries.db")
+			if out, err := exec.Command(bin, db, agySchema+row("c1", "", agyIdle, 0, 0, ms)).CombinedOutput(); err != nil {
+				t.Fatalf("가짜 DB 생성: %v %s", err, out)
+			}
+			if out, err := exec.Command(bin, db, "PRAGMA wal_checkpoint(TRUNCATE);").CombinedOutput(); err != nil {
+				t.Fatalf("WAL 체크포인트: %v %s", err, out)
+			}
+			for _, suf := range []string{"-wal", "-shm"} {
+				if err := os.Remove(db + suf); err != nil && !os.IsNotExist(err) {
+					t.Fatalf("%s 삭제: %v", suf, err)
+				}
+				if _, err := os.Stat(db + suf); !os.IsNotExist(err) {
+					t.Fatalf("조회 전 %s가 없어야 함: err=%v", suf, err)
+				}
+			}
+			AgyHeld = func(pids []int) map[string]bool {
+				for _, p := range pids {
+					if p == 8 {
+						return map[string]bool{
+							filepath.Join(AgyDir, "presence", "c1.lock"):    true,
+							filepath.Join(AgyDir, "conversations", "c1.db"): true,
+							"/dev/null": true,
+						}
+					}
+				}
+				return map[string]bool{}
+			}
+			rows, err := AgyQuery(agyTreeSQL([]string{"c1"}))
+			if err != nil {
+				t.Errorf("AgyQuery 실패: %v", err)
+			} else if len(rows) != 1 || len(rows[0]) != 7 || rows[0][0] != "c1" || rows[0][3] != agyIdle {
+				t.Errorf("AgyQuery 결과 다름: %v", rows)
+			}
+			v := agyOfT(nil)
+			if v.State != Quiet || v.Sid != "c1" || v.Last < ms {
+				t.Errorf("agyOf 판정 다름: %+v, 바람 Quiet Sid=c1 Last>=%d", v, ms)
+			}
+			for _, suf := range []string{"-wal", "-shm"} {
+				if _, err := os.Stat(db + suf); !os.IsNotExist(err) {
+					t.Errorf("조회 뒤 %s가 새로 생기면 안 됨: err=%v", suf, err)
+				}
+			}
+		})
+	}
+}
+
+// OS 무관 가짜 sqlite3로 AgyQuery의 immutable=1 폴백·사이드카 존재 시 차단·TOCTOU 재시도 전 분기 검증
+func TestAgyQueryImmutableBranches(t *testing.T) {
+	setup := func(t *testing.T, sub, body string) (string, string) {
+		t.Helper()
+		dirs(t)
+		root := t.TempDir()
+		oD := AgyDir
+		AgyDir = filepath.Join(root, sub)
+		t.Cleanup(func() { AgyDir = oD })
+		if err := os.MkdirAll(AgyDir, 0o755); err != nil {
+			t.Fatalf("폴더 생성: %v", err)
+		}
+		db := filepath.Join(AgyDir, "conversation_summaries.db")
+		if err := os.WriteFile(db, []byte("fake-db"), 0o644); err != nil {
+			t.Fatalf("가짜 DB 파일: %v", err)
+		}
+		binDir := filepath.Join(root, "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatalf("bin 폴더: %v", err)
+		}
+		logPath := filepath.Join(root, "calls.log")
+		cntPath := filepath.Join(root, "calls.cnt")
+		script := "#!/bin/sh\n" +
+			"n=0\n" +
+			"if [ -f \"$FAKE_CNT\" ]; then read n < \"$FAKE_CNT\"; fi\n" +
+			"n=$((n + 1))\n" +
+			"printf '%s\\n' \"$n\" > \"$FAKE_CNT\"\n" +
+			"for a in \"$@\"; do printf '%s\\037' \"$a\" >> \"$FAKE_LOG\"; done\n" +
+			"printf '\\n' >> \"$FAKE_LOG\"\n" +
+			body + "\n"
+		if err := os.WriteFile(filepath.Join(binDir, "sqlite3"), []byte(script), 0o755); err != nil {
+			t.Fatalf("가짜 sqlite3: %v", err)
+		}
+		t.Setenv("FAKE_LOG", logPath)
+		t.Setenv("FAKE_CNT", cntPath)
+		t.Setenv("FAKE_DB", db)
+		t.Setenv("PATH", binDir)
+		return db, logPath
+	}
+	readCalls := func(t *testing.T, logPath string) [][]string {
+		t.Helper()
+		b, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("호출 기록 읽기: %v", err)
+		}
+		var calls [][]string
+		for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+			if l == "" {
+				continue
+			}
+			calls = append(calls, strings.Split(strings.TrimSuffix(l, "\x1f"), "\x1f"))
+		}
+		return calls
+	}
+	wantURI := func(db string) string {
+		esc := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(db)
+		return "file:" + esc + "?mode=ro&immutable=1"
+	}
+
+	t.Run("1차 실패·사이드카 없음→immutable 폴백 성공", func(t *testing.T) {
+		db, logPath := setup(t, "dir with space %50 #hash ?q", `
+if [ "$n" -eq 1 ]; then exit 1; fi
+printf 'c1\tok\n'
+`)
+		rows, err := AgyQuery("SELECT 1;")
+		if err != nil {
+			t.Fatalf("폴백 성공이어야 함: %v", err)
+		}
+		if len(rows) != 1 || !slices.Equal(rows[0], []string{"c1", "ok"}) {
+			t.Fatalf("조회 결과 다름: %v", rows)
+		}
+		calls := readCalls(t, logPath)
+		if len(calls) != 2 {
+			t.Fatalf("호출 횟수 2여야 함: %d (%v)", len(calls), calls)
+		}
+		uri := wantURI(db)
+		if !strings.Contains(uri, "dir with space %2550 %23hash %3Fq/conversation_summaries.db?mode=ro&immutable=1") {
+			t.Fatalf("기대 URI 구성 확인 실패: %q", uri)
+		}
+		if want1 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[0], want1) {
+			t.Fatalf("1차 인자 다름:\n got: %q\nwant: %q", calls[0], want1)
+		}
+		if want2 := append(AgyFlags(), uri, "SELECT 1;"); !slices.Equal(calls[1], want2) {
+			t.Fatalf("2차 인자 다름:\n got: %q\nwant: %q", calls[1], want2)
+		}
+	})
+
+	for _, suf := range []string{"-wal", "-shm"} {
+		t.Run("1차 실패·"+suf+" 존재→immutable 미호출", func(t *testing.T) {
+			db, logPath := setup(t, "agy", `
+if [ "$n" -eq 1 ]; then exit 1; fi
+printf 'stale\n'
+`)
+			if err := os.WriteFile(db+suf, nil, 0o644); err != nil {
+				t.Fatalf("%s 생성: %v", suf, err)
+			}
+			rows, err := AgyQuery("SELECT 1;")
+			if err == nil || !strings.Contains(err.Error(), "sqlite3 실패(종료 1)") || rows != nil {
+				t.Fatalf("오류 반환이어야 함: rows=%v err=%v", rows, err)
+			}
+			calls := readCalls(t, logPath)
+			if len(calls) != 1 {
+				t.Fatalf("%s 존재 시 immutable 호출 금지(호출 1회여야 함): %d (%v)", suf, len(calls), calls)
+			}
+		})
+	}
+
+	t.Run("2차 도중 -wal 생성(TOCTOU)→stale 폐기 후 3차 일반 재시도", func(t *testing.T) {
+		db, logPath := setup(t, "agy", `
+if [ "$n" -eq 1 ]; then exit 1; fi
+if [ "$n" -eq 2 ]; then
+  : > "${FAKE_DB}-wal"
+  printf 'stale\n'
+  exit 0
+fi
+printf 'fresh\n'
+`)
+		rows, err := AgyQuery("SELECT 1;")
+		if err != nil {
+			t.Fatalf("3차 재시도 성공이어야 함: %v", err)
+		}
+		if len(rows) != 1 || !slices.Equal(rows[0], []string{"fresh"}) {
+			t.Fatalf("stale 버리고 fresh 반환해야 함: %v", rows)
+		}
+		calls := readCalls(t, logPath)
+		if len(calls) != 3 {
+			t.Fatalf("호출 횟수 3여야 함: %d (%v)", len(calls), calls)
+		}
+		if want1 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[0], want1) {
+			t.Fatalf("1차 인자 다름: %q", calls[0])
+		}
+		if want2 := append(AgyFlags(), wantURI(db), "SELECT 1;"); !slices.Equal(calls[1], want2) {
+			t.Fatalf("2차 인자 다름: %q", calls[1])
+		}
+		if want3 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[2], want3) {
+			t.Fatalf("3차 인자 다름: %q", calls[2])
+		}
+	})
+
+	t.Run("2차 도중 -shm 생성(TOCTOU)·3차 실패→stale 미반환 오류", func(t *testing.T) {
+		db, logPath := setup(t, "agy", `
+if [ "$n" -eq 1 ]; then exit 1; fi
+if [ "$n" -eq 2 ]; then
+  : > "${FAKE_DB}-shm"
+  printf 'stale\n'
+  exit 0
+fi
+exit 5
+`)
+		rows, err := AgyQuery("SELECT 1;")
+		if err == nil || !strings.Contains(err.Error(), "sqlite3 실패(종료 5)") || rows != nil {
+			t.Fatalf("3차 실패 오류 반환이어야 함: rows=%v err=%v", rows, err)
+		}
+		calls := readCalls(t, logPath)
+		if len(calls) != 3 || !slices.Equal(calls[2], append(AgyFlags(), db, "SELECT 1;")) {
+			t.Fatalf("3차 일반 재시도 기록 다름: %v", calls)
+		}
+	})
 }
