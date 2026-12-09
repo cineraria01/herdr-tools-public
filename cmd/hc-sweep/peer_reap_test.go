@@ -115,34 +115,51 @@ func TestPeerOrphanWorkingOrFreshKept(t *testing.T) {
 	}
 }
 
-// 감사 atprtzs-bvpvw2 M1: 다른 기계(--on)에서 띄운 동료의 주인 라벨은 「<띄운 기계>/<tN>」 — 그 기계가 이 기계가 아니면(또는 「?」·이 기계
-// 이름 모름) 모름(닫지 않음), 이 기계면 접두를 떼고 이 기계 목록과 견준다
+// 감사 atprtzs-bvpvw2 M1: 다른 기계(--on)에서 띄운 동료의 주인 라벨은 「<띄운 기계>/<tN>」 — 그 기계가 이 기계면 접두를 떼고 이 기계
+// 목록과 견준다. 다른 기계(또는 「?」·이 기계 이름 모름)면 주인 생사를 모르니 동료 규칙(주인 살아 있음 보호·고아 R2) 밖으로 떨어져 옛 규칙
+// 그대로다(결함 c18edfcc8d15 — 모름 보호로 R3 안전망까지 막아 주인이 사라져도 영원히 안 닫혔다): 작업 트리 보호, R3 전 남김, R3 지나면 닫음
 func TestPeerRemoteOwner(t *testing.T) {
 	old := peerSelf
 	t.Cleanup(func() { peerSelf = old })
 	peerSelf = func() string { return "box-1" }
 	gone := filepath.Join(t.TempDir(), "gone")
+	wt := linkedWT(t)
 	out := peerSweepDry(t, []any{brief("t9", "idle"), brief("t8", "idle"), brief("t7", "idle"), brief("t6", "idle"),
+		brief("t3", "idle"), brief("t4", "idle"),
 		map[string]any{"address": "t1", "name": "lead", "state": "live", "status": "working", "agent": "claude"}},
 		map[string]string{"t9": peerGet("t9", "w9/t5", "idle", gone, 400), "t8": peerGet("t8", "?/t5", "idle", gone, 400),
-			"t7": peerGet("t7", "box-1/t1", "idle", gone, 400), "t6": peerGet("t6", "box-1/t5", "idle", gone, 31)})
+			"t7": peerGet("t7", "box-1/t1", "idle", gone, 400), "t6": peerGet("t6", "box-1/t5", "idle", gone, 31),
+			"t3": peerGet("t3", "w9/t5", "idle", gone, 31), "t4": peerGet("t4", "w9/t5", "idle", wt, 400)})
 	for _, want := range []string{
-		"남김: t9 peer-t9 — 보호: 동료 주인 w9/t5 살았는지 모름(다른 기계 주인)",
-		"남김: t8 peer-t8 — 보호: 동료 주인 ?/t5 살았는지 모름(다른 기계 주인)",
+		"닫을 것: R3 t9 peer-t9", // 다른 기계 주인: R3(6시간) 지나면 옛 판처럼 닫음
+		"닫을 것: R3 t8 peer-t8", // 「?」 주인도 같다
 		"남김: t7 peer-t7 — 보호: 동료 주인 box-1/t1 살아 있음",
 		"닫을 것: R2 t6 peer-t6", // 이 기계 접두 주인이 없음 = 고아
+		"남김: t3 peer-t3 — worker 아님, 쉰 지 31분(R3 6시간 전)", // 다른 기계 주인 + R3 전: 고아 R2로 닫지 않음
+		"남김: t4 peer-t4 — 작업 트리 남음",                     // 다른 기계 주인 + 작업 트리: R3 지나도 남김(옛 판과 같다)
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("원격 주인 판정 %q 없음:\n%s", want, out)
 		}
 	}
-	if strings.Count(out, "닫을 것:") != 1 {
-		t.Errorf("다른 기계 주인 동료를 닫으려 함:\n%s", out)
+	if strings.Count(out, "닫을 것:") != 3 {
+		t.Errorf("닫을 것 수가 3이 아님:\n%s", out)
 	}
-	peerSelf = func() string { return "" } // 이 기계 이름 모름: 접두 있는 주인은 모두 모름
+	peerSelf = func() string { return "" } // 이 기계 이름 모름: 접두 있는 주인은 모두 다른 기계 주인 꼴
 	p := map[string]any{"address": "t9", "labels": map[string]any{"hc-peer": "1", "hc-peer-owner": "box-1/t1"}}
-	if got := peerFacts(p, []any{map[string]any{"address": "t9", "state": "live"}}); got.alive != missing {
+	if got := peerFacts(p, []any{map[string]any{"address": "t9", "state": "live"}}); got.alive != missing || !got.remote {
 		t.Errorf("이 기계 이름 모름인데 %+v", got)
+	}
+}
+
+// 같은 기계 주인인데 이번 목록에 동료 자신도 없음(목록을 못 믿음) = 모름 보호 — 원격 주인과 달리 R3 문턱을 넘어도 닫지 않는다
+func TestPeerUntrustedListKept(t *testing.T) {
+	now := float64(time.Now().UnixMilli())
+	tm := map[string]any{"address": "t9", "state": "live", "status": map[string]any{"state": "idle", "app": "codex"},
+		"labels": map[string]any{"hc-peer": "1", "hc-peer-owner": "t1"}, "status_ms": now - 9*3600_000, "turn": 4.0}
+	f := facts{worktree: no, unlanded: no, peer: peerFacts(tm, []any{map[string]any{"address": "t5", "state": "live"}})}
+	if rule, why := judge(tm, f, now, nil); rule != "" || why != "보호: 동료 주인 t1 살았는지 모름(hc ls에 자기도 없음)" {
+		t.Fatalf("목록을 못 믿는 같은 기계 동료: %q %q", rule, why)
 	}
 }
 

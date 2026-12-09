@@ -59,7 +59,7 @@ func peerSpawnArgv(k peerKind, task string) ([]string, error) {
 // peerSpawn: 띄우고 주소. 첫 지시 앞에 동료 머리말(+읽기 전용)을 붙인다
 // peerOwnerLabel: 동료 주인 라벨(hc-peer-owner) 값. 같은 기계면 띄운 터미널 주소 그대로(me), 다른 기계(--on)면 「<이 기계>/<me>」 —
 // 그 기계의 hc-sweep은 접두 없는 주인을 자기 터미널로 읽는다(감사 atprtzs-bvpvw2 M1: 살아 있는 주인의 원격 동료를 고아로 닫을 수 있었다).
-// 이 기계 이름(self — hc 기계 이름, toolcfg.Self)을 모르면 「?/<me>」: 어느 기계와도 안 맞아 고아 규칙이 「모름」으로 본다(닫지 않음). me가 없으면 ""
+// 이 기계 이름(self — hc 기계 이름, toolcfg.Self)을 모르면 「?/<me>」: 어느 기계와도 안 맞아 다른 기계 주인으로 본다 — 고아 즉시 닫기(R2)는 없고 옛 규칙(R3 6시간)으로 닫힌다(c18edfcc8d15). me가 없으면 ""
 func peerOwnerLabel(me, machine string, self func() string) string {
 	if me == "" || machine == "" || strings.Contains(me, "/") {
 		return me

@@ -452,3 +452,61 @@ func TestReviveLaneGate(t *testing.T) {
 		}
 	}
 }
+
+// 결함 b9439a367a9a: 거짓 죽음 복구(rvRecover)가 끝 칸이 「죽음」일 때만 일어나, 끝 칸이 없거나(지휘가 손으로 지움·옛 판) 다른 값(반송끝)인데
+// revive.tsv에 그 (레인, 줄 ID, 주소) 죽음 일화가 남은 살아 있는 줄은 정리되지 않았다 — 다음에 목록이 비면 rowEndJudge가 그 기록으로 바로
+// 「죽음」을 적고, 같은 주소의 실제 죽음은 「알림」이 있어 지휘에 가지 않는다. 살아 있는 에이전트가 보이면 끝 칸과 상관없이 정리한다
+func TestReviveRecoverWithoutDeadEnd(t *testing.T) {
+	for _, end := range []string{"", endBounce} {
+		k := rvFx(t)
+		ol := LOCAL
+		t.Cleanup(func() { LOCAL = ol })
+		LOCAL, CONN = "m", []string{"m"}
+		r := qRows()[0]
+		if end != "" {
+			r = rowEndSet(r, rowEndV{end, 1700000000, "-"})
+		}
+		k.wr("queue.tsv", r.Line()+"\n")
+		k.wr("revive.tsv", "w1\tr1\tm/w1\t죽음\t-\t1700000000\t-\n"+"w1\tr1\tm/w1\t알림\t-\t1700000000\t-\n"+
+			"w9\tr9\tm/w9\t알림\t-\t1700000000\t-\n")
+		TERMS = []Term{{"m", "m/w1", "claude-code", "w1", "working", DATA + "/repo.wt/w1"}}
+		rowEndRun(t)
+		led := readRows(rvFile())
+		if rvHas(led, "w1", "r1", "m/w1", "죽음") || rvHas(led, "w1", "r1", "m/w1", "알림") || !rvHas(led, "w1", "r1", "m/w1", "복구") {
+			t.Fatalf("끝 칸 %q: 살아 있는 줄의 죽음 일화가 정리되지 않음:\n%s", end, rowsText(led))
+		}
+		if !rvHas(led, "w9", "r9", "m/w9", "알림") {
+			t.Fatalf("끝 칸 %q: 남의 기록을 지움:\n%s", end, rowsText(led))
+		}
+	}
+}
+
+// 같은 정리의 아무 일 없음: 그 줄의 죽음 일화가 없거나(남의 기록뿐) 이미 복구했으면 revive.tsv를 다시 쓰지 않고, 살았는지 모르면(목록에 없음) 지우지 않는다
+func TestReviveRecoverNoop(t *testing.T) {
+	for _, c := range []struct {
+		name, led string
+		live      bool
+	}{
+		{"기록 없음", "w9\tr9\tm/w9\t알림\t-\t1700000000\t-\n", true},
+		{"이미 복구", "w1\tr1\tm/w1\t복구\t-\t1700000000\t-\n", true},
+		{"모름", "w1\tr1\tm/w1\t죽음\t-\t1700000000\t-\n", false},
+	} {
+		k := rvFx(t)
+		ol := LOCAL
+		t.Cleanup(func() { LOCAL = ol })
+		LOCAL, CONN = "m", []string{"m"}
+		k.wr("revive.tsv", c.led)
+		before, err := os.Stat(rvFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.live {
+			TERMS = []Term{{"m", "m/w1", "claude-code", "w1", "working", DATA + "/repo.wt/w1"}}
+		}
+		rowEndRun(t)
+		after, err := os.Stat(rvFile())
+		if err != nil || !os.SameFile(before, after) || k.read("revive.tsv") != c.led {
+			t.Fatalf("%s: revive.tsv를 다시 씀(%v) %q", c.name, err, k.read("revive.tsv"))
+		}
+	}
+}

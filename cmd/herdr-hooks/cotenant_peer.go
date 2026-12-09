@@ -107,6 +107,16 @@ func peerName(name, ppid string) string {
 	return name + " via peer " + by
 }
 
+// ownerAlive: 지금 읽은 임대 줄의 주인이 살아 있는가 — 임대 줄 생존 판정은 모두 여기로(lease·changedLeases·scanForeign).
+// 위임 줄(8·9칸)은 동료(1칸)나 맡긴 리드 중 하나라도 살아 있으면 산다 — 동료가 끝난 뒤 리드가 편집 없이 git add·commit만 하거나
+// 그대로 두는 동안 외부 세션이 「끝난 주인」으로 읽어 넘겨받았다(결함 c3d9962a82cd). 9칸(리드 시작)이 빈 줄은 pid 재사용을 못 가려 1칸만
+func (g *cg) ownerAlive() bool {
+	if g.aok[g.oPID+" "+g.oStart] || g.alive(g.oPID, g.oStart) {
+		return true
+	}
+	return g.oParentPID != "" && g.oParentStart != "" && g.alive(g.oParentPID, g.oParentStart)
+}
+
 // delegated: 지금 읽은 임대 줄이 이 훅의 주인(리드)이 맡긴 동료의 것인가 — 8칸 pid가 나이고 9칸이 내 시작 시각이다.
 // 9칸이 등록부 procStart(맥은 lstart, 리눅스는 시작 틱)와 글자가 다르면 내 실제 시작과 startIs로 견준다(모르면 아니다 — 막는 쪽).
 // 상주 부모(안티그레비티 language_server)는 어느 대화가 맡겼는지 모르니 아니다

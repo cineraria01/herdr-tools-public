@@ -4,7 +4,9 @@ package main
 // 동료(라벨 hc-peer=1·hc-peer-owner=<띄운 터미널>)는 대개 리드의 작업 트리에서 돌아 「작업 트리 남음」으로 끝없이 남았고, 작업 트리 밖이어도
 // worker가 아니면 R3(6시간)까지 자리를 쥐었다. 주인이 이번 hc ls에 살아 있지 않은 동료는 쉰 지 R2 문턱이 지나면 judge가 R2를 낸다 —
 // 닫기는 다른 규칙처럼 settle(쉼 판정 rest) → closeTerm 한 길이다. 동료를 닫아도 작업 트리는 건드리지 않는다(그 폴더는 리드 것).
-// 주인이 살아 있거나 모르면 동료는 어떤 규칙으로도 닫지 않는다(주인이 peer close로 끄거나 hc가 주인과 함께 끝낸다)
+// 주인이 살아 있거나 모르면 동료는 어떤 규칙으로도 닫지 않는다(주인이 peer close로 끄거나 hc가 주인과 함께 끝낸다). 단 다른 기계 주인은
+// 이 기계 목록으로 생사를 영영 알 수 없으니 동료 규칙 밖(옛 규칙 — 작업 트리 보호·R3 6시간)이다: 모름 보호로 묶으면 주인이 사라져도
+// 영원히 안 닫혀 옛 판(R3에서 닫음)보다 나빠진다(결함 c18edfcc8d15)
 
 import (
 	"fmt"
@@ -15,8 +17,8 @@ import (
 // peerFact: 동료 터미널의 주인(라벨 hc-peer-owner)과 그 주인이 이번 hc ls에 살아 있나. owner가 빈 값이면 동료 규칙 밖(옛 규칙 그대로)
 type peerFact struct {
 	owner  string
-	alive  tri  // yes 살아 있음 · no 이번 목록에 없음(또는 끝남) · missing 모름(목록을 못 믿음·다른 기계 주인 — 닫지 않는 쪽)
-	remote bool // 모름의 까닭이 다른 기계 주인(주인 라벨 접두가 이 기계가 아님·「?」·이 기계 이름 모름)
+	alive  tri  // yes 살아 있음 · no 이번 목록에 없음(또는 끝남) · missing 모름(목록을 못 믿음·다른 기계 주인)
+	remote bool // 모름의 까닭이 다른 기계 주인(주인 라벨 접두가 이 기계가 아님·「?」·이 기계 이름 모름) — peerRule이 옛 규칙으로 넘긴다
 }
 
 // peerSelf: 이 기계의 hc 기계 이름(NAS 단계와 같은 toolcfg.Self 차례 — 띄운 쪽 hc-lane peer가 원격 동료 주인 라벨 접두에 쓰는 이름과 같은 길).
@@ -72,19 +74,16 @@ func lastPart(a string) string {
 	return a[strings.LastIndexByte(a, '/')+1:]
 }
 
-// peerRule: 동료 규칙(judge가 보호 관문 다음에 부른다). ok=false면 동료 규칙 밖 — judge의 옛 규칙 그대로. 고아의 문턱은 R2(sweep_r2,
-// 0 이하로 읽히면 10분)이고 쉰 시간은 다른 규칙과 같은 status_ms부터(settle이 대화 기록 활동으로 다시 센다)
+// peerRule: 동료 규칙(judge가 보호 관문 다음에 부른다). ok=false면 동료 규칙 밖 — judge의 옛 규칙 그대로(주인 칸 없음·다른 기계 주인).
+// 고아의 문턱은 R2(sweep_r2, 0 이하로 읽히면 10분)이고 쉰 시간은 다른 규칙과 같은 status_ms부터(settle이 대화 기록 활동으로 다시 센다)
 func peerRule(f peerFact, now, changed float64) (rule, why string, ok bool) {
-	if f.owner == "" {
+	if f.owner == "" || f.remote {
 		return "", "", false
 	}
 	if f.alive != no {
 		state := "살아 있음"
 		if f.alive == missing {
 			state = "살았는지 모름(hc ls에 자기도 없음)"
-			if f.remote {
-				state = "살았는지 모름(다른 기계 주인)"
-			}
 		}
 		return "", fmt.Sprintf("보호: 동료 주인 %s %s", f.owner, state), true
 	}

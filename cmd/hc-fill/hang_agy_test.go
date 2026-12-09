@@ -68,6 +68,16 @@ func TestHangAgyTick(t *testing.T) {
 	tool := idle + "61790 61775 bash -c go test ./...\n"
 	run := rest.Line(rest.Verdict{State: rest.Busy, Sid: "c1", Sig: rest.AgyWhyRun})
 	kids := rest.Line(rest.Verdict{State: rest.Busy, Sid: "c1", Sig: rest.AgyWhyRun + " · agy 하위 에이전트 2개 도는 중"})
+	// 결함 3970458003f0: agy 화면 꼴은 실물로 확인 전이다 — 본문이 비었거나(지문이 늘 같아 「그대로」가 증거가 못 됨) 아래쪽에 턴 진행 표식
+	// (esc to cancel·interrupt)이 없으면 화면 글자에 기대는 Escape를 보내지 않고 알리기만(hang.go 판 실물 점검 보류와 같은 방향)
+	blank := agyScr[strings.Index(agyScr, "⠋"):]
+	noMark := strings.Replace(agyScr, "⠋ Reticulating splines (12m 3s · esc to cancel)\n", "", 1)
+	prevOf := func(scr string) string {
+		return fmt.Sprintf("w\tm/w\ta\t%d\t%s\n", now.Add(-16*time.Minute).Unix(), hangFP(agyBody(scr)))
+	}
+	if agyBody(blank) != "" || agyBody(noMark) == "" {
+		t.Fatalf("차림: 빈 본문 %q, 표식 없는 본문 %q", agyBody(blank), agyBody(noMark))
+	}
 	for _, c := range []struct {
 		name, scr, ps, prev, rest, knobs, want, row string
 		keys                                        int
@@ -86,6 +96,10 @@ func TestHangAgyTick(t *testing.T) {
 		{name: "하위 에이전트가 도는 중(쉼 판정) — 멈춤 아님", scr: agyScr, ps: idle, prev: old, rest: kids, row: "a"},
 		{name: "화면에 배경 타이머 — 대상 아님", scr: strings.Replace(agyScr, "esc to cancel", "esc to cancel · 1 timer running", 1), ps: idle, prev: old, rest: run},
 		{name: "화면이 바뀜 — 다시 셈", scr: strings.Replace(agyScr, "파일 3개를", "시험 파일을", 1), ps: idle, prev: old, rest: run, row: "a"},
+		{name: "본문이 빈 화면 — 끊지 않고 알리기만", scr: blank, ps: idle, prev: prevOf(blank), rest: run,
+			want: "끊지 않음(agy 화면 꼴 확인 안 됨", row: "a"},
+		{name: "턴 진행 표식 없음 — 끊지 않고 알리기만", scr: noMark, ps: idle, prev: prevOf(noMark), rest: run,
+			want: "끊지 않음(agy 화면 꼴 확인 안 됨", row: "a"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			DATA = t.TempDir()

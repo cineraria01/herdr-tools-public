@@ -327,12 +327,16 @@ func rowEndTick() {
 	for _, r := range cand {
 		if e, ok := rowEndJudge(r, f); ok && rowEndNew(r, e) {
 			got[r.F(qName)+"\x00"+r.F(qRID)] = judged{e, r.F(qAddr)}
-		} else if o, had := rowEnd(r); had && o.Kind == endDead {
-			// 「죽음」으로 적힌 줄의 터미널이 살아 있는 에이전트로 보인다(빈 셸 「-」·모름 「?」 아님) — 원격이 늦게 답한 바퀴의 거짓 죽음:
-			// 끝 칸을 지워 진행 단계가 다시 보이게(ht-fill-false-dead-fix)
-			if v := f.Live(r.F(qAddr), r.F(qName)); v != "" && v != "-" && !strings.HasPrefix(v, "?") {
-				clr[r.F(qName)+"\x00"+r.F(qRID)] = r.F(qAddr)
-			}
+			continue
+		}
+		// 터미널이 살아 있는 에이전트로 보인다(빈 셸 「-」·모름 「?」 아님) — 원격이 늦게 답한 바퀴의 거짓 죽음
+		if v := f.Live(r.F(qAddr), r.F(qName)); v == "" || v == "-" || strings.HasPrefix(v, "?") {
+			continue
+		}
+		if o, had := rowEnd(r); had && o.Kind == endDead {
+			clr[r.F(qName)+"\x00"+r.F(qRID)] = r.F(qAddr) // 끝 칸을 지워 진행 단계가 다시 보이게(ht-fill-false-dead-fix)
+		} else if r.F(qState) == "up" && rvOpen(f.Rev, r.F(qName), r.F(qRID), r.F(qAddr)) {
+			rvRecover(r.F(qName), r.F(qRID), r.F(qAddr)) // 끝 칸은 없거나 다른 값 — 죽음 일화 기록만 정리(결함 b9439a367a9a)
 		}
 	}
 	if len(got) == 0 && len(clr) == 0 {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -199,39 +200,57 @@ func readCallLog(t *testing.T, logPath string) []string {
 }
 
 // 분기 단위 시험(OS 무관 가짜 sqlite3):
-// 1) 1차 실패 + -wal/-shm 없음 -> 2차 immutable=1 URI(특수문자 이스케이프) 폴백 성공
+// 1) -wal/-shm 없음 -> 일반 -readonly 없이 처음부터 immutable=1 URI(특수문자 이스케이프) 한 번(리눅스 sqlite3는 일반 열기에서 사이드카를 만든다)
 // 2) 1차 실패 + -wal 존재 -> immutable=1 미호출(stale read 차단)
-// 3) 2차 immutable=1 도중 -wal 생성(TOCTOU) -> 2차 결과 폐기 후 1차 일반 재시도(3차) 결과 반환
+// 3) immutable=1 도중 -wal 생성(TOCTOU) -> 그 결과 폐기 후 일반 재시도 결과 반환
 // 4) 결과 0행(out="") -> rc=0, echo ok, DB 실패가 아닌 대화 없음으로 처리
+// 5) -wal 존재로 일반 조회가 실패했는데 그사이 체크포인트로 사라짐 -> immutable=1 폴백
 func TestReviveAgyBranches(t *testing.T) {
-	t.Run("fallback_immutable_escaped_uri", func(t *testing.T) {
+	t.Run("immutable_first_escaped_uri", func(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "home with space %50 #hash ?q")
 		db := setupReviveAgyEnv(t, home)
 		if err := os.WriteFile(db, []byte("stub"), 0o644); err != nil {
 			t.Fatalf("더미 DB 생성 실패: %v", err)
 		}
 		logPath := installFakeSqlite3(t, `
-if [ "$n" -eq 1 ]; then
-  echo "Error: unable to open database file (14)" >&2
-  exit 1
-fi
 printf 'c-imm\t["file:///w/proj.wt/lane-a"]\n'
 exit 0`)
 
 		got := reviveAgySession()
 		if got != "c-imm" {
-			t.Fatalf("immutable=1 폴백 반환 id 불일치: got=%q, want=%q", got, "c-imm")
+			t.Fatalf("immutable=1 반환 id 불일치: got=%q, want=%q", got, "c-imm")
 		}
 		calls := readCallLog(t, logPath)
-		if len(calls) != 2 {
-			t.Fatalf("호출 횟수 불일치: got=%d (%q), want=2", len(calls), calls)
-		}
-		if calls[0] != db {
-			t.Fatalf("1차 DB 인자 불일치: got=%q, want=%q", calls[0], db)
-		}
 		wantURI := "file:" + strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(db) + "?mode=ro&immutable=1"
-		if calls[1] != wantURI {
-			t.Fatalf("2차 URI 인자 불일치: got=%q, want=%q", calls[1], wantURI)
+		if len(calls) != 1 || calls[0] != wantURI {
+			t.Fatalf("immutable=1 한 번이어야 함: got=%q, want=[%q]", calls, wantURI)
+		}
+	})
+
+	t.Run("fallback_when_checkpointed_during_plain", func(t *testing.T) {
+		home := t.TempDir()
+		db := setupReviveAgyEnv(t, home)
+		if err := os.WriteFile(db, []byte("stub"), 0o644); err != nil {
+			t.Fatalf("더미 DB 생성 실패: %v", err)
+		}
+		if err := os.WriteFile(db+"-wal", []byte("wal"), 0o644); err != nil {
+			t.Fatalf("더미 -wal 생성 실패: %v", err)
+		}
+		t.Setenv("FAKE_DB_PATH", db)
+		logPath := installFakeSqlite3(t, `
+if [ "$n" -eq 1 ]; then
+  rm -f "${FAKE_DB_PATH}-wal"
+  exit 1
+fi
+printf 'c-imm\t["file:///w/proj.wt/lane-a"]\n'
+exit 0`)
+
+		if got := reviveAgySession(); got != "c-imm" {
+			t.Fatalf("체크포인트 뒤 immutable=1 폴백 id 불일치: got=%q", got)
+		}
+		calls := readCallLog(t, logPath)
+		if len(calls) != 2 || calls[0] != db || calls[1] != "file:"+db+"?mode=ro&immutable=1" {
+			t.Fatalf("일반 → immutable=1 차례여야 함: got=%q", calls)
 		}
 	})
 
@@ -270,10 +289,6 @@ exit 5`)
 		t.Setenv("FAKE_DB_PATH", db)
 		logPath := installFakeSqlite3(t, `
 if [ "$n" -eq 1 ]; then
-  echo "Error: unable to open database file (14)" >&2
-  exit 1
-fi
-if [ "$n" -eq 2 ]; then
   : > "${FAKE_DB_PATH}-wal"
   printf 'c-stale\t["file:///w/proj.wt/lane-a"]\n'
   exit 0
@@ -286,11 +301,11 @@ exit 0`)
 			t.Fatalf("TOCTOU 재시도 최신 id 불일치: got=%q, want=%q", got, "c-fresh")
 		}
 		calls := readCallLog(t, logPath)
-		if len(calls) != 3 {
-			t.Fatalf("TOCTOU 재시도 호출 횟수 불일치: got=%d (%q), want=3", len(calls), calls)
+		if len(calls) != 2 {
+			t.Fatalf("TOCTOU 재시도 호출 횟수 불일치: got=%d (%q), want=2", len(calls), calls)
 		}
 		wantURI := "file:" + db + "?mode=ro&immutable=1"
-		if calls[0] != db || calls[1] != wantURI || calls[2] != db {
+		if calls[0] != wantURI || calls[1] != db {
 			t.Fatalf("호출 인자 순서 불일치: got=%q", calls)
 		}
 	})
@@ -322,4 +337,39 @@ exit 0`)
 			t.Fatalf("0행 결과를 DB 조회 실패로 오인함: stderr=%q", stderr)
 		}
 	})
+}
+
+// 결함 3eb94a742cf6: 형제 폴더(lane-a-N·lane-a가) 대화가 LIMIT 50을 넘게 더 새로 쌓여도 경계 거르기가 SQL 안에서 먼저 돌아 정답이 잘리지 않는다
+func TestReviveAgySiblingsBeyondLimit(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("INSERT INTO conversation_summaries VALUES('c-lane',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,100,'[\"file:///w/proj.wt/lane-a\"]',0);\n")
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&b, "INSERT INTO conversation_summaries VALUES('c-sib%d',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,%d,'[\"file:///w/proj.wt/lane-a-%d\"]',0);\n", i, 1000+i, i)
+		fmt.Fprintf(&b, "INSERT INTO conversation_summaries VALUES('c-ko%d',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,%d,'[\"file:///w/proj.wt/lane-a가%d\"]',0);\n", i, 2000+i, i)
+	}
+	reviveAgyFix(t, b.String())
+	reviveUsesClaude([]string{"agy", "-i", "x"})
+	if got := reviveSession(); got != "c-lane" {
+		t.Fatalf("형제 폴더 160줄이 더 새로워도 그 작업 트리의 대화: %q", got)
+	}
+}
+
+// 결함 3eb94a742cf6: 실제 경로(pwd -P)와 레인 경로(심볼릭 링크 낀 wt)가 다를 때 agy가 어느 꼴로 적었든 찾는다 — 빈칸·비-ASCII는 %-인코딩 꼴로도
+func TestReviveAgyLogicalAndEscapedPath(t *testing.T) {
+	for name, c := range map[string]struct{ wt, phys, uri string }{
+		"logical":     {"/w/proj.wt/lane-a", "/real/proj.wt/lane-a", "file:///w/proj.wt/lane-a"},
+		"physical":    {"/w/proj.wt/lane-a", "/real/proj.wt/lane-a", "file:///real/proj.wt/lane-a"},
+		"escaped-wt":  {"/w/my proj.wt/레인", "/real/my proj.wt/레인", "file:///w/my%20proj.wt/%EB%A0%88%EC%9D%B8"},
+		"escaped-phy": {"/w/my proj.wt/레인", "/real/my proj.wt/레인", "file:///real/my%20proj.wt/%EB%A0%88%EC%9D%B8"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reviveAgyFix(t, "INSERT INTO conversation_summaries VALUES('c-hit',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,100,'[\""+c.uri+"\"]',0);\n"+
+				"INSERT INTO conversation_summaries VALUES('c-sib',NULL,'CASCADE_RUN_STATUS_IDLE',0,0,200,'[\""+c.uri+"가\"]',0);")
+			wt, revivePhys = c.wt, c.phys
+			reviveUsesClaude([]string{"agy", "-i", "x"})
+			if got := reviveSession(); got != "c-hit" {
+				t.Fatalf("wt %q phys %q DB %q: %q", c.wt, c.phys, c.uri, got)
+			}
+		})
+	}
 }

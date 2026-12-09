@@ -75,7 +75,7 @@ func (g *cg) scanForeign() {
 		if g.mine() { // 내 임대와 내가 띄운 쓰기 동료의 위임 임대(cotenant_peer.go)
 			continue
 		}
-		if g.aok[g.oPID+" "+g.oStart] || g.alive(g.oPID, g.oStart) {
+		if g.ownerAlive() {
 			lw = append(lw, g.oName+us+g.oPID+us+g.oSince)
 		} else {
 			lw = append(lw, "")

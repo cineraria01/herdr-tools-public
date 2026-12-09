@@ -36,6 +36,7 @@ var (
 	// 「## 낮음 (앞 차수 이월)」 절의 글머리 「- 낮음 1 글(`파일`), 낮음 2 글, …」 — 심각도+번호마다 지적 하나
 	sevBullet = regexp.MustCompile(`^[-*]\s+\**(?:높음|중간|낮음)\s+\d+\s`)
 	sevNum    = regexp.MustCompile(`(높음|중간|낮음)\s+\d+\s`)
+	prevWord  = regexp.MustCompile(`(?:앞|이전)\s*(?:차수|지적|감사)`) // 앞 차수 절 머리말(prevSec) — 「앞으로」는 아니다
 )
 
 func isFixed(s string) bool {
@@ -96,9 +97,10 @@ func headOf(h string) (sev, title, file string, ok bool) {
 }
 
 // prevSec: 앞 차수 지적을 되짚는 절(「앞 지적의 고침」·「앞 차수 지적 — 고쳐졌나」·「앞 감사 지적 — 모두 고쳐짐」·「앞 차수(…) 지적 처리」·
-// 「앞 차수 지적 확인」) — 그 안의 지적은 「그대로」가 아니면 고쳐진 것(수용·보강도)
+// 「앞 차수 지적 확인」) — 그 안의 지적은 「그대로」가 아니면 고쳐진 것(수용·보강도). 앞 차수를 되짚는 머리말(prevWord)이 있어야 한다 —
+// 「앞」만 보면 「## 앞으로 확인할 것」 같은 미래형 절도 앞 차수 절로 읽어 그 안의 지적을 빼먹었다(2차 감사 7035ebbd92fa)
 func prevSec(h string) bool {
-	if !strings.Contains(h, "앞") {
+	if !prevWord.MatchString(h) {
 		return false
 	}
 	for _, w := range []string{"고침", "고쳐", "처리", "확인", "반영"} {

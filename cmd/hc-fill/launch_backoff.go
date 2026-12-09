@@ -44,6 +44,9 @@ var (
 
 func lfPath() string { return DATA + "/launch-fail.tsv" }
 
+// lfGapHook: 시험 자리(평소 nil) — 기록을 읽은 뒤·쓰기 전 틈에서 다른 프로세스의 retry(lfDrop)가 끼는 차례를 만든다
+var lfGapHook func()
+
 // lfObserve <launch 결과>: place가 launch마다 부른다
 func lfObserve(lr int) {
 	switch {
@@ -98,6 +101,26 @@ func lfPut(r Row) int {
 	return tsvEditQ(lfPath(), lfRID, "띄우기 연속 실패 기록", func(x Row) bool { return x.F(lfLane) != r.F(lfLane) }, r)
 }
 
+// lfUpdate <레인> <줄ID> <고칠 일>: 대기열 잠금 하나 안에서 그 기록(없으면 nil)을 읽어 upd가 준 줄로 바꿔 쓴다(nil이면 쓰지 않음) —
+// 읽은 뒤·쓰기 전에 retry(lfDrop)가 끼어 지운 기록을 되살리지 않게(결함 41400eea8912). 쓴 줄(안 썼으면 nil)과 0 됨 · 그 밖은 못 씀
+func lfUpdate(lane, rid string, upd func(Row) Row) (nr Row, rc int) {
+	if w := withQ(func() {
+		cur := lfRow(lane, rid)
+		if lfGapHook != nil {
+			lfGapHook()
+		}
+		if nr = upd(cur); nr != nil {
+			rc = lfPut(nr) // 이미 쥔 잠금 안 — withQ가 그대로 부른다
+		}
+	}); w != 0 {
+		return nil, w
+	}
+	if rc != 0 {
+		return nil, rc
+	}
+	return nr, 0
+}
+
 // lfHeld <레인> <주인> <되돌릴곳>: 이 줄(RID)을 이번 바퀴에 띄우지 않을 까닭(쉼 창 안·멈춤), 아니면 빈 값. 멈춘 줄은 못 알린 막힘을 다시 알린다
 func lfHeld(lane, owner, reply string) string {
 	r := lfRow(lane, RID)
@@ -120,17 +143,21 @@ func lfFail(lane, owner, reply, why string) {
 	if dry {
 		return
 	}
-	now := time.Now().Unix()
-	n, first, told := 1, strconv.FormatInt(now, 10), "-"
-	if r := lfRow(lane, RID); r != nil {
-		n, first, told = int(num(r.F(lfCount)))+1, r.F(lfFirst), r.F(lfTold)
-	}
 	if why == "" {
 		why = "까닭은 hc-fill 바퀴 출력에"
 	}
-	wait := int64(2<<(min(n, lfStop-1)-1)) * 60 // 1·2·3번째 → 2·4·8분
-	r := Row{lane, strconv.Itoa(n), strconv.FormatInt(now, 10), strconv.FormatInt(now+wait, 10), runeCut(flat1(why), 200), RID, first, told}
-	if lfPut(r) != 0 {
+	// 읽기·셈·쓰기를 한 잠금 안에서 — 그 사이에 retry가 지운 기록을 n+1로 되살리지 않는다
+	n, wait := 1, int64(0)
+	r, rc := lfUpdate(lane, RID, func(old Row) Row {
+		now := time.Now().Unix()
+		first, told := strconv.FormatInt(now, 10), "-"
+		if old != nil {
+			n, first, told = int(num(old.F(lfCount)))+1, old.F(lfFirst), old.F(lfTold)
+		}
+		wait = int64(2<<(min(n, lfStop-1)-1)) * 60 // 1·2·3번째 → 2·4·8분
+		return Row{lane, strconv.Itoa(n), strconv.FormatInt(now, 10), strconv.FormatInt(now+wait, 10), runeCut(flat1(why), 200), RID, first, told}
+	})
+	if rc != 0 {
 		return
 	}
 	if n >= lfStop {
@@ -141,7 +168,8 @@ func lfFail(lane, owner, reply, why string) {
 	say("백오프 %s: 띄우기 연속 실패 %d회 — %d분 뒤 다시", lane, n, wait/60)
 }
 
-// lfTell: 아직 안 알린 멈춘 기록이면 막힘을 알리고 키를 적는다(넘기기 실패면 다음 바퀴에 같은 키로 다시)
+// lfTell: 아직 안 알린 멈춘 기록이면 막힘을 알리고 키를 적는다(넘기기 실패면 다음 바퀴에 같은 키로 다시). 키는 잠금 안에서 그 줄이
+// 아직 있고 처음 시각이 같을 때만 적는다 — 알리는 사이 retry가 지운 기록을 되살리지 않는다
 func lfTell(r Row, owner string) {
 	if r.F(lfTold) != "-" {
 		return
@@ -150,9 +178,18 @@ func lfTell(r Row, owner string) {
 	key := "hf:" + lane + ":launch-fail:" + r.F(lfFirst)
 	msg := fmt.Sprintf("%s 띄우기가 연속 %s번 확정 실패 — 마지막 %s. 자동 재시도를 멈췄다: 까닭을 고친 뒤 hc-fill retry %s(또는 줄을 고치는 hc-fill edit %s), 빼려면 hc-fill rm %s",
 		lane, r.F(lfCount), r.F(lfWhy), lane, lane, lane)
-	if aesc(lane, owner, msg, key) == 0 && !dry {
-		lfPut(r.Set(lfTold, key))
+	if aesc(lane, owner, msg, key) != 0 || dry {
+		return
 	}
+	if lfGapHook != nil { // 알린 뒤·잠금 잡기 전 틈
+		lfGapHook()
+	}
+	lfUpdate(lane, r.F(lfRID), func(cur Row) Row {
+		if cur == nil || cur.F(lfFirst) != r.F(lfFirst) || cur.F(lfTold) != "-" {
+			return nil
+		}
+		return cur.Set(lfTold, key)
+	})
 }
 
 // lfDrop <레인> <어떻게>: 그 레인 기록을 지운다 — 알린 막힘이면 풀림(:up) 한 번. 지운 수(0 없음 · -1 못 씀)

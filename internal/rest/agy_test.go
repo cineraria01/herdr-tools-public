@@ -224,6 +224,19 @@ func TestIsAgyAndPick(t *testing.T) {
 	if got := AgyPick(rows[:1], "/w/proj"); got != "" {
 		t.Fatalf("AgyPick: 없으면 빈 값: %q", got)
 	}
+	// 결함 9426edbe3fce: 끝 경계는 「경로가 끝났다」는 구분자 허용 목록 — 비-ASCII·%-인코딩 형제 폴더는 같은 폴더가 아니다.
+	// 하위 폴더(/w/app/foo/sub)는 옛 뜻 그대로 그 폴더의 대화로 친다
+	for uri, want := range map[string]bool{
+		`["file:///w/app/foo가"]`: false, `["file:///w/app/foo_한글"]`: false, `["file:///w/app/foo%EA%B0%80"]`: false,
+		`["file:///w/app/fooé"]`: false, `["file:///w/app/foo-b"]`: false, `["file:///w/app/foo.wt"]`: false,
+		`["file:///w/app/foo"]`: true, `["file:///w/app/foo/sub"]`: true, `["file:///w/app/foo", "file:///x"]`: true,
+		`file:///w/app/foo`: true, `["file:///w/app/foo?x=1"]`: true, `["file:///w/app/foo#h"]`: true,
+		`["file:///w/app/foo가", "file:///w/app/foo"]`: true, `[ "file:///w/app/foo\"]`: true,
+	} {
+		if got := AgyPick([][]string{{"c1", uri}}, "/w/app/foo") == "c1"; got != want {
+			t.Errorf("AgyPick(%s, /w/app/foo) 맞음 = %v, 바람 %v", uri, got, want)
+		}
+	}
 	// 맥 실측(감사 L6): last_modified_time은 「2026-12-09 09:21:22.598464+00:00」 꼴(공백·T 둘 다 읽는다)
 	mac := float64(time.Date(2026, 12, 9, 9, 21, 22, 598464000, time.UTC).UnixNano()) / 1e6
 	for in, want := range map[string]float64{"1700000000": 1.7e12, "1700000000000": 1.7e12, "1700000000000000": 1.7e12, "2023-11-14T22:13:20Z": 1.7e12, "x": 0,
@@ -361,31 +374,60 @@ func TestAgyQueryImmutableBranches(t *testing.T) {
 		return "file:" + esc + "?mode=ro&immutable=1"
 	}
 
-	t.Run("1차 실패·사이드카 없음→immutable 폴백 성공", func(t *testing.T) {
+	// 사이드카가 없으면 일반 -readonly를 거치지 않는다 — 리눅스 sqlite3는 일반 열기에서 -wal·-shm을 새로 만든다
+	t.Run("사이드카 없음→처음부터 immutable 한 번", func(t *testing.T) {
 		db, logPath := setup(t, "dir with space %50 #hash ?q", `
-if [ "$n" -eq 1 ]; then exit 1; fi
 printf 'c1\tok\n'
 `)
 		rows, err := AgyQuery("SELECT 1;")
 		if err != nil {
-			t.Fatalf("폴백 성공이어야 함: %v", err)
+			t.Fatalf("immutable 조회 성공이어야 함: %v", err)
 		}
 		if len(rows) != 1 || !slices.Equal(rows[0], []string{"c1", "ok"}) {
 			t.Fatalf("조회 결과 다름: %v", rows)
 		}
 		calls := readCalls(t, logPath)
-		if len(calls) != 2 {
-			t.Fatalf("호출 횟수 2여야 함: %d (%v)", len(calls), calls)
-		}
 		uri := wantURI(db)
 		if !strings.Contains(uri, "dir with space %2550 %23hash %3Fq/conversation_summaries.db?mode=ro&immutable=1") {
 			t.Fatalf("기대 URI 구성 확인 실패: %q", uri)
 		}
-		if want1 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[0], want1) {
-			t.Fatalf("1차 인자 다름:\n got: %q\nwant: %q", calls[0], want1)
+		if want := append(AgyFlags(), uri, "SELECT 1;"); len(calls) != 1 || !slices.Equal(calls[0], want) {
+			t.Fatalf("immutable 한 번이어야 함:\n got: %q\nwant: %q", calls, want)
 		}
-		if want2 := append(AgyFlags(), uri, "SELECT 1;"); !slices.Equal(calls[1], want2) {
-			t.Fatalf("2차 인자 다름:\n got: %q\nwant: %q", calls[1], want2)
+	})
+
+	// 처음에 -wal이 있어 일반으로 읽다 실패했는데 그사이 체크포인트로 둘 다 사라졌으면 immutable로
+	t.Run("사이드카 있음·일반 실패 중 체크포인트→immutable 폴백", func(t *testing.T) {
+		db, logPath := setup(t, "agy", `
+if [ "$n" -eq 1 ]; then command -p rm -f "${FAKE_DB}-wal"; exit 1; fi
+printf 'c1\tok\n'
+`)
+		if err := os.WriteFile(db+"-wal", nil, 0o644); err != nil {
+			t.Fatalf("-wal 생성: %v", err)
+		}
+		rows, err := AgyQuery("SELECT 1;")
+		if err != nil || len(rows) != 1 || !slices.Equal(rows[0], []string{"c1", "ok"}) {
+			t.Fatalf("폴백 성공이어야 함: rows=%v err=%v", rows, err)
+		}
+		calls := readCalls(t, logPath)
+		if len(calls) != 2 || !slices.Equal(calls[0], append(AgyFlags(), db, "SELECT 1;")) ||
+			!slices.Equal(calls[1], append(AgyFlags(), wantURI(db), "SELECT 1;")) {
+			t.Fatalf("일반 → immutable 차례여야 함: %q", calls)
+		}
+	})
+
+	t.Run("사이드카 있음·일반 성공→한 번", func(t *testing.T) {
+		db, logPath := setup(t, "agy", `
+printf 'c1\tok\n'
+`)
+		if err := os.WriteFile(db+"-shm", nil, 0o644); err != nil {
+			t.Fatalf("-shm 생성: %v", err)
+		}
+		if rows, err := AgyQuery("SELECT 1;"); err != nil || len(rows) != 1 {
+			t.Fatalf("일반 조회 성공이어야 함: rows=%v err=%v", rows, err)
+		}
+		if calls := readCalls(t, logPath); len(calls) != 1 || !slices.Equal(calls[0], append(AgyFlags(), db, "SELECT 1;")) {
+			t.Fatalf("일반 한 번이어야 함: %q", calls)
 		}
 	})
 
@@ -409,10 +451,9 @@ printf 'stale\n'
 		})
 	}
 
-	t.Run("2차 도중 -wal 생성(TOCTOU)→stale 폐기 후 3차 일반 재시도", func(t *testing.T) {
+	t.Run("immutable 도중 -wal 생성(TOCTOU)→stale 폐기 후 일반 재시도", func(t *testing.T) {
 		db, logPath := setup(t, "agy", `
-if [ "$n" -eq 1 ]; then exit 1; fi
-if [ "$n" -eq 2 ]; then
+if [ "$n" -eq 1 ]; then
   : > "${FAKE_DB}-wal"
   printf 'stale\n'
   exit 0
@@ -421,30 +462,21 @@ printf 'fresh\n'
 `)
 		rows, err := AgyQuery("SELECT 1;")
 		if err != nil {
-			t.Fatalf("3차 재시도 성공이어야 함: %v", err)
+			t.Fatalf("일반 재시도 성공이어야 함: %v", err)
 		}
 		if len(rows) != 1 || !slices.Equal(rows[0], []string{"fresh"}) {
 			t.Fatalf("stale 버리고 fresh 반환해야 함: %v", rows)
 		}
 		calls := readCalls(t, logPath)
-		if len(calls) != 3 {
-			t.Fatalf("호출 횟수 3여야 함: %d (%v)", len(calls), calls)
-		}
-		if want1 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[0], want1) {
-			t.Fatalf("1차 인자 다름: %q", calls[0])
-		}
-		if want2 := append(AgyFlags(), wantURI(db), "SELECT 1;"); !slices.Equal(calls[1], want2) {
-			t.Fatalf("2차 인자 다름: %q", calls[1])
-		}
-		if want3 := append(AgyFlags(), db, "SELECT 1;"); !slices.Equal(calls[2], want3) {
-			t.Fatalf("3차 인자 다름: %q", calls[2])
+		if len(calls) != 2 || !slices.Equal(calls[0], append(AgyFlags(), wantURI(db), "SELECT 1;")) ||
+			!slices.Equal(calls[1], append(AgyFlags(), db, "SELECT 1;")) {
+			t.Fatalf("immutable → 일반 차례여야 함: %q", calls)
 		}
 	})
 
-	t.Run("2차 도중 -shm 생성(TOCTOU)·3차 실패→stale 미반환 오류", func(t *testing.T) {
+	t.Run("immutable 도중 -shm 생성(TOCTOU)·일반 실패→stale 미반환 오류", func(t *testing.T) {
 		db, logPath := setup(t, "agy", `
-if [ "$n" -eq 1 ]; then exit 1; fi
-if [ "$n" -eq 2 ]; then
+if [ "$n" -eq 1 ]; then
   : > "${FAKE_DB}-shm"
   printf 'stale\n'
   exit 0
@@ -453,11 +485,11 @@ exit 5
 `)
 		rows, err := AgyQuery("SELECT 1;")
 		if err == nil || !strings.Contains(err.Error(), "sqlite3 실패(종료 5)") || rows != nil {
-			t.Fatalf("3차 실패 오류 반환이어야 함: rows=%v err=%v", rows, err)
+			t.Fatalf("일반 재시도 실패 오류 반환이어야 함: rows=%v err=%v", rows, err)
 		}
 		calls := readCalls(t, logPath)
-		if len(calls) != 3 || !slices.Equal(calls[2], append(AgyFlags(), db, "SELECT 1;")) {
-			t.Fatalf("3차 일반 재시도 기록 다름: %v", calls)
+		if len(calls) != 2 || !slices.Equal(calls[1], append(AgyFlags(), db, "SELECT 1;")) {
+			t.Fatalf("일반 재시도 기록 다름: %v", calls)
 		}
 	})
 }

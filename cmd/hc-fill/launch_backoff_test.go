@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"herdr-tools/internal/lockx"
 )
 
 // ht-group-lead-hardening C-3: 띄우기 확정 실패(launch 1 — 앞 폴더를 쥔 쪽 있어 넘김 75·거절 11·미확정 빼고)가 이어지면 2·4·8분 쉬어 가며
@@ -133,5 +135,64 @@ func TestLaunchBackoffSkipsNonFailures(t *testing.T) {
 		if os.Getenv("HC_T_RC_here") == "75" && !strings.Contains(x.read("calls"), "far") {
 			t.Fatalf("넘김 뒤 다음 기계로 안 감: %q", x.read("calls"))
 		}
+	}
+}
+
+// lfOtherRetry: 다른 프로세스의 hc-fill retry 흉내 — 틈(lfGapHook)마다 대기열 잠금을 제 fd로 비켜 잡아 보고(flock은 fd마다라 같은
+// 프로세스여도 막힌다), 잡히면 그 틈에 기록을 지운다(한 번). 못 잡으면(이 프로세스가 쥠) 끼지 못한다 — 막힌 수를 센다
+func lfOtherRetry(t *testing.T, x *rejT) (busy *int) {
+	t.Helper()
+	busy = new(int)
+	done := false
+	lfGapHook = func() {
+		if done {
+			return
+		}
+		f, b, err := lockx.TryLock(DATA + "/queue.lock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b {
+			*busy++
+			return
+		}
+		defer f.Close()
+		rejW(t, x.d+"/launch-fail.tsv", "")
+		done = true
+	}
+	t.Cleanup(func() { lfGapHook = nil })
+	return busy
+}
+
+// ⑤ 결함 41400eea8912: lfFail이 기록을 잠금 밖에서 읽고 잠금 안에서 쓰면, 그 틈에 retry(lfDrop)가 지운 기록을 n+1로 되살린다 —
+// 읽기·셈·쓰기가 한 잠금 안이라 retry는 그 틈에 끼지 못하고(잠금 막힘) 뒤에 지운다
+func TestLaunchBackoffFailAtomicVsRetry(t *testing.T) {
+	x := lfT(t)
+	lfSeed(t, x, 1, "1700000000")
+	busy := lfOtherRetry(t, x)
+	lfFail("l1", "t9", "-", "git fetch 실패")
+	if *busy == 0 {
+		t.Fatalf("기록을 읽은 뒤·쓰기 전 틈에 대기열 잠금이 비어 있었다 — retry가 끼어 지운 기록이 되살아남: %q", x.read("launch-fail.tsv"))
+	}
+	if r := lfRow("l1", "r1"); r == nil || r.F(lfCount) != "2" {
+		t.Fatalf("셈 %q, 바람 2", r)
+	}
+	if lfDrop("l1", "retry") != 1 || lfRow("l1", "r1") != nil {
+		t.Fatalf("retry 뒤 남은 기록 %q", lfRow("l1", "r1"))
+	}
+}
+
+// ⑥ lfTell이 막힘을 알린 뒤 알림 키를 적기 전에 retry가 기록을 지웠으면 그 기록을 되살리지 않는다(잠금 안에서 같은 처음 시각 줄이 있을 때만 적음)
+func TestLaunchBackoffTellNoRevive(t *testing.T) {
+	x := lfT(t)
+	lfSeed(t, x, lfStop, "1700000000")
+	r := lfRow("l1", "r1")
+	lfOtherRetry(t, x)
+	lfTell(r, "t9")
+	if !strings.Contains(x.read("reports"), "--key hf:l1:launch-fail:1700000000") {
+		t.Fatalf("막힘을 알리지 않음: %q", x.read("reports"))
+	}
+	if b := x.read("launch-fail.tsv"); b != "" {
+		t.Fatalf("retry가 지운 기록이 알림 키 쓰기로 되살아남: %q", b)
 	}
 }

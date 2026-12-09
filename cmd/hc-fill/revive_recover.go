@@ -14,6 +14,17 @@ func rvEpisode(what string) bool {
 	return strings.HasPrefix(what, "죽음") || what == "알림" || what == "못 띄움"
 }
 
+// rvOpen <기록> <레인> <줄ID> <주소>: 그 실행의 아직 복구 안 된 죽음 일화 기록이 있나 — 끝 칸이 「죽음」이 아닌(없음·다른 값) 살아 있는 줄도
+// 정리하게(결함 b9439a367a9a). 바퀴마다 이미 읽은 기록만 본다 — 없으면 rvRecover를 부르지 않아 revive.tsv를 다시 읽거나 쓰지 않는다
+func rvOpen(led []Row, n, rid, a string) bool {
+	for _, r := range led {
+		if r.F(rvLane) == n && r.F(rvRID) == dash(rid) && r.F(rvOld) == a && rvEpisode(r.F(rvWhat)) {
+			return true
+		}
+	}
+	return false
+}
+
 // rvRecover: 그 (레인, 줄 ID, 주소)의 죽음 일화 기록을 지우고 「복구」 한 줄을 남긴다(지울 것이 없으면 그대로). dry-run은 쓰지 않는다
 func rvRecover(n, rid, a string) {
 	if dry {

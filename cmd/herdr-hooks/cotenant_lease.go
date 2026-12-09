@@ -384,7 +384,7 @@ func (g *cg) lease(rel, mode string) {
 		if g.mine() {
 			return
 		}
-		if g.alive(g.oPID, g.oStart) {
+		if g.ownerAlive() {
 			g.refuseLive(ld, rel)
 		}
 		return
@@ -450,7 +450,7 @@ func (g *cg) lease(rel, mode string) {
 		}
 		return
 	}
-	if g.alive(g.oPID, g.oStart) {
+	if g.ownerAlive() {
 		if g.oSID == g.sid {
 			g.addWarn("같은 세션 " + g.sid + " 를 다른 프로세스(pid " + g.oPID + ")도 돌리고 있다(중복 재개). 하나는 즉시 끝내라.")
 		}
@@ -543,7 +543,7 @@ func (g *cg) changedLeases() {
 		if g.mine() { // 내 임대와 내가 띄운 쓰기 동료의 위임 임대
 			continue
 		}
-		if g.alive(g.oPID, g.oStart) {
+		if g.ownerAlive() {
 			fd = append(fd, g.oPath+us+g.oName+us+g.oPID+us+g.oSince)
 		}
 	}

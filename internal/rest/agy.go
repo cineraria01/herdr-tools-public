@@ -234,18 +234,28 @@ FROM tree t LEFT JOIN conversation_summaries s ON s.conversation_id = t.id GROUP
 }
 
 // AgyTopSQL: 작업 폴더(실제 경로 — 여럿이면 어느 것이든)를 workspace_uris에 담은 최상위(nesting_depth 0) 대화를 새것부터(id·workspace_uris).
-// 경로는 SQL 글(따옴표 겹침)로 넣는다 — 걸러 고르기(AgyPick)는 부르는 쪽이 한다(이 꼴은 hc-lane --revive가 대상 기계에서 돌린다)
+// 경로는 SQL 글(따옴표 겹침)로 넣는다. 끝 경계(끝이거나 agyPathEnd 글자)도 SQL 안에서 거른다 — LIMIT 50이 형제 폴더(/x/a-b·/x/a가)
+// 대화로 차서 정답이 잘리지 않게(결함 3eb94a742cf6). 마지막 고르기(AgyPick)는 부르는 쪽이 한다(이 꼴은 hc-lane --revive가 대상 기계에서 돌린다)
 func AgyTopSQL(paths ...string) string {
 	var or []string
 	for _, p := range paths {
-		or = append(or, "instr(workspace_uris, '"+strings.ReplaceAll(p, "'", "''")+"') > 0")
+		q := "'" + strings.ReplaceAll(p, "'", "''") + "'"
+		or = append(or, "substr(w, -length("+q+")) = "+q)
+		for _, c := range []byte(agyPathEnd) {
+			or = append(or, "instr(w, "+q+" || char("+strconv.Itoa(int(c))+")) > 0")
+		}
 	}
-	return `SELECT conversation_id, replace(replace(coalesce(workspace_uris, ''), char(9), ' '), char(10), ' ') FROM conversation_summaries
-WHERE coalesce(nesting_depth, 0) = 0 AND (` + strings.Join(or, " OR ") + `) ORDER BY last_modified_time DESC LIMIT 50;`
+	return `SELECT conversation_id, replace(replace(w, char(9), ' '), char(10), ' ') FROM
+(SELECT conversation_id, last_modified_time, coalesce(workspace_uris, '') AS w FROM conversation_summaries WHERE coalesce(nesting_depth, 0) = 0)
+WHERE ` + strings.Join(or, " OR ") + ` ORDER BY last_modified_time DESC LIMIT 50;`
 }
 
-// AgyPick: AgyTopSQL의 줄 가운데 workspace_uris에 그 경로가 온전히(뒤가 경로 글자로 이어지지 않게 — /x/a가 /x/a-b에 걸리지 않게) 든
-// 첫(가장 새) 대화 id. 없으면 빈 값
+// agyPathEnd: workspace_uris(file:// URI의 JSON 배열)에서 경로 한 칸이 끝났음을 분명히 뜻하는 글자 — 허용 목록이다(이 밖의 글자, 곧
+// 비-ASCII·%-인코딩·- _ . 같은 이름 글자가 이어지면 다른 폴더: /x/a는 /x/a-b·/x/a가·/x/a%EA%B0%80에 걸리지 않는다). / 는 하위 폴더(/x/a/b)도
+// 그 폴더의 대화로 친다. AgyTopSQL(SQL 거르기)과 AgyPick(Go 거르기)이 같은 목록을 쓴다
+const agyPathEnd = "/\\\"',}])?#& \t\n\r"
+
+// AgyPick: AgyTopSQL의 줄 가운데 workspace_uris에 그 경로가 온전히(뒤가 끝이거나 agyPathEnd 글자) 든 첫(가장 새) 대화 id. 없으면 빈 값
 func AgyPick(rows [][]string, paths ...string) string {
 	for _, r := range rows {
 		if len(r) != 2 || !sidRe.MatchString(r[0]) {
@@ -257,7 +267,7 @@ func AgyPick(rows [][]string, paths ...string) string {
 				if i < 0 {
 					break
 				}
-				if rest := s[i+len(p):]; rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.%") {
+				if rest := s[i+len(p):]; rest == "" || strings.IndexByte(agyPathEnd, rest[0]) >= 0 {
 					return r[0]
 				}
 				s = s[i+len(p):]
@@ -298,8 +308,9 @@ func agyImmutableURI(db string) string {
 }
 
 // AgyQuery: 이 기계 <AgyDir>/conversation_summaries.db에 SQL 한 번(읽기 전용·AgyMax). sqlite3 없음·실패·시간 넘김은 오류.
-// 체크포인트가 끝난 WAL DB(-wal·-shm 둘 다 없음)는 macOS sqlite3에서 -readonly 일반 경로가 열지 못하므로, 그 경우에 한해
-// immutable=1 URI로 한 번 폴백하고 읽는 사이 -wal·-shm이 생겼으면 결과를 버리고 일반 -readonly를 한 번 다시 실행한다.
+// 체크포인트가 끝난 WAL DB(-wal·-shm 둘 다 없음)는 일반 -readonly를 거치지 않고 바로 immutable=1 URI로 읽는다 — macOS sqlite3는
+// 일반 경로로 열지 못하고(종료 1), 리눅스 sqlite3(3.45)는 열면서 -wal·-shm을 새로 만든다. 읽는 사이 -wal·-shm이 생겼으면 결과를 버리고
+// 일반 -readonly를 한 번. 처음에 -wal·-shm이 있으면 일반 -readonly, 실패했는데 그사이 둘 다 사라졌으면(체크포인트) immutable=1로 같은 차례.
 func AgyQuery(sql string) ([][]string, error) {
 	bin, err := exec.LookPath("sqlite3")
 	if err != nil {
@@ -313,22 +324,21 @@ func AgyQuery(sql string) ([][]string, error) {
 		c := exec.Command(bin, append(AgyFlags(), target, sql)...) // -readonly = mode=ro(경로를 URI 글자 탈 없이 — 셸로 읽는 쪽과 같은 꼴)
 		return proc.OutputMax(c, AgyMax)
 	}
-	out, err := run(db)
-	if err == nil {
-		return AgyRows(string(out)), nil
+	immutable := func() ([]byte, error) {
+		out, err := run(agyImmutableURI(db))
+		if err == nil && !agyNoWalShm(db) { // 읽는 사이 쓰는 쪽이 생겼다 — 낡은 결과를 버리고 일반 -readonly로
+			return run(db)
+		}
+		return out, err
 	}
-	if !agyNoWalShm(db) {
-		return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
+	var out []byte
+	if agyNoWalShm(db) {
+		out, err = immutable()
+	} else if out, err = run(db); err != nil && agyNoWalShm(db) {
+		out, err = immutable()
 	}
-	out, err = run(agyImmutableURI(db))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
-	}
-	if !agyNoWalShm(db) {
-		out, err = run(db)
-		if err != nil {
-			return nil, fmt.Errorf("sqlite3 실패(종료 %d)", proc.Code(err))
-		}
 	}
 	return AgyRows(string(out)), nil
 }
