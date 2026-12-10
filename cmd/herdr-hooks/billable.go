@@ -190,17 +190,38 @@ func billWords(w []string) []billHit {
 
 var domainLike = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
 
-// cfBoolFlags: 과금 명령을 돌리지 않게 하는 cf 불 플래그(별칭 → 이름)
-var cfBoolFlags = map[string]string{"--dry-run": "--dry-run", "--help": "--help", "-h": "--help"}
+// 미리 보기 판정은 허용 목록이다 — 꼴별 예외를 덧대지 않는다(같은 구멍이 세 번 나온 뒤, 2026-12-11 지휘 결정).
+// cfGuardFamily: 과금 명령을 돌리지 않게 할 수 있는 플래그 무리 — 이름을 소문자로 바꾸고 -·_를 지운 꼴로 센다.
+// cf(yargs)는 --DRY-RUN·--dryRun·--no-dry-run도 같은 플래그로 읽으니(2026-12-11 실측) 그런 꼴도 「한 번 더 나옴」으로 센다
+var cfGuardFamily = map[string]string{"dryrun": "dry-run", "nodryrun": "dry-run", "help": "help", "nohelp": "help", "h": "help", "noh": "help"}
+
+// cfGuardTrue: 무리 안에서 홀로 쓰였을 때 cf가 참으로 읽는다고 실측한 꼴(2026-12-11 읽기 전용 check로) — 이 밖은 모두 실행으로 본다.
+// 띄어 쓴 값은 바로 다음 낱말이 소문자 true|false일 때만 값으로 먹힌다(그 밖 낱말은 위치 인자라 맨 꼴이 된다)
+var cfGuardTrue = map[string]bool{
+	"--dry-run": true, "--dry-run=true": true, "--dry-run true": true,
+	"--help": true, "--help=true": true, "--help true": true,
+	"-h": true, "-h=true": true, "-h true": true,
+}
+
+// cfPreviewOnly: 미리 보기·도움말로만 끝나는가 — 판정 낱말이 하나 이상이고, 무리마다 한 번뿐이며, 모두 cfGuardTrue 꼴일 때만
+func cfPreviewOnly(guards map[string][]string) bool {
+	if len(guards) == 0 {
+		return false
+	}
+	for _, forms := range guards {
+		if len(forms) != 1 || !cfGuardTrue[forms[0]] {
+			return false
+		}
+	}
+	return true
+}
 
 // cfBillable: cf 뒤 낱말들(args)이 과금 명령인가
 func cfBillable(args []string) (billHit, bool) {
 	var pos []string
-	flags := map[string]string{} // 이름 → 값("" = 값 없음)
-	var autoRenew []string       // --auto-renew 꼴들(이름=값)
-	// 불 플래그 값 — cf(yargs) 실측(2026-12-11, 읽기 전용 check로): 맨 꼴·=true·바로 다음 낱말 소문자 true만 참,
-	// =false·=0·=1·=yes·=TRUE·false·--no-<이름>은 거짓(실행), 여러 번이면 마지막. 띄어 쓴 값은 true|false만 먹는다(TRUE는 위치 인자)
-	bools := map[string]bool{}
+	flags := map[string]string{}    // 이름 → 값("" = 값 없음)
+	var autoRenew []string          // --auto-renew 꼴들(이름=값)
+	guards := map[string][]string{} // 무리 → 쓰인 꼴들(cfGuardFamily)
 	for j := 0; j < len(args); j++ {
 		a := args[j]
 		if a == "--" {
@@ -212,18 +233,14 @@ func cfBillable(args []string) (billHit, bool) {
 			continue
 		}
 		name, val, hasEq := strings.Cut(a, "=")
-		switch {
-		case cfBoolFlags[name] != "":
-			if !hasEq {
-				val = "true"
-				if j+1 < len(args) && (args[j+1] == "true" || args[j+1] == "false") {
-					val = args[j+1]
-					j++
-				}
+		switch fam := cfGuardFamily[strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(name))]; {
+		case fam != "":
+			form := a
+			if !hasEq && j+1 < len(args) && (args[j+1] == "true" || args[j+1] == "false") {
+				form += " " + args[j+1]
+				j++
 			}
-			bools[cfBoolFlags[name]] = val == "true"
-		case strings.HasPrefix(name, "--no-") && cfBoolFlags["--"+name[len("--no-"):]] != "":
-			bools[cfBoolFlags["--"+name[len("--no-"):]]] = false
+			guards[fam] = append(guards[fam], form)
 		case name == "--auto-renew" || name == "--no-auto-renew":
 			if !hasEq && name == "--auto-renew" && j+1 < len(args) && (args[j+1] == "true" || args[j+1] == "false") {
 				val = args[j+1]
@@ -246,7 +263,7 @@ func cfBillable(args []string) (billHit, bool) {
 	if kind == 0 {
 		return billHit{}, false
 	}
-	if bools["--dry-run"] || bools["--help"] {
+	if cfPreviewOnly(guards) {
 		return billHit{}, false
 	}
 	body := flags["--body"]
