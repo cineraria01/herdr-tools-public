@@ -537,10 +537,10 @@ func tryPrune() {
 	}
 }
 
-// tryget: 그 이름·줄 ID·기계의 시도 기록 「먼저<TAB>감사」
+// tryget: 그 이름·줄 ID·기계의 시도 기록 「먼저<TAB>감사」(기계 ""는 아무 기계 — 다음 기계 시도로 덮인 같은 줄의 기록, stuckMode)
 func tryget(name, rid, m string) (string, bool) {
 	for _, r := range readRows(DATA + "/try.tsv") {
-		if r.F(trName) == name && r.F(trRID) == rid && r.F(trMach) == m {
+		if r.F(trName) == name && r.F(trRID) == rid && (m == "" || r.F(trMach) == m) {
 			return r.F(trEarly) + "\t" + r.F(trAudit), true
 		}
 	}
@@ -552,7 +552,9 @@ func tryget(name, rid, m string) (string, bool) {
 // done·idle을 건너뛰고 띄워 13바퀴 거절이 「자리 없음」으로 찍혔다). 0 채택 · 1 건너뜀(닫혀 없음) · 2 기다림(까닭)
 func parkCandidate(name, rid, m, addr, st string) (int, string) {
 	attempt, _ := tryget(name, rid, m)
-	if modeOf(strings.SplitN(attempt, "\t", 2)[0]) == mResumed {
+	// 이어 띄운 시도의 기록은 launchedMode — 쌓아 띄우며 이어 띄웠으면 stacked(주차 줄의 같은 줄 ID 시도에서 stacked는 이어 띄움뿐: 쌓아 띄운
+	// 실행은 주차하지 않는다 — events.go 주차는 early·parked 줄만)
+	if md := modeOf(strings.SplitN(attempt, "\t", 2)[0]); md == mResumed || md == mStacked {
 		if EVBAD || has(EV, "모름 "+m) || pget(addr) != pLive {
 			return 2, "이어 띄운 실행 " + addr + " 확인 못 함"
 		}

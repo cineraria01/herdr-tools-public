@@ -82,6 +82,16 @@ func stuckSweep(r Row) (string, bool, *Term, bool) {
 	return left, dup, sole, true
 }
 
+// stackLeft <레인>: 줄을 대기에 둔 채 터미널이 남았을 수 있는 시도(상태 안 잡힘 남김·미확정 — place) — 쌓아 띄운 실행이면 쌓음 기록을 남긴다.
+// 그 터미널이 살아나 채택되면(stuckAdopt·adopt) 시도 기록의 stacked와 함께 감사 범위(stackRef)·앞 레인 승인 관문(stackHold)이 이 기록을
+// 본다(감사 atpub23-a2suo7 중간 1). 쌓지 않은 시도는 옛 기록을 지우지 않는다 — 다른 남김이 쌓아 띄운 실행일 수 있다(떠 있음으로 묶을 때
+// stackSave가 정리). 대기 줄의 기록은 떠 있는 stacked 줄만 보는 쪽(stackTick·stackHold·stackRef)에 닿지 않는다
+func stackLeft(lane string) {
+	if STACK != "" {
+		stackSave(lane, RID)
+	}
+}
+
 // stuckDup <레인> <살아난 남김 주소> <덧붙일 글>: 중복 위험 알림(한 곳의 글)
 func stuckDup(name, sa, w string) {
 	say("중복 위험 %s %s: 상태가 안 잡혀 남긴 터미널이 살아났다.%s 지휘가 하나를 정리한다", name, sa, w)
@@ -112,38 +122,72 @@ func stuckSole(r Row, e string) *Term {
 			return nil
 		}
 	}
+	if sole != nil {
+		if _, _, why := stuckMode(r, sole); why != "" {
+			say("남김 그대로 %s %s: %s", name, sa, why)
+			return nil
+		}
+	}
 	return sole
 }
 
-// stuckAdopt <대기 줄> <채택할 남김 터미널>: 유일하게 살아난 남김을 떠 있음으로 — 줄을 up·그 기계·주소·남김 -로(bindRun), 이 줄의 띄우기 거절·
-// 연속 실패 기록을 거둔다(알린 거절이면 풀림 한 번). adopt와 달리 옛 보고를 비키지 않는다: 이 줄을 hc-fill이 방금 띄운 실행이라 launch가 이미
-// 비켰고, 살아나며 쓴 보고가 있을 수 있다. 시도 기록이 다음 기계 시도로 덮였으면 14칸은 출처에서, 감사 칸은 띄울 때와 같은 판정(autoAudit)으로
-func stuckAdopt(r Row, t *Term) {
-	name, rid, reply, em := r.F(qName), r.F(qRID), r.F(qReply), rowMode(r)
-	say("남김 채택 %s: %s — 상태 안 잡힘 남김 터미널이 살아나 떠 있음으로 표시", name, t.Addr)
-	if dry {
-		return
+// stuckMode <대기 줄> <채택할 남김 터미널>: 채택 때 적을 14칸·감사 칸(""은 그대로)과 채택하면 안 되는 까닭. 14칸은 그 기계 시도 기록, 다음
+// 기계 시도로 덮였으면 같은 줄의 시도 기록(같은 place가 같은 launchedMode로 적는다), 그것도 정하지 않음(-)이면 그 줄의 쌓음 기록(stack.tsv —
+// 남길 때 stackSave)이 있으면 stacked. 그래도 정하지 않음이면 줄 출처대로(반송은 표식을 풀고 주차는 이어 띄움 — launchedMode와 같음).
+// 쌓아 띄운 실행인데 그 줄의 쌓음 기록이 없으면 채택하지 않는다 — 감사 범위(stackRef)·앞 레인 승인 관문(stackHold)을 잃고 감사·제출된다
+// (감사 atpub23-a2suo7 중간 1). 감사 칸은 그 기계 시도 기록, 덮였으면 띄울 때와 같은 판정(autoAudit)
+func stuckMode(r Row, t *Term) (string, string, string) {
+	name, rid, em := r.F(qName), r.F(qRID), rowMode(r)
+	tg, exact := tryget(name, rid, t.M)
+	if !exact {
+		tg, _ = tryget(name, rid, "")
 	}
-	te, tu := "", ""
-	if tg, got := tryget(name, rid, t.M); got {
-		te, tu, _ = strings.Cut(tg, "\t")
-		if te == "-" { // 시도 기록의 -는 「그대로 둠」(adopt와 같음)
-			te = ""
+	te, tu, _ := strings.Cut(tg, "\t")
+	if te == "-" { // 시도 기록의 -는 「그대로 둠」(adopt와 같음)
+		te = ""
+	}
+	if tu == "-" {
+		tu = ""
+	}
+	rec := stackRec(name)
+	same := rec != nil && rec.F(skRID) == rid
+	if !exact {
+		if te == "" && same {
+			te = mStacked.val()
 		}
-		if tu == "-" {
-			tu = ""
+		tu = ""
+		raw, _ := os.ReadFile(r.F(qBrief)) // 못 읽으면 본문 조건만 빠진다(되돌릴곳·설정 조건은 그대로)
+		if autoAudit(r.F(qAudit), r.F(qReply), raw) {
+			tu = "auto"
 		}
-	} else {
+	}
+	if te == "" {
 		switch em {
 		case mBounced:
 			te = "-" // 반송 표식을 푼다(다시 띄운 실행 — launchedMode와 같음)
 		case mParked:
 			te = mResumed.val()
 		}
-		raw, _ := os.ReadFile(r.F(qBrief)) // 못 읽으면 본문 조건만 빠진다(되돌릴곳·설정 조건은 그대로)
-		if autoAudit(r.F(qAudit), reply, raw) {
-			tu = "auto"
-		}
+	}
+	if (modeOf(te) == mStacked || te == "" && em == mStacked) && !same { // 적을 14칸, 그대로 둠이면 줄의 14칸
+		return "", "", "쌓아 띄운 실행인데 이 줄의 쌓음 기록(stack.tsv)이 없다 — 앞 레인 승인 관문 없이 감사·제출될 수 있어 채택하지 않음"
+	}
+	return te, tu, ""
+}
+
+// stuckAdopt <대기 줄> <채택할 남김 터미널>: 유일하게 살아난 남김을 떠 있음으로 — 줄을 up·그 기계·주소·남김 -로(bindRun), 이 줄의 띄우기 거절·
+// 연속 실패 기록을 거둔다(알린 거절이면 풀림 한 번). adopt와 달리 옛 보고를 비키지 않는다: 이 줄을 hc-fill이 방금 띄운 실행이라 launch가 이미
+// 비켰고, 살아나며 쓴 보고가 있을 수 있다. 14칸·감사 칸은 stuckMode(채택하면 안 되는 남김은 stuckSole이 이미 걸렀다 — 여기서 걸리면 그대로)
+func stuckAdopt(r Row, t *Term) {
+	name, rid := r.F(qName), r.F(qRID)
+	te, tu, why := stuckMode(r, t)
+	if why != "" {
+		stuckDup(name, t.Addr, " 채택 못 함 — "+why+".")
+		return
+	}
+	say("남김 채택 %s: %s — 상태 안 잡힘 남김 터미널이 살아나 떠 있음으로 표시", name, t.Addr)
+	if dry {
+		return
 	}
 	if pget(t.Addr) != pLive {
 		PRUN = "-"

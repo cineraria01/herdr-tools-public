@@ -163,10 +163,7 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 			return 2
 		}
 	}
-	// 시도 기록: 이름·줄 ID·기계·먼저·감사를 띄우기 전에. 채택이 같은 줄 ID·기계면 이것을 쓴다
-	if RSRC == srcPark {
-		EARLYF = mResumed.val()
-	}
+	// 시도 기록: 이름·줄 ID·기계·먼저(EARLYF — place는 launchedMode, 이어 띄움은 줄의 14칸)·감사를 띄우기 전에. 채택이 같은 줄 ID·기계면 이것을 쓴다
 	// 주소 칸 ?: 미확정 — 띄우기 결과를 알기 전에 죽거나 시간을 넘기면 그대로 남아 다음 바퀴가 이 기계만 본다(tryUnsure)
 	if !dry && tryput(lane, RID, mm, dash(EARLYF), dash(LAUTO), "?", "") != 0 {
 		return 2
@@ -413,10 +410,9 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			}
 			break
 		}
-		ADDR, pst_, EARLYF, LPROF = "", utcnow(), "", prof
-		if after != "" {
-			EARLYF = mEarly.val()
-		}
+		// 시도 기록 4칸은 묶을 때 적을 14칸과 같은 값(쌓아 띄움·반송·주차에서 이어·먼저 띄움) — 남김이 다음 기계 시도로 try.tsv가 덮인 뒤
+		// 채택돼도 같은 줄의 기록에서 모드를 되살린다(stuckMode, 감사 atpub23-a2suo7 중간 1)
+		ADDR, pst_, EARLYF, LPROF = "", utcnow(), launchedMode(after != ""), prof
 		lr := launch(lane, brief, m, repo, reply, owner)
 		LPROF = ""
 		lfObserve(lr)
@@ -435,6 +431,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			break
 		}
 		if lr == 3 { // 미확정: 그 기계 자리는 찬 것으로 보고 이 레인은 이번 바퀴에 그만
+			stackLeft(lane)
 			NOW = append(NOW, m)
 			bad = true
 			break
@@ -461,6 +458,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			}) != 0 {
 				say("경고 %s: 시도 기록에 받은 주소를 적지 못함", lane)
 			}
+			stackLeft(lane)
 			NOW = append(NOW, m)
 			bad = true
 			break
@@ -511,6 +509,7 @@ func place(lane, p, brief, only, reply, owner, after string) {
 			offQueueTell(lane, m, ADDR, owner, reply, qc)
 			break
 		}
+		stackLeft(lane)
 		why := SWHY
 		if why == "" {
 			why = fmt.Sprintf("%d초 안에 hc get status 없음", WAIT)

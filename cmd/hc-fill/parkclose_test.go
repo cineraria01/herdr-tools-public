@@ -68,6 +68,21 @@ func TestParkCandidateKeepsBusy(t *testing.T) {
 	}
 }
 
+// ht-stuck-adopt-stack: 이어 띄운 시도의 기록은 launchedMode — 쌓아 띄우며 이어 띄웠으면 stacked. 아직 주차를 안 적은 그 실행은 resumed와
+// 같이 채택(0)하고, 먼저 띄움 기록(early — 주차 전 실행)은 그대로 기다림(2)
+func TestParkCandidateStackedResume(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		want int
+	}{{"resumed", 0}, {"stacked", 0}, {"early", 2}} {
+		k := pcSetup(t, "working", "중간", "wait", "parked")
+		k.wr("try.tsv", "pk\tr1\tm\t"+c.mode+"\t-\tm/t1\tt1@1700000000000\n")
+		if pc, why := parkCandidate("pk", "r1", "m", "m/t1", "working"); pc != c.want || k.pcKills() != 0 {
+			t.Fatalf("%s: %d(바람 %d) %q", c.mode, pc, c.want, why)
+		}
+	}
+}
+
 // hc keep이 셸만 남긴 주차 터미널: 가짜 get은 실측 꼴(hc 0.1.22 — status null·keep·맨 위 pid·argv·foreground{name,pid,argv}, agent·
 // self 칸 없음). 전경이 맨 위 셸 자신이면 닫고, 셸에서 무엇이 돌거나(전경 pid 다름) keep이 아니면 안 닫는다(감사 atp41h9-ie3gcc·
 // atp42ip-3tgv31 중간 1 — hc get에 없는 agent·self 칸으로 봐서 이 경우를 늘 「상태 -」로 남겼다)

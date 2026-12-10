@@ -275,3 +275,166 @@ func TestStuckSoleAdopt(t *testing.T) {
 		}
 	})
 }
+
+// ht-stuck-adopt-stack(감사 atpub23-a2suo7 중간 1·낮음 1): 쌓아 띄움·먼저 띄움·반송 남김이 다음 기계 시도로 try.tsv가 덮인 뒤 채택되면
+// 14칸을 그 실행의 모드로 되살리고, 쌓아 띄운 실행인데 그 줄의 stack.tsv 기록이 없으면 stackHold 관문 없이 감사·제출되지 않게 채택하지
+// 않는다(중복 위험 그대로). 덮인 시도 기록에서 autoAudit가 거짓인 갈래는 감사 칸을 auto로 올리지 않는다
+var stP = "4ef95cdc" + strings.Repeat("0", 32) // 선행 제출 커밋 P(40자 — 비밀 꼴 검사에 걸리지 않게 실행 중에 만든다)
+
+// stSetTry: 다음 기계(mini) 시도가 덮은 시도 기록 — 4칸 e
+func stSetTry(t *testing.T, e string) {
+	rejW(t, DATA+"/try.tsv", strings.Join([]string{"l1", "r1", "mini", e, "-", "-", "-"}, "\t")+"\n")
+}
+
+// stSetStack: 그 레인의 쌓음 기록(줄 ID rid)
+func stSetStack(t *testing.T, rid string) {
+	rejW(t, DATA+"/stack.tsv", strings.Join([]string{"l1", rid, "pred", stP, "1-pred", "up", "2026-12-11T00:00:00Z"}, "\t")+"\n")
+}
+
+func TestStuckAdoptMode(t *testing.T) {
+	t.Run("stacked_overwritten_try_adopted_stacked", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		stSetTry(t, "stacked")
+		stSetStack(t, "r1")
+		out := s.run(t)
+		q := qrow("l1")
+		if q.F(qState) != "up" || rowMode(q) != mStacked {
+			t.Fatalf("쌓아 띄운 남김은 stacked로 채택: %v\n%s", q, out)
+		}
+		if r := stackRec("l1"); r == nil || r.F(skRID) != "r1" || r.F(skP) != stP {
+			t.Fatalf("stack.tsv 기록이 유지돼야 함: %v", r)
+		}
+		if stackRef("l1", "origin/main") != stP {
+			t.Fatalf("감사 범위가 P부터여야 함: %q", stackRef("l1", "origin/main"))
+		}
+	})
+	t.Run("stacked_inferred_from_stack_record", func(t *testing.T) { // 덮인 기록이 -(옛 판·쌓지 않고 다시 시도)여도 같은 줄의 쌓음 기록이 있으면
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		stSetTry(t, "-")
+		stSetStack(t, "r1")
+		out := s.run(t)
+		if q := qrow("l1"); q.F(qState) != "up" || rowMode(q) != mStacked {
+			t.Fatalf("stacked로 채택: %v\n%s", q, out)
+		}
+	})
+	t.Run("stacked_without_stack_record_stays_dup", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		stSetTry(t, "stacked")
+		out := s.run(t)
+		s.kept(t, out)
+		if !strings.Contains(out, "stack.tsv") {
+			t.Fatalf("까닭이 보여야 함: %q", out)
+		}
+	})
+	t.Run("stacked_other_rid_stack_record_stays_dup", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		stSetTry(t, "stacked")
+		stSetStack(t, "r0")
+		s.kept(t, s.run(t))
+	})
+	t.Run("stacked_exact_try_without_stack_record_stays_dup", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, DATA+"/try.tsv", strings.Join([]string{"l1", "r1", "far", "stacked", "auto", "far/t1", "-"}, "\t")+"\n")
+		s.kept(t, s.run(t))
+	})
+	t.Run("stacked_row_without_stack_record_stays_dup", func(t *testing.T) { // 줄 14칸이 이미 stacked인데 기록이 없음
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, Q, strings.Join(setMode(s.row, mStacked), "\t")+"\n")
+		s.kept(t, s.run(t))
+	})
+	t.Run("early_overwritten_try_adopted_early", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		stSetTry(t, "early")
+		out := s.run(t)
+		if q := qrow("l1"); q.F(qState) != "up" || rowMode(q) != mEarly {
+			t.Fatalf("먼저 띄운 남김은 early로 채택: %v\n%s", q, out)
+		}
+	})
+	// 반송 줄의 waitGate(bounceHold)는 병합기 큐를 읽는다 — 채택 판정만 보려고 stuckAdopt를 바로 부른다
+	bounced := func(t *testing.T, try []string) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, Q, strings.Join(setMode(s.row, mBounced), "\t")+"\n")
+		rejW(t, DATA+"/try.tsv", strings.Join(try, "\t")+"\n")
+		out := captured(t, func() { stuckAdopt(qrow("l1"), &TERMS[0]) })
+		if q := qrow("l1"); q.F(qState) != "up" || q.F(qEarly) != "-" {
+			t.Fatalf("반송 남김 채택은 14칸 -: %v\n%s", q, out)
+		}
+	}
+	t.Run("bounced_overwritten_try_cleared", func(t *testing.T) {
+		bounced(t, []string{"l1", "r1", "mini", "-", "-", "-", "-"})
+	})
+	t.Run("bounced_exact_try_cleared", func(t *testing.T) { // 같은 기계 시도 기록의 -(반송 다시 띄움 — launchedMode)도 반송 표식을 푼다
+		bounced(t, []string{"l1", "r1", "far", "-", "auto", "far/t1", "-"})
+	})
+}
+
+func TestStuckAdoptAuditOff(t *testing.T) {
+	up := func(t *testing.T) {
+		t.Helper()
+		if q := qrow("l1"); q.F(qState) != "up" || q.F(qAudit) != "-" {
+			t.Fatalf("채택하되 감사 칸은 - 그대로: %v", q)
+		}
+	}
+	t.Run("audit_conf_off", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		AUD = ""
+		s.run(t)
+		up(t)
+	})
+	t.Run("inbox_without_audit_line", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, Q, strings.Join(s.row.Set(qReply, "box:/x/l1.md"), "\t")+"\n")
+		s.run(t)
+		up(t)
+	})
+	t.Run("inbox_brief_missing", func(t *testing.T) {
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, Q, strings.Join(s.row.Set(qReply, "box:/x/l1.md").Set(qBrief, s.d+"/없음.md"), "\t")+"\n")
+		s.run(t)
+		up(t)
+	})
+	t.Run("inbox_with_audit_line_auto", func(t *testing.T) { // 대조: 본문이 「hc-fill 감사」를 요구하면 auto
+		s := stAdoptSetup(t, "far=far/t1", "far/t1")
+		rejW(t, s.d+"/brief.md", "# 일\nhc-fill 감사\n")
+		rejW(t, Q, strings.Join(s.row.Set(qReply, "box:/x/l1.md"), "\t")+"\n")
+		s.run(t)
+		if q := qrow("l1"); q.F(qState) != "up" || q.F(qAudit) != "auto" {
+			t.Fatalf("auto여야 함: %v", q)
+		}
+	})
+}
+
+// 띄우기: 쌓아 띄운 실행의 상태가 안 잡혀 남기면 시도 기록 4칸이 stacked이고 stack.tsv에 그 줄 기록이 남는다 — 다음 기계 시도로
+// try.tsv가 덮여도 같은 줄의 모드가 남는다(남김 채택이 14칸·stackHold 관문을 되살릴 근거)
+func TestPlaceStuckKeepsStack(t *testing.T) {
+	x := rejSetup(t)
+	rejW(t, x.d+"/hc-lane", `#!/bin/sh
+case "$1" in
+report) exit 0 ;;
+coord) echo t0; exit 0 ;;
+--print-steps) echo steps; exit 0 ;;
+lease) echo -; exit 0 ;;
+esac
+m=here; [ "$1" = --on ] && m=$2
+echo "$m" >>"$HC_T/calls"
+if [ "$m" = here ]; then echo '{"name":"l1","lane":"here/t5"}'; exit 5; fi
+echo "hc-lane: git fetch 실패" >&2; exit 1
+`)
+	rejW(t, x.d+"/herdr-balance", "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(x.d+"/herdr-balance", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	STACK, STREF = "pred@"+stP, "1-pred"
+	t.Cleanup(relaunchClear)
+	out := captured(t, x.place)
+	if q := qrow("l1"); q.F(qState) != "wait" || q.F(qStuck) != "here=here/t5" {
+		t.Fatalf("남김이어야 함: %v\n%s", q, out)
+	}
+	rows := readRows(DATA + "/try.tsv")
+	if len(rows) != 1 || rows[0].F(trEarly) != "stacked" {
+		t.Fatalf("시도 기록 4칸이 stacked여야 함(덮인 뒤에도): %v\n%s", rows, out)
+	}
+	if r := stackRec("l1"); r == nil || r.F(skRID) != "r1" || r.F(skPred) != "pred" || r.F(skP) != stP {
+		t.Fatalf("stack.tsv 기록: %v\n%s", r, out)
+	}
+}
