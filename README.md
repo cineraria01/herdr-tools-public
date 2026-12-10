@@ -15,7 +15,7 @@
 | `herdr-balance` | Herdr 창에서 지휘 pane 옆 worker 높이 맞추기(`--watch`) | 맥 |
 | `hc-launchd-guard` | launchd 작업을 Herdr 터미널에서 돌리는 지킴이([launchd 작업](docs/hc-launchd-guard/guard.md)) | macOS 기계 |
 | `hc-sweep`, `ovis-split`, `hc-core-relaunch`, `hc-job-server`, `worker-mac-check`·`worker-mac-setup`, `omc-update`, `hc-history` | 끝난 터미널 정리, Ovis 분할, 코어 다시 띄우기·판 맞추기(`--update`·`--all`), 자동 루프 감독(끝났거나 멈춘 루프를 같은 세션으로 다시 띄움), 워커 맥 점검·설정(`worker-mac-setup mesh`: 워커끼리 ssh·hc 연결), OMC 플러그인·omc CLI를 기계마다 같은 판으로(`--all`·`--check`), 작업 이력 DB(흩어진 기록을 SQLite 한 파일에 쌓고 `who`로 누가 작업·감사·병합했나) | 맥·macOS 기계 |
-| `herdr-hooks` | Claude Code PreToolUse 훅 다섯(`herdr-hooks <훅>`): 같은 작업 트리 동거 편집 가드(`cotenant-guard`), 무인 루프 질문 창 막기, `hc-lane wait` 분리(&) 실행·셸만 남은 터미널로 `hc send|keys` 막기, 조회로 고른 pid kill 막기, 레인 세션의 셸 파일 고치기·heredoc 커밋·zsh 확장 경로 막기(`lane-no-shell-edit`) | macOS 기계 |
+| `herdr-hooks` | Claude Code PreToolUse 훅 여섯(`herdr-hooks <훅>`): 같은 작업 트리 동거 편집 가드(`cotenant-guard`), 무인 루프 질문 창 막기, `hc-lane wait` 분리(&) 실행·셸만 남은 터미널로 `hc send|keys` 막기, 조회로 고른 pid kill 막기, 레인 세션의 셸 파일 고치기·heredoc 커밋·zsh 확장 경로 막기(`lane-no-shell-edit`), 돈이 나가는 명령(도메인 등록·구독) 확인 창(`billable-guard`) | macOS 기계 |
 
 ## 설치
 
@@ -121,6 +121,7 @@ README에는 아래 목차 줄만 둔다.
 - [hc-sweep: 시험 고아 점검 (부모 없이 남은 시험 프로세스)](docs/hc-sweep/test-orphans.md)
 - [hc-sweep: 상대 판 확인 (Claude·hc 판이 바뀌면 실물로 다시 대조)](docs/hc-sweep/upstream.md)
 - [hc-sweep: 레인 작업 트리 거두기 (주인 참조로)](docs/hc-sweep/wt-reap.md)
+- [herdr-hooks: 돈이 나가는 명령 확인 (billable-guard)](docs/herdr-hooks/billable-guard.md)
 - [herdr-hooks: 훅](docs/herdr-hooks/hooks.md)
 - [herdr-sync: 바이너리 줄](docs/herdr-sync/binary-lines.md)
 - [herdr-sync: 충돌과 푸는 법](docs/herdr-sync/conflicts.md)

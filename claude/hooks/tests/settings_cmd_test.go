@@ -25,6 +25,7 @@ var hookCases = []struct {
 	{"hc-lane-wait-guard", bashInput("hc-lane wait --mine &"), nil},
 	{"kill-by-lookup-guard", bashInput("pkill socat"), nil},
 	{"lane-no-shell-edit", bashInput("sed -i '' s/a/b/ main.go"), []string{"HC_LANE=lane-x"}},
+	{"billable-guard", bashInput("cf registrar registrations create example.com -f"), nil},
 }
 
 // herdr-sync·herdr-settings-merge는 훅 항목을 keys.json hooks.PreToolUse의 판별 글자가 command에 「든」 것으로 짝짓는다(하나여야 한다).

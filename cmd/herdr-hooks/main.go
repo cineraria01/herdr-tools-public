@@ -5,7 +5,7 @@
 // (bash 3.2·BWK awk·perl 바이트 의미·macOS grep 문자 부류)를 그대로 흉내 낸다(골든 testdata/shell-golden.jsonl).
 // 실행 파일·판을 환경 변수로 바꾸지 않는다. 시험 손잡이(HERDR_HOOKS_TEST_*)는 -tags hookstest 빌드에만 있다(knobs*.go).
 //
-//	herdr-hooks cotenant-guard | kill-by-lookup-guard | hc-lane-wait-guard | lane-no-shell-edit | loop-no-question
+//	herdr-hooks cotenant-guard | kill-by-lookup-guard | hc-lane-wait-guard | lane-no-shell-edit | loop-no-question | billable-guard
 //	herdr-hooks --version
 package main
 
@@ -28,6 +28,7 @@ var hooks = map[string]hook{
 	"hc-lane-wait-guard":   hcLaneWaitGuard,
 	"lane-no-shell-edit":   laneNoShellEdit,
 	"loop-no-question":     loopNoQuestion,
+	"billable-guard":       billableGuard,
 }
 
 func main() {
@@ -36,7 +37,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 2 || hooks[os.Args[1]] == nil {
-		fmt.Fprintln(os.Stderr, "쓰임: herdr-hooks <cotenant-guard|kill-by-lookup-guard|hc-lane-wait-guard|lane-no-shell-edit|loop-no-question> (표준 입력 = 훅 JSON) | --version")
+		fmt.Fprintln(os.Stderr, "쓰임: herdr-hooks <cotenant-guard|kill-by-lookup-guard|hc-lane-wait-guard|lane-no-shell-edit|loop-no-question|billable-guard> (표준 입력 = 훅 JSON) | --version")
 		os.Exit(1)
 	}
 	in, err := io.ReadAll(os.Stdin)
@@ -46,7 +47,7 @@ func main() {
 	os.Exit(call(os.Args[1], in, os.Stdout, os.Stderr))
 }
 
-// call: 훅 하나 — 뜻밖의 패닉은 Go 기본 종료 2(= Claude Code의 「막음」)가 아니라, 편의 막 넷은 0(fail-open, 셸 판 헤더와 같게)·
+// call: 훅 하나 — 뜻밖의 패닉은 Go 기본 종료 2(= Claude Code의 「막음」)가 아니라, 편의 막 다섯(billable-guard 포함)은 0(fail-open, 셸 판 헤더와 같게)·
 // cotenant-guard는 1(설정 onFailure로 막힘). 스택 대신 한 줄(Fable L2). 안티그레비티 입력이면 callAgy로 옮긴다
 func call(name string, in []byte, stdout, stderr io.Writer) (code int) {
 	if m, ok := parseAgyInput(in); ok {

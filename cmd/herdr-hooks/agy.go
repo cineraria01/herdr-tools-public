@@ -1,7 +1,7 @@
 package main
 
 // 안티그레비티(Antigravity) hooks.json PreToolUse 입출력 어댑터.
-// 판정 엔진 다섯(cotenant-guard·kill-by-lookup-guard·hc-lane-wait-guard·lane-no-shell-edit·loop-no-question)은 그대로 두고,
+// 판정 엔진 여섯(cotenant-guard·kill-by-lookup-guard·hc-lane-wait-guard·lane-no-shell-edit·loop-no-question·billable-guard)은 그대로 두고,
 // 안티그레비티 훅 JSON(toolCall.name·args, conversationId, cwd)을 기존 입력 모양으로 옮긴 뒤 결과를 종료 0 +
 // {"decision":"allow"|"deny","reason":"…"}로 내보낸다(안티그레비티는 0 아닌 종료를 훅 실패로 보아 fail-open 통과시키므로
 // 막을 때도 반드시 종료 0 + decision:"deny"를 내야 한다).
@@ -104,8 +104,27 @@ func callAgy(name string, m map[string]any, stdout, stderr io.Writer) (code int)
 		writeAgyDecision(stdout, "deny", reason)
 		return 0
 	}
+	// 확인 창(permissionDecision ask — billable-guard)은 안티그레비티에 없다 — 사람 확인 없이 지나가지 않게 막는다
+	if d, reason := agyPermDecision(outBuf.Bytes()); d == "ask" || d == "deny" {
+		writeAgyDecision(stdout, "deny", reason)
+		return 0
+	}
 	writeAgyDecision(stdout, "allow", agyExtractWarn(outBuf.Bytes()))
 	return 0
+}
+
+// agyPermDecision: Claude 꼴 출력의 hookSpecificOutput.permissionDecision과 그 까닭
+func agyPermDecision(b []byte) (string, string) {
+	var out struct {
+		HookSpecificOutput struct {
+			Decision string `json:"permissionDecision"`
+			Reason   string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(b), &out) != nil {
+		return "", ""
+	}
+	return out.HookSpecificOutput.Decision, out.HookSpecificOutput.Reason
 }
 
 func writeAgyDecision(w io.Writer, decision, reason string) {

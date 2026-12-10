@@ -22,7 +22,8 @@
       "loop-no-question",
       "hc-lane-wait-guard",
       "kill-by-lookup-guard",
-      "lane-no-shell-edit"
+      "lane-no-shell-edit",
+      "billable-guard"
     ]
   },
   "refs": [

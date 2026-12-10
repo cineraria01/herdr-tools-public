@@ -28,6 +28,7 @@ var hookCmds = map[string]string{
 	"hc-lane-wait-guard":   `[ -x "$HOME/.local/bin/herdr-hooks" ] || exit 0; exec "$HOME/.local/bin/herdr-hooks" hc-lane-wait-guard`,
 	"kill-by-lookup-guard": `[ -x "$HOME/.local/bin/herdr-hooks" ] || exit 0; exec "$HOME/.local/bin/herdr-hooks" kill-by-lookup-guard`,
 	"lane-no-shell-edit":   `[ -x "$HOME/.local/bin/herdr-hooks" ] || exit 0; exec "$HOME/.local/bin/herdr-hooks" lane-no-shell-edit`,
+	"billable-guard":       `[ -x "$HOME/.local/bin/herdr-hooks" ] || exit 0; exec "$HOME/.local/bin/herdr-hooks" billable-guard`,
 }
 
 var (

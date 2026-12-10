@@ -2,7 +2,8 @@
 
 - **훅**(2026-11-21 hooks-go, 셸 훅 파일은 2026-11-22 걷음): `cmd/herdr-hooks`(한 바이너리).
   settings.json의 PreToolUse 훅 명령이 `~/.local/bin/herdr-hooks <훅>`을 바로 부른다(명령 줄 꼴은 `claude/hooks/tests/hooktest_test.go`의 `hookCmds` — 개인 settings에 그 글자 그대로).
-  바이너리가 없거나 실행할 수 없으면 안전 장치 `cotenant-guard`만 막고(2, 까닭 한 줄) 나머지 넷은 통과(0).
+  바이너리가 없거나 실행할 수 없으면 안전 장치 `cotenant-guard`만 막고(2, 까닭 한 줄) 나머지 다섯은 통과(0).
+  `billable-guard`(돈이 나가는 명령에 확인 창)는 `docs/herdr-hooks/billable-guard.md`.
   실행 파일을 환경 변수로 바꿔 끼우지 못한다.
   keys.json 판별 글자는 훅 이름(`hook:PreToolUse:cotenant-guard` 꼴).
   안전 판정은 모르면 막는다(2026-11-22 gofix-hooks·gofix2-hooks): git·ps·hc는 훅 기한(cotenant 4초·loop-no-question 8초, 로컬 git은 `HERDR_TIMEOUT_GIT`이 더 짧으면 그것) 안에서만 기다리고 넘기면 모름이다.
@@ -18,7 +19,7 @@
   loop-no-question은 `hc get` 시간 넘김·실패·판독할 수 없는 응답이면 질문 창을 막는다.
   hc-lane-wait-guard는 Bash 명령의 `hc send|keys <대상>`마다 `hc get`으로 받는 쪽을 보고, 에이전트가 끝나 대화형 셸만 남았으면(`hcjson.SendTarget` 없음 — hc-lane 지휘 확인·Go 도구의 hc send와 같은 판정) 막는다(2026-11-25 ht-send-shell-guard — 지휘의 `hc send`가 셸 프롬프트에 쳐졌다). 서비스 터미널도 막는다 — 라벨 `hc-lane-watch`·`hc-merger-spec`, 또는 상태 보고가 한 번도 없고 전경 argv가 `… server`인 것(계정 풀 프록시 — `hc keys <프록시> ctrl+c`는 서버를 끊는다). 막 뜬 에이전트(상태 보고 전)는 전경이 서버 꼴이 아니라 통과다(신뢰 질문 `hc keys <주소> Down`). 판정 못 함(hc 없음·실패·4초 넘김·변수 대상)은 막지 않고 additionalContext 경고만, 없는 터미널은 통과다. 명령 찾기는 글자로라 따옴표·heredoc 안의 「… hc send <주소>」도 확인한다(그 주소가 막을 대상일 때만 막힘). 새 훅 항목이 아니라 갈래라 settings 변경 없이 착지 뒤 배포(herdr-sync)로 깔린다.
   Go 도구가 직접 부르는 `hc send`·`hc keys`도 보내기 전에 같은 판정(`hcjson.SendBlocked` — 셸만 남음·서비스 터미널이면 보내지 않음)을 거친다(2026-11-25 ht-send-target-live): hc-fill의 감사 깨움·다시 맞춤·nudge·멈춤 끊기(못 보냄 길 — 일지 `send-skip`에 「받는 쪽 …」), 병합기의 레인 알림(세 번 뒤 사건만)·풀이 터미널 신뢰 질문 키, `hc-lane send`(보류 줄), 띄울 때 질문 넘기기 키, 감시의 지휘 확인(`coordCheck`). `hc get` 실패·판정 모름은 지금처럼 보낸다(막 뜬 레인·옛 hc의 깨움을 끊지 않게), 이미 받은 `hc get`이 있으면 다시 묻지 않는다.
-  뜻밖의 패닉은 편의 막 넷 0·cotenant 1. 시험 `claude/hooks/tests/*_test.go`: settings.json과 같은 명령 줄을 밖에서 불러 종료 코드·문구·임대 파일을 본다(HOME마다 `~/.local/bin/herdr-hooks`에 `-tags hookstest` 시험 빌드 — 시험 손잡이 `HERDR_HOOKS_TEST_*`는 그 빌드에만).
+  뜻밖의 패닉은 편의 막 다섯 0·cotenant 1. 시험 `claude/hooks/tests/*_test.go`: settings.json과 같은 명령 줄을 밖에서 불러 종료 코드·문구·임대 파일을 본다(HOME마다 `~/.local/bin/herdr-hooks`에 `-tags hookstest` 시험 빌드 — 시험 손잡이 `HERDR_HOOKS_TEST_*`는 그 빌드에만).
 - **동료 위임 임대**(2026-12-09 ht-group-lead-hardening, `cmd/herdr-hooks/cotenant_peer.go`): 임대 줄은 「sid·pid·시작·aid·이름·때·경로」 7칸이고, 쓰기 동료의 줄만 8·9칸에 맡긴 리드의 pid·시작 시각(ps lstart)을 덧붙인다 — 옛 7칸 줄은 그대로 읽고, 위임이 없으면 새 판도 7칸을 쓴다.
   `hc-lane peer ask`·`spawn --allow-write`가 같은 기계의 동료 환경에 `HC_PEER_CALL=1`·`HC_PEER_OWNER_PID`·`HC_PEER_OWNER_START`·`HC_PEER_OWNER_TERM`을 주고(`docs/hc-lane/peer.md`), 동료 안의 cotenant-guard는 그 pid가 살아 있고 lstart가 같을 때만 8·9칸을 적는다(이름 칸은 「<이름> via peer <리드 터미널>」).
   없음·죽은 pid·시작 시각 불일치·ps 모름이면 적지 않는다 — 위임은 동료가 자기 작업물을 리드에게 넘기는 것이라 표식을 위조해도 남의 파일을 가져가지 못한다.
@@ -29,7 +30,8 @@
   같은 pid의 자기 임대는 시작 값 글자가 달라도(리눅스 등록부 틱 ↔ /clear 뒤 ps lstart) 실제 시작이 같으면 자기 것이다(감사 M2).
   되돌리기: 옛 판 훅은 9칸 줄의 7칸째 뒤를 모두 경로로 읽어, 남아 있는 위임 줄의 파일은 `git add`·`commit` 보호(scanForeign·changedLeases)가 빠진다 — 판을 되돌리면 위임 줄 파일을 커밋하거나 그 임대를 정리한 뒤 되돌린다.
   시험 `cmd/herdr-hooks/cotenant_peer_test.go`(리드 통과·형제·외부·위조 막힘·옛 줄 호환·동료 종료 뒤 리드가 넘겨받음), `cotenant_ticks_test.go`(리눅스 시작 틱·꼴 섞임).
-- **안티그레비티 `hooks.json` `PreToolUse` 어댑터**: 입력 JSON에 `tool_name`·`tool_input` 없이 안티그레비티 `toolCall`·`hookEventName`·`conversationId`가 있으면 다섯 훅 판정을 그대로 거친 뒤 종료 `0`과 `{"decision":"allow"|"deny","reason":"…"}` JSON을 내보낸다(안티그레비티는 0 아닌 종료를 오류로 보아 통과시키므로 차단·`cotenant-guard` 입력 오류·패닉 모두 종료 `0` + `"decision":"deny"`로 막는다).
+- **안티그레비티 `hooks.json` `PreToolUse` 어댑터**: 입력 JSON에 `tool_name`·`tool_input` 없이 안티그레비티 `toolCall`·`hookEventName`·`conversationId`가 있으면 여섯 훅 판정을 그대로 거친 뒤 종료 `0`과 `{"decision":"allow"|"deny","reason":"…"}` JSON을 내보낸다(안티그레비티는 0 아닌 종료를 오류로 보아 통과시키므로 차단·`cotenant-guard` 입력 오류·패닉 모두 종료 `0` + `"decision":"deny"`로 막는다).
+  안티그레비티에는 확인 창이 없어 Claude 꼴 출력의 `permissionDecision` `ask`·`deny`(billable-guard)도 `"decision":"deny"`로 막는다.
   임대 주인은 훅의 부모 프로세스로 가른다(2026-12-09 ht-cotenant-agy-cli-pid — 비공개 대화 기록을 읽어 서브에이전트를 짐작하던 판은 걷었다).
   터미널 CLI(`agy`·`antigravity-cli`)는 터미널 하나에 프로세스 하나이고 그 안의 대화는 리드와 리드가 띄운 서브에이전트뿐이라, Claude처럼 pid·시작 시각이 같으면 대화가 달라도 자기 임대다(리드가 서브에이전트 작업물을 고치고 `git add`·`commit` 한다, 다른 `agy` 프로세스의 미커밋 파일은 막는다).
   데스크톱 상주 서버(`language_server` 등)는 하나가 여러 창·대화의 훅을 띄우므로 pid에 더해 대화(`conversationId`)로도 가른다(Claude는 pid로 — `/clear` 뒤에도 자기 임대).
