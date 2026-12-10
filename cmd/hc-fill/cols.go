@@ -400,12 +400,13 @@ const (
 	agLane = 1
 	agProf = 2
 
-	// 기계별 에이전트 풀 상태 pool-status.tsv(poolstat.go) 「기계 풀 상태 쓸수 잰초」
+	// 기계별 에이전트 풀 상태 pool-status.tsv(poolstat.go) 「기계 풀 상태 쓸수 잰초 건너뜀까지」(5칸 옛 줄은 건너뜀 없음)
 	psMach   = 1
 	psPool   = 2
 	psState  = 3
 	psUsable = 4
 	psAt     = 5
+	psHold   = 6 // 풀 소진(429)을 본 뒤 이 시각(유닉스 초)까지 그 풀을 건너뜀, 0이면 없음
 )
 
 // 사람 리뷰 장부 pr-human.tsv(prhuman.go, docs/hc-fill/pr.md 「사람 리뷰」) — 첫 칸이 줄 종류, 둘째 칸이 PR(「<호스트/주인/이름>#<번호>」, on 줄은 프로젝트)

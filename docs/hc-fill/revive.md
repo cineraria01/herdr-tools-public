@@ -72,3 +72,15 @@ hc-fill revive <레인> [--dry-run]
 - 일은 기록에 「죽음(재시동)」이 있는 줄에만 한다 — 다시 닿은 바퀴와 모름으로 미룬 줄 밖에서는 바퀴 시간이 늘지 않는다.
 - 되돌리기: `hc-fill knob set revive_max 0 --why …`.
 - 시험 `cmd/hc-fill/revive_auto_test.go`.
+
+## 풀 소진으로 멈춘 레인 (hc-fill-agent-fallback)
+
+- 쓰는 때(2026-12-11): 손잡이 `lane_agent agy,claude`에서 TeamAgy 풀이 소진돼 agy가 첫 턴에 `RESOURCE_EXHAUSTED (code 429): TeamAgy pool exhausted … Retry in 182348s.`로 error에 멈췄다.
+  풀 점검(probe)은 계정 수만 세어 ok를 냈고, 같은 레인을 다시 띄울 때마다 agy를 골라 같은 오류로 멈췄다 — 레인마다 `--agent claude`로 손으로 고정해야 돌았다.
+- 바퀴의 띄우기 앞(`reviveAutoTick` 바로 앞)에서 떠 있는 쓰기 줄의 터미널이 이번 표에 error면 `hc get` 한 번으로 본다: 이름·실행(`try.tsv`)이 그 줄이 띄운 것이고 status.msg가 풀 소진(`RESOURCE_EXHAUSTED`·`pool exhausted`·낱말 `429` — 감사와 같은 `poolExhaustedMsg`)일 때만.
+- 그 기계·풀을 `pool-status.tsv` 6칸 「건너뜀까지」(유닉스 초)에 적는다(`poolHoldExhausted` — 감사의 같은 경우도 이것): 풀은 후보 프로필 가운데 글에 이름이 나온 풀, 없으면 지금 그 기계에서 고를 첫 프로필의 풀. 시각은 글의 `Retry in <N>s`, 없으면 다음 풀 점검까지(에이전트 풀 격리 점검 간격).
+  풀 점검이 그 줄을 덮어도 건너뜀은 남고, 시각이 지나면 다음 점검이 지운다. 레인·감사·운영 에이전트·실물 점검의 프로필 고르기가 모두 보는 `poolAvail` 한 곳이 그 시각 전에는 「없음」으로 읽는다 — 손으로 부른 `hc-fill revive`도 같다.
+- 그 기계에서 고를 다음 프로필이 있으면 그 주소를 닫고(`hc kill`) 명령과 같은 `reviveRow`(어떻게 「스스로」)로 같은 작업 트리에 다음 프로필로 이어 띄우고, 주인 지휘에 중간 한 줄 `레인 <이름> 에이전트 풀 소진(<풀> @<기계>) — 프로필 <다음>로 같은 작업 트리에서 이어 띄움(<옛 주소> → <새 주소>)`.
+  이어 띄우지 못하면 같은 중간 줄에 까닭과 `hc-fill revive <레인>` — 터미널이 없어졌으니 다음 바퀴 꺼져 죽음 막힘도 간다.
+- 다음 프로필이 없으면(목록이 하나·폴백 풀도 0·건너뜀) 기록만 남기고 터미널은 그대로 둔다(지휘가 보는 「오류」) — 바퀴마다 다시 적지 않는다.
+- 시험 `cmd/hc-fill/lanepool_test.go`(가짜 agy가 429 꼴 상태로 멈춤 — 풀 점검은 ok).

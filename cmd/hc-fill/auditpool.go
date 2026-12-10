@@ -32,11 +32,13 @@ func dropTerm(addr string) {
 
 // aPoolRetry: 감사 터미널이 풀 소진(error)으로 멈춘 차수를 판정 없음으로 세지 않는다.
 // 이름·실행이 try.tsv와 같은 그 주소만 닫고(쉼은 보지 않음 — error는 쉼이 아니다. 문 예외는 internal/rest/gate_test.go), 같은 차수를 wait로 되돌려
-// 이 바퀴 뒤의 띄우기가 agentPickOn으로 다음 프로필을 고르게 한다. 폴백이 모두 못 쓰면 지휘에 넘긴다.
+// 이 바퀴 뒤의 띄우기가 agentPickOn으로 다음 프로필을 고르게 한다(본 429는 poolHoldExhausted로 그 풀 건너뜀 — 풀 점검이 ok여도). 폴백이 모두 못 쓰면 지휘에 넘긴다.
+// 쓰기 레인의 같은 경우는 lanepool.go(같은 작업 트리에 이어 띄움)
 // 참 = 이 바퀴는 판정 없음으로 세지 않음. 거짓 = 풀 소진이 아니거나 그 주소가 이 차수 것이 아님
 func aPoolRetry(qa, qm string) bool {
 	t, found, err := hcGet(qa)
-	if err != nil || !found || t.Status != "error" || !poolExhaustedMsg(hcjson.StatusMsg(t)) {
+	msg := hcjson.StatusMsg(t)
+	if err != nil || !found || t.Status != "error" || !poolExhaustedMsg(msg) {
 		return false
 	}
 	cn := auAn
@@ -52,6 +54,7 @@ func aPoolRetry(qa, qm string) bool {
 	profs := agentCandidates(cn, aproj(auAid), true)
 	picked := "-"
 	if len(profs) > 0 {
+		poolHoldExhausted(qm, profs, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
 		p, ok := agentPickOn(profs, qm)
 		if !ok {
 			aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 모두 소진(%s) — 지휘 판단 (%s @%s %s)",

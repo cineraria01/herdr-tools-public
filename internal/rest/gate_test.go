@@ -18,6 +18,7 @@ var noGate = map[string]string{
 	"hc-merger/resolve.go rclose":         "병합기가 스스로 띄운 풀이·풀이 감사 에이전트를 결과(풀림·못 풂·판정)를 읽었거나 상한을 넘긴 뒤 받은 주소로 닫는다 — 맡긴 일이 끝났고 작업 트리도 치운다(ht-reland-quiet)",
 	"hc-sweep/upstreamprobe.go probeKill": "실물 점검이 스스로 띄운 점검용 세션을 대조가 끝난 뒤 닫는다(본 세션은 probeClose가 끝 보고 뒤, 폴더 믿음 장면 세션은 첫 화면만 본 뒤) — 판정하려던 대상 자체이고 남은 일이 없다(배경 셸은 끝났고 전경 명령은 점검이 껐다)",
 	"hc-fill/auditpool.go aPoolRetry":     "풀 소진으로 error인 감사 터미널은 쉼이 아니다 — 이름·실행이 try.tsv와 같은 그 주소만 닫고 같은 차수를 다시 띄운다. 쉼(rest.Quiet)이면 닫지 못해 판정 없음으로 넘어간다(2026-12-07)",
+	"hc-fill/lanepool.go lanePoolRetry":   "풀 소진(429)으로 error인 쓰기 레인 터미널은 쉼이 아니다 — 감사의 aPoolRetry와 같이 이름·실행이 try.tsv와 같은 그 주소만, 다음 프로필이 있을 때만 닫고 같은 작업 트리에 이어 띄운다(2026-12-11 hc-fill-agent-fallback)",
 }
 
 func TestEveryKillGoesThroughGate(t *testing.T) {

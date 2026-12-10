@@ -5,9 +5,11 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"herdr-tools/internal/tri"
 	"herdr-tools/internal/workermac"
@@ -17,6 +19,9 @@ type poolRec struct {
 	State  string // ok · zero · missing · unknown
 	Usable int
 	At     int64
+	// Hold: 이 시각(유닉스 초)까지 그 기계에서 그 풀을 건너뛴다 — 레인·감사 터미널이 풀 소진(429)으로 멈춘 것을 본 기록(poolHoldExhausted).
+	// 풀 점검(probe)은 계정 수만 세어 모델 하나가 소진된 풀도 ok로 낸다(2026-12-11 TeamAgy) — 점검이 덮어도 남고, 시각이 지나면 다음 점검이 지운다. 0이면 없음
+	Hold int64
 }
 
 // POOLSTAT: 기계 → 풀 명령 → 최근 점검 상태(cordonTick이 갱신, 처음 물을 때 파일에서 읽음)
@@ -37,7 +42,7 @@ func poolStatLoad() map[string]map[string]poolRec {
 		if out[m] == nil {
 			out[m] = map[string]poolRec{}
 		}
-		out[m][px] = poolRec{State: st, Usable: atoi10(r.F(psUsable)), At: int64(atoi10(r.F(psAt)))}
+		out[m][px] = poolRec{State: st, Usable: atoi10(r.F(psUsable)), At: int64(atoi10(r.F(psAt))), Hold: int64(atoi10(r.F(psHold)))}
 	}
 	return out
 }
@@ -109,7 +114,7 @@ func poolStatParseLine(v string, cmds []string, now int64) map[string]poolRec {
 	return m
 }
 
-// poolStatSave: 이번 바퀴 PROBE의 풀 결과를 기존 파일에 합쳐 쓰고 POOLSTAT를 갱신한다
+// poolStatSave: 이번 바퀴 PROBE의 풀 결과를 기존 파일에 합쳐 쓰고 POOLSTAT를 갱신한다. 아직 안 지난 건너뜀(Hold)은 점검 값 위에 그대로 둔다
 func poolStatSave(now int64) {
 	cmds := strings.Fields(poolCmd())
 	cur := poolStatLoad()
@@ -123,6 +128,17 @@ func poolStatSave(now int64) {
 		if len(parsed) == 0 {
 			continue
 		}
+		for px, old := range cur[m] {
+			if old.Hold <= now {
+				continue
+			}
+			r, ok := parsed[px]
+			if !ok {
+				r = old
+			}
+			r.Hold = old.Hold
+			parsed[px] = r
+		}
 		cur[m] = parsed
 		updated = true
 	}
@@ -131,6 +147,11 @@ func poolStatSave(now int64) {
 	if dry || !updated {
 		return
 	}
+	poolStatWrite(cur)
+}
+
+// poolStatWrite: 기계×풀 상태 전부를 pool-status.tsv에 쓴다(내용이 같으면 쓰지 않음)
+func poolStatWrite(cur map[string]map[string]poolRec) {
 	var ms []string
 	for m := range cur {
 		ms = append(ms, m)
@@ -145,7 +166,7 @@ func poolStatSave(now int64) {
 		sort.Strings(pxs)
 		for _, px := range pxs {
 			r := cur[m][px]
-			fmt.Fprintf(&b, "%s\t%s\t%s\t%d\t%d\n", m, px, r.State, r.Usable, r.At)
+			fmt.Fprintf(&b, "%s\t%s\t%s\t%d\t%d\t%d\n", m, px, r.State, r.Usable, r.At, r.Hold)
 		}
 	}
 	if old, _ := readFile(poolStatusFile()); old == b.String() {
@@ -156,7 +177,57 @@ func poolStatSave(now int64) {
 	}
 }
 
-// poolAvail: 기계 m에서 풀 px를 쓸 수 있나 — ok면 Yes, zero·missing이면 No, 미점검·unknown이면 Unknown. px가 비면 Yes
+// poolRetryRe: 풀 프록시가 소진 글에 붙이는 남은 시간(「Retry in 182348s」)
+var poolRetryRe = regexp.MustCompile(`(?i)retry in\s*([0-9]+)\s*s`)
+
+// poolHoldExhausted: 기계 m의 터미널이 풀 소진(poolExhaustedMsg) 글로 멈췄을 때 그 풀을 건너뜀으로 적는다. 풀은 후보 프로필(profs) 가운데
+// 글에 이름이 나온 풀(「TeamAgy pool exhausted」), 없으면 지금 그 기계에서 고를 첫 프로필(그것으로 띄웠다)의 풀. 시각은 글의 「Retry in N s」,
+// 없으면 다음 풀 점검까지(cdPool 간격). 적은 풀(풀을 모르면 빈 값 — 풀이 없는 프로필은 건너뛸 수 없다). run 바퀴 잠금 안에서 부른다
+func poolHoldExhausted(m string, profs []string, msg string, now int64) string {
+	low, px := strings.ToLower(msg), ""
+	for _, p := range profs {
+		if x := agentProxyOf(p); x != "" && strings.Contains(low, strings.ToLower(x)) {
+			px = x
+			break
+		}
+	}
+	if px == "" {
+		if p, ok := agentPickOn(profs, m); ok {
+			px = agentProxyOf(p)
+		}
+	}
+	if px == "" {
+		return ""
+	}
+	until := now + cdPool.every
+	if sm := poolRetryRe.FindStringSubmatch(msg); sm != nil {
+		if n, err := strconv.ParseInt(sm[1], 10, 64); err == nil && n > 0 {
+			until = now + n
+		}
+	}
+	cur := poolStatLoad()
+	if cur[m] == nil {
+		cur[m] = map[string]poolRec{}
+	}
+	r, ok := cur[m][px]
+	if !ok {
+		r = poolRec{State: "unknown", At: now}
+	}
+	if r.Hold >= until {
+		return px
+	}
+	r.Hold = until
+	cur[m][px] = r
+	POOLSTAT, poolStatData = cur, DATA
+	if !dry {
+		poolStatWrite(cur)
+	}
+	say("풀 건너뜀 %s @%s: %s까지 — %s", px, m, time.Unix(until, 0).Format("01-02 15:04"), strings.TrimSpace(msg))
+	return px
+}
+
+// poolAvail: 기계 m에서 풀 px를 쓸 수 있나 — 건너뜀(Hold) 시각 전이면 No, ok면 Yes, zero·missing이면 No, 미점검·unknown이면 Unknown. px가 비면 Yes.
+// 프로필 고르기(레인·감사·운영 에이전트 — agentUsableOn, 실물 점검 — upPoolOK)가 모두 이 한 곳을 본다
 func poolAvail(m, px string) tri.State {
 	if px == "" {
 		return tri.Yes
@@ -164,6 +235,9 @@ func poolAvail(m, px string) tri.State {
 	r, ok := poolStatMap()[m][px]
 	if !ok {
 		return tri.Unknown
+	}
+	if r.Hold > nowUnix() {
+		return tri.No
 	}
 	switch r.State {
 	case "ok":
