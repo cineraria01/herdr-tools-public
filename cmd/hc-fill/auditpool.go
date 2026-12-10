@@ -46,6 +46,7 @@ func aPoolRetry(qa, qm string) bool {
 	if run == "" || pget(qa) != pLive || PNAME != cn || PRUN != run {
 		return false
 	}
+	kind := termKind(qa) // 닫기(dropTerm) 전에 — 이름 없는 429의 풀을 그 터미널이 띄운 에이전트로
 	if _, rc := (Cmd{Name: "hc", Args: []string{"kill", qa}, Err: errMerge}).Run(); rc != 0 {
 		fmt.Println("감사 터미널 남김 " + qa + " (" + cn + "): 풀 소진인데 닫지 못함")
 		return true
@@ -54,7 +55,7 @@ func aPoolRetry(qa, qm string) bool {
 	profs := agentCandidates(cn, aproj(auAid), true)
 	picked := "-"
 	if len(profs) > 0 {
-		poolHoldExhausted(qm, profs, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
+		poolHoldExhausted(qm, profs, kind, run, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
 		p, ok := agentPickOn(profs, qm)
 		if !ok {
 			aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 모두 소진(%s) — 지휘 판단 (%s @%s %s)",

@@ -22,6 +22,9 @@ type poolRec struct {
 	// Hold: 이 시각(유닉스 초)까지 그 기계에서 그 풀을 건너뛴다 — 레인·감사 터미널이 풀 소진(429)으로 멈춘 것을 본 기록(poolHoldExhausted).
 	// 풀 점검(probe)은 계정 수만 세어 모델 하나가 소진된 풀도 ok로 낸다(2026-12-11 TeamAgy) — 점검이 덮어도 남고, 시각이 지나면 다음 점검이 지운다. 0이면 없음
 	Hold int64
+	// Ev: 그 건너뜀을 적은 사건(그 터미널 실행 「주소 끝@created」) — 같은 사건은 다시 적지 않는다(error 터미널이 남아 바퀴마다 보여도
+	// 시각을 밀지 않고, 시각이 지난 뒤에도 다시 막지 않음). 건너뜀이 지나도 점검이 지우지 않는다. 빈 값이면 모름
+	Ev string
 }
 
 // POOLSTAT: 기계 → 풀 명령 → 최근 점검 상태(cordonTick이 갱신, 처음 물을 때 파일에서 읽음)
@@ -42,7 +45,7 @@ func poolStatLoad() map[string]map[string]poolRec {
 		if out[m] == nil {
 			out[m] = map[string]poolRec{}
 		}
-		out[m][px] = poolRec{State: st, Usable: atoi10(r.F(psUsable)), At: int64(atoi10(r.F(psAt))), Hold: int64(atoi10(r.F(psHold)))}
+		out[m][px] = poolRec{State: st, Usable: atoi10(r.F(psUsable)), At: int64(atoi10(r.F(psAt))), Hold: int64(atoi10(r.F(psHold))), Ev: undash(r.F(psEv))}
 	}
 	return out
 }
@@ -114,7 +117,8 @@ func poolStatParseLine(v string, cmds []string, now int64) map[string]poolRec {
 	return m
 }
 
-// poolStatSave: 이번 바퀴 PROBE의 풀 결과를 기존 파일에 합쳐 쓰고 POOLSTAT를 갱신한다. 아직 안 지난 건너뜀(Hold)은 점검 값 위에 그대로 둔다
+// poolStatSave: 이번 바퀴 PROBE의 풀 결과를 기존 파일에 합쳐 쓰고 POOLSTAT를 갱신한다. 아직 안 지난 건너뜀(Hold)은 점검 값 위에 그대로 두고,
+// 건너뜀을 적은 사건(Ev)은 시각이 지나도 남긴다(같은 사건으로 다시 막지 않게)
 func poolStatSave(now int64) {
 	cmds := strings.Fields(poolCmd())
 	cur := poolStatLoad()
@@ -129,14 +133,16 @@ func poolStatSave(now int64) {
 			continue
 		}
 		for px, old := range cur[m] {
-			if old.Hold <= now {
+			r, ok := parsed[px]
+			if old.Hold > now {
+				if !ok {
+					r = old
+				}
+				r.Hold = old.Hold
+			} else if !ok || old.Ev == "" {
 				continue
 			}
-			r, ok := parsed[px]
-			if !ok {
-				r = old
-			}
-			r.Hold = old.Hold
+			r.Ev = old.Ev
 			parsed[px] = r
 		}
 		cur[m] = parsed
@@ -166,7 +172,7 @@ func poolStatWrite(cur map[string]map[string]poolRec) {
 		sort.Strings(pxs)
 		for _, px := range pxs {
 			r := cur[m][px]
-			fmt.Fprintf(&b, "%s\t%s\t%s\t%d\t%d\t%d\n", m, px, r.State, r.Usable, r.At, r.Hold)
+			fmt.Fprintf(&b, "%s\t%s\t%s\t%d\t%d\t%d\t%s\n", m, px, r.State, r.Usable, r.At, r.Hold, dash(r.Ev))
 		}
 	}
 	if old, _ := readFile(poolStatusFile()); old == b.String() {
@@ -181,14 +187,24 @@ func poolStatWrite(cur map[string]map[string]poolRec) {
 var poolRetryRe = regexp.MustCompile(`(?i)retry in\s*([0-9]+)\s*s`)
 
 // poolHoldExhausted: 기계 m의 터미널이 풀 소진(poolExhaustedMsg) 글로 멈췄을 때 그 풀을 건너뜀으로 적는다. 풀은 후보 프로필(profs) 가운데
-// 글에 이름이 나온 풀(「TeamAgy pool exhausted」), 없으면 지금 그 기계에서 고를 첫 프로필(그것으로 띄웠다)의 풀. 시각은 글의 「Retry in N s」,
-// 없으면 다음 풀 점검까지(cdPool 간격). 적은 풀(풀을 모르면 빈 값 — 풀이 없는 프로필은 건너뛸 수 없다). run 바퀴 잠금 안에서 부른다
-func poolHoldExhausted(m string, profs []string, msg string, now int64) string {
+// 글에 이름이 나온 풀(「TeamAgy pool exhausted」), 없으면 그 터미널이 띄운 에이전트 종류(kind — hc ls agent 칸)의 프로필 풀, 그것도 모르면
+// 지금 그 기계에서 고를 첫 프로필의 풀. 시각은 처음 본 때 기준으로 글의 「Retry in N s」, 없으면 다음 풀 점검까지(cdPool 간격 — 상한).
+// 같은 사건(ev — 그 터미널 실행)은 한 번만 적는다: 바퀴마다 다시 봐도 시각을 밀거나 지난 뒤 다시 막지 않는다.
+// 적은 풀(풀을 모르면 빈 값 — 풀이 없는 프로필은 건너뛸 수 없다). run 바퀴 잠금 안에서 부른다
+func poolHoldExhausted(m string, profs []string, kind, ev, msg string, now int64) string {
 	low, px := strings.ToLower(msg), ""
 	for _, p := range profs {
 		if x := agentProxyOf(p); x != "" && strings.Contains(low, strings.ToLower(x)) {
 			px = x
 			break
+		}
+	}
+	for _, p := range profs {
+		if px != "" || kind == "" {
+			break
+		}
+		if profKind(p) == kind {
+			px = agentProxyOf(p)
 		}
 	}
 	if px == "" {
@@ -199,13 +215,16 @@ func poolHoldExhausted(m string, profs []string, msg string, now int64) string {
 	if px == "" {
 		return ""
 	}
+	cur := poolStatLoad()
+	if ev != "" && cur[m][px].Ev == ev {
+		return px // 이미 적은 사건 — 시각을 밀지도, 지난 뒤 다시 막지도 않는다
+	}
 	until := now + cdPool.every
 	if sm := poolRetryRe.FindStringSubmatch(msg); sm != nil {
 		if n, err := strconv.ParseInt(sm[1], 10, 64); err == nil && n > 0 {
 			until = now + n
 		}
 	}
-	cur := poolStatLoad()
 	if cur[m] == nil {
 		cur[m] = map[string]poolRec{}
 	}
@@ -213,17 +232,33 @@ func poolHoldExhausted(m string, profs []string, msg string, now int64) string {
 	if !ok {
 		r = poolRec{State: "unknown", At: now}
 	}
-	if r.Hold >= until {
+	longer := r.Hold < until // 더 긴 앞 건너뜀은 줄이지 않는다 — 그래도 이 사건은 본 것으로 적어 뒤 바퀴가 밀지 않게
+	if !longer && r.Ev == ev {
 		return px
 	}
-	r.Hold = until
+	if longer {
+		r.Hold = until
+	}
+	r.Ev = ev
 	cur[m][px] = r
 	POOLSTAT, poolStatData = cur, DATA
 	if !dry {
 		poolStatWrite(cur)
 	}
-	say("풀 건너뜀 %s @%s: %s까지 — %s", px, m, time.Unix(until, 0).Format("01-02 15:04"), strings.TrimSpace(msg))
+	if longer {
+		say("풀 건너뜀 %s @%s: %s까지 — %s", px, m, time.Unix(until, 0).Format("01-02 15:04"), strings.TrimSpace(msg))
+	}
 	return px
+}
+
+// termKind: 이번 표(TERMS)에서 그 주소 터미널이 띄운 에이전트 종류(hc ls agent 칸), 모르면 빈 값
+func termKind(addr string) string {
+	for _, t := range TERMS {
+		if t.Addr == addr {
+			return workermac.AgentNorm(t.Agent)
+		}
+	}
+	return ""
 }
 
 // poolAvail: 기계 m에서 풀 px를 쓸 수 있나 — 건너뜀(Hold) 시각 전이면 No, ok면 Yes, zero·missing이면 No, 미점검·unknown이면 Unknown. px가 비면 Yes.

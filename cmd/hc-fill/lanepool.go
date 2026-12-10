@@ -41,14 +41,15 @@ func lanePoolRetry(q Row) {
 	if !poolExhaustedMsg(msg) {
 		return
 	}
-	if run := a[strings.LastIndexByte(a, '/')+1:] + "@" + strconv.FormatInt(t.Created, 10); attemptRun(n, a) != run {
+	run := a[strings.LastIndexByte(a, '/')+1:] + "@" + strconv.FormatInt(t.Created, 10)
+	if attemptRun(n, a) != run {
 		return // 그 줄이 띄운 실행이 아니다(주소 재사용·손으로 띄움) — 닫지 않는다
 	}
 	profs := agentCandidates(n, q.F(qProj), false)
+	px := poolHoldExhausted(m, profs, termKind(a), run, msg, nowUnix()) // 같은 실행(run)은 한 번만 적는다 — 프로필이 하나여도
 	if len(profs) < 2 {
 		return // 폴백할 다음 프로필이 없다
 	}
-	px := poolHoldExhausted(m, profs, msg, nowUnix())
 	next, ok := agentPickOn(profs, m)
 	if px == "" || !ok || agentProxyOf(next) == px {
 		return
