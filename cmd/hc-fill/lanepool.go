@@ -46,7 +46,7 @@ func lanePoolRetry(q Row) {
 		return // 그 줄이 띄운 실행이 아니다(주소 재사용·손으로 띄움) — 닫지 않는다
 	}
 	profs := agentCandidates(n, q.F(qProj), false)
-	px := poolHoldExhausted(m, profs, termKind(a), run, msg, nowUnix()) // 같은 실행(run)은 한 번만 적는다 — 프로필이 하나여도
+	px := poolHoldExhausted(m, profs, termKind(a), a, run, msg, nowUnix()) // 같은 실행(run)은 한 번만 적는다 — 프로필이 하나여도
 	if len(profs) < 2 {
 		return // 폴백할 다음 프로필이 없다
 	}

@@ -66,6 +66,7 @@ var rnFiles = []rnFile{
 	{"upstream.tsv", 0, []rnFix{{usMach, rnEq}}, nil},
 	{"cordon*.tsv", 0, []rnFix{{cdMach, rnEq}}, nil},
 	{"pool-status.tsv", 0, []rnFix{{psMach, rnEq}}, nil},
+	{"pool-holds.tsv", 0, []rnFix{{plMach, rnEq}, {plAddr, rnAddr}}, nil},
 	{"seatflex.tsv", 0, []rnFix{{sfMach, rnEq}}, nil},
 	{"host.tsv", 0, []rnFix{{hoMach, rnEq}}, nil},
 	{"spec-verifiers.tsv", 0, []rnFix{{kvVal, rnList}}, nil}, // 「프로젝트 뺀 기계,…」

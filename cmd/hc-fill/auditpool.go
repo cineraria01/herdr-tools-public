@@ -55,7 +55,7 @@ func aPoolRetry(qa, qm string) bool {
 	profs := agentCandidates(cn, aproj(auAid), true)
 	picked := "-"
 	if len(profs) > 0 {
-		poolHoldExhausted(qm, profs, kind, run, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
+		poolHoldExhausted(qm, profs, kind, qa, run, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
 		p, ok := agentPickOn(profs, qm)
 		if !ok {
 			aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 모두 소진(%s) — 지휘 판단 (%s @%s %s)",

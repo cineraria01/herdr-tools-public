@@ -58,9 +58,8 @@ func TestLanePoolExhaustedRevivesNextProfile(t *testing.T) {
 	if q := qrow("w1"); q.F(qState) != "up" || q.F(qAddr) != "m/w1b" || q.F(qRID) != "r1" {
 		t.Fatalf("줄이 새 실행에 묶여야: %v", q)
 	}
-	r := poolStatLoad()["m"]["teamagy"]
-	if r.Hold < before+5247 || r.Hold > nowUnix()+5247 {
-		t.Fatalf("건너뜀 기록이 Retry in 5247초 뒤까지여야: %+v (지금 %d)", r, before)
+	if u := poolHeldUntil("m", "teamagy", before); u < before+5247 || u > nowUnix()+5247 {
+		t.Fatalf("건너뜀 기록이 Retry in 5247초 뒤까지여야: %d %+v (지금 %d)", u, poolHoldsLoad(), before)
 	}
 	if poolAvail("m", "teamagy") != tri.No || poolAvail("m", "pxc") != tri.Yes {
 		t.Fatalf("풀 판정: agy %v claude %v", poolAvail("m", "teamagy"), poolAvail("m", "pxc"))
@@ -78,31 +77,28 @@ func TestLanePoolExhaustedRevivesNextProfile(t *testing.T) {
 func TestPoolHoldSurvivesProbeAndExpires(t *testing.T) {
 	_ = lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", poolExhaustedText)
 	now := nowUnix()
-	if px := poolHoldExhausted("m", []string{"agy", "claude"}, "", "w1@1", poolExhaustedText, now); px != "teamagy" {
+	if px := poolHoldExhausted("m", []string{"agy", "claude"}, "", "m/w1", "w1@1", poolExhaustedText, now); px != "teamagy" {
 		t.Fatalf("글에 이름이 나온 풀: %q", px)
 	}
 	PROBE = map[string]map[string]string{"m": {"pool": "ok 쓸 계정 2 (teamagy 1·pxc 1)"}}
 	poolStatSave(now + 60)
-	POOLSTAT = nil // 파일에서 다시 읽어도
+	POOLSTAT, POOLHOLDS = nil, nil // 파일에서 다시 읽어도
 	if poolAvail("m", "teamagy") != tri.No {
-		t.Fatalf("점검이 덮어도 건너뜀이 남아야: %+v", poolStatLoad()["m"]["teamagy"])
+		t.Fatalf("점검이 덮어도 건너뜀이 남아야: %+v", poolHoldsLoad())
 	}
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != now+5247 || r.State != "ok" || r.At != now+60 {
-		t.Fatalf("점검 값은 새로, 건너뜀은 그대로: %+v", r)
+	if r := poolStatLoad()["m"]["teamagy"]; poolHeldUntil("m", "teamagy", now+60) != now+5247 || r.State != "ok" || r.At != now+60 {
+		t.Fatalf("점검 값은 새로, 건너뜀은 그대로: %+v %+v", r, poolHoldsLoad())
 	}
-	// 시각이 지난 기록은 다음 점검이 지운다
-	PROBE = map[string]map[string]string{"m": {"pool": "ok 쓸 계정 2 (teamagy 1·pxc 1)"}}
-	poolStatSave(now + 6000)
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != 0 {
-		t.Fatalf("지난 건너뜀은 지워야: %+v", r)
+	if poolHeldUntil("m", "teamagy", now+6000) != 0 {
+		t.Fatalf("지난 건너뜀은 풀려야: %+v", poolHoldsLoad())
 	}
-	// Retry in 없는 429 — 다음 풀 점검까지(cdPool 간격). 글에 풀 이름도 터미널 종류도 없으면 지금 그 기계에서 고를 프로필의 풀.
-	// 다른 사건(w1@2)이라 지난 앞 사건 뒤에 새로 적는다
-	if px := poolHoldExhausted("m", []string{"agy", "claude"}, "", "w1@2", "429 Too Many Requests", now); px != "teamagy" {
+	// Retry in 없는 429 — 다음 풀 점검까지(cdPool 간격). 글에 풀 이름도 터미널 종류도 없으면 지금 그 기계에서 고를 프로필의 풀
+	// (지금은 teamagy가 건너뜀이라 claude의 pxc)
+	if px := poolHoldExhausted("m", []string{"agy", "claude"}, "", "m/w2", "w2@1", "429 Too Many Requests", now); px != "pxc" {
 		t.Fatalf("이름 없는 429는 고른 프로필의 풀: %q", px)
 	}
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != now+cdPool.every {
-		t.Fatalf("Retry in 없으면 다음 풀 점검까지: %+v", r)
+	if poolHeldUntil("m", "pxc", now) != now+cdPool.every {
+		t.Fatalf("Retry in 없으면 다음 풀 점검까지: %+v", poolHoldsLoad())
 	}
 }
 
@@ -110,8 +106,8 @@ func TestPoolHoldSurvivesProbeAndExpires(t *testing.T) {
 func TestLanePoolOtherErrorStays(t *testing.T) {
 	k := lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", "compile failed")
 	lanePoolTick()
-	if k.lpKills() != 0 || k.launches() != 0 || poolStatLoad()["m"]["teamagy"].Hold != 0 {
-		t.Fatalf("다른 오류는 그대로:\n%s\n%+v", k.read("hc.log"), poolStatLoad()["m"])
+	if k.lpKills() != 0 || k.launches() != 0 || len(poolHoldsLoad()) != 0 {
+		t.Fatalf("다른 오류는 그대로:\n%s\n%+v", k.read("hc.log"), poolHoldsLoad())
 	}
 }
 
@@ -153,73 +149,143 @@ func TestAuditPoolExhaustedProbeOkStillFallsBack(t *testing.T) {
 	}
 }
 
-// lpShiftHold: 기록된 그 풀의 건너뜀 시각을 바꿔 쓴다 — 바퀴 사이에 시각이 흐른 것처럼
-func lpShiftHold(t *testing.T, px string, hold int64) {
+// lpExpire: 기록된 그 풀의 사건을 모두 이 만료 시각으로 바꿔 쓴다 — 바퀴 사이에 시각이 흐른 것처럼
+func lpExpire(t *testing.T, px string, until int64) {
 	t.Helper()
-	cur := poolStatLoad()
-	r, ok := cur["m"][px]
-	if !ok || r.Hold == 0 {
-		t.Fatalf("건너뜀 기록이 있어야: %+v", cur["m"])
+	hs := poolHoldsLoad()
+	n := 0
+	for i := range hs {
+		if hs[i].M == "m" && hs[i].Px == px {
+			hs[i].Until = until
+			n++
+		}
 	}
-	r.Hold = hold
-	cur["m"][px] = r
-	poolStatWrite(cur)
-	POOLSTAT = nil
+	if n == 0 {
+		t.Fatalf("건너뜀 사건이 있어야: %+v", hs)
+	}
+	poolHoldsWrite(hs)
 }
 
 // ⑥ 감사 atpui1b 중간 1: 대안이 없어 error 터미널이 남으면 같은 사건(같은 실행)은 한 번만 적는다 — 다음 바퀴(시각이 흐른 뒤)에
-// 건너뜀 시각을 밀지 않고 「풀 건너뜀」 줄도 다시 찍지 않는다
+// 만료 시각을 밀지 않고 「풀 건너뜀」 줄도 다시 찍지 않는다
 func TestLanePoolNoAlternativeHoldNotSlid(t *testing.T) {
 	_ = lpFx(t, "ok 쓸 계정 1 (teamagy 1·pxc 0)", poolExhaustedText)
 	if out := captureOut(t, lanePoolTick); strings.Count(out, "풀 건너뜀") != 1 {
 		t.Fatalf("첫 바퀴에 한 번 적어야:\n%s", out)
 	}
-	h := poolStatLoad()["m"]["teamagy"].Hold - 10 // 처음 본 바퀴가 10초 앞
-	lpShiftHold(t, "teamagy", h)
+	h := poolHeldUntil("m", "teamagy", nowUnix()) - 10 // 처음 본 바퀴가 10초 앞
+	lpExpire(t, "teamagy", h)
 	if out := captureOut(t, lanePoolTick); strings.Contains(out, "풀 건너뜀") {
 		t.Fatalf("같은 사건을 다시 적음:\n%s", out)
 	}
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != h {
-		t.Fatalf("건너뜀 시각이 밀림: %d → %d", h, r.Hold)
+	if u := poolHeldUntil("m", "teamagy", nowUnix()); u != h || len(poolHoldsLoad()) != 1 {
+		t.Fatalf("만료 시각이 밀림: %d → %d %+v", h, u, poolHoldsLoad())
 	}
 }
 
 // ⑦ 감사 atpui1b 중간 1: 「Retry in」이 없는 소진 글은 상한 있는 기본 건너뜀(다음 풀 점검 간격) 한 번뿐 — 그 시각이 지나면 같은 error
-// 터미널이 남아 있어도 다시 막지 않는다(고치기 전에는 바퀴마다 지금+간격으로 밀려 그 풀이 영영 「없음」)
+// 터미널이 남아 바퀴마다 보여도 다시 막지 않는다(고치기 전에는 바퀴마다 지금+간격으로 밀려 그 풀이 영영 「없음」)
 func TestLanePoolNoRetryInNotForever(t *testing.T) {
 	_ = lpFx(t, "ok 쓸 계정 1 (teamagy 1·pxc 0)", "RESOURCE_EXHAUSTED (code 429): TeamAgy pool exhausted")
 	before := nowUnix()
 	lanePoolTick()
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold < before+cdPool.every || r.Hold > nowUnix()+cdPool.every {
-		t.Fatalf("Retry in 없으면 다음 풀 점검 간격까지: %+v", r)
+	if u := poolHeldUntil("m", "teamagy", before); u < before+cdPool.every || u > nowUnix()+cdPool.every {
+		t.Fatalf("Retry in 없으면 다음 풀 점검 간격까지: %d %+v", u, poolHoldsLoad())
 	}
-	lpShiftHold(t, "teamagy", nowUnix()-1) // 간격이 지났다
-	lanePoolTick()
+	lpExpire(t, "teamagy", nowUnix()-1) // 간격이 지났다
+	for range 3 {
+		lanePoolTick()
+	}
 	if poolAvail("m", "teamagy") != tri.Yes {
-		t.Fatalf("지난 뒤 같은 사건으로 다시 막음: %+v", poolStatLoad()["m"]["teamagy"])
+		t.Fatalf("지난 뒤 같은 사건으로 다시 막음: %+v", poolHoldsLoad())
 	}
 }
 
-// ⑥-2 건너뜀 시각은 그 사건을 처음 본 때 기준 — 같은 사건을 늦게 다시 봐도 그대로, 더 짧은 다른 사건은 앞 건너뜀을 줄이지 않고 본 것으로만 적는다
+// ⑥-2 만료는 그 사건을 처음 본 때 한 번만 정한다 — 같은 사건을 늦게 다시 봐도 그대로. 더 짧은 다른 사건은 앞 사건을 줄이지 않고 따로 남는다.
+// 풀 점검이 덮어도 사건은 그대로
 func TestPoolHoldFirstSeenOnce(t *testing.T) {
 	_ = lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", poolExhaustedText)
 	now := nowUnix()
 	ps := []string{"agy", "claude"}
-	poolHoldExhausted("m", ps, "", "w1@1", poolExhaustedText, now)
-	poolHoldExhausted("m", ps, "", "w1@1", poolExhaustedText, now+100)
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != now+5247 || r.Ev != "w1@1" {
-		t.Fatalf("처음 본 때 기준: %+v", r)
+	poolHoldExhausted("m", ps, "", "m/w1", "w1@1", poolExhaustedText, now)
+	poolHoldExhausted("m", ps, "", "m/w1", "w1@1", poolExhaustedText, now+100)
+	if u := poolHeldUntil("m", "teamagy", now+100); u != now+5247 {
+		t.Fatalf("처음 본 때 기준: %d %+v", u, poolHoldsLoad())
 	}
-	poolHoldExhausted("m", ps, "", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+200)
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != now+5247 || r.Ev != "w2@1" {
-		t.Fatalf("더 짧은 사건은 줄이지 않고 본 것으로만: %+v", r)
+	poolHoldExhausted("m", ps, "", "m/w2", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+200)
+	if u := poolHeldUntil("m", "teamagy", now+200); u != now+5247 || len(poolHoldsLoad()) != 2 {
+		t.Fatalf("더 짧은 사건은 줄이지 않고 따로: %d %+v", u, poolHoldsLoad())
 	}
-	// 시각이 지난 뒤 점검이 덮어도 사건은 남아 같은 사건으로 다시 막지 않는다
 	PROBE = map[string]map[string]string{"m": {"pool": "ok 쓸 계정 2 (teamagy 1·pxc 1)"}}
-	poolStatSave(now + 6000)
-	poolHoldExhausted("m", ps, "", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+6001)
-	if r := poolStatLoad()["m"]["teamagy"]; r.Hold != 0 || r.Ev != "w2@1" {
-		t.Fatalf("지난 사건은 다시 막지 않음: %+v", r)
+	poolStatSave(now + 300)
+	if u := poolHeldUntil("m", "teamagy", now+300); u != now+5247 {
+		t.Fatalf("점검이 덮어도 사건은 남아야: %d %+v", u, poolHoldsLoad())
+	}
+	poolHoldExhausted("m", ps, "", "m/w2", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+6001)
+	if u := poolHeldUntil("m", "teamagy", now+6001); u != 0 {
+		t.Fatalf("지난 사건은 다시 막지 않음: %d %+v", u, poolHoldsLoad())
+	}
+}
+
+// ⑩ 같은 풀에 소진 error 터미널이 둘(감사 hc-fill-poolstat-fix 중간 — 칸 하나 Ev가 번갈아 덮여 시각이 밀렸다): 둘이 바퀴마다 번갈아 보여도
+// 사건마다 처음 정한 만료는 그대로고 로그도 사건마다 한 번, 둘 다 지나면 풀이 다시 쓰인다(Retry in 없는 글이어도 영영 막지 않음)
+func TestPoolHoldTwoTermsAlternate(t *testing.T) {
+	_ = lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", poolExhaustedText)
+	now := nowUnix()
+	ps := []string{"agy", "claude"}
+	bare := "RESOURCE_EXHAUSTED (code 429): TeamAgy pool exhausted"
+	out := captureOut(t, func() {
+		for i := range int64(5) {
+			poolHoldExhausted("m", ps, "", "m/w1", "w1@1", bare, now+i*100)
+			poolHoldExhausted("m", ps, "", "m/w2", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+i*100+50)
+		}
+	})
+	if strings.Count(out, "풀 건너뜀") != 2 {
+		t.Fatalf("사건 둘을 한 번씩만 적어야:\n%s", out)
+	}
+	hs := poolHoldsLoad()
+	if len(hs) != 2 {
+		t.Fatalf("사건 둘: %+v", hs)
+	}
+	for _, h := range hs {
+		want := now + cdPool.every
+		if h.Run == "w2@1" {
+			want = now + 50 + 60
+		}
+		if h.Until != want {
+			t.Fatalf("만료는 처음 본 때 한 번만: %+v 원함 %d", h, want)
+		}
+	}
+	if poolHeldUntil("m", "teamagy", now+100) != now+cdPool.every || poolHeldUntil("m", "teamagy", now+cdPool.every) != 0 {
+		t.Fatalf("건너뜀 = 지나지 않은 사건이 하나라도: %+v", hs)
+	}
+	for i := range int64(3) { // 둘 다 지난 뒤 다시 번갈아 봐도 막지 않는다
+		poolHoldExhausted("m", ps, "", "m/w1", "w1@1", bare, now+cdPool.every+i)
+		poolHoldExhausted("m", ps, "", "m/w2", "w2@1", "TeamAgy pool exhausted Retry in 60s", now+cdPool.every+i)
+	}
+	if poolHeldUntil("m", "teamagy", now+cdPool.every+10) != 0 {
+		t.Fatalf("지난 사건으로 다시 막음: %+v", poolHoldsLoad())
+	}
+}
+
+// ⑪ 지난 사건은 그 터미널이 표에서 사라지면 지운다 — 터미널이 남아 있는 동안은 「본 사건」으로 남겨 다시 막지 않는다
+func TestPoolHoldExpiredPrunedWhenTermGone(t *testing.T) {
+	_ = lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", poolExhaustedText)
+	oldSnap, oldConn := LSSNAP, CONN
+	t.Cleanup(func() { LSSNAP, CONN = oldSnap, oldConn })
+	LSSNAP, CONN = true, []string{"m"}
+	now := nowUnix()
+	ps := []string{"agy", "claude"}
+	retry := "TeamAgy pool exhausted Retry in 60s"
+	poolHoldExhausted("m", ps, "", "m/w1", "w1@1", retry, now) // m/w1은 표에 있다(lpFx)
+	poolHoldExhausted("m", ps, "", "m/w9", "w9@1", retry, now) // m/w9는 없다
+	poolHoldExhausted("m", ps, "", "m/w3", "w3@1", retry, now+100)
+	var runs []string
+	for _, h := range poolHoldsLoad() {
+		runs = append(runs, h.Run)
+	}
+	if strings.Join(runs, ",") != "w1@1,w3@1" {
+		t.Fatalf("사라진 터미널의 지난 사건만 지워야: %v", runs)
 	}
 }
 
@@ -228,8 +294,8 @@ func TestLanePoolNamelessUsesTermAgent(t *testing.T) {
 	_ = lpFx(t, "ok 쓸 계정 2 (teamagy 1·pxc 1)", "429 Too Many Requests")
 	TERMS = []Term{{"m", "m/w1", "claude", "w1", "error", TERMS[0].Cwd}}
 	lanePoolTick()
-	if ps := poolStatLoad()["m"]; ps["pxc"].Hold == 0 || ps["teamagy"].Hold != 0 {
-		t.Fatalf("claude 터미널의 429는 pxc를 건너뛰어야: %+v", ps)
+	if now := nowUnix(); poolHeldUntil("m", "pxc", now) == 0 || poolHeldUntil("m", "teamagy", now) != 0 {
+		t.Fatalf("claude 터미널의 429는 pxc를 건너뛰어야: %+v", poolHoldsLoad())
 	}
 }
 

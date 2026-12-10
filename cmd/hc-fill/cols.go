@@ -400,14 +400,20 @@ const (
 	agLane = 1
 	agProf = 2
 
-	// 기계별 에이전트 풀 상태 pool-status.tsv(poolstat.go) 「기계 풀 상태 쓸수 잰초 건너뜀까지 건너뜀사건」(5칸 옛 줄은 건너뜀 없음, 6칸 옛 줄은 사건 모름)
+	// 기계별 에이전트 풀 상태 pool-status.tsv(poolstat.go) 「기계 풀 상태 쓸수 잰초」(6·7칸이 있는 옛 줄의 건너뜀은 읽지 않음 — pool-holds.tsv로 옮김)
 	psMach   = 1
 	psPool   = 2
 	psState  = 3
 	psUsable = 4
 	psAt     = 5
-	psHold   = 6 // 풀 소진(429)을 본 뒤 이 시각(유닉스 초)까지 그 풀을 건너뜀, 0이면 없음
-	psEv     = 7 // 그 건너뜀을 적은 사건(터미널 실행 「주소 끝@created」) — 같은 사건은 다시 적지 않음, -이면 모름
+
+	// 풀 소진(429) 사건 pool-holds.tsv(poolstat.go) 「기계 풀 주소 실행 처음본초 만료초」 — 사건마다 한 줄, 만료는 처음 볼 때 한 번만 정함
+	plMach  = 1
+	plPool  = 2
+	plAddr  = 3 // 그 터미널 주소, -이면 모름
+	plRun   = 4 // 그 실행 「주소 끝@created」(모르면 「@처음 본 초」)
+	plFirst = 5
+	plUntil = 6
 )
 
 // 사람 리뷰 장부 pr-human.tsv(prhuman.go, docs/hc-fill/pr.md 「사람 리뷰」) — 첫 칸이 줄 종류, 둘째 칸이 PR(「<호스트/주인/이름>#<번호>」, on 줄은 프로젝트)
