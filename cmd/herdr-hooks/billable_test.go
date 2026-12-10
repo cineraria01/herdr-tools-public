@@ -18,6 +18,18 @@ func TestBillScan(t *testing.T) {
 		{"등록 경로 cf", "/usr/local/bin/cf registrar registrations create a.com", []billKind{billReg}},
 		{"npx cf@판", "npx cf@1.0.0 registrar registrations create a.com --force", []billKind{billReg}},
 		{"등록 --dry-run=false", "cf registrar registrations create a.com --dry-run=false", []billKind{billReg}},
+		// cf(yargs) 불 값 실측(2026-12-11 check로): 맨 꼴·=true·띄어 쓴 소문자 true만 참, 그 밖 값은 거짓, 마지막이 이긴다
+		{"등록 --dry-run false(띄어 씀)", "cf registrar registrations create a.com --dry-run false -f", []billKind{billReg}},
+		{"구독 --dry-run false", "cf zones subscriptions create --rate-plan-id pro --dry-run false", []billKind{billSub}},
+		{"--dry-run=0", "cf registrar registrations create a.com --dry-run=0", []billKind{billReg}},
+		{"--dry-run=TRUE(대문자는 거짓)", "cf registrar registrations create a.com --dry-run=TRUE", []billKind{billReg}},
+		{"--dry-run=yes", "cf registrar registrations create a.com --dry-run=yes", []billKind{billReg}},
+		{"--no-dry-run", "cf registrar registrations create a.com --no-dry-run", []billKind{billReg}},
+		{"--dry-run 뒤 --no-dry-run", "cf registrar registrations create a.com --dry-run --no-dry-run", []billKind{billReg}},
+		{"--help false", "cf registrar registrations create a.com --help false", []billKind{billReg}},
+		{"--help=false", "cf registrar registrations create a.com --help=false", []billKind{billReg}},
+		{"-h false", "cf registrar registrations transfer-in a.com -h false", []billKind{billTransfer}},
+		{"--no-help", "cf registrar registrations create a.com --no-help", []billKind{billReg}},
 		{"등록 본문", `cf registrar registrations create --body '{"domain_name":"x.io","years":1}'`, []billKind{billReg}},
 		{"이전", "cf registrar registrations transfer-in a.com --auth-code abc", []billKind{billTransfer}},
 		{"자동 갱신 켜기", "cf registrar registrations update a.com --auto-renew", []billKind{billAutoRenew}},
@@ -53,6 +65,8 @@ func TestBillScan(t *testing.T) {
 		{"wget --post-data", "wget --post-data='{}' https://api.cloudflare.com/client/v4/accounts/acct/subscriptions", []billKind{billAPI}},
 		{"http PUT", "http PUT https://api.cloudflare.com/client/v4/user/subscriptions/sid plan=pro", []billKind{billAPI}},
 		{"http POST 사용자 구독(돈 안 나가는 방법)", "http POST https://api.cloudflare.com/client/v4/user/subscriptions/sid", nil},
+		{"python heredoc requests.post", "python3 - <<'EOF'\nimport requests\nrequests.post('https://api.cloudflare.com/client/v4/accounts/acct/registrar/registrations', json={})\nEOF", []billKind{billAPI}},
+		{"node here-string fetch PUT", `node <<< "fetch('https://api.cloudflare.com/client/v4/zones/zid/subscription', {method: 'PUT'})"`, []billKind{billAPI}},
 		{"python requests.post", `python3 -c "import requests; requests.post('https://api.cloudflare.com/client/v4/accounts/acct/registrar/registrations', json={})"`, []billKind{billAPI}},
 		// 통과
 		{"check", "cf registrar registrations check a.com b.com", nil},
@@ -63,6 +77,13 @@ func TestBillScan(t *testing.T) {
 		{"get-registration-status", "cf registrar registrations get-registration-status a.com", nil},
 		{"--dry-run", "cf registrar registrations create a.com --dry-run --body '{}'", nil},
 		{"--help", "cf registrar registrations create a.com --help", nil},
+		{"--dry-run true(띄어 씀)", "cf registrar registrations create a.com --dry-run true -f", nil},
+		{"--dry-run=true", "cf registrar registrations create a.com --dry-run=true", nil},
+		{"--dry-run TRUE(값으로 안 먹힘 — 맨 꼴)", "cf registrar registrations create a.com --dry-run TRUE", nil},
+		{"--no-dry-run 뒤 --dry-run", "cf registrar registrations create a.com --no-dry-run --dry-run", nil},
+		{"--help true", "cf registrar registrations create a.com --help true", nil},
+		{"python heredoc GET", "python3 - <<'EOF'\nimport requests\nrequests.get('https://api.cloudflare.com/client/v4/accounts/acct/registrar/registrations')\nEOF", nil},
+		{"cat heredoc 파일 쓰기", "cat > x.py <<'EOF'\nrequests.post('https://api.cloudflare.com/client/v4/accounts/acct/registrar/registrations')\nEOF", nil},
 		{"-h", "cf registrar registrations transfer-in a.com -h", nil},
 		{"sandbox 등록", "cf registrar-sandbox registrations create a.com -f", nil},
 		{"sandbox 갱신", "cf registrar-sandbox registrations update a.com --auto-renew", nil},
@@ -111,7 +132,7 @@ func TestBillReason(t *testing.T) {
 	if len(hits) != 2 || strings.Join(hits[0].domains, ",") != "a.com,b.net" || strings.Join(hits[1].domains, ",") != "c.org" {
 		t.Fatalf("도메인 뽑기: %+v", hits)
 	}
-	prices := map[string]billPrice{"a.com": {"USD", "11.17", "11.17"}, "b.net": {"USD", "12.03", "12.30"}}
+	prices := map[string]billPrice{"a.com": {"USD", "11.17"}, "b.net": {"USD", "12.03"}}
 	r := billReason(hits[:1], prices)
 	if !strings.Contains(r, "도메인 등록 2개(a.com, b.net) — 합계 USD 23.20(1년 등록가, 환불 불가)") || strings.Contains(r, "\n") {
 		t.Errorf("등록 한 줄: %s", r)
@@ -123,21 +144,22 @@ func TestBillReason(t *testing.T) {
 	tenP := map[string]billPrice{}
 	for i := range ten {
 		ten[i] = string(rune('a'+i)) + ".com"
-		tenP[ten[i]] = billPrice{"USD", "11.17", "11.17"}
+		tenP[ten[i]] = billPrice{"USD", "11.17"}
 	}
 	if r := billReason([]billHit{{kind: billReg, domains: ten}}, tenP); !strings.Contains(r, "도메인 등록 10개(a.com, b.com, c.com, d.com, e.com 외 5개) — 합계 USD 111.70") {
 		t.Errorf("열 개(사고 금액): %s", r)
 	}
 	auto := billScan("cf registrar registrations update a.com --auto-renew", 0)
-	if r := billReason(auto, prices); !strings.Contains(r, "자동 갱신 켜기(a.com) — 만료 30일 전부터 매년 USD 11.17 청구") {
+	// 자동 갱신을 켜는 도메인은 이미 등록된 것이라 check가 pricing을 주지 않는다(cf 도움말 「Pricing is only returned for domains where registrable: true」) — 금액 없이 적는다
+	if r := billReason(auto, prices); !strings.Contains(r, "자동 갱신 켜기(a.com) — 만료 30일 전부터 매년 갱신가 청구") || strings.Contains(r, "USD") {
 		t.Errorf("자동 갱신: %s", r)
 	}
 	sub := billScan("cf zones subscriptions update -z z1 --rate-plan-id business", 0)
 	if r := billReason(sub, nil); !strings.Contains(r, "구독 생성·변경(cf zones subscriptions update, business)") {
 		t.Errorf("구독: %s", r)
 	}
-	mixed := map[string]billPrice{"a.com": {"USD", "11.17", "11.17"}, "b.net": {"EUR", "10.00", "10.00"}}
-	if _, ok := sumPrices([]string{"a.com", "b.net"}, mixed, false); ok {
+	mixed := map[string]billPrice{"a.com": {"USD", "11.17"}, "b.net": {"EUR", "10.00"}}
+	if _, ok := sumPrices([]string{"a.com", "b.net"}, mixed); ok {
 		t.Error("통화가 섞이면 합을 내지 않는다")
 	}
 }

@@ -107,11 +107,31 @@ func billScan(s string, depth int) []billHit {
 	}
 	for _, c := range cmds {
 		hits = append(hits, billWords(c.words)...)
+		if runsInterp(c.words) {
+			// python·node 등에 넣는 heredoc·here-string 본문은 셸이 아니다 — 과금 API 부르기만 본다(방법 낱말 꼴)
+			for _, d := range c.docs {
+				if h, ok := apiBillable([]string{d}); ok {
+					hits = append(hits, h)
+				}
+			}
+		}
 		for _, sub := range execScripts(c) {
 			hits = append(hits, billScan(sub, depth+1)...)
 		}
 	}
 	return hits
+}
+
+var interpNames = regexp.MustCompile(`^(?:python[0-9.]*|pypy[0-9.]*|node|nodejs|deno|bun|ruby|perl|php)$`)
+
+// runsInterp: 낱말 가운데 스크립트 인터프리터가 있는가(셸 이름처럼 어디에 와도 — sudo·env·timeout 뒤)
+func runsInterp(w []string) bool {
+	for _, x := range w {
+		if interpNames.MatchString(filepath.Base(x)) {
+			return true
+		}
+	}
+	return false
 }
 
 // execScripts: 이 명령이 다른 셸에 넘겨 돌리는 글 — bash -c '…', eval …, ssh·su·watch·hc exec|run의 여러 낱말 인자, 셸·ssh에 넣는 표준 입력 글
@@ -170,11 +190,17 @@ func billWords(w []string) []billHit {
 
 var domainLike = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
 
+// cfBoolFlags: 과금 명령을 돌리지 않게 하는 cf 불 플래그(별칭 → 이름)
+var cfBoolFlags = map[string]string{"--dry-run": "--dry-run", "--help": "--help", "-h": "--help"}
+
 // cfBillable: cf 뒤 낱말들(args)이 과금 명령인가
 func cfBillable(args []string) (billHit, bool) {
 	var pos []string
 	flags := map[string]string{} // 이름 → 값("" = 값 없음)
 	var autoRenew []string       // --auto-renew 꼴들(이름=값)
+	// 불 플래그 값 — cf(yargs) 실측(2026-12-11, 읽기 전용 check로): 맨 꼴·=true·바로 다음 낱말 소문자 true만 참,
+	// =false·=0·=1·=yes·=TRUE·false·--no-<이름>은 거짓(실행), 여러 번이면 마지막. 띄어 쓴 값은 true|false만 먹는다(TRUE는 위치 인자)
+	bools := map[string]bool{}
 	for j := 0; j < len(args); j++ {
 		a := args[j]
 		if a == "--" {
@@ -187,6 +213,17 @@ func cfBillable(args []string) (billHit, bool) {
 		}
 		name, val, hasEq := strings.Cut(a, "=")
 		switch {
+		case cfBoolFlags[name] != "":
+			if !hasEq {
+				val = "true"
+				if j+1 < len(args) && (args[j+1] == "true" || args[j+1] == "false") {
+					val = args[j+1]
+					j++
+				}
+			}
+			bools[cfBoolFlags[name]] = val == "true"
+		case strings.HasPrefix(name, "--no-") && cfBoolFlags["--"+name[len("--no-"):]] != "":
+			bools[cfBoolFlags["--"+name[len("--no-"):]]] = false
 		case name == "--auto-renew" || name == "--no-auto-renew":
 			if !hasEq && name == "--auto-renew" && j+1 < len(args) && (args[j+1] == "true" || args[j+1] == "false") {
 				val = args[j+1]
@@ -209,12 +246,7 @@ func cfBillable(args []string) (billHit, bool) {
 	if kind == 0 {
 		return billHit{}, false
 	}
-	if v, ok := flags["--dry-run"]; ok && v != "false" {
-		return billHit{}, false
-	}
-	_, help := flags["--help"]
-	_, h := flags["-h"]
-	if help || h {
+	if bools["--dry-run"] || bools["--help"] {
 		return billHit{}, false
 	}
 	body := flags["--body"]
@@ -392,16 +424,16 @@ func wgetMethod(w []string) string {
 
 // billPrice: 도메인 하나의 check 가격
 type billPrice struct {
-	currency, reg, renew string
+	currency, reg string
 }
 
-// billPrices: 등록·자동 갱신 도메인의 가격 — cf registrar registrations check(읽기 전용, 한 번에 20개까지)로, 6초 안에.
-// 못 구하면 빈 표(문구가 「금액 확인 못 함」이라 적는다)
+// billPrices: 등록 도메인의 가격 — cf registrar registrations check(읽기 전용, 한 번에 20개까지)로, 6초 안에.
+// 못 구하면 빈 표(문구가 「금액 확인 못 함」이라 적는다). 자동 갱신은 이미 등록된 도메인이라 check에 pricing이 없어 부르지 않는다
 func billPrices(hits []billHit) map[string]billPrice {
 	var ds []string
 	seen := map[string]bool{}
 	for _, h := range hits {
-		if h.kind != billReg && h.kind != billAutoRenew {
+		if h.kind != billReg {
 			continue
 		}
 		for _, d := range h.domains {
@@ -426,7 +458,6 @@ func billPrices(hits []billHit) map[string]billPrice {
 			Pricing *struct {
 				Currency string `json:"currency"`
 				Reg      string `json:"registration_cost"`
-				Renew    string `json:"renewal_cost"`
 			} `json:"pricing"`
 		} `json:"domains"`
 	}
@@ -435,7 +466,7 @@ func billPrices(hits []billHit) map[string]billPrice {
 	}
 	for _, d := range r.Domains {
 		if d.Pricing != nil {
-			prices[strings.ToLower(d.Name)] = billPrice{d.Pricing.Currency, d.Pricing.Reg, d.Pricing.Renew}
+			prices[strings.ToLower(d.Name)] = billPrice{d.Pricing.Currency, d.Pricing.Reg}
 		}
 	}
 	return prices
@@ -453,7 +484,7 @@ func cfBin() string {
 }
 
 // sumPrices: 도메인들의 가격 합(통화가 하나이고 모두 있을 때만) — 「USD 111.70」
-func sumPrices(ds []string, prices map[string]billPrice, renew bool) (string, bool) {
+func sumPrices(ds []string, prices map[string]billPrice) (string, bool) {
 	if len(ds) == 0 {
 		return "", false
 	}
@@ -464,11 +495,7 @@ func sumPrices(ds []string, prices map[string]billPrice, renew bool) (string, bo
 		if !ok {
 			return "", false
 		}
-		v := p.reg
-		if renew {
-			v = p.renew
-		}
-		f, err := strconv.ParseFloat(v, 64)
+		f, err := strconv.ParseFloat(p.reg, 64)
 		if err != nil || cur != "" && cur != p.currency {
 			return "", false
 		}
@@ -496,7 +523,7 @@ func billReason(hits []billHit, prices map[string]billPrice) string {
 		switch h.kind {
 		case billReg:
 			p = fmt.Sprintf("도메인 등록 %d개(%s)", len(h.domains), domainList(h.domains))
-			if s, ok := sumPrices(h.domains, prices, false); ok {
+			if s, ok := sumPrices(h.domains, prices); ok {
 				p += " — 합계 " + s + "(1년 등록가, 환불 불가)"
 			} else {
 				p += " — 금액 확인 못 함(cf registrar registrations check로 확인), 환불 불가"
@@ -504,12 +531,8 @@ func billReason(hits []billHit, prices map[string]billPrice) string {
 		case billTransfer:
 			p = fmt.Sprintf("도메인 이전 %d개(%s) — 이전 비용 청구, 환불 불가(금액은 cf registrar registrations transfer-check로)", len(h.domains), domainList(h.domains))
 		case billAutoRenew:
-			p = fmt.Sprintf("자동 갱신 켜기(%s)", domainList(h.domains))
-			if s, ok := sumPrices(h.domains, prices, true); ok {
-				p += " — 만료 30일 전부터 매년 " + s + " 청구"
-			} else {
-				p += " — 만료 전 매년 갱신가 청구(금액 확인 못 함)"
-			}
+			// 켜는 도메인은 이미 등록된 것이라 check가 pricing을 주지 않는다(cf 도움말 「Pricing is only returned for domains where registrable: true」)
+			p = fmt.Sprintf("자동 갱신 켜기(%s) — 만료 30일 전부터 매년 갱신가 청구(금액은 대시보드에서 확인)", domainList(h.domains))
 		case billSub:
 			plan := h.plan
 			if plan == "" {
