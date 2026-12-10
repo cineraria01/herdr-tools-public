@@ -256,7 +256,7 @@ func placeEnd(lane, owner, reply string, ok, failed bool) {
 
 // launchFree <레인>: 지휘가 줄을 고쳤다(edit) — 띄우기 거절 멈춤·연속 실패 백오프를 풀어 다음 바퀴에 다시 띄운다
 func launchFree(name string) {
-	if rejDrop(name) > 0 {
+	if rejDrop(name, rejFreed) > 0 {
 		say("다시 시도 %s — 띄우기 거절 멈춤을 풀었다", name)
 	}
 	if lfDrop(name, "지휘가 줄을 고쳤다(edit) — 다음 바퀴에 다시 띄운다") > 0 {

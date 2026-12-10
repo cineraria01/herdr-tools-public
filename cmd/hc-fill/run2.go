@@ -247,39 +247,21 @@ func stuckAlive(sa string) bool {
 	return isObj
 }
 
-// waitRow: 대기열 줄 하나(셸 판 run 고리 본문)
-func waitRow(r Row) {
-	name, prj, brief, after, only, state := r.F(qName), r.F(qProj), r.F(qBrief), r.F(qAfter), r.F(qOnly), r.F(qState)
-	reply, owner, em, ak, ovk, rid := r.F(qReply), r.F(qOwner), rowMode(r), r.F(qAudit), r.F(qOverlap), r.F(qRID)
-	RID, proj, stuck = rid, prj, r.F(qStuck)
-	defer relaunchClear() // 이 줄에 채운 출처·절·쌓음 환경을 어느 반환 길에서도 다음 줄에 넘기지 않는다(relaunch.go)
-	// 상태가 안 잡혀 남긴 터미널이 살아났으면 같은 레인이 둘 돈다: 알리고 그 레인은 더 띄우지 않는다(지휘가 정리). 사라진 남김은 거둔다(stuck.go)
-	dupr, sok := false, true
-	if stuck != "-" {
-		if stuck, dupr, sok = stuckSweep(r); !sok {
-			return
-		}
-	}
-	if state != "wait" {
-		return
-	}
-	if dupr {
-		rejHeld(name, prj, dash(owner), dash(reply)) // 임대가 풀렸거나 바뀌었으면 묵은 거절 기록도 정리
-		say("건너뜀 %s: 중복 위험이라 더 띄우지 않음", name)
-		return
-	}
+// waitGate <대기 줄>: 채택·띄우기 앞 선행 가드 — 막혔으면 알리고 그 까닭(빈 값 = 지나감). 지나가는 길에 띄울 능력(NEED)·무게(LIGHT)를 채운다
+func waitGate(r Row) string {
+	name, brief, reply, em, ak, rid := r.F(qName), r.F(qBrief), r.F(qReply), rowMode(r), r.F(qAudit), r.F(qRID)
 	if _, rr, ok := replyOf(dash(reply)); ok && lget(rr).F(ldState) != "open" {
 		say("건너뜀 %s: 받은편지 요청 %s 결과가 이미 고정됐다", name, rr)
-		return
+		return "받은편지 요청 결과 고정"
 	}
 	for _, a := range readRows(AT) {
 		if a.NF() >= atNF && a.F(atLane) == name && !auditTerm[a.F(atState)] {
 			say("건너뜀 %s: 감사 %s 넘기기 중 — 끝난 뒤에", name, a.F(atID))
-			return
+			return "감사 " + a.F(atID) + " 넘기기 중"
 		}
 	}
 	if em == mBounced && bounceHold(r) { // 반송이 끝났거나 다시 낸 제출이 병합기에 있으면 옛 실행을 닫지도 띄우지도 않는다(bounce.go)
-		return
+		return "반송 정리 중"
 	}
 	NEED = ""
 	LIGHT, LIGHTWHY = false, ""
@@ -290,6 +272,49 @@ func waitRow(r Row) {
 	if tryOldBusy(name, rid) {
 		hold(name, true)
 		say("옛 실행 정리 기다림 %s", name)
+		return "옛 실행 정리 기다림"
+	}
+	return ""
+}
+
+// waitRow: 대기열 줄 하나(셸 판 run 고리 본문)
+func waitRow(r Row) {
+	name, prj, brief, after, only, state := r.F(qName), r.F(qProj), r.F(qBrief), r.F(qAfter), r.F(qOnly), r.F(qState)
+	reply, owner, em, ak, ovk, rid := r.F(qReply), r.F(qOwner), rowMode(r), r.F(qAudit), r.F(qOverlap), r.F(qRID)
+	RID, proj, stuck = rid, prj, r.F(qStuck)
+	defer relaunchClear() // 이 줄에 채운 출처·절·쌓음 환경을 어느 반환 길에서도 다음 줄에 넘기지 않는다(relaunch.go)
+	// 상태가 안 잡혀 남긴 터미널이 살아났으면 같은 레인이 둘 돈다: 알리고 그 레인은 더 띄우지 않는다(지휘가 정리). 사라진 남김은 거둔다.
+	// 대기 줄의 유일한 남김이 이 레인의 유일한 실행으로 살아났으면(sole) 선행 가드를 지나는 한 떠 있음으로 채택한다(stuck.go)
+	dupr, sok := false, true
+	var sole *Term
+	if stuck != "-" {
+		if stuck, dupr, sole, sok = stuckSweep(r); !sok {
+			return
+		}
+	}
+	if state != "wait" {
+		return
+	}
+	if sole != nil {
+		if why := waitGate(r); why != "" {
+			stuckDup(name, sole.Addr, " 채택 못 함 — "+why+".")
+			dupr = true
+		} else if em == mParked && (EVBAD || has(EV, "모름 "+sole.M) || pget(sole.Addr) != pLive || runlast(name, sole.Addr, PRUN, "주차") != "") {
+			// 주차 줄은 방금 --resume으로 띄워 아직 주차를 적지 않은 실행만 채택한다(parkCandidate와 같은 판정)
+			stuckDup(name, sole.Addr, " 채택 못 함 — 주차 줄의 이어 띄운 실행인지 확인 못 함.")
+			dupr = true
+		}
+	}
+	if dupr {
+		rejHeld(name, prj, dash(owner), dash(reply)) // 임대가 풀렸거나 바뀌었으면 묵은 거절 기록도 정리
+		say("건너뜀 %s: 중복 위험이라 더 띄우지 않음", name)
+		return
+	}
+	if sole != nil {
+		stuckAdopt(r, sole)
+		return
+	}
+	if waitGate(r) != "" {
 		return
 	}
 	var live *Term

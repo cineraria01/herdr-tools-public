@@ -154,7 +154,7 @@ func TestRejectRetry(t *testing.T) {
 	x := rejSetup(t)
 	t.Setenv("HC_T_RC_here", "11")
 	x.place()
-	if rejDrop("l1") != 1 {
+	if rejDrop("l1", rejFreed) != 1 {
 		t.Fatal("retry가 기록을 못 지움")
 	}
 	t.Setenv("HC_T_RC_here", "1")
@@ -312,7 +312,7 @@ func TestRejectFailAtomicVsRetry(t *testing.T) {
 	if r := rejRow("l1", "r1", "fail"); r == nil || r.F(rjFirst) != first || r.F(rjWhy) != "git fetch 실패" {
 		t.Fatalf("이어 센 기록 %q, 바람 처음 %s 그대로·까닭 갱신", r, first)
 	}
-	if rejDrop("l1") != 1 || rejRow("l1", "r1", "fail") != nil {
+	if rejDrop("l1", rejFreed) != 1 || rejRow("l1", "r1", "fail") != nil {
 		t.Fatalf("retry 뒤 남은 기록 %q", rejRow("l1", "r1", "fail"))
 	}
 }

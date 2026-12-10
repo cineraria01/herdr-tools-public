@@ -70,15 +70,11 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 	// 요구하거나 설정 inbox_audit on일 때만(2026-11-21 — 받은편지 레인이 감사를 기다리며 9시간 멈춤)
 	rd, asec := "", ""
 	LAUTO = ""
-	switch dash(AK) {
-	case "-", "auto":
-		if AUD != "" && (dash(dest) == "-" || strings.Contains(string(raw), "hc-fill 감사") || conf("inbox_audit") == "on") {
-			asec, LAUTO = ASEC, "auto"
-		}
-	default:
-		if strings.HasPrefix(AK, "audit=") {
-			rd = "--read"
-		}
+	switch {
+	case autoAudit(AK, dest, raw):
+		asec, LAUTO = ASEC, "auto"
+	case strings.HasPrefix(AK, "audit="):
+		rd = "--read"
 	}
 	// 지시문의 .qa/… 자료를 작업 트리에 실을 묶음(carry.go) — 쓰기 레인·지휘가 쓴 지시문만. 상한을 넘으면 막힘 사건 뒤 띄우지 않음
 	cf, cok := "", true
@@ -342,6 +338,15 @@ func tryMark(lane, m, addr string) {
 	if !dry && tryput(lane, RID, m, dash(EARLYF), dash(LAUTO), addr, "") != 0 {
 		say("경고 %s: 시도 기록을 고치지 못함", lane)
 	}
+}
+
+// autoAudit <감사 칸> <되돌릴곳> <지시문 본문>: 이 줄을 자동 감사(감사 칸 auto)로 띄우나 — 설정 audit가 있고 감사 칸이 -·auto이며, 받은편지
+// 줄은 지시문이 「hc-fill 감사」를 요구하거나 설정 inbox_audit on일 때만(launch와 남김 채택 stuckAdopt가 같은 판정)
+func autoAudit(ak, dest string, raw []byte) bool {
+	if a := dash(ak); a != "-" && a != "auto" || AUD == "" {
+		return false
+	}
+	return dash(dest) == "-" || strings.Contains(string(raw), "hc-fill 감사") || conf("inbox_audit") == "on"
 }
 
 // lcTail3: printf '%s\n' "$out" | tail -n 3 | tr '\n' ' '

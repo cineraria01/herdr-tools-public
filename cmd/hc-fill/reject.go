@@ -219,8 +219,8 @@ func rejOK(lane string) {
 	}
 }
 
-// rejDrop <레인>: 그 레인의 기록을 모두 지운다(retry·edit) — 알린 거절이면 풀림(:up) 한 번. 지운 수(-1 못 씀)
-func rejDrop(lane string) int {
+// rejDrop <레인> <어떻게 풀렸나>: 그 레인의 기록을 모두 지운다(retry·edit·남김 채택) — 알린 거절이면 풀림(:up) 한 번. 지운 수(-1 못 씀)
+func rejDrop(lane, how string) int {
 	var old []Row
 	for _, r := range readRows(DATA + "/reject.tsv") {
 		if r.F(rjLane) == lane {
@@ -233,12 +233,15 @@ func rejDrop(lane string) int {
 	if q := qrow(lane); q != nil {
 		for _, r := range old {
 			if r.F(rjKind) == "reject" && r.F(rjRID) == q.F(qRID) {
-				rejUp(r, rejOwner(q.F(qOwner), q.F(qReply)), "지휘가 풀었다(retry·edit) — 다음 바퀴에 다시 띄운다")
+				rejUp(r, rejOwner(q.F(qOwner), q.F(qReply)), how)
 			}
 		}
 	}
 	return len(old)
 }
+
+// rejFreed: 지휘가 푼(retry·edit) 거절의 풀림 글
+const rejFreed = "지휘가 풀었다(retry·edit) — 다음 바퀴에 다시 띄운다"
 
 // rejWhy <레인> <줄ID>: ls·status 표시용 — 멈춰 있으면 까닭, 아니면 빈 값
 func rejWhy(lane, rid string) string {
@@ -260,7 +263,7 @@ func retryCmd(args []string) {
 		noLane(name)
 	}
 	held, lf := rejWhy(name, curRid(name)), lfRow(name, curRid(name))
-	if rejDrop(name) < 0 {
+	if rejDrop(name, rejFreed) < 0 {
 		die("띄우기 거절 기록을 고치지 못했다: %s", DATA+"/reject.tsv")
 	}
 	if lfDrop(name, "지휘가 풀었다(retry) — 다음 바퀴에 다시 띄운다") < 0 {

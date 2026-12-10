@@ -77,7 +77,7 @@ func TestBacklogStuckGoneSwept(t *testing.T) {
 	rejW(t, Q, strings.Join(x.q, "\n")+"\n")
 	x.term("ls", "far/t4", "claude-code", "idle", x.d) // 남긴 터미널 가운데 살아 있는 것
 	r := qrow("ls")
-	left, _, ok := stuckSweep(r)
+	left, _, _, ok := stuckSweep(r)
 	if !ok || left != "off=off/t2,far=far/t4" {
 		t.Fatalf("남은 남김 %q ok %v, 바람 off=off/t2,far=far/t4(연결 안 된 off·살아 있는 far/t4)", left, ok)
 	}
@@ -89,7 +89,7 @@ func TestBacklogStuckGoneSwept(t *testing.T) {
 		t.Fatalf("묶인 기계 here가 다시 후보여야: %+v", cands)
 	}
 	// 다시 불러도 그대로(거둘 것 없음 — 줄을 안 고친다)
-	if left2, _, ok := stuckSweep(qrow("ls")); !ok || left2 != left {
+	if left2, _, _, ok := stuckSweep(qrow("ls")); !ok || left2 != left {
 		t.Fatalf("두 번째: %q %v", left2, ok)
 	}
 }
@@ -122,7 +122,7 @@ func TestBacklogStuckGoneReported(t *testing.T) {
 	} {
 		rejW(t, Q, strings.Join(x.q, "\n")+"\n")
 		EV, EVBAD = c.ev, c.bad
-		left, _, ok := stuckSweep(qrow("ls"))
+		left, _, _, ok := stuckSweep(qrow("ls"))
 		if want := map[bool]string{true: "-", false: "here=here/t7"}[c.swept]; !ok || left != want || qrow("ls").F(qStuck) != want {
 			t.Errorf("%s: 남김 %q 줄 %q, 바람 %q", c.why, left, qrow("ls").F(qStuck), want)
 		}
@@ -146,7 +146,7 @@ func TestBacklogStuckEvTickReadsStuckMachine(t *testing.T) {
 	x.q = append(x.q, strings.Join(f, "\t"))
 	rejW(t, Q, strings.Join(x.q, "\n")+"\n")
 	evTick()
-	left, _, ok := stuckSweep(qrow("ls"))
+	left, _, _, ok := stuckSweep(qrow("ls"))
 	if b, _ := readFile(x.d + "/hclane.log"); !ok || left != "far=far/t7" || !strings.Contains(b, "events --on far") {
 		t.Fatalf("남김 %q(바람 far=far/t7 — 그 주소 착지 보고), hc-lane 인자 %q, EV %q", left, b, EV)
 	}
