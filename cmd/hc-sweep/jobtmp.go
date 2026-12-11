@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"herdr-tools/internal/jobtmp"
+	"herdr-tools/internal/rest"
 )
 
 // jobRootDir: 이번 바퀴의 작업 임시 폴더 뿌리(끔·Windows·설정 못 읽음이면 "") — sweepMain이 hc ls 뒤에 정한다
@@ -464,14 +465,22 @@ func human(b int64) string {
 
 // jobOrphans: 주인 터미널(주소+이름)이 이번 hc ls에 살아 있지 않고 표식이 유예보다 오래된 폴더를 지운다(놓친 길 — 충돌·KILL·재부팅·다른 도구가 닫음)
 func jobOrphans(ls map[string]any, dry bool) {
-	if jobRootDir == "" || !lexists(jobRootDir) {
+	if jobRootDir == "" {
 		return
 	}
-	// 표식 없는 것(hc ls와 상관없음 — 주인을 표식으로 못 읽으니 lsof와 시간으로): 임시 찌꺼기 쓸기와 같은 손잡이 sweep.tmp_hours·sweep.lsof_secs
+	// 표식 없는 것·작업 폴더를 거둔 뒤 남은 Claude 세션 임시(hc ls와 상관없음 — 주인을 표식으로 못 읽으니 lsof와 시간으로): 임시 찌꺼기 쓸기와
+	// 같은 손잡이 sweep.tmp_hours·sweep.lsof_secs. 세션 임시는 뿌리가 통째로 없어도 남으니 뿌리 확인 앞에서
 	if v, ok := conf("sweep.tmp_hours", "3"); ok {
 		if h, err := strconv.ParseFloat(v, 64); err == nil {
-			jobUnmarked(jobRootDir, h, lsofLimit(conf("sweep.lsof_secs", "60")), dry, run)
+			limit := lsofLimit(conf("sweep.lsof_secs", "60"))
+			claudeTmpOrphans(rest.TaskRoot, jobRootDir, h, limit, dry, run)
+			if lexists(jobRootDir) {
+				jobUnmarked(jobRootDir, h, limit, dry, run)
+			}
 		}
+	}
+	if !lexists(jobRootDir) {
+		return
 	}
 	live, why := liveOwners(ls)
 	// 터미널 안(지킴이)에서 돌면 제 터미널이 늘 보이니 0은 잘린 목록이다 — 바퀴를 세는 것은 터미널 밖(리눅스 systemd 타이머)일 때만
