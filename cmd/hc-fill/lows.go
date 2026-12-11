@@ -64,15 +64,24 @@ func lowsRecent() int {
 	return k
 }
 
-// lowsBrief: 후속 지시문 — 낮음 원문 + 처리 규칙 + 원 지시문 자리. 착지·감사 절은 띄울 때 hc-fill·hc-lane이 붙인다
-func lowsBrief(name, lane, aid, m, rep string, items []string) string {
+// lowsBrief: 후속 지시문 — 낮음(또는 high 모드 중간·낮음) 원문 + 처리 규칙 + 원 지시문 자리. 착지·감사 절은 띄울 때 hc-fill·hc-lane이 붙인다
+func lowsBrief(name, lane, aid, m, rep string, items []string, hasMed bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# 레인 %s — %s 자동 감사(%s)가 남긴 [낮음] %d개 후속 (hc-fill 자동)\n\n", name, lane, aid, len(items))
-	fmt.Fprintf(&b, "%s는 감사 통과(높음·중간 0)로 착지했다. 그 감사가 「공개를 막지 않는다」고 남긴 [낮음] 지적을 처리한다.\n\n", lane)
+	if hasMed {
+		fmt.Fprintf(&b, "# 레인 %s — %s 자동 감사(%s)가 남긴 [중간·낮음] %d개 후속 (hc-fill 자동)\n\n", name, lane, aid, len(items))
+		fmt.Fprintf(&b, "%s는 감사 통과(높음 0, audit_block=high)로 착지했다. 그 감사가 남긴 [중간]·[낮음] 후속 지적을 처리한다.\n\n", lane)
+	} else {
+		fmt.Fprintf(&b, "# 레인 %s — %s 자동 감사(%s)가 남긴 [낮음] %d개 후속 (hc-fill 자동)\n\n", name, lane, aid, len(items))
+		fmt.Fprintf(&b, "%s는 감사 통과(높음·중간 0)로 착지했다. 그 감사가 「공개를 막지 않는다」고 남긴 [낮음] 지적을 처리한다.\n\n", lane)
+	}
 	b.WriteString("## 할 것\n")
 	b.WriteString("- 지적마다 고치거나, 고칠 필요가 없으면 까닭 한 줄. 고칠 때는 고치기 전 코드에서 실패하는 시험을 먼저 둔다(시험할 수 있는 것만).\n")
 	b.WriteString("- 보고(최종 메시지)에 지적마다 「고침 <커밋>」이나 「안 고침: <까닭>」.\n")
-	b.WriteString("- 하나도 고치지 않으면 커밋 없이 까닭만 보고하고 `hc-lane report 완료 - \"커밋 0 — 낮음 모두 안 고침\"`(지휘가 본다).\n")
+	if hasMed {
+		b.WriteString("- 하나도 고치지 않으면 커밋 없이 까닭만 보고하고 `hc-lane report 완료 - \"커밋 0 — 후속 지적 모두 안 고침\"`(지휘가 본다).\n")
+	} else {
+		b.WriteString("- 하나도 고치지 않으면 커밋 없이 까닭만 보고하고 `hc-lane report 완료 - \"커밋 0 — 낮음 모두 안 고침\"`(지휘가 본다).\n")
+	}
 	b.WriteString("- 저장소 공통 규칙(커밋 제목 머리 `" + name + ":`, 시험·검증, 개인 값 금지 등)은 원 레인 지시문을 따른다: " +
 		m + " 기계 `~/.local/share/hc-fill/runs/" + lane + "-run.md`(다른 기계면 `hc file read --on " + m + " …`).\n\n")
 	fmt.Fprintf(&b, "## 지적 원문 (감사 보고 %s:%s — 어느 기계에서든 전체는 `hc-lane audit-report %s`)\n", m, rep, aid)
@@ -182,7 +191,7 @@ func lowsTick() {
 			fmt.Printf("%s넣을 후속 %s ← %s (낮음 %d개, 선행 %s, 우선 낮음)\n", P, name, aid, n, lane)
 			continue
 		}
-		if os.MkdirAll(filepath.Dir(bf), 0o755) != nil || writeAtomic(bf, lowsBrief(name, lane, aid, m, rep, items)) != nil {
+		if os.MkdirAll(filepath.Dir(bf), 0o755) != nil || writeAtomic(bf, lowsBrief(name, lane, aid, m, rep, items, hasMed)) != nil {
 			fmt.Println("후속 미룸 " + lane + ": 지시문을 쓰지 못함 " + bf)
 			continue
 		}

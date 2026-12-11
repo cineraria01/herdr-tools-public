@@ -21,17 +21,45 @@ func TestAuditBlockHighAndFollowup(t *testing.T) {
 	if !auditPassed("proj", "0", "0") {
 		t.Fatal("기본(med)은 높음 0·중간 0을 통과시켜야")
 	}
-	// audit_block=high: 높음 0·중간 2는 통과, 높음 1은 차단
+	// audit_block=high여도 lows가 꺼진 프로젝트는 기본(med)처럼 중간에서 막아야 함
 	confLines = []string{"local\tm", "audit_block\thigh"}
+	if auditPassed("proj", "0", "1") {
+		t.Fatal("lows가 없으면 audit_block=high여도 중간 1을 통과시키면 안 됨")
+	}
+	if !auditPassed("proj", "0", "0") {
+		t.Fatal("lows가 없어도 높음 0·중간 0은 통과시켜야")
+	}
+	if flOff := auditFollowupFlag("proj", "hml=0.2.1", "2", "1"); strings.Contains(flOff, "meds=") || !strings.Contains(flOff, "lows=1") {
+		t.Fatalf("lows가 꺼진 프로젝트는 meds 없이 lows=1만 남겨야, 실제: %s", flOff)
+	}
+	// 다른 프로젝트만 lows가 켜진 경우에도 proj는 차단, other는 통과
+	confLines = []string{"local\tm", "audit_block\thigh", "lows\tother"}
+	if auditPassed("proj", "0", "1") {
+		t.Fatal("다른 프로젝트만 lows가 켜져 있으면 proj의 중간 1은 차단해야")
+	}
+	if !auditPassed("other", "0", "1") {
+		t.Fatal("lows가 켜진 other는 audit_block=high에서 중간 1을 통과시켜야")
+	}
+	// audit_block=high + lows 켜진 프로젝트: 높음 0·중간 2는 통과, 높음 1은 차단
+	confLines = []string{"local\tm", "audit_block\thigh", "lows\tproj"}
 	if !auditPassed("proj", "0", "2") {
-		t.Fatal("audit_block=high는 높음 0·중간 2를 통과시켜야")
+		t.Fatal("audit_block=high+lows는 높음 0·중간 2를 통과시켜야")
 	}
 	if auditPassed("proj", "1", "0") {
-		t.Fatal("audit_block=high도 높음 1은 차단해야")
+		t.Fatal("audit_block=high+lows도 높음 1은 차단해야")
 	}
 	fl := auditFollowupFlag("proj", "hml=0.2.1", "2", "1")
 	if !strings.Contains(fl, "lows=3") || !strings.Contains(fl, "meds=2") {
-		t.Fatalf("audit_block=high 후속 플래그 기대 lows=3,meds=2, 실제: %s", fl)
+		t.Fatalf("audit_block=high+lows 후속 플래그 기대 lows=3,meds=2, 실제: %s", fl)
+	}
+	// lows * + 프로젝트별 audit_block@proj=med 덮어쓰기
+	confLines = []string{"local\tm", "audit_block\thigh", "lows\t*"}
+	if !auditPassed("proj", "0", "1") {
+		t.Fatal("lows *이면 audit_block=high가 중간 1을 통과시켜야")
+	}
+	confLines = []string{"local\tm", "audit_block\thigh", "audit_block@proj\tmed", "lows\t*"}
+	if auditPassed("proj", "0", "1") {
+		t.Fatal("audit_block@proj=med는 lows *이어도 중간 1을 차단해야")
 	}
 	rep := "### [중간] 1. 첫째\n내용1\n\n### [낮음] 1. 둘째\n내용2\n"
 	if got := followupItems(rep, false); len(got) != 1 {

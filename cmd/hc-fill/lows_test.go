@@ -212,4 +212,56 @@ func TestLowsName(t *testing.T) {
 	}
 }
 
+// audit_block=high 운영 장면: lows가 꺼져 있으면 중간 1은 pass가 아니라 fix로 막히고,
+// lows가 켜져 있으면 pass + lows=2,meds=1을 거쳐 후속 지시문에 사실에 맞는 문구(높음·중간 0 아님)와 중간·낮음 원문이 실린다.
+func TestAuditBlockHighRequiresLows(t *testing.T) {
+	runRound := func(conf []string, msg string) Row {
+		lowsSetup(t, "w1", "-", "auto", "-")
+		confLines = conf
+		lowsW(t, DATA+"/audit-proj.tsv", "a1\tapp\n")
+		lowsW(t, AT, strings.Join([]string{"a1", "w1", "1", "w1@1700000000000", auTSha, "m", "m/w1", "queued", "0", "-", "0", "0", "-", "-", "0", "-", "-"}, "\t")+"\n")
+		q := strings.Join([]string{"audit-a1", "app", "b", "-", "m", "up", "m", "m/audit-a1", "-", "t", "-", "t1", "urgent", "no-early", "audit=w1", "-", "r2"}, "\t")
+		lowsW(t, Q, string(mustRead(t, Q))+q+"\n")
+		TERMS = []Term{{M: "m", Addr: "m/audit-a1", Name: "audit-a1"}, {M: "m", Addr: "m/w1", Name: "w1"}}
+		EV = []string{
+			auTEv("2026-12-11T01:00:00Z", "m/w1", "w1", "완료", auTSha[:8], "끝", "w1@1700000000000"),
+			auTEv("2026-12-11T01:10:00Z", "m/audit-a1", "audit-a1", "판정", auTSha, "감사 완료 a1 "+msg, "-"),
+		}
+		r := arow("a1")
+		auAid, auLn, auRnd, auPrun, auSha, auAm, auPa, auAst = r.F(atID), r.F(atLane), r.F(atRound), r.F(atRun), r.F(atSHA), r.F(atMach), r.F(atAddr), r.F(atState)
+		auAfx, auAv, auAwk, auAwt, auAlc, auAlw, auAnv, auAfl = r.F(atFixes), r.F(atVerdict), r.F(atWakes), r.F(atWaited), r.F(atChecked), r.F(atWoke), r.F(atNoVerdict), r.F(atFlags)
+		aRound()
+		return arow("a1")
+	}
+
+	// 1) audit_block=high만 있고 lows 줄 없음 → 높음 0·중간 1·낮음 5는 fix로 막혀야 함
+	gotOff := runRound([]string{"audit_block\thigh", "repo app m " + DATA}, "높음 0·중간 1·낮음 5")
+	if gotOff.F(atVerdict) != "fix" || gotOff.F(atFlags) != "hml=0.1.5" {
+		t.Fatalf("lows 꺼짐 + audit_block=high에서 중간 1은 fix(hml=0.1.5)여야, 실제: verdict=%q flags=%q", gotOff.F(atVerdict), gotOff.F(atFlags))
+	}
+
+	// 2) audit_block=high + lows app → 높음 0·중간 1·낮음 1은 pass + lows=2,meds=1, 후속 지시문에 중간+낮음과 사실 문구
+	gotOn := runRound([]string{"audit_block\thigh", "lows app", "repo app m " + DATA}, "높음 0·중간 1·낮음 1")
+	if gotOn.F(atVerdict) != "pass" || gotOn.F(atFlags) != "hml=0.1.1,lows=2,meds=1" {
+		t.Fatalf("lows 켜짐 + audit_block=high 기대 pass/hml=0.1.1,lows=2,meds=1, 실제: verdict=%q flags=%q", gotOn.F(atVerdict), gotOn.F(atFlags))
+	}
+	rep := DATA + "/reports/audit-a1.md"
+	lowsW(t, rep, "# 감사\n판정: 높음 0 · 중간 1 · 낮음 1\n## 지적\n### [중간] 1. 오픈 리다이렉트\n중간 본문\n### [낮음] 1. 사소한 정리\n낮음 본문\n")
+	aupd("a1", cv{atNote, rep})
+	lowsTick()
+	r := qrow("w1-lows")
+	if r == nil {
+		t.Fatalf("high 모드 후속 레인이 들어가지 않았다: %q", readLines(Q))
+	}
+	b := string(mustRead(t, r.F(qBrief)))
+	if strings.Contains(b, "높음·중간 0") {
+		t.Errorf("중간 지적이 포함된 후속 지시문에 「높음·중간 0」이 남았다:\n%s", b)
+	}
+	for _, want := range []string{"[중간·낮음]", "높음 0, audit_block=high", "### [중간] 1. 오픈 리다이렉트", "### [낮음] 1. 사소한 정리"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("high 모드 후속 지시문에 %q 없음:\n%s", want, b)
+		}
+	}
+}
+
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }

@@ -10,8 +10,12 @@ import (
 	"strings"
 )
 
-// auditBlockHigh <프로젝트>: 높음만 차단하는 모드인가(audit_block@<프로젝트> 우선, 없으면 audit_block)
+// auditBlockHigh <프로젝트>: 높음만 차단하는 모드인가(audit_block@<프로젝트> 우선, 없으면 audit_block).
+// 중간 지적을 후속(lowsTick)으로 회수할 수 있는 프로젝트(lowsOn)에만 적용한다 — 후속이 꺼져 있으면 기본(med)처럼 중간에서 막는다.
 func auditBlockHigh(proj string) bool {
+	if !lowsOn(proj) {
+		return false
+	}
 	v := conf("audit_block@" + proj)
 	if v == "" {
 		v = conf("audit_block")
