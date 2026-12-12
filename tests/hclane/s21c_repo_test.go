@@ -101,7 +101,8 @@ mk B1 B ssh://git@example.com:22/team/b.git`, P)
 	k.check("④ B 사건은 B 지휘(tb2) 한 명 — 저장소를 모르는 지휘(tc3)·A만 다루는 지휘(ta1)는 안 받음", who("비사") == "tb2 ")
 	wc.stop()
 	// 한 문(옛 유예 장면): 그 저장소 지휘(ta1)·저장소 모르는 지휘(tc3)가 살아 있지만 watch가 없다(유휴로 끝남 — 감사 1차 높음 1 장면) →
-	// 받을 수 없는 지휘라 차례에서 빠지고 tb2가 바로 받는다(유예·남의 커서 보기 없음). 받은 것은 공용 보냄 기록 sent 한 곳으로 본다
+	// 받을 수 없는 지휘라 차례에서 빠진다(유예·남의 커서 보기 없음). 그래도 A 판단 필요는 B만 다루는 tb2에게 가지 않는다 — 다른 프로젝트
+	// 지휘에게는 판단 필요도 안 보냄(2026-12-13 ht-isolate-1213 사용자 확정, 옛 판은 tb2가 바로 받음 — 전역 계약). 원문은 events·운영 기록에
 	wa.stop()
 	old := time.Now().Add(-10 * time.Minute).UTC().Format("2006-01-02T15:04:05Z")
 	oldEv := func(term, lane, msg string) []string {
@@ -109,9 +110,10 @@ mk B1 B ssh://git@example.com:22/team/b.git`, P)
 	}
 	rep(A2, "*", "t8kk", "inbox-a4", "막힘", "-", "에이유예")
 	mark("tb2")
-	k.check("A 지휘 watch가 없으면 받을 수 없음 → 다음 차례 tb2가 바로 받음(미루지 않음)", who("에이유예") == "tb2 ")
+	k.check("A 지휘 watch가 없어도 A 판단 필요는 다른 프로젝트 지휘 tb2에게 안 감", who("에이유예") == "")
 	appendf(k.t, WD+"/events.tsv", ev(oldEv("t8ll", "inbox-a5", "에이십일")...))
-	k.check("⑪ 10분 전 사건도 A 지휘가 받을 수 없으면 tb2가 받음", upto(func() bool { return who("에이십일") == "tb2 " }))
+	mark("tb2")
+	k.check("⑪ 10분 전 사건도 다른 프로젝트 지휘 tb2에게 안 감", who("에이십일") == "")
 	cf := oldEv("t8mm", "inbox-a6", "에이확인")
 	appendf(k.t, WD+"/sent", ev(append([]string{cf[0], "*"}, cf[2:]...)...)) // 누가 이미 받음(공용 보냄 기록 — 열쇠는 기계 칸 *)
 	appendf(k.t, WD+"/events.tsv", ev(cf...))
@@ -123,7 +125,7 @@ mk B1 B ssh://git@example.com:22/team/b.git`, P)
 	rep(A1, "*", "t8ff", "inbox-a2", "중간", "-", "에이이")
 	mark("tb2")
 	// 2026-12-12 ht-audit-fix-1212 B: 프로젝트가 확인된 주인 없는 소식(중간)은 그 프로젝트를 맡은 적 없는 다른 프로젝트 지휘에게 새지 않는다
-	// (판단 필요인 막힘은 위 「에이유예」·「에이십일」처럼 tb2가 받는다 — 전역 계약 그대로)
+	// (판단 필요인 막힘도 위 「에이유예」·「에이십일」처럼 tb2에게 안 감 — ht-isolate-1213)
 	k.check("② A 지휘가 사라져도 A 소식은 다른 프로젝트 지휘(tb2)에게 안 감", who("에이이") == "")
 	k.check("⑨ 사라진 A 지휘가 받은 사건은 tb2에 다시 안 감", who("알원에이") == "ta1 " && who("병합기착지팔") == "ta1 ")
 	// ⑤ 한 지휘가 두 저장소(tb2가 A에도 레인을 띄움) ⑥ 같은 저장소 지휘 둘(새 지휘 td4도 A) → 대표 한 명
@@ -155,7 +157,8 @@ mk B1 B ssh://git@example.com:22/team/b.git`, P)
 	we.stop()
 	wf.stop()
 	// ⑬ 바퀴마다 짓는 멈춤 줄(1칸이 늘 「지금」 — 감사 3차 높음 1): A 지휘(te5)는 살아 있고 watch가 없다. 주인 없는 A 레인 둘이 blocked.
-	// te5는 받을 수 없어 inbox-a8 멈춤은 tf6이 받고, te5가 wait로 대표로 받은 inbox-a9 멈춤(주인 후보 없음 — 공용 기록에 적힘)은 안 받는다
+	// te5는 받을 수 없지만 inbox-a8 멈춤(A 판단 필요)은 B 지휘 tf6에게 안 간다(ht-isolate-1213 — 옛 판은 tf6이 받음), te5가 wait로 대표로
+	// 받은 inbox-a9 멈춤(주인 후보 없음 — 공용 기록에 적힘)도 안 받는다
 	rep(A2, "*", "t8qq", "inbox-a8", "중간", "-", "멈춤앞팔")
 	rep(A2, "*", "t8rr", "inbox-a9", "중간", "-", "멈춤앞구")
 	lsT := func(as ...string) string {
@@ -169,8 +172,8 @@ mk B1 B ssh://git@example.com:22/team/b.git`, P)
 	k.runE([]string{"HC_TERMINAL_ID=te5", lsT("t8rr")}, "wait", "--timeout", "0")
 	k.check("⑬ 준비: te5가 wait로 inbox-a9 멈춤을 받음", k.rc == 0 && strings.Contains(k.out, "inbox-a9\t멈춤"))
 	wf = k.bg(k.T, k.T+"/rwf", k.T+"/rwef", []string{lsT("t8qq", "t8rr")}, k.LANE, "watch", "--to", "tf6")
-	k.check("⑬ 주인 없는 A 레인 멈춤(바퀴마다 짓는 줄)도 유예 뒤 B 지휘(tf6)가 받음", upto(func() bool { return strings.Contains(read(send), "inbox-a8 멈춤") }))
 	mark("tf6")
+	k.check("⑬ 주인 없는 A 레인 멈춤(바퀴마다 짓는 줄)은 B 지휘(tf6)에게 안 감", !strings.Contains(read(send), "inbox-a8 멈춤"))
 	k.check("⑬ A 지휘 커서에 있는 멈춤(inbox-a9)은 tf6에 안 감", !strings.Contains(read(send), "inbox-a9 멈춤"))
 	wf.stop()
 }

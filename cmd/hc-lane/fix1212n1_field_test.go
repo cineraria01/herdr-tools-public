@@ -66,7 +66,7 @@ func TestNOneFieldHeldFive(t *testing.T) {
 }
 
 // M-1: 받는 쪽이 아예 없는 프로젝트 소식(그 프로젝트 지휘·저장소 밖 지휘 없음, X는 다른 프로젝트) — 새 소식은 아무도 안 보내고 커서에 안 적음,
-// 2시간 넘게 묵으면 전역 대표 X가 내용 없이 셈(#lost 여섯째 칸 저장소)·커서·watch.log(원문 없음), 「못 보낸 소식」 글에 프로젝트
+// 2시간 넘게 묵으면 전역 대표 X가 기록만(#lost 여섯째 칸 저장소)·커서·watch.log(원문 없음) — X의 「못 보낸 소식」 셈에는 안 듦(ht-isolate-1213)
 func TestNOneNobodyStaleCount(t *testing.T) {
 	k := newCwdKit(t)
 	q := k.repo("q", "https://example.com/team/qproj")
@@ -95,9 +95,9 @@ func TestNOneNobodyStaleCount(t *testing.T) {
 	if l, _ := os.ReadFile(ed + "/watch.log"); strings.Contains(string(l), "비밀글") || !strings.Contains(string(l), "받는 쪽 없는 rproj 착지") {
 		t.Errorf("watch.log는 원문 없이 저장소·상태·시각: %q", l)
 	}
-	lt := lostTold(ed+"/sent", "tx")
-	if lt.n != 1 || lt.land != 1 || !strings.Contains(lt.lostText(), "받는 쪽 지휘가 없던 프로젝트 rproj") || strings.Contains(lt.lostText(), "비밀글") {
-		t.Errorf("못 보낸 소식 글: %+v %q", lt, lt.lostText())
+	// ht-isolate-1213 사용자 확정: 다른 프로젝트의 만료 셈은 전역 대표 세션에 안 감 — 기록(#lost 여섯째 칸·watch.log)만, 「못 보낸 소식」 0
+	if lt := lostTold(ed+"/sent", "tx"); lt.n != 0 || x.lost.n != 0 {
+		t.Errorf("다른 프로젝트 만료가 「못 보낸 소식」 셈에 듦: %+v %+v", lt, x.lost)
 	}
 	if ks := lostKeys(ed + "/sent"); !ks[lostID(lineKey(old))] {
 		t.Errorf("여섯째 칸이 있어도 열쇠는 해시: %v", ks)

@@ -2,8 +2,8 @@ package main
 
 // ht-audit-fix-1212 N1 — 프로젝트가 확인된 주인 없는 소식의 받는 쪽(B): 지휘가 「맡는다」고 적힌 저장소(coordrepo)는 쌓이기만 하고, 대표 차례는
 // 먼저 뜬 순이라, 다른 프로젝트로 옮긴 오래된 지휘가 그 프로젝트 소식을 받았다(실측: 주인 * 소식 7건). 지금 그 저장소 폴더에 선 지휘가 먼저,
-// 과거 등록만 있는 지휘는 지금 선 지휘가 없을 때만, 프로젝트가 확인된 소식은 전역(다른 프로젝트) 대표로 넘기지 않는다. 판단 필요(긴급)는
-// 전역 대표 계약 그대로, 명시 주인·--to·alert_coord@<프로젝트>도 그대로.
+// 과거 등록만 있는 지휘는 지금 선 지휘가 없을 때만, 프로젝트가 확인된 소식은 전역(다른 프로젝트) 대표로 넘기지 않는다. 판단 필요도 넘기지
+// 않는다(ht-isolate-1213 사용자 확정 — 옛 판은 전역 대표 계약), 명시 주인·--to·alert_coord@<프로젝트>는 그대로.
 
 import (
 	"os"
@@ -102,8 +102,8 @@ func TestN1RouteHoldForCurrent(t *testing.T) {
 	if v := e.vd[lineKey(news)]; v.to != "tc2" {
 		t.Errorf("받는 쪽은 tc2(돌아오면 보냄) — %+v", v)
 	}
-	// 판단 필요도 그 프로젝트 지휘 몫이 먼저(감사 1차 현장 사례 — 리드 지시): 원문은 to1에게 안 가고, alert_escalate_min(30분) 넘게 못 받으면
-	// 전역 대표 to1이 내용 없이 수만 한 번 알린다
+	// 판단 필요도 그 프로젝트 지휘 몫(감사 1차 현장 사례 — 리드 지시): 원문도 수도 to1에게 안 가고 to1 watch는 운영 기록(watch.log)에만 한 번
+	// 적는다(ht-isolate-1213 사용자 확정 — 옛 판은 to1 세션에 「판단 필요 n건」을 보냈다)
 	blk := n1Ev(n1P, "막힘", "사람 손")
 	if got := n1Who(k, blk, "to1"); got != "" {
 		t.Errorf("판단 필요 원문이 다른 프로젝트 지휘 %q 에게 감", got)
@@ -120,16 +120,16 @@ func TestN1RouteHoldForCurrent(t *testing.T) {
 		}
 	}
 	if s, _ := os.ReadFile(ed + "/sent"); strings.Count(string(s), heldNoteMark) != 1 {
-		t.Errorf("수 알림은 한 번(#heldnote 한 줄): %q", s)
+		t.Errorf("기록은 한 번(#heldnote 한 줄): %q", s)
 	}
-	if l, _ := os.ReadFile(ed + "/watch.log"); !strings.Contains(string(l), "판단 필요 1건 — 그 프로젝트(proj) 지휘 tc2") || strings.Contains(string(l), "옛 사람 손") {
-		t.Errorf("수 알림 글(원문 없이): %q", l)
+	if l, _ := os.ReadFile(ed + "/watch.log"); !strings.Contains(string(l), "기록만(다른 프로젝트 지휘에게 안 보냄): 판단 필요 1건 — 프로젝트 proj 받을 지휘 tc2") || strings.Contains(string(l), "옛 사람 손") {
+		t.Errorf("운영 기록 글(원문 없이): %q", l)
 	}
 	n1Watch(t, "to1", "tc2") // watch가 다시 뜸 → tc2가 받는다
 	if got := n1Who(k, n1Ev(n1P, "완료", "다시"), "to1", "tc2"); got != "tc2" {
 		t.Errorf("watch가 돌아온 tc2가 받아야 — %q", got)
 	}
-	// 셸만 남음(에이전트가 끝남 — 같은 실행): 받을 수 없지만 그 폴더 지휘다 — 소식은 남김, 판단 필요는 to1
+	// 셸만 남음(에이전트가 끝남 — 같은 실행): 받을 수 없지만 그 폴더 지휘다 — 소식도 판단 필요도 남김(to1에게는 기록만)
 	k.n1Coord("tc2", 300, p, true, n1P)
 	if got := n1Who(k, n1Ev(n1P, "완료", "셸"), "to1"); got != "" {
 		t.Errorf("셸만 남은 지금 폴더 지휘 몫 소식이 %q 에게 감", got)
@@ -140,7 +140,7 @@ func TestN1RouteHoldForCurrent(t *testing.T) {
 }
 
 // ③ 그 프로젝트 지휘가 아예 없음(지금 폴더도 레인 기록도) → 소식은 다른 프로젝트 지휘·저장소 밖에 선 미등록 지휘(전역 대표)에게 안 감
-// (사용자 판단 2026-12-12 — 「프로젝트 밖에 서 있다」만으로 담당이 아니다). 판단 필요는 전역 대표
+// (사용자 판단 2026-12-12 — 「프로젝트 밖에 서 있다」만으로 담당이 아니다). 판단 필요도 안 감(ht-isolate-1213 사용자 확정 — 옛 판은 전역 대표)
 func TestN1RouteNoGlobalLeak(t *testing.T) {
 	k := newCwdKit(t)
 	x := k.repo("x", "https://example.com/team/other")
@@ -150,8 +150,8 @@ func TestN1RouteNoGlobalLeak(t *testing.T) {
 	if got := n1Who(k, n1Ev(n1P, "완료", "끝"), "to1", "tu3"); got != "" {
 		t.Errorf("프로젝트가 확인된 소식이 다른 프로젝트·저장소 밖 미등록 지휘 %q 에게 감", got)
 	}
-	if got := n1Who(k, n1Ev(n1P, "막힘", "막"), "to1", "tu3"); got != "to1" {
-		t.Errorf("판단 필요는 전역 대표(먼저 뜬 to1) — %q", got)
+	if got := n1Who(k, n1Ev(n1P, "막힘", "막"), "to1", "tu3"); got != "" {
+		t.Errorf("프로젝트가 확인된 판단 필요가 다른 프로젝트·저장소 밖 미등록 지휘 %q 에게 감", got)
 	}
 	// 저장소 모름(13칸 없음)·운영 사건 저장소 없음은 전역 대표 그대로
 	if got := n1Who(k, n1Ev("", "완료", "모름"), "to1", "tu3"); got != "to1" {
@@ -160,7 +160,7 @@ func TestN1RouteNoGlobalLeak(t *testing.T) {
 }
 
 // ③-2(리드 보완 1): 그 프로젝트 지휘 0명 + 지금 다른 프로젝트 폴더에 선, 과거에 그 프로젝트를 맡았던(레인 기록) 지휘 1명 → 소식은 그 지휘에게
-// 안 간다(과거 이력만으로 다른 프로젝트 지휘에게 전달하지 않음). 판단 필요는 전역 계약 그대로 그 지휘. 지금 어느 저장소에도 서 있지 않은(폴더가
+// 안 간다(과거 이력만으로 다른 프로젝트 지휘에게 전달하지 않음). 판단 필요도 안 간다(ht-isolate-1213). 지금 어느 저장소에도 서 있지 않은(폴더가
 // 저장소 아님) 과거 등록 지휘는 다른 프로젝트 지휘가 아니라 그대로 받는다
 func TestN1RoutePastOnlyOtherProject(t *testing.T) {
 	k := newCwdKit(t)
@@ -177,8 +177,8 @@ func TestN1RoutePastOnlyOtherProject(t *testing.T) {
 	if b, _ := os.ReadFile(e.cur); strings.Contains(string(b), "과거2") {
 		t.Errorf("받는 쪽이 없는 소식을 커서에 적었다(다시 볼 길이 막힘): %q", b)
 	}
-	if got := n1Who(k, n1Ev(n1P, "막힘", "과거막"), "to1"); got != "to1" {
-		t.Errorf("판단 필요는 전역 계약대로 to1 — %q", got)
+	if got := n1Who(k, n1Ev(n1P, "막힘", "과거막"), "to1"); got != "" {
+		t.Errorf("과거 등록만 있는 다른 프로젝트 지휘에게 판단 필요가 감: %q", got)
 	}
 	k.n1Coord("to1", 100, "/", false, n1P) // 지금 저장소 밖(홈 등)
 	if got := n1Who(k, n1Ev(n1P, "완료", "중립"), "to1"); got != "to1" {
@@ -195,14 +195,14 @@ func TestN1RouteReusedAndExplicit(t *testing.T) {
 	k.n1Coord("tc2", 300, p, false, n1P)
 	k.write("st/hc-lane/coord.tc2", "tc2"+tab+"9999"+tab+"tc2"+tab+"0\n") // 지휘 정보는 옛 실행(다른 pid)
 	n1Watch(t, "to1", "tc2")
-	// tc2 주소의 터미널은 남의 것이라 tc2 watch는 지휘 확인에서 끝난다 — 보내는 쪽은 to1뿐. 소식은 남김(to1은 지금 다른 프로젝트), 판단 필요는 to1
+	// tc2 주소의 터미널은 남의 것이라 tc2 watch는 지휘 확인에서 끝난다 — 보내는 쪽은 to1뿐. to1은 지금 다른 프로젝트라 소식도 판단 필요도 안 받음
 	e := &ev{ed: k.d + "/st/hc-lane", wto: "to1", cur: k.d + "/cur.r", win: []string{n1Ev(n1P, "완료", "재사용")}}
 	e.lrepo = laneRepos(e.win)
 	if out := e.gate(e.win); len(out) != 0 || e.vd[lineKey(e.win[0])].to != "" {
 		t.Errorf("재사용 주소의 남의 터미널은 그 프로젝트 지휘가 아니다(남김 대상도 아님): %v %+v", out, e.vd[lineKey(e.win[0])])
 	}
-	if got := n1Who(k, n1Ev(n1P, "막힘", "재사용막"), "to1"); got != "to1" {
-		t.Errorf("판단 필요는 to1 — %q", got)
+	if got := n1Who(k, n1Ev(n1P, "막힘", "재사용막"), "to1"); got != "" {
+		t.Errorf("판단 필요가 다른 프로젝트 지휘 %q 에게 감(ht-isolate-1213)", got)
 	}
 	k.n1Coord("tc2", 300, p, false, n1P)
 	own := gl(time.Now().Add(-time.Minute), "t8", "lane-o", "완료", "주인", "-", "to1@100", "-", n1P)

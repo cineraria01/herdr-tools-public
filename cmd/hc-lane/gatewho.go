@@ -93,9 +93,9 @@ func (w *gworld) owners(x events.Event) []cand {
 	return cs
 }
 
-// noteRep: 원문 없이 수만 알릴 전역 대표 한 명(v.note) — 차례(g, 받을 수 있음·모름만) 가운데 받을 수 있다고 확인된 첫 사람, 없으면(모두 모름)
-// 맨 앞. 맨 앞이 모름(hc get 실패)이고 실제로 watch가 없으면 아무도 알리지 않던 것(감사 atpxmah 낮음 1). 한 번만은 공용 보냄 기록
-// (#heldnote·#lost 열쇠)이 지킨다 — 맨 앞이 돌아와 다시 맡아도 같은 사건을 또 알리지 않는다. recv는 바퀴 캐시(e.rcv)라 hc get이 늘지 않는다
+// noteRep: 받는 쪽이 비거나 남긴 프로젝트 사건을 운영 기록(watch.log·공용 sent)에만 적을 watch 한 명(v.note) — 차례(g, 받을 수 있음·모름만)
+// 가운데 받을 수 있다고 확인된 첫 사람, 없으면(모두 모름) 맨 앞. 그 지휘 세션에는 아무것도 보내지 않는다(ht-isolate-1213 — 다른 프로젝트 지휘).
+// 한 번만은 공용 보냄 기록(#heldnote·#lost 열쇠)이 지킨다. recv는 바퀴 캐시(e.rcv)라 hc get이 늘지 않는다
 func (w *gworld) noteRep(g []string) string {
 	for _, a := range g {
 		if w.recv != nil && w.recv(a, "") == tri.Yes {
@@ -143,38 +143,25 @@ func (w *gworld) route(x events.Event, v *gverdict) {
 			}
 		}
 		// 그 프로젝트 폴더에 지금 선 지휘가 살아 있으나 받을 수 없으면(셸만 남음·watch 없음) 주인 없는 사건은 그 지휘 몫으로 남긴다 — 돌아온
-		// 그 지휘의 watch·wait가 받고(다른 지휘 watch가 그 watch를 띄움 — heldWake), 소식이 2시간 넘게 묵으면 전역 대표(또는 돌아온 그 지휘 watch)가
-		// 「못 보낸 소식」으로 센다. 판단 필요도 같은 프로젝트 지휘가 먼저다 — 원문은 다른 프로젝트 지휘에게 안 가고 전역 대표에게 바로 수만
-		// (ht-audit-fix-1212 감사 1차 현장 사례·감사 2차 A1 레인 판단(리드 결정))
+		// 그 지휘의 watch·wait가 유효한 것(소식 2시간·안 풀린 판단 필요 하루 안)만 받는다(다른 지휘 watch가 그 watch를 띄움 — heldWake).
+		// 다른 프로젝트 지휘에게는 원문·요약·수·만료 알림 어느 것도 가지 않고 전역 대표 차례의 한 watch(v.note)가 운영 기록에만 적는다
+		// (ht-isolate-1213 사용자 확정: 12-13 다른 프로젝트 지휘 세션에 「못 보낸 소식 1건(… 받는 쪽 지휘가 없던 프로젝트 …)」이 3번 들어가 자동응답)
 		if owner == "" && len(rl) == 0 && r != "" && w.here != nil {
 			if h := w.here(r); h != "" {
 				v.to, v.held = lastSeg(h), true
 				v.why = strings.TrimPrefix(v.why+" · 그 프로젝트 지휘 "+v.to+" 몫으로 남김(지금 받을 수 없음 — 돌아오면 그 watch가 보냄)", " · ")
-				// 전역 대표 한 명이 원문 없이 맡는다: 판단 필요는 처음 보는 바퀴에 수·저장소·레인 이름 한 줄(alert_escalate_min과 무관 — 리드 결정
-				// 2026-12-12 감사 2차 A1: 0(끔)이면 아무에게도 안 갔다), 소식은 묵음(2시간) 때 「못 보낸 소식」 셈(감사 2차 B3)
-				if g := w.reps(""); len(g) > 0 {
-					v.note = w.noteRep(g)
-					if v.br == brNow {
-						v.noteAt = v.at
-						if !v.until.IsZero() {
-							v.noteAt = v.until
-						}
-					}
-				}
+				w.noteLog(v)
 				return
 			}
 		}
-		// 프로젝트가 확인된 소식은 그 프로젝트 지휘 밖(전역 대표 — 다른 프로젝트 지휘)으로 넘기지 않는다. 판단 필요는 전역 계약 그대로
-		// (안 가는 쪽이 위험하다 — ht-audit-fix-1212 B)
-		if r == "" || v.br == brNow {
+		// 프로젝트가 확인된 사건은 판단 필요든 소식이든 그 프로젝트 지휘 밖(전역 대표 — 다른 프로젝트 지휘)으로 넘기지 않는다. 받는 쪽이 비면
+		// 아무도 안 보내고 운영 기록에만(원문은 events — 그 프로젝트 지휘가 뜨면 유효한 것을 받는다, ht-isolate-1213)
+		if r == "" {
 			for _, a := range w.reps("") {
 				add(lastSeg(a))
 			}
 		} else if len(list) == 0 {
-			// 받는 쪽이 빈 프로젝트 소식: 전역 대표가 묵음(2시간) 때 내용 없이 「못 보낸 소식」 셈에 넣는다(감사 1차 M-1 — 흔적이 없었다)
-			if g := w.reps(""); len(g) > 0 {
-				v.note = w.noteRep(g)
-			}
+			w.noteLog(v)
 		}
 	}
 	if len(list) == 0 {
@@ -186,7 +173,7 @@ func (w *gworld) route(x events.Event, v *gverdict) {
 		unk = true
 	}
 	switch {
-	case unk && v.br == brNow:
+	case unk && v.br == brNow && r == "": // 「모든 지휘」는 저장소 모름만 — 프로젝트 사건은 그 차례 안의 놓침 막기로(ht-isolate-1213)
 		v.all, v.tag = true, " → 모든 지휘(받는 쪽 "+v.to+" 확인 못 함)"
 	case owner == "":
 		v.tag = " → 대표 지휘 " + v.to

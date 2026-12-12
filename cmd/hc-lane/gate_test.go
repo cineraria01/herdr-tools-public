@@ -87,10 +87,11 @@ func TestGateOneRecipient(t *testing.T) {
 	if v := stubWorld(now, []string{lg}, three, reps).judge(events.Cols(lg)); v.br != brNow || v.kind != "모르는 종류" || senders(v, now, "ca", "cb", "cc") != "cc" {
 		t.Errorf("⑫ 모르는 종류는 판단 필요로 전역 대표에게: %+v", v)
 	}
-	// 받는 쪽 확인 못 함 → 판단 필요는 모두(안 가는 쪽이 위험), 소식은 그 한 명
+	// 받는 쪽 확인 못 함 → 저장소가 확인된 판단 필요도 그 프로젝트 차례 안에서만(모두 = 전역 대표 cc 등 다른 프로젝트 지휘 포함이라 안 됨 —
+	// ht-isolate-1213 사용자 확정, 옛 판은 모두), 소식은 그 한 명. 저장소 모름 판단 필요는 모두 그대로(TestIsolate1213KeepGlobal)
 	unk := map[string]tri.State{"ca": tri.Yes, "cb": tri.Unknown, "cc": tri.Yes}
-	if got := senders(stubWorld(now, []string{l}, unk, reps).judge(events.Cols(l)), now, "ca", "cb", "cc"); got != "ca,cb,cc" {
-		t.Errorf("외부 가정: 대표 확인 못 함 → 판단 필요는 모두: %q", got)
+	if v := stubWorld(now, []string{l}, unk, reps).judge(events.Cols(l)); v.all || senders(v, now, "ca", "cb", "cc") != "cb" || v.next != "ca" {
+		t.Errorf("외부 가정: 프로젝트 대표 확인 못 함 → 그 대표 cb, 놓침 막기는 같은 프로젝트 ca: %+v", v)
 	}
 	ln := gl(now, "t8", "inbox-x", "완료", "끝", "-", "*", "-", repoA)
 	if got := senders(stubWorld(now, []string{ln}, unk, reps).judge(events.Cols(ln)), now, "ca", "cb", "cc"); got != "cb" {
@@ -154,8 +155,9 @@ func TestGateCloseQuiet(t *testing.T) {
 // 메모는 정리가 끝났다는 뜻이지 일이 다시 움직였다는 뜻이 아니다. 뒤 정리됨은 끝 상태 막힘이라 조용(closeName)
 func TestGateCleanMemo(t *testing.T) {
 	now := time.Now()
-	blk := gl(now.Add(-20*time.Second), "t5", "lane-c", "막힘", "넘김: 범위 밖이라 고치지 않음", "-", "*", "-", repoA)
-	memo := gl(now.Add(-10*time.Second), "t5", "lane-c", "중간", cleanMemo+" — lane-c 작업 트리·가지 정리 끝", "-", "*", "-", repoA)
+	// 저장소 칸 없음 — 전역 대표 차례로 간다(저장소가 확인된 사건은 그 프로젝트 지휘가 없으면 아무에게도 안 감, ht-isolate-1213)
+	blk := gl(now.Add(-20*time.Second), "t5", "lane-c", "막힘", "넘김: 범위 밖이라 고치지 않음", "-", "*", "-", "")
+	memo := gl(now.Add(-10*time.Second), "t5", "lane-c", "중간", cleanMemo+" — lane-c 작업 트리·가지 정리 끝", "-", "*", "-", "")
 	w := stubWorld(now, []string{blk, memo}, three, map[string][]string{"": {"ca", "cb"}})
 	v := w.judge(events.Cols(blk))
 	if v.br != brNow || !v.open || senders(v, now, "ca", "cb", "cc") != "ca" {

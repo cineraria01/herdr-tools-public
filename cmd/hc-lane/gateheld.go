@@ -1,5 +1,6 @@
 // gateheld.go: 한 문(gate.go)의 「그 프로젝트 지휘 몫으로 남김」 길(ht-audit-fix-1212) — 사건의 저장소 찾기(repoOf), 남긴 지휘의 watch 띄우기
-// (heldWake), 남긴 판단 필요를 처음 보는 바퀴에 전역 대표가 내용 없이 수만 알리기(heldNotes·noteSend — 리드 결정, 감사 2차 A1)
+// (heldWake), 받는 쪽이 비거나 남긴 판단 필요를 처음 보는 바퀴에 전역 대표 차례의 한 watch가 운영 기록에만 적기(heldNotes·heldLog — 다른 프로젝트
+// 지휘 세션에는 아무것도 안 보냄, ht-isolate-1213)
 package main
 
 import (
@@ -96,8 +97,8 @@ var (
 	heldWatch = func(a string) int { return watchForP(a, a) } // parent = 그 지휘(부른 쪽 watch 터미널에 묶이지 않게 — 감사 1차 H-1)
 )
 
-// heldNoteMark: 공용 보냄 기록의 「#heldnote<탭><사건 열쇠 해시>」 — 남긴 판단 필요의 수를 전역 대표가 이미 알렸다(사건 자체는 「보냄」이 아니라
-// 그 지휘가 돌아오면 원문을 받는다)
+// heldNoteMark: 공용 보냄 기록의 「#heldnote<탭><사건 열쇠 해시>」 — 받는 쪽이 비거나 남긴 판단 필요를 운영 기록에 이미 적었다(사건 자체는
+// 「보냄」이 아니라 그 프로젝트 지휘가 돌아오면 원문을 받는다)
 const heldNoteMark = "#heldnote"
 
 // addUniq: 빈 값·이미 있는 값은 빼고 덧붙인다
@@ -108,7 +109,7 @@ func addUniq(l []string, s string) []string {
 	return append(l, s)
 }
 
-// gateNote: 전역 대표(이 watch)가 수만 알릴 남긴 판단 필요 하나 · heldNotes: 이 바퀴의 것
+// gateNote: 기록 몫(이 watch)이 운영 기록에 적을 판단 필요 하나(to는 남긴 지휘, 받는 쪽이 비면 "") · heldNotes: 이 바퀴의 것
 type gateNote struct {
 	id, to, repo, lane string
 	at                 time.Time
@@ -116,7 +117,7 @@ type gateNote struct {
 
 type heldNotes []gateNote
 
-// add: 이 watch가 그 판정의 수 알림 몫(v.note)이고 때(noteAt — 사건 시각·보류 끝)가 왔으면 모은다
+// add: 이 watch가 그 판정의 기록 몫(v.note)이고 때(noteAt — 사건 시각·보류 끝)가 왔으면 모은다
 func (h *heldNotes) add(v gverdict, me, k, lane string, now time.Time) {
 	if v.note != me || v.br != brNow || v.noteAt.IsZero() || now.Before(v.noteAt) {
 		return
@@ -124,9 +125,26 @@ func (h *heldNotes) add(v gverdict, me, k, lane string, now time.Time) {
 	*h = append(*h, gateNote{lostID(k), v.to, lastSeg(v.repo), lane, v.at})
 }
 
-// noteSend: 아직 안 알린 남긴 판단 필요의 수를 한 줄로 — 원문 없이 수·프로젝트·레인 이름·받을 지휘·가리킴(다른 프로젝트 지휘 화면에 그 프로젝트
-// 사건 글을 싣지 않는다). 사건 열쇠마다 한 번(#heldnote), 못 보내면 다음 바퀴에 다시. 묶음(coord_digest)을 거치지 않고 바로 보낸다
-func (e *ev) noteSend(h heldNotes) {
+// noteLog: 받는 쪽이 비거나 남긴 프로젝트 사건의 운영 기록 몫(v.note — 전역 대표 차례의 한 watch)과 판단 필요의 기록 때(noteAt — 사건 시각·
+// 보류 끝). 그 watch의 지휘(다른 프로젝트)에게는 보내지 않는다(heldLog·gatesend.go gate — ht-isolate-1213)
+func (w *gworld) noteLog(v *gverdict) {
+	g := w.reps("")
+	if len(g) == 0 {
+		return
+	}
+	v.note = w.noteRep(g)
+	if v.br == brNow {
+		v.noteAt = v.at
+		if !v.until.IsZero() {
+			v.noteAt = v.until
+		}
+	}
+}
+
+// heldLog: 받는 쪽이 비거나 남긴 판단 필요를 운영 기록(watch.log)에만 한 줄로 — 수·프로젝트·레인 이름·받을 지휘, 원문 없음. 어느 지휘 세션에도
+// 보내지 않는다(ht-isolate-1213 사용자 확정: 다른 프로젝트 지휘에게는 판단 필요 즉시 알림도 금지 — 옛 noteSend는 전역 대표 세션에 보냈다).
+// 원문은 그 프로젝트 지휘가 돌아오면(안 풀리고 하루 안) 받는다. 사건 열쇠마다 한 번(#heldnote)
+func (e *ev) heldLog(h heldNotes) {
 	if len(h) == 0 || e.wsf == "" {
 		return
 	}
@@ -152,12 +170,12 @@ func (e *ev) noteSend(h heldNotes) {
 	if len(ids) == 0 {
 		return
 	}
-	m := fmt.Sprintf("hc-lane watch: 판단 필요 %d건 — 그 프로젝트(%s) 지휘 %s 가 지금 받을 수 없음(watch 없음·셸만 남음 — 원문은 그 지휘 몫으로 남김, 돌아오면 받음). 레인 %s · 목록은 hc-lane events --since %s",
-		len(ids), strings.Join(repos, "·"), strings.Join(to, "·"), strings.Join(lanes, "·"), events.UTC(since))
-	if !e.wsend(m) {
-		return
+	who := "없음"
+	if len(to) > 0 {
+		who = strings.Join(to, "·") + "(지금 받을 수 없음 — watch 없음·셸만 남음)"
 	}
-	e.wlog(strings.TrimPrefix(m, "hc-lane watch: "))
+	e.wlog(fmt.Sprintf("기록만(다른 프로젝트 지휘에게 안 보냄): 판단 필요 %d건 — 프로젝트 %s 받을 지휘 %s, 원문은 그 프로젝트 지휘가 돌아오면 받음. 레인 %s · 사건 %s부터",
+		len(ids), strings.Join(repos, "·"), who, strings.Join(lanes, "·"), events.UTC(since)))
 	var mk []string
 	for _, id := range ids {
 		mk = append(mk, heldNoteMark+tab+id)

@@ -106,7 +106,7 @@ func sends(k *cwdKit, a, r string) bool {
 const cwdA, cwdB = "example.com/team/a", "example.com/team/b"
 
 // ① 지휘 X(작업 폴더 = 저장소 A, 넣은 레인은 B뿐)·지휘 Y(B만) → 주인 없는 A 레인 사건은 X만(작업 폴더는 기록하지 않고 바퀴마다 지금 폴더로
-// 본다 — ht-audit-fix-1212 B). ④ X가 끝나면 A 소식은 B 지휘 Y에게 새지 않는다(events에 남음), A 판단 필요는 전역 계약대로 Y
+// 본다 — ht-audit-fix-1212 B). ④ X가 끝나면 A 소식도 판단 필요도 B 지휘 Y에게 새지 않는다(events·운영 기록에 남음 — ht-isolate-1213)
 func TestCoordCwdRepoRoutes(t *testing.T) {
 	k := newCwdKit(t)
 	a := k.repo("a", "git@Example.com:Team/A.git")
@@ -124,7 +124,7 @@ func TestCoordCwdRepoRoutes(t *testing.T) {
 	if sends(k, "tx1", cwdB) == sends(k, "ty2", cwdB) {
 		t.Error("① B 사건은 X·Y 가운데 한 명(한 문 — B를 다루던 X도 대표 후보)")
 	}
-	// ④ X가 끝남(hc get not_found) → A 소식은 Y(B에 레인을 띄운 지휘 — A는 아님)가 안 받고(events에 남음), A 판단 필요는 전역 계약대로 Y
+	// ④ X가 끝남(hc get not_found) → A 소식도 판단 필요도 Y(B에 레인을 띄운 지휘 — A는 아님)가 안 받는다(events·운영 기록에 남음)
 	if err := os.Remove(k.d + "/get.tx1"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +133,9 @@ func TestCoordCwdRepoRoutes(t *testing.T) {
 	}
 	l := strings.Join([]string{utcNow(), "m", "t8", "inbox-x", "막힘", "-", "요약", "-", "-", "-", "*", "-", cwdA}, tab)
 	e := &ev{ed: k.d + "/st/hc-lane", wto: "ty2", cur: k.d + "/cur.ty2b", win: []string{l}, lrepo: laneRepos([]string{l})}
-	if len(e.gate([]string{l})) != 1 {
-		t.Error("④ A 판단 필요는 전역 대표 Y가 받는다(긴급 계약)")
+	// ht-isolate-1213 사용자 확정: 다른 프로젝트 지휘에게는 판단 필요 즉시 알림도 금지 — 옛 긴급 계약(전역 대표 Y가 원문)을 뒤집었다
+	if len(e.gate([]string{l})) != 0 {
+		t.Error("④ A 판단 필요도 A를 맡은 적 없는 Y에게 새지 않는다(운영 기록에만)")
 	}
 }
 

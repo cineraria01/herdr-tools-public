@@ -72,8 +72,8 @@ func (e *ev) gate(lines []string) []string {
 	me := lastSeg(e.wto)
 	var out, cur, old, lost []string
 	var lostSeen map[string]bool // 이 바퀴 처음 쓸 때 보냄 기록에서(다른 지휘 watch도 같은 파일에 적는다)
-	var notes heldNotes          // 남긴 판단 필요가 alert_escalate_min 넘게 안 간 것 — 이 watch가 전역 대표면 내용 없이 수만(gateheld.go)
-	defer func() { e.noteSend(notes) }()
+	var notes heldNotes          // 받는 쪽이 비거나 남긴 판단 필요 — 이 watch가 기록 몫이면 운영 기록에만(gateheld.go heldLog, 세션에 안 보냄)
+	defer func() { e.heldLog(notes) }()
 	for _, l := range lines {
 		if l == "" {
 			continue
@@ -86,12 +86,10 @@ func (e *ev) gate(lines []string) []string {
 		k := lineKey(l)
 		v := w.judge(x)
 		e.vd[k] = v
-		if v.held && v.to != me {
-			if !v.stale || staleKeep(v, w.now) { // 묵은 남김 사건으로는 그 지휘 watch를 다시 띄우지 않는다(감사 2차 B4 — 돌아와 한가로 끝난 뒤 약 65분마다 되풀이)
-				e.heldWake(v.to)
-			}
-			notes.add(v, me, k, x.Lane, w.now)
+		if v.held && v.to != me && (!v.stale || staleKeep(v, w.now)) {
+			e.heldWake(v.to) // 묵은 남김 사건으로는 그 지휘 watch를 다시 띄우지 않는다(감사 2차 B4 — 돌아와 한가로 끝난 뒤 약 65분마다 되풀이)
 		}
+		notes.add(v, me, k, x.Lane, w.now)
 		if ok, tag := gateSend(v, me, w.now); ok {
 			e.rtag[k] = tag
 			if v.stale {
@@ -103,9 +101,10 @@ func (e *ev) gate(lines []string) []string {
 		// 커서에 적는 것은 밀어 넣지 않음과, 이 지휘가 받는 쪽(또는 모두)이던 묵은 사건만 — 받는 쪽이 없거나 남의 몫인 묵은 사건은 이 커서에
 		// 적지 않는다: 뒤에 이 지휘가 받는 쪽이 되면(그 프로젝트 폴더로 옴 등) 「못 보낸 소식」으로 세게(ht-audit-fix-1212 — 받는 쪽이 없던
 		// 프로젝트 소식을 모든 watch가 커서에 적어 조용히 잃었다). 사건 원문은 events.tsv에 그대로다
-		// 받는 쪽이 빈 프로젝트 소식(v.note — 그 프로젝트 지휘가 없음)은 전역 대표가 묵음 때 내용 없이 「못 보낸 소식」 셈에 넣는다(감사 1차 M-1)
-		// 남긴 소식(v.held — 그 지휘가 끝내 안 돌아옴)도 같은 길(감사 2차 B3). 돌아온 그 지휘 watch가 먼저 세면 #lost 열쇠로 한 번만
-		nobody := (v.to == "" || v.held && v.to != me) && v.note == me && v.br != brNow
+		// 받는 쪽이 비거나(v.note — 그 프로젝트 지휘가 없음) 남긴(v.held — 그 지휘가 끝내 안 돌아옴) 프로젝트 사건이 묵으면 기록 몫 watch가 운영
+		// 기록에만 적는다 — 커서·watch.log(원문 없음)·공용 sent 기록용 #lost(여섯째 칸 저장소, 열쇠로 한 번). 그 지휘(다른 프로젝트)의 「못 보낸 소식」
+		// 셈에는 넣지 않는다(ht-isolate-1213 사용자 확정 — 12-13 만료 알림 3번이 다른 프로젝트 지휘 세션에 들어가 자동응답)
+		nobody := (v.to == "" || v.held && v.to != me) && v.note == me
 		if v.br == brMute || v.stale && !staleKeep(v, w.now) && (v.to == me || v.all || nobody) {
 			cur = append(cur, k)
 			if v.stale && v.br != brMute && (v.to == me || nobody) {
@@ -125,13 +124,11 @@ func (e *ev) gate(lines []string) []string {
 					lostSeen[id] = true
 					ln := []string{lostMark, me, x.State, events.UTC(v.at), id}
 					if nobody {
-						ln = append(ln, v.repo) // 여섯째 칸: 받는 쪽이 없던 저장소(lostText가 「받는 쪽 없던 저장소」로)
+						ln = append(ln, v.repo) // 여섯째 칸: 받는 쪽이 없던 저장소 — 기록만(lostTold가 세지 않는다)
+					} else {
+						e.lost.add(x.State, v.at)
 					}
 					lost = append(lost, strings.Join(ln, tab))
-					e.lost.add(x.State, v.at)
-					if nobody {
-						e.lost.addRepo(v.repo)
-					}
 				}
 			}
 		}
@@ -157,14 +154,6 @@ func (e *ev) gate(lines []string) []string {
 type lostN struct {
 	n, land, block int
 	since          time.Time // 버린 것 가운데 가장 이른 사건 시각
-	repos          []string  // 그 가운데 받는 쪽이 없던 프로젝트 소식의 저장소(전역 대표가 대신 센 것 — 감사 1차 M-1)
-}
-
-// addRepo: 받는 쪽이 없던 저장소 하나(겹치면 한 번)
-func (l *lostN) addRepo(r string) {
-	if r != "" && !has(l.repos, r) {
-		l.repos = append(l.repos, r)
-	}
 }
 
 func (l *lostN) add(st string, at time.Time) {
@@ -180,21 +169,13 @@ func (l *lostN) add(st string, at time.Time) {
 	}
 }
 
-// lostText: 지휘에게 보내는 한 줄(버린 것이 없으면 "")
+// lostText: 지휘에게 보내는 한 줄(버린 것이 없으면 "") — 그 지휘가 받는 쪽이던 사건만 센다(다른 프로젝트 이름·수는 없다, ht-isolate-1213)
 func (l lostN) lostText() string {
 	if l.n == 0 {
 		return ""
 	}
-	rs := ""
-	if len(l.repos) > 0 {
-		var ps []string
-		for _, r := range l.repos {
-			ps = append(ps, lastSeg(r))
-		}
-		rs = " · 받는 쪽 지휘가 없던 프로젝트 " + strings.Join(ps, "·")
-	}
-	return fmt.Sprintf("hc-lane watch: 못 보낸 소식 %d건(착지 %d · 막힘 %d%s) — 보내지 못한 채 %s 넘게 묵어 버렸다. 목록은 hc-lane events --since %s",
-		l.n, l.land, l.block, rs, mins(staleAge), events.UTC(l.since))
+	return fmt.Sprintf("hc-lane watch: 못 보낸 소식 %d건(착지 %d · 막힘 %d) — 보내지 못한 채 %s 넘게 묵어 버렸다. 목록은 hc-lane events --since %s",
+		l.n, l.land, l.block, mins(staleAge), events.UTC(l.since))
 }
 
 // lostMark·lostSentMark: 보냄 기록(공용 sent)의 「<표식><탭><지휘 ID>…」 — 버린 사건 한 줄마다 「#lost 지휘 상태 시각 <사건 열쇠>」, 그 지휘에게
@@ -238,7 +219,9 @@ func (e *ev) bornBefore(at time.Time) bool {
 	return e.wborn < 0 || e.wborn <= at.UnixMilli()
 }
 
-// lostTold <보냄 기록> <지휘 ID>: 그 지휘에게 아직 수를 안 보낸 버린 사건(마지막 #lostsent 뒤의 #lost) — watch가 새 판으로 넘어가도 이어 센다
+// lostTold <보냄 기록> <지휘 ID>: 그 지휘에게 아직 수를 안 보낸 버린 사건(마지막 #lostsent 뒤의 #lost) — watch가 새 판으로 넘어가도 이어 센다.
+// 여섯째 칸(저장소)이 있는 #lost는 받는 쪽 없던 다른 프로젝트 사건의 기록만이라 세지 않는다 — 옛 판이 쌓아 둔 것도(재시작 뒤 다른 프로젝트
+// 지휘 세션에 「못 보낸 소식」이 다시 가지 않게, ht-isolate-1213)
 func lostTold(sent, me string) lostN {
 	var l lostN
 	if sent == "" {
@@ -251,15 +234,12 @@ func lostTold(sent, me string) lostN {
 		case len(f) < 2 || f[1] != me:
 		case f[0] == lostSentMark:
 			l = lostN{}
-		case f[0] == lostMark && len(f) == 5:
+		case f[0] == lostMark && len(f) == 5 && !strings.Contains(f[4], tab):
 			at, err := time.Parse(time.RFC3339, f[3])
 			if err != nil {
 				at = time.Now()
 			}
 			l.add(f[2], at)
-			if _, r, ok := strings.Cut(f[4], tab); ok {
-				l.addRepo(r)
-			}
 		}
 	}
 	return l
