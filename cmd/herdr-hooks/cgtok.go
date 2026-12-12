@@ -26,6 +26,8 @@ type cgTok struct {
 	out               []string
 	ext               map[int]bool // out 가운데 셸 판 awk에 없던 판정(emitX·xon)이 낸 줄의 번호 — 골든 대조가 빼고 본다
 	xon               bool         // 켜진 동안 emit하는 줄도 ext로 적는다(옛 도우미 sedi·nonopt를 새 명령에 다시 쓸 때)
+	insub             bool         // bash -c·eval 등이 돌릴 하위 줄(cgAnalyzeSub) — 바깥 줄을 모른다
+	ncmd              int          // 이 줄에서 앞서 끝난(낱말 있는) 명령 수 — 단독 명령 판정(alone)
 }
 
 // cgAnalyze: awk에 넘기던 입력(here-string이라 끝에 \n, RS=\001이라 \001은 빠진다)을 갈라 찾은 줄들
@@ -36,8 +38,19 @@ func cgAnalyze(cmd, cwd, home string) []string {
 
 // cgAnalyzeExt: cgAnalyze와 같고, 셸 판 awk 뒤에 더한 판정이 낸 줄 번호(의도된 차이 — TestGoldenShell이 나머지를 골든과 견준다)
 func cgAnalyzeExt(cmd, cwd, home string) ([]string, map[int]bool) {
+	return cgRun(cmd, cwd, home, false)
+}
+
+// cgAnalyzeSub: bash -c·eval·hc exec·ssh가 돌릴 줄(SUB·RSUB)을 다시 가른다 — 바깥 줄에 앞 명령이 있을 수 있어 그 줄의 git checkout은
+// 단독 명령으로 보지 않는다(coTreeish — 감사 atpxp4u 중간 1)
+func cgAnalyzeSub(cmd, cwd, home string) []string {
+	out, _ := cgRun(cmd, cwd, home, true)
+	return out
+}
+
+func cgRun(cmd, cwd, home string, sub bool) ([]string, map[int]bool) {
 	src := strings.ReplaceAll(cmd, "\x01", "") + "\n"
-	k := &cgTok{cwd: cwd, home: home, n: len(src), ext: map[int]bool{}}
+	k := &cgTok{cwd: cwd, home: home, n: len(src), ext: map[int]bool{}, insub: sub}
 	k.ch = append([]byte{0}, src...)
 	k.run()
 	return k.out, k.ext
@@ -442,8 +455,25 @@ func (k *cgTok) cmd() {
 			k.xon = false
 		}
 	}
+	if k.nt > 0 {
+		k.ncmd++
+	}
 	k.nt, k.viax = 0, false
 	k.t = k.t[:1]
+}
+
+// alone: 지금 가르는 명령이 이 줄의 단독 명령인가 — 하위 줄이 아니고, 앞서 끝난 명령이 없고, 명령 치환·xargs 안이 아니고, 남은 글이
+// 빈칸·줄바꿈뿐(뒤에 이어지거나 함께 도는 명령 없음). cmd()는 명령을 끝내는 글자(;·&·|·(·)·줄바꿈·$(·`)에서 불리므로 그 글자부터 본다
+func (k *cgTok) alone() bool {
+	if k.insub || k.ncmd > 0 || k.subnext || k.viax || k.bt {
+		return false
+	}
+	for i := k.i; i <= k.n; i++ {
+		if c := k.ch[i]; c != ' ' && c != '\t' && c != '\n' {
+			return false
+		}
+	}
+	return true
 }
 
 func (k *cgTok) run() {

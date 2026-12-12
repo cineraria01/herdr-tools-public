@@ -133,13 +133,13 @@ func (k *cgTok) hasOpt(at int, c byte, long string) bool {
 }
 
 // rsyncVals: 값을 다음 낱말로 받는 rsync 옵션 — rsync 3.2.8 `rsync --help`의 「=값」 긴 옵션 전부(감사 atpxkcs 낮음: --max-alloc·
-// --copy-as 등이 빠져 피연산자 뒤에 오면 그 값을 받는 쪽으로 읽었다). 「--x=값」은 한 낱말이라 따로 안 센다. 짧은 것은 rsyncWrite의 efTBM@
+// --copy-as 등이 빠져 피연산자 뒤에 오면 그 값을 받는 쪽으로 읽었다 · 값이 소문자 「e|a|c」인 --stderr도 — 감사 atpxmah 낮음 3). 「--x=값」은 한 낱말이라 따로 안 센다. 짧은 것은 rsyncWrite의 efTBM@
 const rsyncVals = " --info --debug --backup-dir --suffix --confine-root --chmod --checksum-choice --block-size --rsh --rsync-path " +
 	"--max-delete --max-size --min-size --max-alloc --partial-dir --usermap --groupmap --chown --timeout --contimeout " +
 	"--modify-window --temp-dir --compare-dest --copy-dest --link-dest --compress-choice --compress-level --skip-compress --filter " +
 	"--exclude --exclude-from --include --include-from --files-from --copy-as --address --port --sockopts --outbuf --remote-option " +
 	"--out-format --log-file --log-file-format --password-file --early-input --bwlimit --stop-after --stop-at --write-batch " +
-	"--only-write-batch --read-batch --protocol --iconv --checksum-seed "
+	"--only-write-batch --read-batch --protocol --iconv --checksum-seed --stderr "
 
 // rsyncWrite: 옵션(값 먹는 것은 rsyncVals, 짧은 묶음 끝의 e·f·T·B·M·@도)을 건너뛴 피연산자 가운데 마지막(받는 쪽)을 WRITE —
 // 옵션이 피연산자 뒤에 와도(rsync -a src/ ./ --delete, 감사 atpxhk7 낮음 3). 원격(기계:경로)은 이 트리가 아니다.

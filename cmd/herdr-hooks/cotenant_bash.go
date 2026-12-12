@@ -228,7 +228,13 @@ func (g *cg) globLocale(arg, a string) {
 // analyze CMD CWD DEPTH REMOTE: 낱말 가르기의 찾은 것들 — SUB(bash -c·eval이 돌릴 줄)는 다시 가른다,
 // RSUB(hc exec|run --on …, ssh <기계> …)는 다른 기계 명령이라 강제 push 규칙만, 그 안도 REMOTE
 func (g *cg) analyze(cmd, cwd string, depth int, remote bool) {
-	for _, l := range cgAnalyze(cmd, cwd, g.home) {
+	var ls []string
+	if depth > 0 { // 하위 줄(bash -c·eval·hc exec·ssh) — 바깥 줄의 앞 명령을 모른다(감사 atpxp4u 중간 1)
+		ls = cgAnalyzeSub(cmd, cwd, g.home)
+	} else {
+		ls = cgAnalyze(cmd, cwd, g.home)
+	}
+	for _, l := range ls {
 		f := bashRead(l, 0x1f, 3)
 		kind, d, arg := f[0], f[1], f[2]
 		switch kind {

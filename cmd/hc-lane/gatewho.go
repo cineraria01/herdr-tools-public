@@ -93,6 +93,18 @@ func (w *gworld) owners(x events.Event) []cand {
 	return cs
 }
 
+// noteRep: 원문 없이 수만 알릴 전역 대표 한 명(v.note) — 차례(g, 받을 수 있음·모름만) 가운데 받을 수 있다고 확인된 첫 사람, 없으면(모두 모름)
+// 맨 앞. 맨 앞이 모름(hc get 실패)이고 실제로 watch가 없으면 아무도 알리지 않던 것(감사 atpxmah 낮음 1). 한 번만은 공용 보냄 기록
+// (#heldnote·#lost 열쇠)이 지킨다 — 맨 앞이 돌아와 다시 맡아도 같은 사건을 또 알리지 않는다. recv는 바퀴 캐시(e.rcv)라 hc get이 늘지 않는다
+func (w *gworld) noteRep(g []string) string {
+	for _, a := range g {
+		if w.recv != nil && w.recv(a, "") == tri.Yes {
+			return lastSeg(a)
+		}
+	}
+	return lastSeg(g[0])
+}
+
 // route: v에 받는 쪽 한 명·놓침 막기 다음 사람·한 구절을 채운다. 모름(지휘 확인 못 함)이 맨 앞이면 판단 필요는 모든 지휘에게
 func (w *gworld) route(x events.Event, v *gverdict) {
 	x = w.inherit(x)
@@ -141,7 +153,7 @@ func (w *gworld) route(x events.Event, v *gverdict) {
 				// 전역 대표 한 명이 원문 없이 맡는다: 판단 필요는 처음 보는 바퀴에 수·저장소·레인 이름 한 줄(alert_escalate_min과 무관 — 리드 결정
 				// 2026-12-12 감사 2차 A1: 0(끔)이면 아무에게도 안 갔다), 소식은 묵음(2시간) 때 「못 보낸 소식」 셈(감사 2차 B3)
 				if g := w.reps(""); len(g) > 0 {
-					v.note = lastSeg(g[0])
+					v.note = w.noteRep(g)
 					if v.br == brNow {
 						v.noteAt = v.at
 						if !v.until.IsZero() {
@@ -161,7 +173,7 @@ func (w *gworld) route(x events.Event, v *gverdict) {
 		} else if len(list) == 0 {
 			// 받는 쪽이 빈 프로젝트 소식: 전역 대표가 묵음(2시간) 때 내용 없이 「못 보낸 소식」 셈에 넣는다(감사 1차 M-1 — 흔적이 없었다)
 			if g := w.reps(""); len(g) > 0 {
-				v.note = lastSeg(g[0])
+				v.note = w.noteRep(g)
 			}
 		}
 	}

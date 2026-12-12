@@ -3,6 +3,7 @@ package main
 // cotenant-guard 셸 낱말 가르기 — sed -i·git 하위 명령 판정 (cgtok.go에서 옮김, awk 원문 그대로)
 
 import (
+	"os"
 	"regexp"
 	"strings"
 )
@@ -205,7 +206,7 @@ func (k *cgTok) git(at int) {
 			}
 			k.emit("DISCARDPATH", d, k.tilde(o))
 			k.emit("LAND", d, "checkout "+o)
-			if ps+ne == 0 && !strings.HasPrefix(o, ":") { // 첫 피연산자는 tree-ish일 수 있다(git checkout HEAD ':!x' — 감사 atpxkcs 낮음)
+			if ps+ne == 0 && k.coTreeish(at, j, d, o) { // 첫 피연산자는 tree-ish일 수 있다(git checkout HEAD ':!x' — 감사 atpxkcs 낮음)
 				tr = 1
 			}
 			ps, ne = psTally(o, ps, ne)
@@ -380,6 +381,36 @@ func (k *cgTok) psFile(o, d, s string) {
 	if strings.HasPrefix(o, "--pathspec-from-file") {
 		k.emitX("DYN", d, "git "+s+" --pathspec-from-file")
 	}
+}
+
+// coTreeish: git checkout의 첫 피연산자 o(뒤에 피연산자가 더 있고 -- 없음)를 tree-ish로 볼까 — git 2.43 parse_branchname_arg
+// 실측대로: rev로 풀리는 o가 지금 폴더에 파일·폴더로도 있으면 git은 「ambiguous argument … both revision and filename」로
+// 아무것도 하지 않고, rev가 아니면 경로다. 그래서 지금 폴더(d)에 글자 그대로 있는 경로만 tree-ish가 아니다(감사 낮음 —
+// `git checkout a.txt ':!b.txt'`를 트리 전체로 막던 과탐). 그 겹침 검사는 git이 지금 폴더를 work tree로 볼 때만 하므로
+// --git-dir·--work-tree·core.worktree·명령 줄의 GIT_·훅 환경의 GIT_DIR·GIT_WORK_TREE가 있으면 하지 않고(실측 — 바깥 폴더의
+// HEAD 파일로는 멈추지 않았다), 글롭·변수·~는 글자 그대로의 이름이 아니라 모른다 — 모두 tree-ish 쪽(막는 쪽).
+// `:`로 시작하면 pathspec 마법이지만 `:/글`은 메시지로 찾는 커밋이라 tree-ish다(실측 `git checkout ':/i' ':!x'`가 트리 전체를
+// 되돌림 — 작업 중 발견해 함께 고침). 빼기로 시작하면 경로로 읽어야 더 넓다(빼기만 = 트리 전체)
+func (k *cgTok) coTreeish(at, j int, d, o string) bool {
+	if strings.HasPrefix(o, ":") {
+		return strings.HasPrefix(o, ":/") && !parsePathspec(o).excl
+	}
+	// 훅 시점의 파일 존재는 git이 실행 때 보는 상태와 같을 때만 증거다 — 줄의 단독 명령이 아니면(앞 rm·mv, 명령 치환, 조건부, 함께 도는
+	// 명령, bash -c·eval의 하위 줄) 옛 규칙 그대로 tree-ish(감사 atpxp4u 중간 1: `rm dup && git checkout dup ':!b.txt'`를 놓쳤다)
+	if !k.alone() || o == "" || strings.HasPrefix(o, "~") || strings.ContainsAny(o, "$`*?[\\") {
+		return true
+	}
+	for a := at + 1; a < j; a++ {
+		x := asciiLower(k.t[a])
+		if strings.HasPrefix(x, "--git-dir") || strings.HasPrefix(x, "--work-tree") || strings.HasPrefix(x, "--bare") || strings.HasPrefix(x, "core.worktree") {
+			return true
+		}
+	}
+	if strings.Contains(string(k.ch), "GIT_") || os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" {
+		return true
+	}
+	_, err := os.Lstat(awkJoin(d, o))
+	return err != nil
 }
 
 // psExclOnly: 빼기 pathspec만 적은 명령은 「트리 전체(하위 폴더에서도 뿌리부터)에서 그것을 뺀 것」이다(실측 git 2.43 — H1).
