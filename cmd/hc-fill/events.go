@@ -241,9 +241,18 @@ func parkClose(n, a, m string) (bool, string) { return endLater(n, a, m, "주차
 // 끝남·쥔 프로세스 0을 본 뒤 바깥 clean, 주차·제출 표식이 쥔 커밋만 지운다). 주차·반송된 옛 실행은 같은 이름이 다른 기계에서 이어 뜨면 원래 폴더를
 // 아무도 다시 보지 않아 hc-lane gc 24시간까지 남았다(ht-stop-first-gaps, 12-02 7건 가운데 4건). 같은 기계에 이어 뜨면 그 띄우기 앞 clean(leftClean)이
 // 먼저 거두고 이 줄은 「같은 자리에 새 작업 트리」로 그만둔다. 같은 작업 트리에 이어 띄우는 다시 쌓기(stackRelaunch)는 endClose 그대로
-func endLater(n, a, m, want string) (bool, string) {
+func endLater(n, a, m, want string) (bool, string) { return endLaterIf(n, a, m, nil, want) }
+
+// endLaterIf: endLater와 같되 닫기 전 문(gate — endCloseIf)을 받는다. nil이면 endLater 그대로(sentclose.go가 문을 준다)
+func endLaterIf(n, a, m string, gate func(t hcjson.Terminal, last string) string, want string) (bool, string) {
 	t, found, err := hcGet(a) // 닫기 전 cwd(닫은 뒤에는 칸이 없다) — 닫을지·같은 실행인지는 endClose가 본다
-	gone, why := endClose(n, a, m, want)
+	var gone bool
+	var why string
+	if gate == nil {
+		gone, why = endClose(n, a, m, want)
+	} else {
+		gone, why = endCloseIf(n, a, m, gate, want)
+	}
 	cwd := t.Cwd
 	repo, ok := strings.CutSuffix(cwd, ".wt/"+n)
 	if !gone || err != nil || !found || t.Name != n || !ok || !strings.HasPrefix(repo, "/") {
@@ -270,6 +279,13 @@ func endClose(n, a, m, want string) (bool, string) {
 
 // endCloseAny: endClose와 같되 허용할 마지막 보고를 여럿 받는다(stackRelaunch는 완료·기다림)
 func endCloseAny(n, a, m string, wants ...string) (bool, string) {
+	return endCloseIf(n, a, m, nil, wants...)
+}
+
+// endCloseIf: endCloseAny와 같되, 쉼·조용함까지 본 뒤 gate(그 실행의 터미널과 그 실행의 마지막 보고 사건 줄 — 남길 까닭, 빈 값이면 닫아도 됨)를
+// 묻고, gate가 있으면 kill 직전에 터미널을 다시 읽어 같은 실행(이름·created_ms)·같은 쉼(상태·status_ms·turn·cwd)일 때만 닫는다(hc-sweep
+// closeTerm sameRun과 같은 재확인 — gate가 원격을 묻는 사이 새 실행·일 시작을 닫지 않게). gate가 nil이면 endCloseAny 그대로
+func endCloseIf(n, a, m string, gate func(t hcjson.Terminal, last string) string, wants ...string) (bool, string) {
 	if EVBAD || m != LOCAL && (!connHas(m) || has(evUnk(), m)) {
 		return false, "사건 모름"
 	}
@@ -292,8 +308,26 @@ func endCloseAny(n, a, m string, wants ...string) (bool, string) {
 	if len(wants) > 0 && !has(wants, st) {
 		return false, "그 실행의 마지막 보고가 " + strings.Join(wants, "·") + " 아님(" + dash(st) + ")"
 	}
+	if gate != nil { // 문 먼저(그 안의 시각 문은 원격을 부르지 않는다) — 남길 줄이 바퀴마다 rest 원격을 부르지 않게
+		if w := gate(t, l); w != "" {
+			return false, w
+		}
+	}
 	if v := rest.Ask(restRun, a, LOCAL); v.State != rest.Quiet { // 상태 done·idle은 턴 끝일 뿐 — 활동·모름은 다음 바퀴(모름이 이어지면 그 기계 hc-sweep이)
 		return false, rest.Why(v)
+	}
+	if gate != nil {
+		g, found, err := hcGet(a)
+		switch {
+		case err != nil:
+			return false, "hc get 모름(닫기 직전)"
+		case !found || g.State == "finished":
+			return true, "이미 없음"
+		case !g.HasName || g.Name != n || g.Created != t.Created || g.Status != t.Status || g.Cwd != t.Cwd ||
+			string(g.Raw["turn"]) != string(t.Raw["turn"]) || string(g.Raw["status_ms"]) != string(t.Raw["status_ms"]) ||
+			g.Status != "done" && g.Status != "idle" && !keepShellIdle(g):
+			return false, "닫기 직전 다시 보니 실행·상태가 바뀜(" + dash(g.Name) + " " + dash(g.Status) + ")"
+		}
 	}
 	lbl := "맡김 거둔"
 	if len(wants) > 0 {

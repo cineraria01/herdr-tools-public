@@ -48,6 +48,7 @@ func launchRows() {
 	snap := tableSnap() // 띄우기(revive·launch) 전의 표 — 바퀴 끝 watchOwners가 「표에 없음」을 이것으로 본다
 	tickMark("rowend")
 	rowEndTick() // 줄의 끝 칸(rowend.go) — 사건·회신·반송 끝(syncOwners의 bounceEndTick) 뒤, 띄우기 전(표를 「없음」의 근거로 쓸 수 있는 동안)
+	sentCloseTick()
 	bundleTick() // 번들 하위 레인이 모두 착지하면 최종 통합 레인 bundle-<이름> 자동 투입(bundle.go)
 	tickMark("revive")
 	lanePoolTick()   // 풀 소진(429)으로 error에 멈춘 쓰기 레인 — 그 풀 건너뜀, 같은 작업 트리에 다음 프로필로(lanepool.go)
