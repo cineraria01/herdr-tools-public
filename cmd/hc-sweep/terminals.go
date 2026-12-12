@@ -28,6 +28,7 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 		}
 	}
 	closed, targets := 0, 0
+	balRun := memoRunner(run) // 지휘 옆 worker 입증의 hc ls·hc get은 바퀴에 한 번씩(balanced.go)
 	for _, brief := range listed {
 		t, err := hc("get", str(brief, "address"))
 		if err != nil {
@@ -37,9 +38,14 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 			continue
 		}
 		f := facts{worktree: triOf(linkedWorktree(str(t, "cwd"))), peer: peerFacts(t, list)}
+		if roleOf(t, f.peer) == rolePlain && (truthy(t["where"]) || truthy(obj(t, "labels")["where"])) {
+			// where 칸 일반 칸: herdr-balance가 붙인 worker(parent 없이 hc run --bg로 띄움)인지 상태 파일로 입증되면 worker 갈래(balanced.go)
+			f.balanced, f.balwhy = balancedWorker(t, balRun)
+		}
+		worker := isWorker(t) || f.balanced
 		var wtRepo, wtBranch, wtTop string
 		sub := submitted(t, "")
-		if isWorker(t) && f.worktree == yes && (sub || now-orNow(t, now) >= 30*minute) {
+		if worker && f.worktree == yes && (sub || now-orNow(t, now) >= 30*minute) {
 			// 착지했거나 제출·주차·완료 표식이 HEAD를 쥔 깨끗한 작업 트리: 닫고 → hc-lane clean(stopfirst.go — 레인은 스스로 지우지 않는다. 그 폴더를
 			// 쓰는 터미널·쥔 프로세스 0은 clean이 보고, 그 실행의 끝난 감사 터미널은 clean이 닫는다 — auditDone)
 			if wtRepo, wtBranch, f.wtwhy = landedClean(t, run, ""); wtRepo != "" {
@@ -65,9 +71,16 @@ func sweepTerminals(terms any, dry bool) (failed int) {
 				f.wtwhy = why
 			}
 		}
-		if (isWorker(t) || f.detached) && f.worktree == no { // R2 보호에만 쓴다
+		if (worker || f.detached) && f.worktree == no { // R2 보호에만 쓴다
 			if wtRepo == "" && !f.detached {
-				f.unlanded = triOf(unlanded(str(t, "cwd"), run))
+				// --read 레인의 버리는 사본: 원본보다 앞선 검토 커밋이라 cherry +지만, 사본에만 있는 것이 없음이 입증되면 착지 전 커밋 아님
+				// (readcopy.go — 닫으면 jobDrop이 그 작업 폴더째 지운다). 사본 꼴이 아니면 copywhy 빈 값·지금 규칙 그대로
+				held := false
+				if held, f.copywhy = readCopyHeld(t, jobRootDir, run); held {
+					f.unlanded = no
+				} else {
+					f.unlanded = triOf(unlanded(str(t, "cwd"), run))
+				}
 			}
 			tail := screenTail(str(t, "address"), run)
 			f.tail, f.submitted = &tail, sub

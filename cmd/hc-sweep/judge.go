@@ -42,6 +42,8 @@ type facts struct {
 	wtwhy              string
 	detached           bool     // 분리·깨끗한 읽기 전용 작업 트리(detachedClean) — worker가 아니어도 R2로 본다
 	peer               peerFact // 동료 터미널(라벨 hc-peer=1)의 주인이 살아 있나(peer_reap.go) — 동료인데 0값이면 roleOf가 원격 동료(생사 모름)로 본다
+	balanced           bool     // herdr-balance가 지휘 옆에 붙인 worker로 입증됨 → worker 갈래(balanced.go). 아니면 balwhy가 where 보호 줄에
+	balwhy, copywhy    string   // copywhy: 읽기 사본인데 사본에만 있는 것이 없음을 입증 못 한 까닭 — R2·R3 모두 닫지 않음(readcopy.go)
 }
 
 // termRole: 터미널 역할 — roleOf 한 곳에서 서로 배타적인 4갈래로 가른다(감사 atps4rc-nii363 — 동료 규칙과 worker 판정이 따로 놀아
@@ -85,6 +87,9 @@ func wtKept(f facts) string {
 func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string, string) {
 	status, isObj := t["status"].(map[string]any)
 	role := roleOf(t, f.peer)
+	if role == rolePlain && f.balanced {
+		role = roleWorker
+	}
 	name, labels, worker := str(t, "name"), obj(t, "labels"), role == roleWorker
 	st := str(status, "state")
 	// 착지로 끝난 keep 셸 레인: hc keep이 켜진 레인 터미널은 에이전트가 끝나면 셸로 바뀌어 status 없이 live로 남는다(2026-11-21
@@ -102,7 +107,7 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 		{strings.Contains(name, "loop") || strings.HasSuffix(name, "-proxy"), "보호: 이름(loop·-proxy)"},
 		{keep[name] || keep[str(t, "address")], "보호: keep 목록"},
 		{strings.HasPrefix(name, "lane-watch-") || str(labels, "hc-lane-watch") == "1", "보호: hc-lane 감시"},
-		{(truthy(t["where"]) || truthy(labels["where"])) && role == rolePlain, "보호: 사람이 연 칸(where)"}, // worker·동료의 where는 herdr-balance 자리
+		{(truthy(t["where"]) || truthy(labels["where"])) && role == rolePlain, whereWhy(f.balwhy)}, // worker·동료의 where는 herdr-balance 자리
 		{truthy(t["shell"]) && !endedKeep, "보호: 셸 칸"},
 	}
 	for _, g := range guards {
@@ -129,6 +134,10 @@ func judge(t map[string]any, f facts, now float64, keep map[string]bool) (string
 	}
 	idle := int((now - changed) / minute)
 	why := "worker 아님"
+	if worker && f.copywhy != "" {
+		// 입증 못 한 읽기 사본: 닫으면 jobDrop이 작업 폴더째 지우니 R2·R3 모두 닫지 않는다(사본에만 있을 수 있는 자료 — readcopy.go)
+		return "", fmt.Sprintf("읽기 사본: %s — 사본에만 있을 수 있는 자료라 닫지 않음(R3도), 쉰 지 %d분", f.copywhy, idle)
+	}
 	if worker || f.detached {
 		wait := float64(lim.r2) * minute
 		if f.submitted {

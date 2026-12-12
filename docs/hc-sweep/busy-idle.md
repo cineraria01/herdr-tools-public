@@ -51,11 +51,19 @@
   |---|---|---|
   | `rolePeerLocal` 이 기계 주인 동료 | 라벨 `hc-peer=1` + 주인 칸 있음 + 주인이 이 기계 | 주인이 살았거나 모르면 남김, 고아면 R2 문턱(작업 트리를 보지 않음) |
   | `rolePeerRemote` 원격 동료 | 라벨 `hc-peer=1` + (주인이 다른 기계·`?`·이 기계 이름 모름, 또는 주인 칸 없음) | 작업 트리 → R3만(R1·R2 없음) |
-  | `roleWorker` worker·레인 | 동료가 아니고 `parent` 있음 또는 라벨 `hc-lane=1` | R1 없음 → 작업 트리 → R2 → R3 |
+  | `roleWorker` worker·레인 | 동료가 아니고 `parent` 있음 또는 라벨 `hc-lane=1`, 또는 아래 「지휘 옆 worker 입증」 | R1 없음 → 작업 트리 → (입증 못 한 읽기 사본이면 남김) → R2 → R3 |
   | `rolePlain` 일반 | 그 밖 | R1 → 작업 트리 → 분리·깨끗한 작업 트리면 R2 → R3 |
 
   - 동료는 `parent`·`hc-lane` 라벨과 상관없이 동료 갈래다. 사람이 연 칸(`where`) 보호는 일반 갈래에만 먹는다 — worker·동료의 `where` 라벨은 herdr-balance가 붙인 자리일 뿐이다. 끝난 keep 셸(착지한 레인의 대체 셸)은 worker 갈래에만 있다.
   - 쓸기 한 바퀴(`terminals.go`)가 레인 착지 정리(`landedClean` → 닫은 뒤 `hc-lane clean`)와 R2 재료(`git cherry`·화면 끝)를 모으는 것도 같은 판정(`isWorker` = worker 갈래)이라, 동료의 작업 트리(리드 것)는 레인 착지 정리 길을 타지 않는다.
+- 지휘 옆 worker 입증(2026-12-12 ht-done-sweep-1212, `cmd/hc-sweep/balanced.go`): 지휘가 `hc run --bg --name <이름> -- <에이전트> … "<첫 지시>"`로 띄우고 `herdr-balance --add`로 옆에 붙인 worker는 `parent`도 `hc-lane` 라벨도 없고 `where`가 있어 「사람이 연 칸」으로 영영 남았다(맥 실측: done 30분 넘은 명명 worker 여섯이 같은 까닭으로 남음).
+  `where` 있는 일반 칸이 아래를 모두 갖추면 worker 갈래로 보고 worker 규칙·보호(작업 트리·착지 전 커밋·화면 배경 실행·쉼 판정·keep 목록·닫기 직전 재확인 `sameRun`)를 그대로 받는다. 하나라도 아니거나 모르면 지금처럼 `보호: 사람이 연 칸(where) — worker 입증 못 함: <까닭>`으로 남는다.
+  - 명령으로 띄운 에이전트: 이름 있음, 셸 칸 아님, `status.app` 있음, 상태 `done`, `turn` ≥ 1, 그리고 argv가 셸 칸이 아니고 마지막 인자가 첫 작업 글(옵션 아님·빈칸 든 글 — `hc get`이 주는 argv에서 hc-sweep이 버리기 전에 본다, `taskArg`). 사람이 인자 없이 연 에이전트 창(`hc run --name x -- claude`)·셸에서 손으로 띄운 에이전트는 여기서 걸린다.
+  - herdr-balance 기록: 그 칸의 지금 탭 라벨 `herdr.tab`의 상태 파일 `~/.local/state/herdr-balance/<탭>.json`(주소 글 배열)에 주소가 있고, 그 파일이 이 터미널이 뜬 뒤 쓰였고(주소 재사용·옛 기록 거름), 맞추는 중(`<탭>.pending.json`)이 아니다. 배열은 그 탭의 이름 있는 칸(지휘 빼고) 모두라 사람이 이름 붙인 칸도 들 수 있어 배열만으로는 입증이 아니다.
+  - 지금 탭: `hc ls --label herdr.tab=<탭>`에 이 칸이 live로 있고(탭을 옮겼으면 없음), 배열 밖 이 기계 에이전트(지휘)가 함께 있다.
+  - 지휘가 아님: 이 기계 live 터미널 가운데 `parent`가 이 주소인 것(열린 자식)이 없고, hc-lane 사건(`events.tsv`)의 지휘 칸에 이 실행(`<주소>@<created_ms>`)이나 받는 쪽(`--to`)에 이 주소가 없고, 쓸기를 부른 터미널(`HC_TERMINAL_ID`)이 아니다.
+  - 바퀴 안 조회 재사용: 이 입증의 `hc ls`·`hc ls --label`·`hc get`은 한 바퀴에 명령마다 한 번만 부른다(`memoRunner` — `--rest` 여러 주소와 같은 실행기). 닫기 직전 재확인은 이것을 쓰지 않는다.
+  - 시험: `cmd/hc-sweep/balanced_test.go`(입증·음성 30가지·`taskArg`·judge R2), `tests/util/hcsweepbalanced_test.go`(CLI 경로: 닫힘, 남김 까닭 12가지, 배경 실행·keep 목록, worker 둘일 때 조회 한 번씩).
 - 고아 동료(2026-12-09 ht-group-lead-hardening, `cmd/hc-sweep/peer_reap.go` `peerRule`): `hc-lane peer spawn`·MCP `peer_spawn`이 띄운 동료 터미널(라벨 `hc-peer=1`·`hc-peer-owner=<띄운 터미널>`)은 리드의 작업 트리에서 돌아 「작업 트리 남음」으로 끝없이 남았다. 동료 규칙은 보호 관문(live·idle·done·이름·keep 목록·셸 칸) 다음, R1과 작업 트리 검사 앞에서 동료 갈래에만 판정한다.
   - 이 기계 주인 동료: 주인 칸이 이번 `hc ls`에 살아 있으면 — 주소 그대로나 기계 접두(`기계/`)를 뗀 끝 칸, hc가 기록한 `parent`도 같이 본다, 상태 칸이 `finished`가 아니면 살아 있음 — 어떤 규칙으로도 닫지 않는다(`보호: 동료 주인 <주인> 살아 있음`). 목록에 그 동료 자신도 없으면 목록을 못 믿어 모름이고, 이때도 닫지 않는다(`보호: 동료 주인 <주인> 살았는지 모름(hc ls에 자기도 없음)`).
   - 주인이 없으면 쉰 지 R2 문턱(`sweep_r2`, 0 이하면 10분)이 지나야 R2다. 그 전에는 `고아 동료(주인 <주인> 없음), 쉰 지 n분(R2 m분 전)`으로 남긴다. working·blocked는 보호 관문에서 이미 남는다.

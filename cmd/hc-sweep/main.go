@@ -171,6 +171,7 @@ func hc(args ...string) (map[string]any, error) {
 		sv = []string{""}
 	}
 	m["shell"] = isShellPane(sv)
+	m["task_arg"] = taskArg(sv) // 첫 작업을 인자로 받고 명령으로 띄운 칸인가(balanced.go — argv는 아래서 버린다)
 	// argv는 자격증명 때문에 아래서 버리지만 runKey(stopfirst.go)가 쓰는 HC_LANE_JOB 값 하나만 미리 챙긴다
 	for _, s := range sv {
 		if j, ok := strings.CutPrefix(s, "HC_LANE_JOB="); ok && j != "" {
@@ -188,6 +189,16 @@ func hc(args ...string) (map[string]any, error) {
 		delete(m, "foreground")
 	}
 	return m, nil
+}
+
+// taskArg: 셸 칸이 아닌 명령으로 띄웠고 마지막 인자가 첫 작업 글(옵션 아님·빈칸 든 글)인가 — `hc run … -- <에이전트> … "<지시>"` 꼴.
+// 사람이 인자 없이 연 에이전트 창(`hc run --name x -- claude`)·셸 칸은 아니다
+func taskArg(argv []string) bool {
+	if len(argv) < 2 || isShellPane(argv) {
+		return false
+	}
+	last := argv[len(argv)-1]
+	return !strings.HasPrefix(last, "-") && strings.ContainsAny(strings.TrimSpace(last), " \t\n")
 }
 
 // isShellPane: 사람이 연 셸 칸인가. -c(-lc 등)나 스크립트 인자를 받은 셸은 명령 실행기라 아니다

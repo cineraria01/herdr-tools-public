@@ -39,16 +39,7 @@ func quiet(t map[string]any, now, r3 float64, r runner) rested {
 // 열린 경로 읽기는 그 실행에 한 번씩만(같은 순간의 재료를 나눠 쓴다)
 func restMain(addrs ...string) int {
 	lim = sweepKnobs(time.Now())
-	memo := map[string]result{}
-	r := func(d time.Duration, env []string, name string, args ...string) result {
-		k := name + " " + strings.Join(args, " ")
-		if x, ok := memo[k]; ok {
-			return x
-		}
-		x := run(d, env, name, args...)
-		memo[k] = x
-		return x
-	}
+	r := memoRunner(run)
 	one := func(addr string) rested {
 		if strings.Contains(addr, "/") {
 			return rested{Sig: "다른 기계 주소 — 그 기계에서 hc-sweep --rest <tN>으로 물어라"}

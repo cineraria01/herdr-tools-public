@@ -19,6 +19,8 @@ const (
 	Longest = "com.google.Chrome.XXXXXX/SingletonSocket" // 알려진 가장 긴 소켓 꼴(화면 점검의 Chrome)
 	// DyingSuffix: 지우는 중인 작업 폴더 이름 꼬리 — 감싸개(run 꼴)와 hc-sweep은 이름을 <폴더>.rm으로 바꾼 뒤 지운다
 	DyingSuffix = ".rm"
+	// ReadNoPush: hc-lane --read 사본(<폴더>/rc)의 origin pushurl — 닿지 않는 자리. hc-sweep은 이 값으로 사본임을 확인한다
+	ReadNoPush = "/dev/null/hc-lane-read-copy-no-push"
 )
 
 // DirName: 작업 폴더 이름 꼴인가 — mktemp XXXXXX(영문·숫자 6글자). dying이면 지우는 중 꼴(<6글자>.rm)

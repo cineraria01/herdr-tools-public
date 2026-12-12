@@ -19,6 +19,7 @@
 
 ## 거두기 (새 정리 길 없음)
 - 자리는 작업 임시 뿌리(`jobtmp.root`, 기본 `~/.hctmp.noindex`) 아래 `<6글자>/rc`다. hc run 뒤 그 `<6글자>`에 작업 표식 `.hc-job`(터미널 주소·레인 이름·시각)을 써서, hc-sweep이 그 터미널이 닫히거나 끝나면 지운다([작업별 임시 폴더](../hc-sweep/job-tmp.md) 「끝나면 지운다」 2·3).
+  끝난 감사 터미널은 사본에만 있는 것이 없음이 입증되면 R2(쉰 지 `sweep_r2`)에 닫히고, 입증 못 하면 R3에도 닫히지 않는다(같은 문서 2). push 막는 주소는 hc-sweep과 함께 `jobtmp.ReadNoPush` 한 곳이다.
 - 표식을 못 쓰면(hc run 실패·주소 못 읽음) 표식 없는 작업 폴더로 남아 같은 문서 4(고아 — `sweep.tmp_hours` 동안 그대로·쓰는 프로세스 없음)가 거둔다.
 - `jobtmp.root off`면 `${TMPDIR}/hc-read.XXXXXX`에 만들고 거두는 길이 없다(손으로 지운다).
 

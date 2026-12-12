@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	readCopyEnv  = "HC_LANE_READ_COPY"                   // 레인 환경: 사본 저장소 맨 위
-	readOrigFile = "hc-read-orig"                        // 사본 .git 안: 첫 줄 원래 폴더, 나머지 origSig 출력(띄울 때)
-	readToldFile = "hc-read-orig.told"                   // 알림을 한 번 보냈다
-	readNoPush   = "/dev/null/hc-lane-read-copy-no-push" // 사본 origin pushurl — 닿지 않는 자리
+	readCopyEnv  = "HC_LANE_READ_COPY" // 레인 환경: 사본 저장소 맨 위
+	readOrigFile = "hc-read-orig"      // 사본 .git 안: 첫 줄 원래 폴더, 나머지 origSig 출력(띄울 때)
+	readToldFile = "hc-read-orig.told" // 알림을 한 번 보냈다
+	readNoPush   = jobtmp.ReadNoPush   // 사본 origin pushurl — 닿지 않는 자리
 )
 
 // origSig: 원래 폴더(cwd)의 가지·HEAD·추적 파일 상태(sh). HEAD가 원격 추적 참조에 든 커밋이면 「remote」 — 메인 폴더 앞당김(ffmain)은

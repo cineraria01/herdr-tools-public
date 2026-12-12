@@ -26,6 +26,10 @@
 ## 끝나면 지운다 (세 길)
 1. `run` 꼴 감싸개: 명령이 끝나면·신호를 받으면 제 폴더를 지운다(병합기 일꾼은 `--rm` 터미널이라 이것이 닫는 길).
 2. hc-sweep이 끝난 터미널을 닫으면(`닫힘`) 그 주소·이름이 표식에 적힌 폴더를 지운다.
+   `--read` 레인의 버리는 사본(`<6글자>/rc`)은 HEAD가 사본의 `origin/main`보다 앞선 검토 커밋이라 `git cherry +`(착지 전 커밋)에 늘 걸려, 끝난 감사가 R3(6시간)까지 남았다(2026-12-12 ht-done-sweep-1212 — 워커 실측 done 211분·159분).
+   사본에만 있는 것이 없음이 입증되면 착지 전 커밋으로 보지 않아 R2로 닫고 이 길로 폴더째 지운다(`cmd/hc-sweep/readcopy.go`): 사본 꼴(실제 경로가 `<뿌리>/<6글자>/rc` 또는 그 아래, 지우는 중 꼴 아님), `.git`이 디렉터리이고 `.git/hc-read-orig`가 있음, 표식 주소·이름이 그 터미널이고 표식 초가 그 터미널이 뜬 초 이후, origin push 주소가 사본 막음 값(`jobtmp.ReadNoPush`), alternates가 원본 `objects` 한 줄, `git count-objects -v`의 count·in-pack·packs·garbage가 모두 0(사본 고유 객체 0 — 로컬 커밋·stash 없음, 원본에 객체가 있으니 원본 가지를 지웠어도 됨), HEAD 커밋이 원본에 있음(`git --git-dir=<원본> cat-file -e`), 변경 0(추적 안 된 파일 포함), 멈춘 git 작업·`.qa` 보관물 없음(분리 작업 트리와 같은 검사), 다른 live 터미널이 그 작업 폴더를 안 씀.
+   무시된 파일(`.omc/` 같은 세션 메타)은 분리 작업 트리 규칙과 같게 남김 까닭이 아니다(`.qa`만).
+   사본 꼴인데 하나라도 아니거나 모르면 `읽기 사본: <까닭> — 사본에만 있을 수 있는 자료라 닫지 않음(R3도)`으로 R2·R3 모두 닫지 않는다 — 닫으면 이 길이 폴더째 지운다(옛 판은 그런 사본도 R3에서 닫고 지웠다 — 작업 중 발견해 함께 고침). 작업 폴더가 이미 없으면 사본이 아니라 지금 규칙 그대로다.
 3. 놓친 것(hc-lane이 닫은 감사·충돌·KILL·재부팅): hc-sweep 바퀴마다 표식의 주인(주소와 이름이 같은 터미널)이 이번 `hc ls`에 살아 있지 않고(없거나 `finished`) 표식 시각이 유예 `jobtmp.grace_min`분(기본 10)보다 오래면 지운다.
    lsof·이름 맞추기를 쓰지 않는다. `hc ls`를 못 읽은 바퀴는 아무것도 지우지 않는다. 표식을 못 읽는 폴더는 이 길로는 남긴다(모름은 지움이 아니다 — 아래 4).
 4. 표식 없는 작업 폴더(2026-12-01 ht-recheck-smalls-b — 지우다 끊겨 표식만 사라진 `<6글자>` 폴더가 워커마다 수백 MB씩 「모름」으로 남았다): 작업 폴더 이름 꼴(`mktemp` 영문·숫자 6글자)에 표식이 없거나 지우는 중 꼴(`<6글자>.rm`)이고, 안쪽 모두가 `sweep.tmp_hours`시간(임시 찌꺼기 쓸기와 같은 설정, 기본 3, 0이면 끔) 넘게 그대로이며, lsof(한 번, 상한 `sweep.lsof_secs`)로 그 안을 쓰는 내 프로세스(연 파일·cwd)가 없으면 고아로 지운다.
@@ -65,4 +69,4 @@
 - `hc-disk-low` 글에 뿌리 크기를 함께 적는다.
 - 되돌리기: 설정 `jobtmp.root off` — 감싸지 않고 쓸지도 않는다(지금 그대로). 남은 폴더는 손으로 지운다.
 - 합격 기준(착지 뒤 지휘가 잰다): 일주일 뒤 워커 사용자 임시 폴더에 48시간 넘은 hc 작업 찌꺼기 거의 0, 뿌리에는 살아 있는 작업 것만, 레인 도중 임시 파일이 사라져 실패한 일 0.
-- 시험: `internal/jobtmp`(감싸개·run 꼴 지움·지우다 막혀도 `.rm`·TERM·길이 계산·끄기·한 줄·dash 문법), `cmd/hc-sweep/jobtmp_test.go`(표식 없는 고아·쓰는 중·새 것·꼴 아님·지우는 중·lsof 실패·끔, Claude 세션 임시 고아·작업 폴더 살아 있음·`.rm`·꼴 다름·쓰는 중·쓸기 바퀴 이음), `tests/hclane/jobtmp_test.go`(레인·`--read`·off), `cmd/hc-merger/tmpenv_test.go`(추측 일꾼·병합기 기계 착지·워커 착지·off·이름 모름), `tests/util/hcsweepjobtmp_test.go`(닫으면 지움·고아·hc ls 실패·안전띠 둘·배경 실행·off·한 번 치우기).
+- 시험: `internal/jobtmp`(감싸개·run 꼴 지움·지우다 막혀도 `.rm`·TERM·길이 계산·끄기·한 줄·dash 문법), `cmd/hc-sweep/jobtmp_test.go`(표식 없는 고아·쓰는 중·새 것·꼴 아님·지우는 중·lsof 실패·끔, Claude 세션 임시 고아·작업 폴더 살아 있음·`.rm`·꼴 다름·쓰는 중·쓸기 바퀴 이음), `tests/hclane/jobtmp_test.go`(레인·`--read`·off), `cmd/hc-merger/tmpenv_test.go`(추측 일꾼·병합기 기계 착지·워커 착지·off·이름 모름), `tests/util/hcsweepjobtmp_test.go`(닫으면 지움·고아·hc ls 실패·안전띠 둘·배경 실행·off·한 번 치우기), `cmd/hc-sweep/readcopy_test.go`(읽기 사본 입증·사본 아님 7가지·남김 19가지), `tests/util/hcsweepreadcopy_test.go`(CLI 경로: 깨끗한 사본 R2 닫고 폴더째 지움·원본 가지 지움·사본에만 있는 것 6가지 남김·R3 지나도 남김).
