@@ -181,7 +181,8 @@ func s20Wait(k *K) {
 	k.runE([]string{"HC_FAKE_MACH_HOME=" + k.T + "/mh2", `HC_FAKE_MACHINES={"machines":[{"name":"m1","state":"connected"},{"name":"m3","state":"connected"},{"name":"m4","state":"disconnected"}]}`,
 		`HC_FAKE_LS={"terminals":[{"address":"m1/t91","name":"lane-r1","cwd":"/","state":"live","status":"done","turn":2},{"address":"m3/t92","name":"lane-r3","cwd":"/","state":"live","status":"done","turn":2},{"address":"m4/t93","name":"lane-r4","state":"finished"},{"address":"m3/t94","name":"lane-r5","cwd":"/","state":"live","status":"blocked","turn":3}]}`},
 		"wait", "--all", "--timeout", "0")
-	k.check("멈춤: 읽은 기계 레인은 알리고, 모름 기계 레인은 판정 대신 「연결 안 됨」(하루 한 번)", k.rc == 0 && has("m1/t91\tlane-r1\t멈춤") && has("m3/t92\tlane-r3\t멈춤\t-\t연결 안 됨 m3") &&
+	// ht-audit-fix-1212 L1: 연결됐는데 사건 읽기만 실패한 m3는 「사건 못 읽음」(쉼 유예 뒤 — 이 가짜 hc get은 not_found라 유예를 모르고 바로), 끊긴 m4는 「연결 안 됨」
+	k.check("멈춤: 읽은 기계 레인은 알리고, 모름 기계 레인은 판정 대신 「사건 못 읽음」·「연결 안 됨」(하루 한 번)", k.rc == 0 && has("m1/t91\tlane-r1\t멈춤") && has("m3/t92\tlane-r3\t멈춤\t-\t사건 못 읽음 m3") &&
 		has("m4/t93\tlane-r4\t멈춤\t-\t연결 안 됨 m4") && !grep(k.out, "lane-r[34]\t멈춤\t-\t(done|뜻밖)"))
 	k.check("멈춤: 모름 기계 레인이라도 blocked는 그대로 알림(감사 4차 [낮음] 1)", has("m3/t94\tlane-r5\t멈춤\t-\tblocked turn 3"))
 	// lane-nosh: sh·ps를 못 띄우는 기계는 「모름」이 아니라 사건 없는 기계 — 그 기계 레인은 「연결 안 됨」 대신 정상 판정

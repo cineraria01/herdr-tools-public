@@ -20,6 +20,10 @@ func diskUsage(path string) (free, used float64, err error) {
 	return 0, 0, errors.New("디스크 여유 읽기: Windows는 지원하지 않는다")
 }
 
+func diskRooms(path string) ([][2]float64, error) {
+	return nil, errors.New("디스크 여유 읽기: Windows는 지원하지 않는다")
+}
+
 func alive(p int) bool {
 	if p <= 0 {
 		return false

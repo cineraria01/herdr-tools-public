@@ -48,8 +48,11 @@ func lockMerge(ST string) {
 	}
 }
 
-// writeSettings: 백업(bak/<시각>/settings.json, 같은 초면 -<pid>) 뒤 replace. 백업·교체용 사본 모두 cp -p라 권한·ACL·확장 속성이 남는다
-func writeSettings(S, ST string, exists bool, work any) {
+// writeSettings: 백업(bak/<시각>/settings.json, 같은 초면 -<pid>) 뒤 replace. 백업·교체용 사본 모두 cp -p라 권한·ACL·확장 속성이 남는다.
+// orig는 읽을 때 내용(nil = 없던 파일) — 바꿔 넣기 직전 다시 읽어 다르면(그사이 Claude Code 등이 씀) 덮지 않고 종료 1, 다음 실행이 다시 합친다
+// (2026-12-12 ht-audit-fix-1212 S5 — 남는 틈은 다시 읽기~rename 사이 순간뿐)
+func writeSettings(S, ST string, orig []byte, work any) {
+	exists := orig != nil
 	data := []byte(ojson.Pretty(work))
 	if obj(work) == nil {
 		die1("고친 결과가 올바른 JSON이 아니라 쓰지 않음")
@@ -66,9 +69,21 @@ func writeSettings(S, ST string, exists bool, work any) {
 			die1("백업 실패, 쓰지 않음")
 		}
 	}
+	if movedSince(S, orig) {
+		die1("%s 이 읽은 뒤 바뀌었다(다른 프로그램이 씀) — 덮지 않음, 다음 실행이 다시 합친다", S)
+	}
 	if err := replace(S, data); err != nil {
 		die1("임시 파일 쓰기 실패, 쓰지 않음")
 	}
+}
+
+// movedSince: S의 지금 내용이 읽을 때(orig, nil = 없던 파일)와 다른가 — 못 읽으면 다른 것으로 친다(덮지 않는 쪽)
+func movedSince(S string, orig []byte) bool {
+	now, err := os.ReadFile(S)
+	if orig == nil {
+		return !os.IsNotExist(err)
+	}
+	return err != nil || !bytes.Equal(now, orig)
 }
 
 // replace: S(링크면 최종 대상)를 data로 바꿔 넣는다 — 대상 곁에 사본(cp -p)을 만들어 내용만 다시 쓰고 fsync → rename → 폴더 fsync.

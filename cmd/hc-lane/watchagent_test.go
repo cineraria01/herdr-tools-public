@@ -210,22 +210,21 @@ func TestWatchAgentGuard(t *testing.T) {
 		t.Skip("바이너리를 빌드해 watch를 돌린다")
 	}
 	bin := buildLane(t, t.TempDir())
-	// ② 에이전트가 끝나 셸만: hc send 0번, 「지휘 없음」(에이전트가 끝나 셸만 남음)을 watch.log에 남기고 종료 0
+	// ② 에이전트가 끝나 셸만: hc send 0번, watch.log에 까닭(에이전트가 끝나 셸만 남음)과 기다림 한 줄 — 끝내지 않고 에이전트가 돌아오기를
+	// 기다린다(ht-audit-fix-1212 C — 돌아온 뒤·상한 뒤 끝냄은 fix1212n1_watch_test.go)
 	for _, n := range []string{"2-shell-agent-exited", "v22-shell-agent-exited"} {
 		w := startWatch(t, bin, agentSample(t, n))
+		time.Sleep(4 * time.Second)
 		select {
 		case err := <-w.done:
 			w.done <- err
-			if err != nil {
-				t.Errorf("%s: 종료 0이어야 — %v", n, err)
-			}
-		case <-time.After(15 * time.Second):
-			t.Errorf("%s: 셸만 남은 지휘에 watch가 끝나지 않음", n)
+			t.Errorf("%s: 셸만 남은 지휘에 watch가 끝났다 — %v", n, err)
+		default:
 		}
 		if b, _ := os.ReadFile(w.send); len(b) != 0 {
 			t.Errorf("%s: 셸 프롬프트에 붙여 넣었다: %q", n, b)
 		}
-		if b, _ := os.ReadFile(w.wlog); !strings.Contains(string(b), "지휘 없음") || !strings.Contains(string(b), "에이전트가 끝나 셸만 남음") {
+		if b, _ := os.ReadFile(w.wlog); !strings.Contains(string(b), "돌아오기를 기다린다") || !strings.Contains(string(b), "에이전트가 끝나 셸만 남음") {
 			t.Errorf("%s: watch.log에 까닭이 없다: %q", n, b)
 		}
 	}

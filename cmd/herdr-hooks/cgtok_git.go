@@ -104,7 +104,7 @@ func (k *cgTok) git(at int) {
 		k.emit("SUB", d, x)
 		return
 	}
-	dd := false
+	dd, ps, ne, tr := false, 0, 0, 0
 	switch s {
 	case "add":
 		if k.subnext || k.viax {
@@ -124,6 +124,7 @@ func (k *cgTok) git(at int) {
 				if o == "--all" || o == "--update" || o == "--no-ignore-removal" || (awkShortOpt.MatchString(o) && strings.ContainsAny(o, "Au")) {
 					k.emit("ADDALL", d, "git add "+o)
 				}
+				k.psFile(o, d, "add")
 				continue
 			}
 			if o == "." || o == "*" || awkTopColon.MatchString(o) {
@@ -131,7 +132,9 @@ func (k *cgTok) git(at int) {
 			} else {
 				k.emit("ADD", d, k.tilde(o))
 			}
+			ps, ne = psTally(o, ps, ne)
 		}
+		k.psExclOnly(ps, ne, "ADDALL", d, "git add")
 	case "commit":
 		all, np := false, 0
 		for a := j + 1; a <= k.nt; a++ {
@@ -172,10 +175,12 @@ func (k *cgTok) git(at int) {
 			}
 			np++
 			k.emit("ADD", d, k.tilde(o))
+			ps, ne = psTally(o, ps, ne)
 		}
 		if !all && np == 0 {
 			k.emit("COMMITSTAGED", d, "git commit")
 		}
+		k.psExclOnly(ps, ne, "COMMITALL", d, "git commit")
 	case "checkout":
 		for a := j + 1; a <= k.nt; a++ {
 			o := k.t[a]
@@ -191,6 +196,7 @@ func (k *cgTok) git(at int) {
 					k.emit("LAND", d, "checkout "+o)
 					a++
 				}
+				k.psFile(o, d, "checkout")
 				continue
 			}
 			if o == "." {
@@ -199,7 +205,12 @@ func (k *cgTok) git(at int) {
 			}
 			k.emit("DISCARDPATH", d, k.tilde(o))
 			k.emit("LAND", d, "checkout "+o)
+			if ps+ne == 0 && !strings.HasPrefix(o, ":") { // 첫 피연산자는 tree-ish일 수 있다(git checkout HEAD ':!x' — 감사 atpxkcs 낮음)
+				tr = 1
+			}
+			ps, ne = psTally(o, ps, ne)
 		}
+		k.psExclOnly(ps-tr, ne, "DISCARD", d, "git checkout") // -- 없는 빼기만도 git checkout .처럼 트리 전체(감사 atpxhk7 낮음 2)
 	case "switch":
 		for a := j + 1; a <= k.nt; a++ {
 			if o := k.t[a]; o == "-f" || o == "--force" || o == "--discard-changes" {
@@ -260,18 +271,10 @@ func (k *cgTok) git(at int) {
 		if !dry {
 			k.emit("CLEAN", d, "git clean")
 		}
-	case "rebase", "merge", "pull":
-		for a := j + 1; a <= k.nt; a++ {
-			if k.t[a] == "--abort" || k.t[a] == "--quit" {
-				return
-			}
-		}
-		k.emit("LAND", d, s)
+	case "rebase", "merge", "pull", "am", "cherry-pick", "revert", "apply":
+		k.gitLand(j, d, s)
 	case "rm", "mv":
-		x := k.cwd
-		k.cwd = d
-		k.nonopt(j, false)
-		k.cwd = x
+		k.gitRmMv(j, d, s)
 	case "push":
 		lz, fi := false, ""
 		for a := j + 1; a <= k.nt; a++ {
@@ -316,5 +319,73 @@ func (k *cgTok) git(at int) {
 		if fi != "" && !lz {
 			k.emit("FORCEPUSH", d, "git push "+fi+" (기대값 적은 --force-with-lease 없이)")
 		}
+	}
+}
+
+// gitLand: 작업 트리 전체를 옮기거나 섞는 하위 명령 — rebase·merge·pull(셸 판 그대로)과 am·cherry-pick·revert·apply(H2: 패치·
+// 커밋을 남의 미커밋 파일 위에 얹는다)는 LAND. --abort·--quit는 되돌리기라, apply의 --check·--stat·--numstat·--summary는
+// (--apply 없이) 읽기만이라 뺀다
+func (k *cgTok) gitLand(j int, d, s string) {
+	ro, ap := false, false
+	for a := j + 1; a <= k.nt; a++ {
+		switch o := k.t[a]; {
+		case o == "--abort" || o == "--quit", s == "am" && strings.HasPrefix(o, "--show-current-patch"): // 마지막은 읽기만(감사 atpxhk7 낮음 4)
+			return
+		case s == "apply" && (o == "--check" || o == "--stat" || o == "--numstat" || o == "--summary"):
+			ro = true
+		case s == "apply" && o == "--apply":
+			ap = true
+		}
+	}
+	switch {
+	case ro && !ap:
+	case s == "rebase" || s == "merge" || s == "pull":
+		k.emit("LAND", d, s)
+	default:
+		k.emitX("LAND", d, s)
+	}
+}
+
+// gitRmMv: git rm·mv의 피연산자는 셸 rm·mv처럼 WRITE(셸 판 그대로). git rm의 피연산자는 pathspec이라(H1) 마법(:…)은 git이 고르는
+// 집합으로 DISCARDPATH(bashGit이 마법을 푼다)도, 빼기만이면 트리 전체 DISCARD, 목록 파일(--pathspec-from-file)은 DYN.
+// git mv는 마법을 읽지 않는다(실측: git mv ':/a' z → bad source)
+func (k *cgTok) gitRmMv(j int, d, s string) {
+	x := k.cwd
+	k.cwd = d
+	k.nonopt(j, false)
+	k.cwd = x
+	if s != "rm" {
+		return
+	}
+	dd, ps, ne := false, 0, 0
+	for a := j + 1; a <= k.nt; a++ {
+		o := k.t[a]
+		if !dd && o == "--" {
+			dd = true
+			continue
+		}
+		if !dd && strings.HasPrefix(o, "-") {
+			k.psFile(o, d, "rm")
+			continue
+		}
+		if ps, ne = psTally(o, ps, ne); strings.HasPrefix(o, ":") {
+			k.emitX("DISCARDPATH", d, k.tilde(o))
+		}
+	}
+	k.psExclOnly(ps, ne, "DISCARD", d, "git rm")
+}
+
+// psFile: --pathspec-from-file는 고를 경로가 파일 안이라 미리 알 수 없다(DYN — H1)
+func (k *cgTok) psFile(o, d, s string) {
+	if strings.HasPrefix(o, "--pathspec-from-file") {
+		k.emitX("DYN", d, "git "+s+" --pathspec-from-file")
+	}
+}
+
+// psExclOnly: 빼기 pathspec만 적은 명령은 「트리 전체(하위 폴더에서도 뿌리부터)에서 그것을 뺀 것」이다(실측 git 2.43 — H1).
+// 그때 kind(ADDALL·COMMITALL·DISCARD)를 낸다
+func (k *cgTok) psExclOnly(ps, ne int, kind, d, s string) {
+	if ne > 0 && ps == 0 {
+		k.emitX(kind, d, s+" (빼기 pathspec만 — 트리 전체)")
 	}
 }

@@ -222,7 +222,7 @@ func of(t map[string]any, now, r3 float64, ps PS, held Held, gate bool) Verdict 
 			continue
 		}
 		if fi, err := os.Stat(filepath.Join(base, sid+".jsonl")); err == nil {
-			seeMax(msOf(fi))
+			seeMax(lastActive(filepath.Join(base, sid+".jsonl"), fi)) // 수정 시각이 아니라 마지막 활동 줄의 시각(lastactive.go — 메타 줄만 붙어도 새로워진다)
 		} else if !os.IsNotExist(err) {
 			return Verdict{Sid: sid, Sig: "대화 기록 " + WhyUnread}
 		}

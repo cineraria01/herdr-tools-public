@@ -246,9 +246,12 @@ func setup(ctx context.Context, cfg *wm.Config, o opts, mesh, d string) int {
 		remoteCmd("TRUST="+wm.Quote(trust)+" SLOTS_FILE="+wm.Quote(slotsFile)+"\n"+remote, dryArg, o.slots, d))
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	// 끊김(ssh 255)·시간 넘김을 삼키지 않는다 — 위에 찍힌 ▸ 줄까지가 한 것(E03)
+	trustBad := false // 원격 5: 조각은 끝까지 했고 Claude 신뢰 넣기만 실패 — 뒤 단계는 이어 하고 끝을 1로(2026-12-12 ht-audit-fix-1212 H3)
 	switch rc := wm.Run(tctx, c); {
 	case rc == 3:
 		return 3
+	case rc == 5:
+		trustBad = true
 	case rc == wm.TimeoutCode:
 		fmt.Println("✗ 원격 자동 단계 시간 넘김(180초) — 위 줄까지 했고 나머지는 모른다. 다시 돌린다(있는 것은 건너뛴다)")
 		return 1
@@ -299,6 +302,12 @@ func setup(ctx context.Context, cfg *wm.Config, o opts, mesh, d string) int {
 		fmt.Printf("※ 모름 — 설정 없음(%s): %s (%s, 예: config.example/)\n", k, w, wm.ConfigDir())
 	}
 	checklist(m, user, cl)
+	if trustBad {
+		fmt.Println("✗ Claude 첫 실행·신뢰 넣기 실패(위 원격 단계의 ✗ 줄) — 나머지 단계는 했다. 다시 돌린다(있는 것은 건너뛴다)")
+		if mrc == 0 {
+			mrc = 1
+		}
+	}
 	return mrc
 }
 

@@ -88,6 +88,9 @@ func haveEvent(ln, st, key, msg string) (bool, error) {
 // 알림 상한 — 사건 쓰기(hc-lane report)
 const reportMax = 60 * time.Second
 
+// notifyMax: 레인 터미널 직접 알림의 hc get·hc send 상한(다른 hc 조회와 같은 hcLook — 시험이 줄인다)
+var notifyMax = hcLook
+
 // boundedRun: 명령을 새 무리로 띄워 limit 안에서 기다린다(E05·F9) — 넘거나 자식이 끝났는데 출력 관이 안 닫히면 그 무리째 거두고 142
 // (bash 판 perl alarm과 같은 종료, 결과는 모름). 표준 출력·종료 코드·표준 오류. env는 os.Environ() 뒤에 더할 것.
 // proc.RunMax라 자식은 고아 기록이 쓰인 뒤에야 시작하고(일꾼이 SIGKILL로 죽어도 다음 실행이 거둔다 — 재감사 R-C04), 종료 코드와
@@ -193,8 +196,8 @@ func bounceWhyHead(msg string) string {
 
 // send: 사건(--name <레인>, 제출 때 적은 지휘가 있으면 --to)을 — 같은 열쇠의 사건이 아직 없을 때만 — 적고, 제출한 레인 터미널이
 // 살아 있고 같은 실행이면 hc send로도 알린다(이 기계면 <터미널>, 다른 기계면 <기계>/<터미널>). 알림이 끊기면 보낼 함에 두고 다음
-// 바퀴에 다시, 세 번까지. 터미널이 없거나(not_found) 이 기계가 그 기계를 모르면(machine_unknown — 워커 기계는 지휘 맥을 모른다,
-// 요구 6) 사건만 남기고 다시 하지 않는다
+// 바퀴에 다시, 세 번까지(그 기계를 모름 machine_unknown도 잠깐 끊김일 수 있어 같은 길 — E06, 세 번 뒤 사건만). 터미널이 없거나(종료 3의
+// not_found)·끝났으면(종료 11) 다시 하지 않는다. hc send가 상한을 넘기면 닿았는지 모르니 다시 보내지 않는다(중복 막기)
 // ponytail: hc get과 hc send 사이에 주소가 다른 실행에 다시 쓰이는 것은 막지 못한다(확실한 결과는 제출 ID가 든 사건)
 func (m *M) send(n string) {
 	of := m.mj + "/out/" + n
@@ -237,7 +240,7 @@ func (m *M) send(n string) {
 			ad = h + "/" + t
 		}
 		retry := false
-		js, gr, _ := hcRun(3*time.Second, "get", ad, "--json")
+		js, gr, ge := hcRun(notifyMax, "get", ad, "--json")
 		switch gr {
 		case 0:
 			same, ok := sameRun(js, ln, born)
@@ -249,11 +252,18 @@ func (m *M) send(n string) {
 				if why := sendBlockedJSON(js, gr); why != "" {
 					fmt.Fprintf(os.Stderr, "hc-lane merger: %s 레인 터미널(%s)에 보내지 않음 — 받는 쪽 %s\n", ln, ad, why)
 					retry = true
-				} else if _, sr, _ := hcRun(5*time.Second, "send", ad, laneNote(n, st, sha, msg, ln)); sr != 0 {
+				} else if _, sr, _ := hcRun(notifyMax, "send", ad, laneNote(n, st, sha, msg, ln)); sr == 142 {
+					// 상한을 넘김 — 닿았는지 모른다. 다시 보내면 같은 글이 두 번 갈 수 있어 사건(이미 적음)만 남기고 끝낸다(2026-12-12 ht-audit-fix-1212 M2)
+					fmt.Fprintf(os.Stderr, "hc-lane merger: %s 레인 터미널(%s) 알림이 상한(%s)을 넘김 — 닿았는지 모름, 다시 보내지 않는다(사건은 남음)\n", ln, ad, notifyMax)
+				} else if sr != 0 {
 					retry = true
 				}
 			}
-		case 3: // 그 터미널 없음 — 끝난 레인
+		case 3: // 표준 오류의 not_found 오류 객체로 확인된 없음만 끝난 레인 — 다른 오류 객체(machine_unknown 등)·꼴 틀림은 모름(다시)
+			if _, found, err := hcjson.ParseGet([]byte(hcjson.GetOut(js, ge, gr)), gr, ""); err != nil || found {
+				retry = true
+			}
+		case 11: // 끝난 터미널 — 끝난 레인(다시 물어도 같다)
 		default: // 끊김·시간 넘김·그 기계를 모름(machine_unknown — 잠깐 끊긴 것일 수 있다) — bash 판처럼 세 번까지 다시(E06)
 			retry = true
 		}

@@ -16,7 +16,8 @@ func TestOwnerCheckShellOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	if st, why := ownerCheck("t1"); st != tri.No {
-		t.Fatalf("셸만 남은 주인 = %v(%s), 바람 없음", st, why)
+	// ht-audit-fix-1212 F2: 없음이 아니라 있음(같은 실행 — 주인 그대로, 미루지도 않음). 없음으로 치면 그 바퀴 레인이 주인 *로 굳었다
+	if st, why := ownerCheck("t1"); st != tri.Yes {
+		t.Fatalf("셸만 남은 주인 = %v(%s), 바람 있음", st, why)
 	}
 }

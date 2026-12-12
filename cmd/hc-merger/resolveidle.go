@@ -20,6 +20,7 @@ import (
 
 	"herdr-tools/internal/gitx"
 	"herdr-tools/internal/hcjson"
+	"herdr-tools/internal/rest"
 )
 
 const resolveGoneGrace = 60 // 터미널 사라짐·셸만 남음 확인 뒤 조기 포기까지 유예(초)
@@ -114,11 +115,12 @@ func (m *M) rwatchIdle(r *rstate, t hcjson.Terminal) {
 		if r.phase == "audit" {
 			msg = fmt.Sprintf("hc-merger: 풀이 감사 판정 파일(%s/audit)이 아직 없다 — 지금 바로 printf '감사 완료 %s 높음 n·중간 n·낮음 n\\n' >%s/audit 를 실행하라", r.dir, r.aid, r.dir)
 		}
-		if _, rc, e := hcRun(hcLook, "send", r.addr, msg); rc != 0 {
-			fmt.Fprintf(os.Stderr, "hc-lane merger: %s 터미널 %s 깨우기 실패(종료 %d): %s\n", resolvePhaseLabel(r.phase), r.addr, rc, strings.TrimSpace(e))
-		} else {
-			fmt.Printf("hc-lane merger: %s 터미널 %s 결과 파일 없음 — 한 번 깨움\n", resolvePhaseLabel(r.phase), r.addr)
+		if _, rc, e := hcRun(hcLook, "send", r.addr, msg); rc != 0 && rc != 142 {
+			// 안 닿음 — 깨웠다고 적지 않고 다음 바퀴에 다시(2026-12-12 ht-audit-fix-1212 M4). 상한 넘김(142)은 닿았을 수 있어 깨운 것으로 친다
+			fmt.Fprintf(os.Stderr, "hc-lane merger: %s 터미널 %s 깨우기 실패(종료 %d): %s — 다음 바퀴에 다시\n", resolvePhaseLabel(r.phase), r.addr, rc, strings.TrimSpace(e))
+			return
 		}
+		fmt.Printf("hc-lane merger: %s 터미널 %s 결과 파일 없음 — 한 번 깨움\n", resolvePhaseLabel(r.phase), r.addr)
 		writeVia(wokef, r.addr+"\n")           //nolint:errcheck
 		writeVia(idlf, r.addr+" "+f[1]+" 1\n") //nolint:errcheck
 	}
@@ -138,10 +140,23 @@ func (m *M) ridleGiveUp(r *rstate) string {
 	}
 	if f := strings.Fields(readS(r.dir + "/idle")); len(f) == 3 && f[0] == r.addr {
 		if since, err := strconv.ParseInt(f[1], 10, 64); err == nil && now-since >= int64(lim)*60 {
+			// 상태 idle·done은 턴 끝일 뿐 — 닫기(반송) 전에 쉼 한 문(rest.Ask, ht-rest-one-gate). 안에서 일이 돌거나 곧 풀리는 모름이면
+			// 포기하지 않고 쉼 시계를 다시 센다(끝 상한은 merger_resolve_max). 쉼·안 풀리는 모름은 지금처럼(2026-12-12 ht-audit-fix-1212 M1)
+			if v := rest.Ask(resolveRestRun, r.addr, m.mme); v.State == rest.Busy || v.Passing() {
+				fmt.Printf("hc-lane merger: %s 터미널 %s 쉼 문턱을 넘겼지만 조기 포기하지 않는다 — %s\n", resolvePhaseLabel(r.phase), r.addr, rest.Why(v))
+				writeVia(r.dir+"/idle", r.addr+" "+strconv.FormatInt(now, 10)+" "+f[2]+"\n") //nolint:errcheck // 못 쓰면 다음 바퀴에 다시 묻는다
+				return ""
+			}
 			return fmt.Sprintf("%s 에이전트(%s)가 결과 파일 없이 %d분째 쉼(손잡이 merger_resolve_idle)", resolvePhaseLabel(r.phase), r.addr, (now-since)/60)
 		}
 	}
 	return ""
+}
+
+// resolveRestRun: rest.Ask의 실행기 — 이 기계 hc-sweep --rest(다른 기계면 hc exec, 상한은 AskMax보다 30초 길게). 못 띄움·시간 넘김은 모름
+func resolveRestRun(a []string) (string, int) {
+	o, rc, _ := boundedRun(rest.AskMax+30*time.Second, a[0], nil, a[1:]...)
+	return o, rc
 }
 
 // rclearWatch: 단계 전환(resolve → audit·resubmit) 때 앞 단계의 감시 파일을 비운다

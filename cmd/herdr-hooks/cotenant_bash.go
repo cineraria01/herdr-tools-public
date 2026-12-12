@@ -34,39 +34,23 @@ func (g *cg) bashGit(kind, dir, arg string) {
 			g.block("'" + arg + "'은 같은 작업 트리의 다른 에이전트(" + g.who + ") 미커밋 변경을 지우거나 숨길 수 있어 막았다. 네 파일만 되돌리려면 그 파일을 Edit로 고치고, 트리 전체를 다루는 일은 자기 워크트리(git worktree add --detach " + wt + " HEAD)에서 하라.")
 		}
 	case "ADD", "DISCARDPATH":
-		a := arg
-		top, glob := false, false
-		verb := "add"
+		verb := "add" // ADD는 add·commit, DISCARDPATH는 checkout·rm(rm은 마법 pathspec만 — gitRmMv)
 		if kind == "DISCARDPATH" {
-			verb = "checkout"
+			verb = "checkout·rm"
 		}
-		if strings.Contains(a, "$") {
-			g.bashGit("DYN", dir, "git "+verb+" "+a)
+		if strings.Contains(arg, "$") {
+			g.bashGit("DYN", dir, "git "+verb+" "+arg)
 			return
 		}
-		switch {
-		case strings.HasPrefix(a, ":(") && strings.Contains(a[2:], ")"):
-			m := a[:strings.IndexByte(a, ')')]
-			m = strings.TrimPrefix(m, ":(")
-			a = a[strings.IndexByte(a, ')')+1:]
-			if strings.Contains(m, "exclude") {
-				return
-			}
-			if strings.Contains(m, "top") {
-				top = true
-			}
-			if !strings.Contains(m, "literal") && strings.ContainsAny(a, "*?[") {
-				glob = true
-			}
-		case strings.HasPrefix(a, ":!") || strings.HasPrefix(a, ":^"):
+		p := parsePathspec(arg)
+		if p.excl { // 빼기는 같은 명령의 다른 pathspec을 줄일 뿐 — 빼기만인 명령은 낱말 가르기가 트리 전체(ADDALL·COMMITALL·DISCARD)로 따로 낸다
 			return
-		case strings.HasPrefix(a, ":/"):
-			a = a[2:]
-			top = true
-		case strings.ContainsAny(a, "*?["):
-			glob = true
 		}
-		msg := "git add·checkout·commit에 넣지 말고 네 파일만 경로로 지정하라. 그 파일을 커밋하려면 그쪽이 직접 커밋하게 하거나, 그 에이전트 프로세스가 끝나 임대가 풀린 뒤에 하라."
+		a, top, glob := p.pat, p.top, p.glob
+		if p.icase { // 대소문자를 가리지 않는 패턴으로(a.txt → [aA].[tT][xX][tT]) — 글자 그대로 견주면 A.TXT가 남의 a.txt를 놓쳤다(H1)
+			a, glob = icasePat(a, glob), true
+		}
+		msg := "git add·checkout·commit·rm에 넣지 말고 네 파일만 경로로 지정하라. 그 파일을 커밋하려면 그쪽이 직접 커밋하게 하거나, 그 에이전트 프로세스가 끝나 임대가 풀린 뒤에 하라."
 		if glob {
 			base := ""
 			if !top {
@@ -85,10 +69,11 @@ func (g *cg) bashGit(kind, dir, arg string) {
 		if !strings.HasPrefix(a, "/") {
 			a = g.pd + "/" + a
 		}
-		if !g.relof(a) {
+		// 뿌리 자체(./·..·절대 뿌리·빈 패턴 :(glob))는 트리 전체(foreignUnder "") — relof는 뿌리를 「밖」으로 읽어 통과시켰다(H1)
+		if !g.phys(a) || !g.tree(g.pd) {
 			return
 		}
-		g.foreignUnder(g.rel, false, msg)
+		g.foreignUnder(g.canonRel(), false, msg)
 	case "LAND":
 		g.scanForeign()
 		if g.fdirty == "" {
@@ -96,6 +81,90 @@ func (g *cg) bashGit(kind, dir, arg string) {
 		}
 		g.block("다른 에이전트의 미커밋 파일(" + fdirtyNames(g.fdirty) + ")이 있는 작업 트리라 git " + arg + " 을 막았다. 커밋·rebase·검증·push(착지)는 따로 연 폴더에서 하라. 내 커밋만 올리려면 git worktree add --detach " + wt + " origin/<기본 브랜치> 뒤 그 폴더에서 git cherry-pick <내 커밋…> → 검증 → push. HEAD 기준(…add --detach " + wt + " HEAD)은 이 폴더의 미push 커밋을 모두 올리니 지휘가 모아 착지할 때만.")
 	}
+}
+
+// gitPathspec: git pathspec 한 낱말을 푼 것(gitglossary 「pathspec」) — pat는 마법을 뗀 패턴
+type gitPathspec struct {
+	pat                    string
+	top, excl, glob, icase bool
+}
+
+// parsePathspec: 긴 꼴 :(top,literal,icase,glob,exclude,attr:…)패턴, 짧은 꼴 :[/!^]…[:]패턴(/ = top, ! ^ = exclude),
+// 마법 없는 :패턴(= 패턴). 긴 꼴 낱말은 git처럼 글자 그대로만 맞춘다(:( exclude )·:(!)는 git이 거절해 명령이 실패한다).
+// ) 가 없는 :(…는 git이 거절한다 — 글자 경로로 둔다(옛 판 그대로). ht-audit-fix-1212 H1: 짧은 꼴 :/!x를 top 경로 「!x」로,
+// :(icase)·:x를 글자 경로로 읽었다
+func parsePathspec(a string) gitPathspec {
+	var p gitPathspec
+	lit := false
+	switch e := strings.IndexByte(a, ')'); {
+	case strings.HasPrefix(a, ":(") && e > 0:
+		for _, w := range strings.Split(a[2:e], ",") {
+			switch w {
+			case "top":
+				p.top = true
+			case "exclude":
+				p.excl = true
+			case "literal":
+				lit = true
+			case "icase":
+				p.icase = true
+			}
+		}
+		p.pat = a[e+1:]
+	case strings.HasPrefix(a, ":") && !strings.HasPrefix(a, ":("):
+		i := 1
+		for ; i < len(a) && strings.IndexByte("/!^", a[i]) >= 0; i++ {
+			if a[i] == '/' {
+				p.top = true
+			} else {
+				p.excl = true
+			}
+		}
+		if i < len(a) && a[i] == ':' {
+			i++
+		}
+		p.pat = a[i:]
+	default:
+		p.pat = a
+	}
+	p.glob = !lit && strings.ContainsAny(p.pat, "*?[")
+	return p
+}
+
+// icasePat: 대소문자를 가리지 않는 bash 글롭 — ASCII 글자는 [aA]로, 글자 그대로(glob 아님)였으면 * ? [ 는 [*]처럼 글자로.
+// 글롭의 [ ] 안과 \ 다음 글자는 그대로 둔다
+func icasePat(s string, glob bool) string {
+	var b strings.Builder
+	in := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch l := c | 0x20; {
+		case glob && in:
+			in = c != ']'
+			b.WriteByte(c)
+		case glob && c == '\\' && i+1 < len(s):
+			b.WriteString(s[i : i+2])
+			i++
+		case glob && c == '[':
+			in = true
+			b.WriteByte(c)
+		case !glob && strings.IndexByte("*?[", c) >= 0:
+			b.WriteString("[" + string(c) + "]")
+		case 'a' <= l && l <= 'z':
+			b.WriteString("[" + string(l) + string(l&^0x20) + "]")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// psTally: git 명령 피연산자 하나를 빼기(exclude) pathspec이면 ne, 아니면 ps에 센다
+func psTally(o string, ps, ne int) (int, int) {
+	if parsePathspec(o).excl {
+		return ps, ne + 1
+	}
+	return ps + 1, ne
 }
 
 // bashWrite DIR ARG [noglob]: noglob = 글롭이 펼친 구체 경로라 다시 펼치지 않는다(셸 판도 같게 고침 — 2026-11-21 두 판 대조에서
@@ -185,7 +254,9 @@ func (g *cg) analyze(cmd, cwd string, depth int, remote bool) {
 
 func (g *cg) checkBash() {
 	hit := false
-	for _, w := range []string{"git", "sed", "cp", "mv", "rm", "tee", "unlink", ">"} {
+	// 거르기 낱말 — 낱말 가르기(cgtok·cgtok_write)가 쓰기로 보는 명령 이름의 글자가 하나라도 있어야 가른다(H2: perl·truncate·shred·
+	// dd·ln·rsync·find·patch를 더함 — 빠진 낱말은 판정이 있어도 돌지 않는다)
+	for _, w := range []string{"git", "sed", "cp", "mv", "rm", "tee", "unlink", ">", "perl", "truncate", "shred", "dd", "ln", "rsync", "find", "patch"} {
 		if strings.Contains(g.cmd, w) {
 			hit = true
 			break

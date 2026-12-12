@@ -45,13 +45,13 @@
 
   | 항목 | 맞음이려면 |
   |---|---|
-  | 세션 파일 | 터미널 pid 나무에서 `<sessions>/<pid>.json`을 찾고 `sessionId`를 읽음(Claude인데 못 찾으면 틀림) |
+  | 세션 파일 | 터미널 pid 나무에서 `<sessions>/<pid>.json`을 찾고 `sessionId`를 읽음(Claude인데 못 찾으면 틀림). 터미널 pid는 찾는 바퀴마다 `hc get`으로 다시 읽는다(2026-12-12 ht-audit-fix-1212 — 첫 `hc get`이 실패하면 pid 0이 고정돼 틀림이 됐다) |
   | 판 읽기 | 세션 파일에 `version` |
   | 대화 기록 자리 | `<projects>/*/<세션 id>.jsonl` |
   | 하위 에이전트 기록 · 끝 증거 | `<세션>/subagents/agent-*.meta.json`, 끝난 것은 meta `finished` 또는 자기 기록 끝 턴 |
   | ① 도는 배경 셸 | 턴을 끝낸 뒤 끝 표시 없고 프로세스가 쥔 출력 파일 — 판정 busy |
   | ② 끝난 배경 셸 | 끝 표시가 붙거나 쥔 프로세스가 없음 — 판정 quiet |
-  | ③ 도는 전경 명령 | 새 출력 파일을 프로세스가 쥠 — 판정 busy |
+  | ③ 도는 전경 명령 | 새 출력 파일을 프로세스가 쥠 — 판정 busy. 보내기 전에 `hc get`을 다시 읽어 받는 쪽에 에이전트가 없으면(`hcjson.SendBlocked` — 셸만 남음 등) `hc send` 안 함·못 봄(2026-12-12 ht-audit-fix-1212 — 셸만 남은 점검 세션에 지시문이 셸 입력으로 갔다) |
   | ④ 죽은 전경 명령 뒤 | 점검이 그 파일을 쥔 파이썬 pid만 정확히 끈 뒤(상한에 걸려 죽은 꼴) 턴이 끝나면 — 판정 quiet(파일이 지워짐·끝 표시·끝 표시 없이 남음 셋 다 quiet여야) |
   | hc get 칸 | `hcjson.ParseGet`이 받는 꼴(상태 낱말이 아는 것 가운데 하나), pid·created_ms·status_ms |
   | (참고) 화면 배경 작업 글자 | 「shell still running」 — 통과에 안 묶음, 틀리면 보고에 |

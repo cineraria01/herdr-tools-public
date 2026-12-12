@@ -232,9 +232,11 @@ func (r remoteReader) hcSh(script string, args ...string) ([]byte, error) {
 }
 
 // read: 크기를 먼저 보고 chunk씩(tail -c +n | head -c chunk). 읽는 사이 자란 뒤쪽은 다음 logs가 받는다. 읽는 사이 줄었으면(넘기기·
-// 잘라내기) 짧게 온 조각은 다른 판일 수 있어 버리고 그 앞까지만 — 끝 반쪽 줄은 completeLines가 버리고, 다시 불러도 든 줄은 늘지 않는다
+// 잘라내기) 짧게 온 조각은 다른 판일 수 있어 버리고 그 앞까지만 — 끝 반쪽 줄은 completeLines가 버리고, 다시 불러도 든 줄은 늘지 않는다.
+// 조각 사이에 다른 파일로 바뀌었으면(넘기기·통째 다시 쓰기 — inode가 다름, 더 커졌어도) 그 조각부터 빈 조각으로 와 같은 규칙으로 버린다
+// (옛 판 앞 조각과 새 판 뒤 조각을 이어 붙여 경계 줄이 섞이지 않게 — ht-audit-fix-1212 J6)
 func (r remoteReader) read(rel string) ([]byte, error) {
-	o, err := r.hcSh(`f=$HOME/$1; [ -f "$f" ] || { echo -; exit 0; }; wc -c < "$f"`, rel)
+	o, err := r.hcSh(`f=$HOME/$1; [ -f "$f" ] || { echo -; exit 0; }; echo $(wc -c < "$f") $(ls -di "$f" | awk '{print $1}')`, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -242,14 +244,16 @@ func (r remoteReader) read(rel string) ([]byte, error) {
 	if s == "-" {
 		return nil, nil
 	}
-	size, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
+	sz, ino, _ := strings.Cut(s, " ")
+	size, err := strconv.ParseInt(sz, 10, 64)
+	if err != nil || ino == "" || strings.Trim(ino, "0123456789") != "" {
 		return nil, fmt.Errorf("크기를 못 읽음: %q", s)
 	}
 	var b bytes.Buffer
 	for off := int64(0); off < size; off += chunk {
 		n := min(chunk, size-off)
-		p, err := r.hcSh(`tail -c +$(($2 + 1)) "$HOME/$1" | head -c "$3"`, rel, strconv.FormatInt(off, 10), strconv.FormatInt(n, 10))
+		p, err := r.hcSh(`f=$HOME/$1; [ "$(ls -di "$f" 2>/dev/null | awk '{print $1}')" = "$4" ] || exit 0; tail -c +$(($2 + 1)) "$f" | head -c "$3"`,
+			rel, strconv.FormatInt(off, 10), strconv.FormatInt(n, 10), ino)
 		if err != nil {
 			return nil, err
 		}
@@ -266,7 +270,8 @@ func (r remoteReader) read(rel string) ([]byte, error) {
 
 // fails: 폴더 안 로그 이름 목록을 받고, 실패 줄을 로그마다 「== <이름>」 머리로 묶어 4MB 아래씩(넘는 로그 하나는 그 로그만, 그래도 넘으면 오류)
 func (r remoteReader) fails(dir string) (map[string]string, error) {
-	o, err := r.hcSh(`d=$HOME/$1; [ -d "$d" ] || exit 0; for f in "$d"/*; do [ -f "$f" ] && printf '%s\n' "${f##*/}"; done`, dir)
+	// 빈 폴더(글롭이 글자 그대로)·맨 끝이 파일이 아닌 것은 [ -f ]가 1이라 루프 종료 1 — 끝에 exit 0(ht-audit-fix-1212 작업 중 발견)
+	o, err := r.hcSh(`d=$HOME/$1; [ -d "$d" ] || exit 0; for f in "$d"/*; do [ -f "$f" ] && printf '%s\n' "${f##*/}"; done; exit 0`, dir)
 	if err != nil {
 		return nil, err
 	}

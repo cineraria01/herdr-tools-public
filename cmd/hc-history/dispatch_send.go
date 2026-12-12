@@ -151,10 +151,17 @@ func (d *disp) resume() error {
 		if !projRe.MatchString(project) {
 			project = defectProject
 		}
-		if len(rs) == 0 { // 장부 줄이 그사이 다른 상태로 갔으면(사람이 정함) 놓지 않고 잡은 이름만 지운다
+		if len(rs) == 0 { // 장부 줄이 그사이 다른 상태로 갔으면(사람이 정함) 놓지 않는다 — 아직 안 놓였으면 잡은 이름만 지우고,
+			// 이미 놓였으면(posted) 기록을 「보냄」으로 남긴다: 지우면 다시 열릴 때 같은 이름을 다시 지어 post가 「이미 놓임」으로 아무것도
+			// 안 쓰고 옛 done/<이름>.md가 새 결함을 닫았다(ht-audit-fix-1212 J1). 장부 상태는 사람이 정한 그대로
+			sent := posted(d.inbox, name)
 			s := &stage{}
 			for _, k := range h.ks {
-				s.drop(k, "req:"+name)
+				if sent {
+					s.act(k, "req:"+name, name, "보냄", h.kind, "", h.at)
+				} else {
+					s.drop(k, "req:"+name)
+				}
 			}
 			if err := d.flush(s); err != nil {
 				return err
@@ -169,7 +176,7 @@ func (d *disp) resume() error {
 		if err != nil {
 			return fmt.Errorf("요청 %s 다시 만들기: %w", name, err)
 		}
-		var ks []string // 그사이 떠난 줄의 기록은 「쓰는 중」으로 남아 다음 부름에 위(len(rs) == 0)로 지워진다
+		var ks []string // 그사이 떠난 줄의 기록은 「쓰는 중」으로 남아 다음 부름에 위(len(rs) == 0 — 놓였으니 「보냄」)로 간다
 		for _, r := range rs {
 			ks = append(ks, cell0(r, "k"))
 		}
@@ -305,9 +312,15 @@ func (d *disp) plan() error {
 	groups, gnames := map[string][]map[string]any{}, []string(nil)
 	for _, r := range rs {
 		k := cell0(r, "k")
-		switch {
-		case !defectArgRe.MatchString(k):
+		if !defectArgRe.MatchString(k) {
 			continue
+		}
+		if n := d.inFlight(k); n != "" {
+			d.nLater++
+			fmt.Fprintf(d.out, "결함 %s: 앞 요청 %s의 결과를 기다림 — 받은 뒤 다시 나눔\n", k[:12], n)
+			continue
+		}
+		switch {
 		case cell0(r, "risk") != "":
 			if err := d.risk(r, d.nextName("dfx", k, taken), riskWhy(r)); err != nil {
 				return err
@@ -346,6 +359,21 @@ func (d *disp) plan() error {
 		fmt.Fprintf(d.out, "받은편지 없음 — 설정 hc-fill.tsv에 이 기계의 inbox 줄이 없어 요청 %d건을 미룸\n", d.nLater)
 	}
 	return nil
+}
+
+// inFlight: 그 결함의 앞 요청이 아직 도는가 — 기록 「보냄」(결과 못 받음)이고 그 이름이 이 받은편지에 놓였거나 지나간(posted) 이름. 놓은 뒤
+// 장부 적기 전에 사람이 상태를 바꿔 옮김이 무효였거나(fix_lane 빈 채 보냄) 놓인 요청을 resume이 보냄으로 남긴 결함이 다시 열려도 두 번째
+// 레인을 내지 않는다(ht-audit-fix-1212 J2). 받은편지에 없는 이름은 장부 scan의 걸린 레인 되돌리기(heldLanes)와 같게 기다리지 않는다
+func (d *disp) inFlight(k string) string {
+	if d.inbox == "" {
+		return ""
+	}
+	for _, a := range d.acts {
+		if a.k == k && strings.HasPrefix(a.act, "req:") && a.state == "보냄" && reqNameRe.MatchString(a.name) && posted(d.inbox, a.name) {
+			return a.name
+		}
+	}
+	return ""
 }
 
 // lowTitle: 감사 낮음 묶음 지시문 제목(처음 낼 때와 이어 쓸 때 같은 한 곳)

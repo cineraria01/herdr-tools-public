@@ -38,8 +38,9 @@ func (e *ev) pick() {
 	}
 }
 
-// evrd: 원격에서 도는 사건 읽기(셸 판과 같은 글 — 원격 기계는 sh로 돈다)
-const evrd = `f=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane/events.tsv; [ -f "$f" ] || exit 0; if [ "$1" = 0 ]; then cat "$f"; else tail -n "$1" "$f"; fi`
+// evrd: 원격에서 도는 사건 읽기(원격 기계는 sh로 돈다) — 머리(크기·inode) 뒤 통째(그 크기만큼)·끝 $1줄. 받는 쪽은 evWhole(evfull.go)로 뗀다
+const evrd = evEndSh + `f=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane/events.tsv; [ -f "$f" ] || exit 0; ` + evHeadSh +
+	`if [ "$1" = 0 ]; then head -c "$s" "$f"; else tail -n "$1" "$f"; fi`
 
 // rcWindows: rexec가 실패했는데 그 기계가 sh 없는 기계(기계 OS 등록부 internal/machineos가 Windows)일 때의 종료 값 — 실제 종료 코드(0~255)와
 // 겹치지 않는다(옛 판은 9라 원격이 9로 끝나도 sh 없음으로 읽혔다). 오류 글로 가리지 않는다(ht-machine-os — 옛 nosh는 spawn_failed 글 짐작)

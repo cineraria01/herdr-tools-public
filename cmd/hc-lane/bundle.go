@@ -70,8 +70,11 @@ func bundleFrom(wfrom string) string {
 	return c
 }
 
-// bundleLand: 번들 하위 레인을 main 병합기 없이 origin/bundle/<이름>에 빠르게 직접 착지한다
+// bundleLand: 번들 하위 레인을 main 병합기 없이 origin/bundle/<이름>에 빠르게 직접 착지한다.
+// 일반 착지와 같은 바닥(ht-audit-fix-1212 G1-1·G1-2): 검증 스크립트가 없으면 push하지 않고(건너뛰기 환경 없음), push 실패는 git 글을 보이고
+// 원격 번들이 움직였을 때(동시 push)만 다시, 착지 표식을 못 두면 성공으로 끝내지 않고 75(같은 줄을 다시 — 이미 들어간 커밋이라 표식만 다시 둔다)
 func bundleLand(b string) int {
+	specTreeTake(false) // 물려받은 추측·검증 표시(HERDR_VERIFIED_TREE·HERDR_VERIFY_GATE 등)를 번들 검증에 넘기지 않는다 — 일반 착지와 같다
 	ref := bundleRefPrefix + b
 	loc := "refs/remotes/origin/bundle/" + b
 	ln := os.Getenv("HC_LANE")
@@ -81,6 +84,7 @@ func bundleLand(b string) int {
 	if !tclean("번들 착지 전") {
 		die("land(번들 %s): 커밋 안 된 변경이나 멈춘 rebase가 있다(git status). 커밋하거나 마친 뒤 다시", b)
 	}
+	noUntracked("land(번들 " + b + ")")
 	if gitRunQ("remote", "get-url", "origin") != 0 {
 		die("land(번들 %s): origin이 없는 저장소는 번들 착지를 못 한다", b)
 	}
@@ -100,38 +104,76 @@ func bundleLand(b string) int {
 				die("land(번들 %s): origin/bundle/%s 받기 실패", b, b)
 			}
 		}
+		// 이 레인 커밋이 이미 번들에 들었으면(앞 실행이 넣고 표식만 못 둠 — 종료 75, 또는 push 응답만 사라짐) 다시 검증·push하지 않고 그 커밋에
+		// 표식을 둔다. rebase하면 그사이 다른 하위 레인이 넣은 끝으로 빨리 감겨 표식·착지 보고가 남의 커밋을 가리켰다(감사 1차 G1-2)
+		if h, rc := gitOut("rev-parse", "-q", "--verify", "HEAD"); rc == 0 && len(h) == 40 && gitRunQ("merge-base", "--is-ancestor", h, loc) == 0 {
+			fmt.Printf("hc-lane land: 번들 bundle/%s 에 %s 가 이미 들어가 있다 — 표식·보고만\n", b, cut(h, 8))
+			return bundleDone(b, ln, h)
+		}
 		if rb(loc) != 0 {
 			landStop3(fmt.Sprintf("hc-lane land(번들 %s): rebase 충돌 — 양쪽 내용을 살려 풀고 git add → git rebase --continue 한 뒤 hc-lane land 를 다시", b))
 		}
-		if os.Getenv("HERDR_BUNDLE_SKIP_VERIFY") != "1" && isFile(".claude/herdr-verify.sh") {
-			if rc := lrun("env", "HERDR_BUNDLE_FAST=1", "bash", ".claude/herdr-verify.sh"); rc != 0 {
-				lfail(rc)
-				die("land(번들 %s): 빠른 검증(HERDR_BUNDLE_FAST=1) 실패(종료 %d) — 고쳐 커밋한 뒤 hc-lane land 를 다시", b, rc)
-			}
+		if !tclean("rebase 뒤") {
+			die("land(번들 %s): rebase 뒤 색인·추적 파일이 후보와 다르다(git status) — 보내지 않았다. 같은 줄을 다시", b)
+		}
+		if !isFile(".claude/herdr-verify.sh") {
+			die("land(번들 %s): .claude/herdr-verify.sh 가 없어 push하지 않았다(검증 없는 착지는 없다)", b)
 		}
 		sh, rc := gitOut("rev-parse", "-q", "--verify", "HEAD")
 		if rc != 0 || len(sh) != 40 {
 			die("land(번들 %s): HEAD 조회 실패", b)
 		}
-		if _, prc := gitOut2([]string{"HERDR_LAND=1"}, "push", "-q", "origin", "HEAD:"+ref); prc == 0 {
-			if lnameOK(ln) {
-				mk := "refs/hc-landed/" + ln + "/" + strconv.FormatInt(time.Now().Unix(), 10)
-				gitOut2([]string{"HERDR_LAND=1"}, "push", "-q", "origin", sh+":"+mk)
-				prev := os.Getenv("HC_LANE_REPO_ID")
-				os.Setenv("HC_LANE_REPO_ID", repoHere())
-				_ = reportMain([]string{"착지", sh, "번들 bundle/" + b + " 착지", "--name", ln, "--key", "bundle-land:" + sh})
-				if prev == "" {
-					os.Unsetenv("HC_LANE_REPO_ID")
-				} else {
-					os.Setenv("HC_LANE_REPO_ID", prev)
-				}
-			}
-			landAfter(base, "") // 이 실행의 임대(refs/hc-lanes/<레인>)를 놓는다 — 기본 가지 착지와 같은 길(표식은 위에서 따로 둠)
-			fmt.Printf("hc-lane land: 번들 착지 %s → origin/bundle/%s (빠른 통합 — main 최종 검증·감사는 bundle-%s 가 1회 수행)\n", cut(sh, 8), b, b)
-			return 0
+		committedHook(sh, ".claude/herdr-verify.sh")
+		if rc := lrun("env", "HERDR_BUNDLE_FAST=1", "bash", ".claude/herdr-verify.sh"); rc != 0 {
+			lfail(rc)
+			die("land(번들 %s): 빠른 검증(HERDR_BUNDLE_FAST=1) 실패(종료 %d) — 고쳐 커밋한 뒤 hc-lane land 를 다시", b, rc)
+		}
+		if h, rc := gitOut("rev-parse", "-q", "--verify", "HEAD"); rc != 0 || h != sh {
+			die("land(번들 %s): 검증하는 동안 HEAD가 바뀌었다(또는 못 읽음) — 검증하지 않은 커밋은 보내지 않았다. 같은 줄을 다시", b)
+		}
+		if !tclean("검증 뒤") { // 검증이 추적 파일을 고쳐 통과하면 그 고침은 보낼 커밋에 없다 — 일반 착지(landBuiltin)와 같다(감사 1차 G1-1)
+			die("land(번들 %s): 검증이 추적 파일·색인을 바꿨다(git status) — 검증한 파일과 보낼 커밋이 달라 보내지 않았다. 검증 스크립트를 고치거나 바뀐 것을 커밋한 뒤 같은 줄을 다시", b)
+		}
+		po, prc := gitOut2([]string{"HERDR_LAND=1"}, "push", "-q", "origin", sh+":"+ref)
+		if prc == 0 {
+			return bundleDone(b, ln, sh)
+		}
+		if fetchr(os.Stdout, os.Stderr, "fetch", "-q", "origin", "+"+ref+":"+loc) != 0 {
+			die("land(번들 %s): origin/bundle/%s push 실패, 다시 볼 git fetch도 실패 — 들어갔는지 모른다. 같은 줄을 다시: %s", b, b, cut(po, 500))
+		}
+		if gitRunQ("merge-base", "--is-ancestor", sh, loc) == 0 { // push 응답만 사라짐(들어가 있음)
+			fmt.Printf("hc-lane land: push가 실패로 돌아왔지만 origin/bundle/%s 에 %s 가 들어가 있다\n", b, cut(sh, 8))
+			return bundleDone(b, ln, sh)
+		}
+		// 다른 하위 레인이 먼저 넣어 원격 번들이 움직였을 때(받은 끝이 이 커밋의 조상이 아님)만 다시 — 인증·pre-push 거절·망 오류는 까닭과 함께 멈춘다
+		if gitRunQ("merge-base", "--is-ancestor", loc, sh) != 1 {
+			die("land(번들 %s): origin/bundle/%s push 실패(다른 쪽 push가 앞선 것이 아니다): %s", b, b, cut(po, 500))
 		}
 		fmt.Printf("hc-lane land: 번들 bundle/%s 동시 push 재시도 (%d/%d)\n", b, try, maxTries)
 	}
 	die("land(번들 %s): push 재시도 %d회 초과 — 같은 줄을 다시", b, maxTries)
 	return 4
+}
+
+// bundleDone: 이 레인 커밋 sh가 origin/bundle/<이름>에 들어간 뒤 — 착지 표식(sh)·착지 보고·임대 놓기. 표식을 못 두면 75(같은 줄을 다시 부르면
+// bundleLand가 sh가 이미 들었음을 보고 검증·push 없이 여기로 와 표식만 다시 둔다)
+func bundleDone(b, ln, sh string) int {
+	if lnameOK(ln) {
+		mk := "refs/hc-landed/" + ln + "/" + strconv.FormatInt(time.Now().Unix(), 10)
+		if mo, mrc := gitOut2([]string{"HERDR_LAND=1"}, "push", "-q", "origin", sh+":"+mk); mrc != 0 {
+			eprintf("hc-lane land(번들 %s): %s 는 origin/bundle/%s 에 들어갔지만 착지 표식 %s 를 두지 못했다 — 같은 줄을 다시(표식만 다시 둔다): %s\n", b, cut(sh, 8), b, mk, cut(mo, 300))
+			return 75
+		}
+		prev := os.Getenv("HC_LANE_REPO_ID")
+		os.Setenv("HC_LANE_REPO_ID", repoHere())
+		_ = reportMain([]string{"착지", sh, "번들 bundle/" + b + " 착지", "--name", ln, "--key", "bundle-land:" + sh})
+		if prev == "" {
+			os.Unsetenv("HC_LANE_REPO_ID")
+		} else {
+			os.Setenv("HC_LANE_REPO_ID", prev)
+		}
+	}
+	landAfter(base, "") // 이 실행의 임대(refs/hc-lanes/<레인>)를 놓는다 — 기본 가지 착지와 같은 길(표식은 위에서 따로 둠)
+	fmt.Printf("hc-lane land: 번들 착지 %s → origin/bundle/%s (빠른 통합 — main 최종 검증·감사는 bundle-%s 가 1회 수행)\n", cut(sh, 8), b, b)
+	return 0
 }

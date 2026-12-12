@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,7 +97,8 @@ func readState(src string) ([]row, error) {
 	return out, nil
 }
 
-// eachLine: 파일의 줄마다 fn(끝 CR 뺌, 빈 줄 건너뜀). 없는 파일은 줄 없음
+// eachLine: 파일의 줄마다 fn(끝 CR 뺌, 빈 줄 건너뜀). 없는 파일은 줄 없음. 줄바꿈 없는 끝 반쪽 줄은 쓰는 중일 수 있어 넣지 않는다 —
+// 다 쓴 뒤 다음 부름에 든다(backfill completeLines와 같은 규칙, ht-audit-fix-1212 J3: 잘린 거짓 줄이 다른 열쇠로 남았다)
 func eachLine(p string, fn func(string)) error {
 	f, err := os.Open(p)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -108,6 +110,15 @@ func eachLine(p string, fn func(string)) error {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 16<<20)
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i], nil
+		}
+		if atEOF {
+			return len(data), nil, nil // 끝 반쪽 줄 버림
+		}
+		return 0, nil, nil
+	})
 	for sc.Scan() {
 		if l := strings.TrimRight(sc.Text(), "\r"); l != "" {
 			fn(l)

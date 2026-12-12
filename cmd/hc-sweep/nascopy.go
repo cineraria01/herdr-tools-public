@@ -7,11 +7,36 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
-// expireCopies: ~/.cache/<공유 폴더> 아래 mtime이 nas_copy_days일 넘은 파일과(그 뒤) 오래된 빈 폴더를 지운다 — 쓰는 쪽이 쓸 때 touch 한다
+// nasShareName: 손잡이 nas_share가 한 칸 폴더 이름인가 — B가 지우는 뿌리 ~/.cache/<값>과 NAS 쪽 <값>/…이 그 폴더 안에 머문다.
+// 빈 값·「.」·「..」·「/」나 「\」가 든 값(절대 경로 포함)은 아니다: 「..」이면 B의 뿌리가 $HOME, 「.」이면 ~/.cache 전체가 되어
+// 오래된 파일을 lsof 확인 없이 지웠다(P2, 2026-12-12 ht-audit-fix-1212)
+func nasShareName(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, `/\`)
+}
+
+// shareBad: nas_share가 있는데 한 칸 이름이 아니면 참 — 화면 한 줄과 NAS 실패 연속(sweep.nas_fail_alert번째에 hc-nas-fail 한 번)으로 알린다.
+// 참이면 부른 쪽은 B(사본 만료)도 A·C도 하지 않는다
+func (c *nasCtx) shareBad() bool {
+	if c.share == "" || nasShareName(c.share) {
+		return false
+	}
+	why := "손잡이 nas_share 값 " + strconv.Quote(c.share) + "이 한 칸 폴더 이름이 아님(빈 값·.·..·/·\\ 안 됨)"
+	fmt.Println("NAS 단계 건너뜀(사본 만료·보관 모두):", why)
+	c.streak(true, why)
+	return true
+}
+
+// expireCopies: ~/.cache/<공유 폴더> 아래 mtime이 nas_copy_days일 넘은 파일과(그 뒤) 오래된 빈 폴더를 지운다 — 쓰는 쪽이 쓸 때 touch 한다.
+// 공유 폴더가 한 칸 이름이 아니면 아무것도 안 지운다(nasShareName)
 func (c *nasCtx) expireCopies() {
+	if !nasShareName(c.share) {
+		return
+	}
 	root := filepath.Join(c.home, ".cache", c.share)
 	if st, err := os.Lstat(root); err != nil || !st.IsDir() {
 		return

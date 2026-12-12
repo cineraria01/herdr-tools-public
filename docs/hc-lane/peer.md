@@ -39,6 +39,7 @@
 - `--allow-write`이고 `--on`이 없으면 `env` 인자에 ask와 같은 리드 표식을 붙인다(`hc run`은 이 프로세스 환경을 물려주지 않는다).
 - `send <주소|이름> [--file] [<글…>]`: `hc get`으로 받는 쪽이 살아 있고 에이전트가 있을 때만(`hcjson.SendTarget`) `hc send`.
 - `read <주소|이름> [--lines 80] [--wait <초>] [--json]`: `--wait`면 `working`이 끝나거나 상한까지 기다린 뒤 상태(`state`·`status`·`turn`)와 화면 끝 줄.
+  `send`·`spawn`으로 맡긴 일은 그 일이 끝날 때까지 기다린다(2026-12-12 ht-audit-fix-1212 L7 — 옛 판은 보낸 직후 아직 idle인 동료의 맡기기 전 화면을 답으로 줬다): `send`는 보내기 직전의 `turn`, `spawn`은 0(첫 지시는 띄울 때 인자로 넘어가 새 터미널의 turn 0에 맡긴 것 — 띄운 뒤 조회 때 이미 첫 턴이 끝났어도 그 값을 쓰지 않는다, 감사 1차)과 그 터미널 `created_ms`를 `…/herdr-tools/peers/pending/<주소>`에 기억하고, `read --wait`는 `turn`이 그보다 오르거나 `blocked`·`error`·끝남이 될 때까지 기다린 뒤 기억을 지운다. `turn`은 hc 스키마 `Terminal.turn` 「Goes up each time the status leaves `working`」(`hc schema`)이라, 맡긴 일로 working이 됐다가 떠나면 오른다. 한계: 일하는 중인 동료에게 `send`하면 그 앞 일이 working을 떠날 때도 올라 앞 일의 끝 화면을 줄 수 있다. 상한까지 idle·`turn` 그대로면 화면을 주지 않고 종료 1(「아직 시작하지 않았다 … 다시 read --wait」). 근거는 hc 문서 `hc --skill`의 `hc wait --children` 규칙(「A child with a sent launch task counts as working until its turn advances past delivery, or it reports done, blocked, error, or exits … Startup idle does not complete that task」)을 send에도 같은 판정으로 쓴 것이다 — `hc wait <t>`(한 터미널)는 문서상 「it stops working or exits」에 돌아오니 보낸 직후 idle이면 같은 경쟁이라 쓰지 않는다. `created_ms`가 다른 터미널(주소 재사용)·`turn`을 모르는 동료·`--wait` 없는 read는 옛 동작. MCP `peer_read`(`wait_sec`)도 같다.
 - `list [--all] [--json]`: 기본은 이 지휘가 띄운 동료(지휘 밖이면 전체).
 - `close <주소|이름>`: 라벨 `hc-peer=1`이 있는 살아 있는 터미널만 `hc kill` — 지휘·레인·서비스 터미널은 거절한다.
 

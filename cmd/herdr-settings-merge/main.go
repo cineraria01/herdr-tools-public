@@ -178,13 +178,13 @@ func main() {
 		lockMerge(ST) // 같은 HOME의 병합끼리 — 설정·base를 잠금 안에서 읽고 쓴다
 	}
 	var work any = ojson.NewObject()
-	sexists := false
+	var sorig []byte // 읽을 때 내용(nil = 없던 파일) — 쓰기 직전 다시 견준다(writeSettings)
 	if sb, err := os.ReadFile(S); err == nil || !os.IsNotExist(err) {
 		v, perr := ojson.Parse(sb)
 		if err != nil || perr != nil || obj(v) == nil {
 			die1("%s 이 올바른 JSON 객체가 아니라 손대지 않음", S)
 		}
-		work, sexists = v, true
+		work, sorig = v, sb
 	}
 	// base는 파일이 없을 때만 빈 장부 — 못 읽거나 깨졌으면 다른 키 이력을 지우지 않게 쓰기 전에 멈춘다
 	base0 := []byte("{}\n")
@@ -328,7 +328,7 @@ func main() {
 		os.Exit(code)
 	}
 	if changed {
-		writeSettings(S, ST, sexists, work)
+		writeSettings(S, ST, sorig, work)
 	}
 	os.Stdout.Write(out.Bytes()) // settings를 다 썼으니 판정 줄은 참이다
 	if baseSet {

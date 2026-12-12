@@ -162,6 +162,20 @@ func loadGolden(t *testing.T) []goldenCase {
 	return g
 }
 
+// awkLines: 낱말 가르기 줄 가운데 셸 판 awk에 있던 판정이 낸 것만 — 뒤에 더한 판정(emitX, ht-audit-fix-1212 H1·H2: pathspec 마법·
+// am·cherry-pick·revert·apply·find·truncate·dd·ln·rsync·perl -i·patch)은 의도된 차이라 빼고 골든과 견준다(그 판정은
+// claude/hooks/tests/fix1212ha_*_test.go가 본다). 옛 판정이 낸 줄은 하나도 바뀌지 않아야 한다
+func awkLines(s string) []string {
+	all, ext := cgAnalyzeExt(s, "/w/d", "/h")
+	var out []string
+	for i, l := range all {
+		if !ext[i] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // TestGoldenShell: kill-by-lookup-guard·lane-no-shell-edit 판정과 cotenant-guard 낱말 가르기가 셸 판 골든과 같다
 func TestGoldenShell(t *testing.T) {
 	var none corpusIdx // 골든은 합성 입력뿐
@@ -183,7 +197,7 @@ func TestGoldenShell(t *testing.T) {
 		}
 		if c.HasTok {
 			toks++
-			if got := strings.Join(cgAnalyze(s, "/w/d", "/h"), "\n"); got != string(c.Tok) {
+			if got := strings.Join(awkLines(s), "\n"); got != string(c.Tok) {
 				bad++
 				diffErr(t, "tok", s, "go·셸 awk", got, string(c.Tok))
 			}

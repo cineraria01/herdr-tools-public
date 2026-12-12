@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"herdr-tools/internal/tri"
 )
 
 // gcKeepPatterns: 설정 gc.keep_branches 무늬마다 C 로캘 꼴과 UTF-8 로캘 꼴(R-05). 하나라도 못 읽으면 오류
@@ -215,12 +217,8 @@ func gcWorktree(x gcRec, ps [][2]string, cur string) {
 		gcGone(wt, what)
 		return
 	}
-	if dir && xtest("-f", wt+"/.claude/herdr-teardown.sh") {
-		if r, _ := hook("teardown"); r != 0 {
-			errf("hc-lane gc: herdr-teardown.sh 실패(정리는 계속): %s\n", wt)
-		}
-	}
-	// 지우기 직전 대상 기계의 사용 여부를 다시 본다 — 그사이 붙은 터미널·끊긴 기계는 남긴다(R-07)
+	// 지우기 직전 대상 기계의 사용 여부를 다시 본다 — 그사이 붙은 터미널·끊긴 기계는 남긴다(R-07). clean과 같은 차례(termGate → cgQuiesce →
+	// holdGate → teardown)라 붙은 터미널이 쓰는 CodeGraph 데몬을 끄지 않는다(감사 1차 K2)
 	if dir {
 		if ps2, r := termPairs(); r != 0 {
 			gcKeepf(wt, "지우기 직전 터미널 재확인 실패("+termWhy(r)+")")
@@ -231,13 +229,35 @@ func gcWorktree(x gcRec, ps [][2]string, cur string) {
 			return
 		}
 	}
+	// clean과 같은 「쓰는 쪽 0」: 터미널이 없어도 그 폴더를 cwd·열린 파일로 쥔 프로세스(CodeGraph serve·배경 시험)가 있으면 남긴다 —
+	// 지우는 사이·뒤에 그 자리에 써 반쯤 지워지거나 되살아났다(ht-audit-fix-1212 K2, clean.go의 cgQuiesce·holdGate와 같은 판정 holdFind)
+	if dir {
+		cgQuiesce()
+		switch why, st, _ := holdFind(); st {
+		case tri.Yes:
+			gcKeepf(wt, "지우기 직전 쥔 프로세스 — "+why)
+			return
+		case tri.Unknown:
+			gcKeepf(wt, "지우기 직전 쥔 프로세스를 확인하지 못함 — "+why)
+			gcErr = true
+			return
+		case tri.No: // 쥔 프로세스 없음 — teardown 뒤 지운다
+		}
+	}
+	if dir && xtest("-f", wt+"/.claude/herdr-teardown.sh") {
+		if r, _ := hook("teardown"); r != 0 {
+			errf("hc-lane gc: herdr-teardown.sh 실패(정리는 계속): %s\n", wt)
+		}
+	}
 	// 셋(들어감·깨끗함·쓰는 터미널 없음)을 다 본 뒤라 강제로 지운다
 	if xrun(os.Stderr, os.Stderr, "git", "-C", repo, "worktree", "remove", "--force", wt) != 0 {
 		gcKeepf(wt, "git worktree remove 실패")
 		gcErr = true
 		return
 	}
-	if branch != "" {
+	if branch != "" && kept(branch) { // 남길 목록 가지는 작업 폴더에 붙어 있었어도 지우지 않는다(ht-audit-fix-1212 K6 — 남은 로컬 가지와 같은 규칙)
+		gcKeepf("가지 "+branch, "남길 목록(gc.keep_branches)")
+	} else if branch != "" {
 		if v, r := xout("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/heads/"+branch); r != 0 && r != 1 {
 			errf("hc-lane gc: 가지 %s 를 다시 확인하지 못해 남겼다(git rev-parse 종료 %d)\n", branch, r)
 			gcErr = true

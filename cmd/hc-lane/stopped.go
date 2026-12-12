@@ -20,7 +20,40 @@ type round struct {
 	ps    map[string][][3]string // 기계 → (pid, ppid, command)
 	psbad map[string]bool
 	pl    map[string]pstate
-	mls   string // " 이름 … " 또는 fail, 빈 값 = 아직
+	mls   string            // " 이름 … " 또는 fail, 빈 값 = 아직
+	sk    map[string]bool   // 커서·공용 보냄 기록의 열쇠(nk) — 바퀴에 한 번 읽음(seenK), nil = 아직
+	rest  map[string]string // 커서의 「#rest 열쇠 시각」 마지막 값(resting)
+}
+
+// seenLoad: 커서와 공용 보냄 기록을 바퀴에 한 번만 읽는다(ht-audit-fix-1212 L6 — 옛 판은 레인마다 두 파일을 통째로 다시 읽어, 수 MB인
+// 보냄 기록을 바퀴마다 쉬는 레인 수만큼 풀었다). 이 바퀴에 적는 열쇠·쉼 시각은 stopped·resting이 함께 더한다(newEvents와 같은 바퀴 한 번 읽기)
+func (rd *round) seenLoad() {
+	if rd.sk != nil {
+		return
+	}
+	rd.sk, rd.rest = map[string]bool{}, map[string]string{}
+	for _, p := range []string{rd.e.cur, rd.e.wsf} {
+		if p == "" {
+			continue
+		}
+		ls, _ := readLines(p)
+		for _, l := range ls {
+			k := nk(l)
+			rd.sk[k] = true
+			if b, ok := epBase(k); ok { // 앞 판(77bcb562)의 시각 붙은 blocked 열쇠 — 그 turn은 알렸다
+				rd.sk[b] = true
+			}
+			if f := strings.Split(l, tab); p == rd.e.cur && f[0] == "#rest" && len(f) >= 3 {
+				rd.rest[nk(strings.Join(f[1:len(f)-1], tab))] = f[len(f)-1]
+			}
+		}
+	}
+}
+
+// seenK: 그 열쇠가 커서·공용 보냄 기록의 어느 줄의 nk와 같나(바퀴 처음 읽은 것 + 이 바퀴에 더한 것 — 옛 inseen(k, cur, wsf)와 같은 답)
+func (rd *round) seenK(k string) bool {
+	rd.seenLoad()
+	return rd.sk[k]
 }
 
 // mineOf: 이 지휘의 레인인가(거르지 않으면 늘 참, parent 모르면 참)
@@ -124,14 +157,17 @@ func (e *ev) stopped(evl, mu []string) []string {
 		if !rec || !e.mineOf(pa) { // 레인 기록에 없는 터미널은 레인이 아니다(watch.go lkinds)
 			continue
 		}
-		uk := false
+		// uk: 그 기계가 끊김(hc machine ls — e.unk)이거나 기계 목록을 못 읽은 바퀴. ur: 연결은 됐는데 이 바퀴 그 기계 사건 읽기만 실패(e.rdwhy) —
+		// unreach.go와 같은 가름(ht-audit-fix-1212 L1 — 옛 판은 둘 다 「연결 안 됨」으로 바꾸고 쉼 유예도 건너뛰었다)
+		uk, ur := false, false
 		mn := me
 		if i := strings.Index(a, "/"); i >= 0 {
 			mn = a[:i]
 			if !e.all && !has(e.ons, mn) {
 				continue
 			}
-			uk = e.pbad || has(mu, mn)
+			uk = e.pbad || has(mu, mn) && e.rdwhy[mn] == ""
+			ur = !uk && has(mu, mn)
 		} else if mn == "" {
 			mn = "-"
 		}
@@ -149,7 +185,8 @@ func (e *ev) stopped(evl, mu []string) []string {
 			}
 			if kq {
 				k := "멈춤" + tab + lastSeg(a) + tab + flat(nm) + tab + why + " turn " + tn
-				if !inseen(k, e.cur, e.wsf) {
+				if !rd.seenK(k) {
+					rd.sk[k] = true
 					e.appendCur(k)
 					if e.wsf != "" {
 						if err := appendLines(e.wsf, k); err != nil {
@@ -168,18 +205,21 @@ func (e *ev) stopped(evl, mu []string) []string {
 		}
 		if why == "blocked" && tn == "0" && e.wstart > 0 {
 			k := "멈춤" + tab + lastSeg(a) + tab + flat(nm) + tab + why + " turn " + tn
-			if inseen(k, e.cur, e.wsf) || rd.startingBlocked(a) {
+			if rd.seenK(k) || rd.startingBlocked(a) {
 				continue
 			}
 		}
 		if why == "done" || why == "idle" {
 			k := "멈춤" + tab + lastSeg(a) + tab + flat(nm) + tab + "쉼 turn " + tn
-			if inseen(k, e.cur, e.wsf) {
+			if rd.seenK(k) {
 				continue
 			}
 			if !(e.wgrace == 0 && !e.wbusyOn && e.wprocs == "") && !rd.resting(a, k, cw) {
 				continue
 			}
+		}
+		if ur && why != "blocked" && why != "error" { // 사건을 몰라 쉼·끝남을 가리지 못한다 — 쉼은 유예를 거친 뒤(레인마다 하루 한 번)
+			why = "사건 못 읽음 " + mn + " " + time.Now().UTC().Format("2006-01-02")
 		}
 		out = append(out, strings.Join([]string{utcNow(), mn, a, flat(nm), "멈춤", "-", why + " turn " + tn}, tab))
 	}
@@ -323,17 +363,12 @@ func (rd *round) resting(a, k, cw string) bool {
 	if sm == "" {
 		return true
 	}
-	r := ""
-	cl, _ := readLines(e.cur)
-	for _, l := range cl {
-		f := strings.Split(l, tab)
-		if f[0] == "#rest" && len(f) >= 3 && nk(strings.Join(f[1:len(f)-1], tab)) == k {
-			r = f[len(f)-1]
-		}
-	}
+	rd.seenLoad()
+	r := rd.rest[k]
 	if !digits(r) {
 		e.appendCur("#rest" + tab + k + tab + sm)
 		r = sm
+		rd.rest[k] = sm
 	}
 	if atoi(sm) < atoi(r) {
 		r = sm

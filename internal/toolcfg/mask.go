@@ -30,7 +30,12 @@ func Masker(dir string) (func(string) string, error) {
 		if t := strings.TrimLeft(s, " \t\v\f\r"); t == "" || t[0] == '#' {
 			continue
 		}
-		re, err := compileERE(s, true)
+		// lint는 줄마다 건다 — 여러 줄 글을 한 번에 거는 가리기는 (?m)으로 ^·$를 줄마다(2026-12-12 ht-audit-fix-1212 H4)
+		g, err := ereToGo(s, true)
+		var re *regexp.Regexp
+		if err == nil {
+			re, err = regexp.Compile("(?m)" + g)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("틀린 패턴 %s (%s)", s, pf)
 		}

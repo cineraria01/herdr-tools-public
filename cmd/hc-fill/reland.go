@@ -267,7 +267,18 @@ func relandSubmitter(p, n string) string {
 // 먼저 반송된 제출 기록의 낸 터미널(이름이 달라도), 다음 실행 기록(OREC), 기록이 없으면 터미널 표에서 같은 이름
 func relandLive(lane, p, n string) (string, string) {
 	var cs [][3]string
+	unk := false
 	if sa := relandSubmitter(p, n); sa != "" {
+		// 낸 터미널의 기계가 설정에 있는데 연결 안 됨이면 터미널 표에 없다 — 모름(ht-audit-fix-1212 작업 중 발견: 닫힘으로 읽어 고침 레인 옆에
+		// 또 띄웠다). host=는 hostname일 수 있어(hc-lane submit) 설정에 없는 이름은 옛처럼 실행 기록·이름으로, 옛 이름은 지금 이름으로(감사 atpxhk7)
+		if m, a, ok := strings.Cut(sa, "/"); ok {
+			if cur := rnNow(m); cur != m {
+				m, sa = cur, cur+"/"+a
+			}
+			if m != LOCAL && machineKnown(m) && !connHas(m) {
+				unk = true
+			}
+		}
 		for _, t := range TERMS {
 			if t.Addr == sa && t.Name != "-" {
 				cs = append(cs, [3]string{t.M, t.Addr, t.Name})
@@ -287,7 +298,6 @@ func relandLive(lane, p, n string) (string, string) {
 			}
 		}
 	}
-	unk := false
 	for _, c := range cs {
 		m, a, ln := c[0], c[1], c[2]
 		if m != LOCAL && !connHas(m) {

@@ -22,11 +22,18 @@ import (
 )
 
 // ponytail: 명령 자리(줄 머리·; & | ( ) { } ` 뒤·빈칸 뒤)의 hc send|keys를 글자로 찾는다 — 따옴표 안의 「… hc send t1」(echo 인자 등)도
-// 걸려 한 번 더 확인할 수 있다(셸만 남은 대상이면 막힘). 셸 문법 전체를 가르지 않는다
-var hcSendRe = regexp.MustCompile("(?:^|[\\s;&|(){}`])(?:[^\\s;&|(){}'\"`]*/)?hc[ \\t]+(send|keys)(?:\\s|$)")
+// 걸려 한 번 더 확인할 수 있다(셸만 남은 대상이면 막힘). 셸 문법 전체를 가르지 않는다. 따옴표 바로 뒤 hc는 두 꼴만 명령 자리로 본다
+// (ht-audit-fix-1212 S3 — 그 밖의 「"hc send …"」는 글이라 그대로 통과): 따옴표로 감싼 명령 낱말(「"$HOME/.local/bin/hc" send」·
+// 「'hc' send」)과 bash·sh·zsh·dash·ksh -c / eval 글의 첫 명령(「zsh -lc 'hc send …'」)
+var hcSendRe = regexp.MustCompile("(?:(?:^|[\\s;&|(){}`])(?:[^\\s;&|(){}'\"`]*/)?hc" +
+	"|(?:^|[\\s;&|(){}`])[\"'](?:[^\\s;&|(){}'\"`]*/)?hc[\"']" +
+	"|(?:^|[\\s;&|(){}`])(?:(?:[^\\s;&|(){}'\"`]*/)?(?:bash|sh|zsh|dash|ksh)(?:[ \\t]+-[^\\s;&|]*)*?[ \\t]+-[A-Za-z]*c[A-Za-z]*|eval)" +
+	"[ \\t]+[\"'](?:[^\\s;&|(){}'\"`]*/)?hc)" +
+	"[ \\t]+(send|keys)(?:\\s|$)")
 
 // hcSendGuard: 막으면 2(까닭은 stderr), 아니면 0(판정 못 한 대상은 stdout에 additionalContext 경고)
 func hcSendGuard(cmd string, stdout, stderr io.Writer) int {
+	cmd = joinLines(cmd)
 	ms := hcSendRe.FindAllStringSubmatchIndex(cmd, -1)
 	if ms == nil {
 		return 0
@@ -132,6 +139,35 @@ func shellWords(s string) (words []string, dyn []bool) {
 	}
 	flush()
 	return words, dyn
+}
+
+// joinLines: 셸처럼 작은따옴표 밖의 \+줄바꿈(줄 잇기)을 지운다 — 남기면 `hc send \⏎ t1`의 대상을 줄바꿈 글자로, `hc \⏎ send`는
+// 명령으로 못 찾았다(ht-audit-fix-1212 S2). \ 다음 다른 글자(\\·\')는 그대로 두고 따옴표 열고 닫기에 세지 않는다
+func joinLines(s string) string {
+	var b strings.Builder
+	q := byte(0)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case q == '\'':
+			if c == '\'' {
+				q = 0
+			}
+		case c == '\\' && i+1 < len(s):
+			i++
+			if s[i] == '\n' {
+				continue
+			}
+			b.WriteByte(c)
+			c = s[i]
+		case c == '\'' && q == 0, c == '"' && q == 0:
+			q = c
+		case c == '"' && q == '"':
+			q = 0
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }
 
 // sendTargetState: 받는 쪽에 에이전트가 있나 — hc get 한 번. 없는 터미널(not_found)은 있음으로(hc send가 스스로 실패한다)

@@ -136,8 +136,13 @@ func round(ctx context.Context, remote []string, seen map[string]seenAt, fails m
 	return nil
 }
 
+// hasPrefix: 탭 id s가 balance.remote 값 가운데 하나로 시작하는가. 「/」가 든 값(`w1/`)은 글자 앞부분, 「/」 없는 값(기계 이름 `w1`)은
+// 그 뒤가 「/」일 때만 — 이름이 그 앞부분인 다른 기계(`w1x/…`)에 걸리지 않게(2026-12-12 ht-audit-fix-1212 S6)
 func hasPrefix(s string, ps []string) bool {
 	for _, p := range ps {
+		if !strings.Contains(p, "/") {
+			p += "/"
+		}
 		if strings.HasPrefix(s, p) {
 			return true
 		}
@@ -147,9 +152,35 @@ func hasPrefix(s string, ps []string) bool {
 
 func stamp() string { return time.Now().Format("2006-01-02 15:04:05") }
 
+// remoteRetry: --watch가 balance.remote를 못 읽었을 때(도우미를 못 부름·시간 넘김 — 설정 없음은 도우미의 답이라 다시 안 읽음) 다시 읽기까지의 뜸 — 시작 때 한 번 실패로 원격 탭을
+// 영영 버리지 않게(2026-12-12 ht-audit-fix-1212 S6). 한 번 읽으면 그 값을 계속 쓴다(값을 바꾸면 --watch를 다시 띄운다 — 예전 그대로)
+const remoteRetry = time.Minute
+
+// remoteSrc: --watch의 balance.remote — 못 읽었으면 뜸(next)이 지난 회차에 다시 읽는다
+type remoteSrc struct {
+	list []string
+	ok   bool
+	next time.Time
+}
+
+func newRemoteSrc(ctx context.Context) *remoteSrc {
+	s := &remoteSrc{}
+	s.list, s.ok = remotePrefixes(ctx)
+	s.next = time.Now().Add(remoteRetry)
+	return s
+}
+
+func (s *remoteSrc) get(ctx context.Context) []string {
+	if !s.ok && !time.Now().Before(s.next) {
+		s.list, s.ok = remotePrefixes(ctx)
+		s.next = time.Now().Add(remoteRetry)
+	}
+	return s.list
+}
+
 // watch: 2초 회차. ctx가 끝나면(TERM·INT) 돌던 herdr-app 호출을 끊고 돌아온다(worker를 떼던 맞춤만은 마치고 — balance)
 func watch(ctx context.Context) {
-	remote := remotePrefixes(ctx)
+	remote := newRemoteSrc(ctx)
 	seen, fails := map[string]seenAt{}, map[string]retry{}
 	lastErr, hadErr := "", false
 	self := selfexec.New("herdr-balance", func(l string) { fmt.Println(stamp(), l) })
@@ -160,7 +191,7 @@ func watch(ctx context.Context) {
 			return
 		case <-time.After(roundEvery):
 		}
-		err := round(ctx, remote, seen, fails)
+		err := round(ctx, remote.get(ctx), seen, fails)
 		if ctx.Err() != nil {
 			return // 끊은 호출의 오류는 적지 않는다
 		}

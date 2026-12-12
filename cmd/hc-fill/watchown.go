@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // watchOwners: 열린 줄(watchOpen)이 있는 주인 지휘마다 hc-lane coord --watch — 그 지휘의 watch가 한가로 끝났으면 다시 띄운다
@@ -121,8 +123,13 @@ func ownerFP(status, name, owner string) string {
 	}
 	ci := "-"
 	// 원격 주인(<기계>/<ID>)의 지휘 정보는 그 기계에만 있다(hc-lane coordFwd) — 바퀴마다 원격으로 묻지 않고 칸을 뺀다(늘 「-」).
-	// 재개는 에이전트 상태 칸(셸만 → 에이전트)이 바뀌어 잡힌다(ht-ctl-coord-paths)
-	if m, _, ok := strings.Cut(owner, "/"); ok && m != LOCAL {
+	// 셸만 남은 지휘의 재개는 에이전트 상태 칸(셸만 → 에이전트)이 바뀌어 잡힌다(ht-ctl-coord-paths). 에이전트가 있는 거절(pid·이름 다름·지휘 정보
+	// 없음)은 그 기계에서 지휘 정보가 고쳐져도 칸이 안 바뀌어 영영 다시 안 물었다(ht-audit-fix-1212 F1) — 칸에 remoteReask 간격의 시각 마디를 넣어
+	// 그 간격마다 한 번 다시 묻는다(바퀴마다 원격 호출은 아님 — 감사 1차 L-1)
+	if remoteOwner(owner) {
+		if st != "-" {
+			ci = "@" + strconv.FormatInt(ownerFPNow().Unix()/int64(remoteReask/time.Second), 10)
+		}
 		return st + "/" + orDash(name) + "/" + ci
 	}
 	if b, err := os.ReadFile(hcLaneDir() + "/coord." + ckeyOf(owner)); err == nil {
@@ -131,6 +138,17 @@ func ownerFP(status, name, owner string) string {
 		ci = "?"
 	}
 	return st + "/" + orDash(name) + "/" + ci
+}
+
+// remoteReask: 에이전트가 있는 원격 주인의 거절을 다시 묻는 간격(새 손잡이 없이 고정) · ownerFPNow: 그 시각(시험이 바꿔 끼운다)
+const remoteReask = 10 * time.Minute
+
+var ownerFPNow = time.Now
+
+// remoteOwner: 주인 지휘가 다른 기계(<기계>/<ID>, 기계가 이 기계 아님)
+func remoteOwner(owner string) bool {
+	m, _, ok := strings.Cut(owner, "/")
+	return ok && m != LOCAL
 }
 
 // hcLaneDir: 이 기계 hc-lane 상태 폴더(<XDG_STATE_HOME 또는 ~/.local/state>/hc-lane — cmd/hc-lane evdir와 같은 곳)

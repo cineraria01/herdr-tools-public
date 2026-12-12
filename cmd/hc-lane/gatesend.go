@@ -30,7 +30,7 @@ func (e *ev) world(lines []string) *gworld {
 			delete(e.gfirst, k)
 		}
 	}
-	w := &gworld{now: now, repo: e.lrepo, recv: e.recvOK, reps: e.repList, laneOwner: e.laneOwner,
+	w := &gworld{now: now, repo: e.lrepo, recv: e.recvOK, reps: e.repList, here: e.repHere, term: e.termRepo, laneOwner: e.laneOwner,
 		knob: func(n string) string { v, _ := e.knob(n); return v },
 		first: func(k string) time.Time {
 			if t, ok := e.gfirst[k]; ok {
@@ -64,14 +64,16 @@ func (e *ev) world(lines []string) *gworld {
 // gate: 이 watch(--to)가 이 바퀴에 보낼 줄 — 판정은 e.vd, 받는 쪽 한 구절은 e.rtag, 묵은 사건의 시각 머리는 e.rpre.
 // 밀어 넣지 않음·묵음(보내지 않는 것)은 커서에 적고, 이 지휘가 받는 쪽이던 묵은 사건은 watch.log에 한 줄
 func (e *ev) gate(lines []string) []string {
-	getMemo = map[string]getRes{}
-	defer func() { getMemo = nil }()
+	getMemo, repoMemo = map[string]getRes{}, map[string]repoAt{}
+	defer func() { getMemo, repoMemo = nil, nil }()
 	e.occ, e.rcv, e.reps, e.lown = map[string]tri.State{}, map[string]tri.State{}, map[string][]string{}, map[string]string{}
 	e.vd, e.rtag, e.rpre = map[string]gverdict{}, map[string]string{}, map[string]string{}
 	w := e.world(lines)
 	me := lastSeg(e.wto)
 	var out, cur, old, lost []string
 	var lostSeen map[string]bool // 이 바퀴 처음 쓸 때 보냄 기록에서(다른 지휘 watch도 같은 파일에 적는다)
+	var notes heldNotes          // 남긴 판단 필요가 alert_escalate_min 넘게 안 간 것 — 이 watch가 전역 대표면 내용 없이 수만(gateheld.go)
+	defer func() { e.noteSend(notes) }()
 	for _, l := range lines {
 		if l == "" {
 			continue
@@ -84,6 +86,12 @@ func (e *ev) gate(lines []string) []string {
 		k := lineKey(l)
 		v := w.judge(x)
 		e.vd[k] = v
+		if v.held && v.to != me {
+			if !v.stale || staleKeep(v, w.now) { // 묵은 남김 사건으로는 그 지휘 watch를 다시 띄우지 않는다(감사 2차 B4 — 돌아와 한가로 끝난 뒤 약 65분마다 되풀이)
+				e.heldWake(v.to)
+			}
+			notes.add(v, me, k, x.Lane, w.now)
+		}
 		if ok, tag := gateSend(v, me, w.now); ok {
 			e.rtag[k] = tag
 			if v.stale {
@@ -92,21 +100,38 @@ func (e *ev) gate(lines []string) []string {
 			out = append(out, l)
 			continue
 		}
-		if v.br == brMute || v.stale && !staleKeep(v, w.now) {
+		// 커서에 적는 것은 밀어 넣지 않음과, 이 지휘가 받는 쪽(또는 모두)이던 묵은 사건만 — 받는 쪽이 없거나 남의 몫인 묵은 사건은 이 커서에
+		// 적지 않는다: 뒤에 이 지휘가 받는 쪽이 되면(그 프로젝트 폴더로 옴 등) 「못 보낸 소식」으로 세게(ht-audit-fix-1212 — 받는 쪽이 없던
+		// 프로젝트 소식을 모든 watch가 커서에 적어 조용히 잃었다). 사건 원문은 events.tsv에 그대로다
+		// 받는 쪽이 빈 프로젝트 소식(v.note — 그 프로젝트 지휘가 없음)은 전역 대표가 묵음 때 내용 없이 「못 보낸 소식」 셈에 넣는다(감사 1차 M-1)
+		// 남긴 소식(v.held — 그 지휘가 끝내 안 돌아옴)도 같은 길(감사 2차 B3). 돌아온 그 지휘 watch가 먼저 세면 #lost 열쇠로 한 번만
+		nobody := (v.to == "" || v.held && v.to != me) && v.note == me && v.br != brNow
+		if v.br == brMute || v.stale && !staleKeep(v, w.now) && (v.to == me || v.all || nobody) {
 			cur = append(cur, k)
-			if v.stale && v.br != brMute && v.to == me {
+			if v.stale && v.br != brMute && (v.to == me || nobody) {
 				over := ""
 				if v.br == brNow && v.open {
 					over = ", 상한 " + mins(staleMax) + " 넘음"
 				}
-				old = append(old, "안 보냄(묵음 "+mins(w.now.Sub(v.at))+over+"): "+digestCut(wpart(l), 160)+" — "+v.kind)
+				what := digestCut(wpart(l), 160)
+				if nobody { // 다른 프로젝트 지휘(전역 대표)의 화면·기록에 원문을 싣지 않는다 — 저장소·상태·시각만
+					what = "받는 쪽 없는 " + lastSeg(v.repo) + " " + x.State + " " + events.UTC(v.at)
+				}
+				old = append(old, "안 보냄(묵음 "+mins(w.now.Sub(v.at))+over+"): "+what+" — "+v.kind)
 				if lostSeen == nil {
 					lostSeen = lostKeys(e.wsf)
 				}
 				if id := lostID(k); !lostSeen[id] && e.bornBefore(v.at) {
 					lostSeen[id] = true
-					lost = append(lost, strings.Join([]string{lostMark, me, x.State, events.UTC(v.at), id}, tab))
+					ln := []string{lostMark, me, x.State, events.UTC(v.at), id}
+					if nobody {
+						ln = append(ln, v.repo) // 여섯째 칸: 받는 쪽이 없던 저장소(lostText가 「받는 쪽 없던 저장소」로)
+					}
+					lost = append(lost, strings.Join(ln, tab))
 					e.lost.add(x.State, v.at)
+					if nobody {
+						e.lost.addRepo(v.repo)
+					}
 				}
 			}
 		}
@@ -132,6 +157,14 @@ func (e *ev) gate(lines []string) []string {
 type lostN struct {
 	n, land, block int
 	since          time.Time // 버린 것 가운데 가장 이른 사건 시각
+	repos          []string  // 그 가운데 받는 쪽이 없던 프로젝트 소식의 저장소(전역 대표가 대신 센 것 — 감사 1차 M-1)
+}
+
+// addRepo: 받는 쪽이 없던 저장소 하나(겹치면 한 번)
+func (l *lostN) addRepo(r string) {
+	if r != "" && !has(l.repos, r) {
+		l.repos = append(l.repos, r)
+	}
 }
 
 func (l *lostN) add(st string, at time.Time) {
@@ -152,8 +185,16 @@ func (l lostN) lostText() string {
 	if l.n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("hc-lane watch: 못 보낸 소식 %d건(착지 %d · 막힘 %d) — 보내지 못한 채 %s 넘게 묵어 버렸다. 목록은 hc-lane events --since %s",
-		l.n, l.land, l.block, mins(staleAge), events.UTC(l.since))
+	rs := ""
+	if len(l.repos) > 0 {
+		var ps []string
+		for _, r := range l.repos {
+			ps = append(ps, lastSeg(r))
+		}
+		rs = " · 받는 쪽 지휘가 없던 프로젝트 " + strings.Join(ps, "·")
+	}
+	return fmt.Sprintf("hc-lane watch: 못 보낸 소식 %d건(착지 %d · 막힘 %d%s) — 보내지 못한 채 %s 넘게 묵어 버렸다. 목록은 hc-lane events --since %s",
+		l.n, l.land, l.block, rs, mins(staleAge), events.UTC(l.since))
 }
 
 // lostMark·lostSentMark: 보냄 기록(공용 sent)의 「<표식><탭><지휘 ID>…」 — 버린 사건 한 줄마다 「#lost 지휘 상태 시각 <사건 열쇠>」, 그 지휘에게
@@ -176,7 +217,8 @@ func lostKeys(sent string) map[string]bool {
 	ls, _ := readLines(sent)
 	for _, s := range ls {
 		if f := strings.SplitN(s, tab, 5); len(f) == 5 && f[0] == lostMark {
-			ks[f[4]] = true
+			id, _, _ := strings.Cut(f[4], tab) // 여섯째 칸(받는 쪽 없던 저장소)은 열쇠가 아니다
+			ks[id] = true
 		}
 	}
 	return ks
@@ -215,6 +257,9 @@ func lostTold(sent, me string) lostN {
 				at = time.Now()
 			}
 			l.add(f[2], at)
+			if _, r, ok := strings.Cut(f[4], tab); ok {
+				l.addRepo(r)
+			}
 		}
 	}
 	return l
@@ -240,8 +285,8 @@ func (e *ev) waitSent(lines []string) {
 	if me == "" || len(lines) == 0 {
 		return
 	}
-	getMemo = map[string]getRes{}
-	defer func() { getMemo = nil }()
+	getMemo, repoMemo = map[string]getRes{}, map[string]repoAt{}
+	defer func() { getMemo, repoMemo = nil, nil }()
 	e.wto, e.occ, e.rcv, e.reps, e.lown = me, map[string]tri.State{}, map[string]tri.State{}, map[string][]string{}, map[string]string{}
 	defer func() { e.wto = "" }()
 	w := e.world(lines)
@@ -354,8 +399,11 @@ func (e *ev) coordOK(a string) tri.State {
 	return r
 }
 
-// repList: 저장소 r(빈 값 = 전역)의 대표 후보 차례 — 손잡이 alert_coord@<r 마지막 마디>(없으면 alert_coord)의 차례, 그다음 r을 맡는다고
-// 적힌(전역이면 모든) 지휘를 터미널이 먼저 뜬 차례(created_ms, 같으면 주소, 모르면 뒤로). 받을 수 없음(recvOK 없음)은 빼고 모름은 넣는다
+// repList: 저장소 r(빈 값 = 전역)의 대표 후보 차례 — 손잡이 alert_coord@<r 마지막 마디>(없으면 alert_coord)의 차례, 그다음 지휘들을
+// 터미널이 먼저 뜬 차례(created_ms, 같으면 주소, 모르면 뒤로). 전역이면 모든 지휘. 저장소면 지금 그 저장소 폴더에 선 지휘(coordNowRepo)가 먼저,
+// 그 저장소를 맡는다고 적힌(coordrepo — 레인을 띄운 저장소) 지휘는 그 뒤이되 지금 그 폴더에 선 지휘가 살아 있으면(받을 수 없어도 — 셸만 남음·
+// watch 없음) 넣지 않는다(ht-audit-fix-1212 B: 다른 프로젝트로 옮긴 오래된 지휘가 과거 등록과 먼저 뜬 차례로 그 프로젝트 소식을 받았다).
+// 받을 수 없음(recvOK 없음)은 빼고 모름은 넣는다
 func (e *ev) repList(r string) []string {
 	if l, ok := e.reps[r]; ok { // 바퀴마다 저장소 하나에 한 번(지휘마다 hc get — 사건마다 부르면 바퀴가 초 단위가 된다)
 		return l
@@ -363,12 +411,28 @@ func (e *ev) repList(r string) []string {
 	if e.reps == nil {
 		e.reps = map[string][]string{}
 	}
-	l := e.repListNow(r)
-	e.reps[r] = l
+	l, h := e.repListNow(r)
+	e.reps[r], e.reps[hereKey+r] = l, h
 	return l
 }
 
-func (e *ev) repListNow(r string) []string {
+// hereKey: e.reps에서 「저장소 r의 받을 수 없는 지금 폴더 지휘」 칸의 머리(repList가 차례와 함께 채운다 — 저장소 식별자에는 없는 글자)
+const hereKey = "\x00here\x00"
+
+// repHere: 저장소 r(빈 값이면 "")의 지금 그 폴더에 선 살아 있는 지휘 가운데 먼저 뜬 것 — 받을 수 없을 때(셸만 남음·watch 없음)만.
+// 그 프로젝트 소식은 이 지휘 몫으로 남는다(돌아오면 보내고, 2시간 넘으면 그 지휘 watch의 「못 보낸 소식」 셈 — 다른 지휘에게 새지 않게)
+func (e *ev) repHere(r string) string {
+	if r == "" {
+		return ""
+	}
+	e.repList(r)
+	if h := e.reps[hereKey+r]; len(h) > 0 {
+		return h[0]
+	}
+	return ""
+}
+
+func (e *ev) repListNow(r string) (list, here []string) {
 	var out []string
 	kn := "alert_coord"
 	if r != "" {
@@ -382,10 +446,13 @@ func (e *ev) repListNow(r string) []string {
 		}
 	}
 	type born struct {
-		addr string
-		ms   int64
+		addr     string
+		ms       int64
+		cur, rcv bool // 지금 그 저장소 폴더에 섬 · 받을 수 있음(모름 포함)
+		tier     int  // 0 지금 그 폴더 · 1 그 저장소에 레인을 띄운 지휘(지금 저장소 밖에 섬) · 3 빼기(다른 저장소·모름)
 	}
 	var cs []born
+	liveCur := false // 지금 그 저장소 폴더에 선 살아 있는 지휘(받을 수 있든 없든)가 있다
 	cfs, _ := filepath.Glob(e.ed + "/coord.*")
 	for _, cf := range cfs {
 		if strings.Contains(strings.TrimPrefix(filepath.Base(cf), "coord."), ".") {
@@ -395,14 +462,31 @@ func (e *ev) repListNow(r string) []string {
 		if !ok {
 			continue
 		}
+		cur, tier := false, 0
 		if r != "" {
-			if rs, known := coordRepos(c[0]); !known || !rs[r] {
+			nr, nk := e.nowRepoOf(c[0])
+			rs, known := coordRepos(c[0])
+			switch cur = nr == r && nk; {
+			case cur:
+			case !known || !rs[r]: // 그 저장소에 레인을 띄운 적 없음 — 저장소 밖(홈 등)에 서 있어도 담당이 아니다(사용자 판단 2026-12-12 — 감사 1차 M-1 가 안 함)
 				continue
+			case !nk || nr != "": // 지금 다른 저장소에 섬, 또는 지금 폴더 판정을 모름(hc get·git 실패) — 보호(감사 1차 L-4, 사용자 판단)
+				tier = 3
+			default: // 그 저장소에 레인을 띄운 지휘가 지금 저장소 밖에 섬(1883516e 동작 — 저장소 밖에서 레인을 넣는 꼴)
+				tier = 1
 			}
 		}
-		if e.recvOK(c[0], "") == tri.No {
+		rcv := e.recvOK(c[0], "") != tri.No
+		if cur {
+			_, _, st, shell := coordWho(c[0]) // 바퀴 안에서는 hc get 한 번(getMemo) — recvOK의 지휘 확인과 같은 응답
+			if st == tri.No && !shell {
+				cur = false // 재사용 주소·끝난 터미널 — 그 지휘가 아니다
+			}
+		}
+		if !rcv && !cur {
 			continue
 		}
+		liveCur = liveCur || cur
 		n, ok := e.born[c[0]+tab+c[1]] // 뜬 시각은 같은 pid 동안 그대로 — 바퀴를 넘어 기억(지휘마다 hc get 한 번 덜)
 		if !ok {
 			n = int64(1 << 62)
@@ -414,15 +498,26 @@ func (e *ev) repListNow(r string) []string {
 				e.born[c[0]+tab+c[1]] = n
 			}
 		}
-		cs = append(cs, born{lastSeg(c[0]), n})
+		cs = append(cs, born{lastSeg(c[0]), n, cur, rcv, tier})
 	}
-	sort.Slice(cs, func(i, j int) bool { return cs[i].ms < cs[j].ms || cs[i].ms == cs[j].ms && cs[i].addr < cs[j].addr })
+	sort.Slice(cs, func(i, j int) bool {
+		if cs[i].tier != cs[j].tier {
+			return cs[i].tier < cs[j].tier
+		}
+		return cs[i].ms < cs[j].ms || cs[i].ms == cs[j].ms && cs[i].addr < cs[j].addr
+	})
 	for _, c := range cs {
-		if !has(out, c.addr) {
+		switch {
+		case !c.rcv:
+			if c.cur && !has(here, c.addr) {
+				here = append(here, c.addr)
+			}
+		case r != "" && !c.cur && (liveCur || c.tier == 3): // 지금 그 폴더 지휘가 살아 있거나, 자기가 다른 저장소에 서 있거나 모르면 대표가 아니다
+		case !has(out, c.addr):
 			out = append(out, c.addr)
 		}
 	}
-	return out
+	return out, here
 }
 
 // laneOwner: 11칸이 없는 사건의 주인 — 레인 기록에 그 터미널 주인이 둘 넘게 적혔으면 모름(-), 아니면 owner(레인 기록·hc parent 사슬)

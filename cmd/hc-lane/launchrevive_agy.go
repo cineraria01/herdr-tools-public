@@ -2,7 +2,8 @@ package main
 
 // agy 레인 이어 띄우기(ht-group-lead-hardening A-3, docs/hc-lane/revive.md 「agy」): Claude 레인은 대화 기록 파일에서 레인 세션을 골라
 // --resume=<id>로 잇는다(launchrevive.go). agy 레인은 대상 기계의 agy 대화 요약 DB(~/.gemini/antigravity-cli/conversation_summaries.db)에서
-// 그 작업 트리(실제 경로)를 workspace_uris에 담은 가장 새 최상위 대화를 골라 같은 환경 계약 HC_LANE_CONTINUE=--conversation=<id>로 잇는다.
+// 그 작업 트리(실제 경로)를 workspace_uris에 담고 그 작업 트리를 만든 뒤(reviveBorn) 바뀐 가장 새 최상위 대화를 골라 같은 환경 계약
+// HC_LANE_CONTINUE=--conversation=<id>로 잇는다.
 // SQL·고르기·sqlite3 인자는 쉼 판정과 같은 꾸러미(internal/rest agy.go) 한 곳 — 여기는 대상 기계(--on이면 hc exec)에서 셸로 돌릴 뿐이다.
 // 못 찾거나 조회가 실패하면 경고 한 줄만 찍고 새 대화로 띄운다(Claude 쪽은 확인 실패면 띄우지 않는다 — agy 쪽은 지시문 사본의 「재시동 뒤
 // 이어 가기」 절이 작업 트리에서 일을 잇게 한다)
@@ -68,11 +69,14 @@ func reviveAgySession() string {
 		why = "sqlite3 없음"
 	case head != "ok":
 		why = "조회 답 꼴이 다름"
+	case reviveBorn <= 0:
+		why = "작업 트리를 만든 때(.git 수정 시각)를 모름"
 	}
 	id := ""
 	if why == "" {
-		if id = rest.AgyPick(rest.AgyRows(body), paths...); id == "" {
-			why = "이 작업 트리의 최상위 대화 없음"
+		// 작업 트리를 만든 뒤 바뀐 대화만 — 같은 이름 앞 실행(같은 작업 트리 경로)의 대화를 잇지 않는다(ht-audit-fix-1212 K4 보완)
+		if id = rest.AgyPick(rest.AgySince(rest.AgyRows(body), reviveBorn), paths...); id == "" {
+			why = "이 작업 트리의 최상위 대화 없음(작업 트리를 만든 뒤 바뀐 것)"
 		}
 	}
 	if why != "" {

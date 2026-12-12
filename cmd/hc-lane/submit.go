@@ -321,13 +321,14 @@ func submitCmd() {
 			die("land(제출): 진행 중인 rebase·merge가 있다(%s). 마친 뒤 같은 줄을 다시", f)
 		}
 	}
-	st, rc := gitOut("status", "--porcelain", "--untracked-files=normal")
+	st, rc := gitOut("status", "--porcelain", "--untracked-files=no")
 	if rc != 0 {
 		die("land(제출): git status 실패 — 작업 트리를 모른다")
 	}
 	if st != "" {
-		die("land(제출): 커밋 안 된 변경·새 파일이 있다(git status). 커밋하거나 치운 뒤 같은 줄을 다시")
+		die("land(제출): 커밋 안 된 변경이 있다(git status). 커밋하거나 치운 뒤 같은 줄을 다시")
 	}
+	noUntracked("land(제출)") // 새 파일은 착지 관문과 같은 판정(실은 자료·검증 기록은 세지 않음 — 감사 1차 K1)
 	if os.Getenv("HERDR_LAND_AFTER") != "" {
 		die("land(제출): 선행(HERDR_LAND_AFTER)은 병합기 최소판에 없다 — 선행이 main에 들어간 뒤 HERDR_LAND_AFTER 없이 같은 줄을")
 	}

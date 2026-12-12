@@ -22,7 +22,7 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - 파일 칸으로 표를 고른다: 사건 → events, 병합기 일지 → merges, 운영 기록 → ops, 쓸기 기록 → closes, 대기열 감시 기록의 PR 줄 → prs, 병합기 로그 실패 줄 → ops, 실행 기록 `runs.tsv` → runs([실행 기록](../hc-lane/launch.md#실행-기록-runstsv)).
 - 모든 줄(모르는 파일 포함)은 원본 그대로 raw에도 들어간다.
 - `(잘림 — 앞 n바이트 건너뜀)` 줄은 빠진 구간(gaps) 한 줄이 된다 — 그 뒤 같은 기계·파일의 첫 줄을 함께 적어 같은 입력이면 같은 줄이다.
-- `hc-history ingest --state`는 이 기계의 상태 표에서 바뀐 줄만 넣는다: 대기열 `queue.tsv`·감사 `audit.tsv`·착지 장부 `landed.tsv`(hc-fill 자료 폴더), 운영 일지 `journal.jsonl`(넘긴 옛 파일까지), 배포 기록 `deploy.tsv`(herdr-sync 상태 폴더), 레인 기록 `lanes.tsv`(hc-lane 상태 폴더).
+- `hc-history ingest --state`는 이 기계의 상태 표에서 바뀐 줄만 넣는다: 대기열 `queue.tsv`·감사 `audit.tsv`·착지 장부 `landed.tsv`(hc-fill 자료 폴더), 운영 일지 `journal.jsonl`(넘긴 옛 파일까지), 배포 기록 `deploy.tsv`(herdr-sync 상태 폴더), 레인 기록 `lanes.tsv`(hc-lane 상태 폴더). 끝 줄바꿈 뒤 반쪽 줄은 쓰는 중일 수 있어 넣지 않는다 — 다 쓴 뒤 다음 부름에 든다(2026-12-12 ht-audit-fix-1212, backfill·logs와 같다).
 - 경로는 각 도구의 규칙 그대로다(환경 `HC_FILL_DATA`·`XDG_STATE_HOME`·`HERDR_TOOLS_JOURNAL`) — 그 도구 코드의 규칙 글이 바뀌면 `TestStatePathsMatchTools`가 실패한다.
 - 같은 줄을 두 번 넣어도 한 줄이다(표마다 열쇠 — [표 꼴](schema.md) 「열쇠」) — 기록 모으기는 「잃는 것보다 두 번」이라 같은 줄이 다시 온다.
 - 한 번 넣기는 한 묶음(`BEGIN IMMEDIATE … COMMIT`)이다 — 한 단계라도 실패하면 아무것도 안 들어가고 종료 1.
@@ -47,8 +47,8 @@ hc-history ingest [--state] · hc-history backfill · hc-history who <sha|레인
 - 이 기계 상태 표 전부(`ingest --state`와 같은 것)를 넣는다.
 - 이 기계와 `hc machine ls`의 연결된 기계마다 사건·병합기 일지·실행 기록·대기열 감시 기록·운영 기록(넘긴 `ops.tsv.1`까지)·쓸기 기록 전부(logs가 받는 파일 모두 — `TestBackfillCoversLogTable`)와 병합기·착지 로그(`merger-logs/`·`land-logs/`)의 실패 줄 전부를 넣는다.
 - 파일 칸은 `hc-lane logs`와 같은 글자라 나중에 logs로 같은 줄이 와도 한 열쇠다.
-- 다른 기계는 `hc exec --json`으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1). 읽는 사이 파일이 줄면(넘기기) 짧게 온 조각은 버리고 그 앞의 완전한 줄까지 넣는다.
-- 실패 줄은 로그 50개씩 묶어 읽고, 4MB를 넘으면 묶음을 반으로 줄인다(로그 하나가 넘으면 그 기계는 실패).
+- 다른 기계는 `hc exec --json`으로 4MB씩 나눠 읽는다(hc exec 출력 상한 8MB — 12-01 재감사 H1). 읽는 사이 파일이 줄면(넘기기) 짧게 온 조각은 버리고 그 앞의 완전한 줄까지 넣는다. 조각 사이에 다른 파일로 바뀌었으면(inode가 다름 — 더 커졌어도) 그 조각부터 같은 규칙으로 버린다(옛 판·새 판 조각을 이어 붙이지 않는다, 2026-12-12 ht-audit-fix-1212).
+- 실패 줄은 로그 50개씩 묶어 읽고, 4MB를 넘으면 묶음을 반으로 줄인다(로그 하나가 넘으면 그 기계는 실패). 빈 로그 폴더·파일이 아닌 항목은 이 기계 읽기처럼 빈 결과·건너뜀이다(2026-12-12 ht-audit-fix-1212 — 옛 판은 원격 목록 글이 종료 1이라 그 기계 전체가 「못 넣음」).
 - 끝 줄바꿈 뒤 반쪽 줄은 받지 않는다(쓰는 중일 수 있다 — logs와 같다).
 - 기계 하나가 한 묶음이고, 못 읽은 기계·연결 안 된 기계가 있으면 그 기계는 넣지 않고 종료 1이다.
 - sh 없는 기계(읽기가 실패했는데 [기계 OS 등록부](../go/machine-os.md)가 Windows라 하는 기계 — 오류 글로 가리지 않는다, herdr-sync와 같다)는 원래 기록이 없는 곳이라 `<기계>: 건너뜀 (sh 없음 — Windows 등)`으로 적고 못 넣은 대수·종료 코드에 넣지 않는다([hc-lane logs](../hc-lane/logs.md)의 「sh 없음 — 대수 밖」과 같다).

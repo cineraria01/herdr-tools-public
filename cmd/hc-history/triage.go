@@ -421,7 +421,7 @@ git -C "$1" merge-base --is-ancestor "$2" "${b:-refs/remotes/origin/main}"; case
 }
 
 // triResults: 「띄움」 분류마다 결과 파일을 읽어 장부로 — 새결함 → 열림(plan이 요청), 이미고침 → 닫힘(sha), 바깥원인·옳은거절 → 잡음,
-// 모름·꼴 틀림·레인 실패(띄우기 실패·결과 없이 끝남·triTimeout) → 결정 필요 + 지휘에 막힘 한 번(키 hd:t:<이름> — 알림이 안 되면 다음 부름에 다시)
+// 모름·꼴 틀림·레인 실패(띄우기 실패·결과 없이 끝남·triTimeout — 결과를 못 읽는 채 지난 것도) → 결정 필요 + 지휘에 막힘 한 번(키 hd:t:<이름> — 알림이 안 되면 다음 부름에 다시)
 func (d *disp) triResults() error {
 	proj, err := d.projects()
 	if err != nil {
@@ -434,7 +434,11 @@ func (d *disp) triResults() error {
 		body, err := readerOf(a.kind).read(triRel(a.name))
 		why := ""
 		switch {
-		case err != nil, body != nil:
+		case err != nil: // 못 읽음은 다음에 다시 — 띄운 기계가 꺼진 채라도 triTimeout이 지나면 레인 실패(이 갈래가 상한을 건너뛰면 영영 「띄움」)
+			if d.now.Unix()-a.at >= int64(triTimeout/time.Second) {
+				why, err = fmt.Sprintf("레인 실패: 결과를 %s 동안 못 읽음(@%s) — %s", triTimeout, a.kind, cutLine(err.Error(), 200)), nil
+			}
+		case body != nil:
 		case strings.HasPrefix(a.note, "띄우기 실패"):
 			why = "레인 실패: " + a.note
 		case d.now.Unix()-a.at >= int64(triTimeout/time.Second):

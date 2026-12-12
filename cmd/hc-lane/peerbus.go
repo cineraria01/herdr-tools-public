@@ -118,6 +118,15 @@ func peerSpawn(r peerSpawnReq) (addr, tname string, err error) {
 	if addr = firstAddr(o); rc != 0 || addr == "" {
 		return "", "", fmt.Errorf("hc run 실패(종료 %d): %s", rc, clip(strings.TrimSpace(o), 300))
 	}
+	// 첫 지시는 띄울 때 인자로 넘어가 새 터미널의 turn 0에 맡긴 것 — 0과 created_ms를 기억(read --wait가 막 뜬 idle 화면을 답으로 주지 않게,
+	// peerpend.go). 뒤의 hc get은 created_ms만 쓴다 — 그때 이미 첫 턴이 끝나 turn이 올랐어도 그 값을 기억하면 끝난 답을 「아직」으로 막는다(감사 1차)
+	key, cm := peerPendKey(addr, addr), int64(0)
+	if t, found, err := peerGet(addr); err == nil && found {
+		key, cm = peerPendKey(addr, t.Address), t.Created
+	}
+	if err := peerPendSave(key, 0, cm); err != nil {
+		return addr, tname, fmt.Errorf("%s(%s)를 띄웠다(다시 띄우지 말 것) — 다만 %w", addr, tname, err)
+	}
 	return addr, tname, nil
 }
 
@@ -163,6 +172,12 @@ func peerSend(target, msg string) error {
 	if o, rc := hcRun(30, errMerge, "send", target, msg); rc != 0 {
 		return fmt.Errorf("hc send 실패(종료 %d): %s", rc, clip(strings.TrimSpace(o), 300))
 	}
+	// 보내기 직전 turn을 기억 — read --wait가 이 일이 끝나기 전 옛 화면을 주지 않게(peerpend.go). turn을 모르면 기억하지 않는다(옛 동작)
+	if n, ok := hcTurnOf(t); ok {
+		if err := peerPendSave(peerPendKey(target, t.Address), n, t.Created); err != nil {
+			return fmt.Errorf("%s 에 보냈다(다시 보내지 말 것) — 다만 %w", target, err)
+		}
+	}
 	return nil
 }
 
@@ -196,10 +211,13 @@ type peerReadRes struct {
 	Screen  string `json:"screen"`
 }
 
-// peerRead: wait초까지 working이 끝나기를 기다린 뒤 상태와 화면 끝 lines줄
+// peerRead: wait초까지 working이 끝나기를 기다린 뒤 상태와 화면 끝 lines줄. send·spawn으로 맡긴 일이 아직 시작 전(idle·turn 그대로 —
+// peerpend.go)이면 그것도 기다리고, 상한까지 그대로면 옛 화면을 주지 않고 오류(다시 읽는다). wait 0은 지금 화면 그대로
 func peerRead(target string, lines, wait int) (peerReadRes, error) {
 	end := time.Now().Add(time.Duration(wait) * time.Second)
 	var t hcjson.Terminal
+	var pend peerPend
+	key, have, pending := "", false, false
 	for {
 		var found bool
 		var err error
@@ -208,10 +226,27 @@ func peerRead(target string, lines, wait int) (peerReadRes, error) {
 		} else if !found {
 			return peerReadRes{}, fmt.Errorf("%s 가 없다", target)
 		}
-		if t.State != "live" || t.Status != "working" || !time.Now().Before(end) {
+		if wait > 0 && key == "" {
+			key = peerPendKey(target, t.Address)
+			if pend, have, err = peerPendLoad(key); err != nil {
+				return peerReadRes{}, fmt.Errorf("%s 기다림 기억을 못 읽음: %w", target, err)
+			}
+		}
+		pending = have && !pend.over(t)
+		if t.State != "live" || t.Status != "working" && !pending || !time.Now().Before(end) {
 			break
 		}
 		time.Sleep(2 * time.Second)
+	}
+	if pending && t.Status != "working" {
+		n, _ := hcTurnOf(t)
+		return peerReadRes{}, fmt.Errorf("%s 는 맡긴 일을 아직 시작하지 않았다(상태 %s · turn %d 그대로, %d초) — 화면은 맡기기 전 것이라 주지 않는다. 다시 read --wait",
+			target, orDash(t.Status), n, wait)
+	}
+	if have && !pending {
+		if err := peerPendDrop(key); err != nil {
+			return peerReadRes{}, err
+		}
 	}
 	r := peerReadRes{Address: t.Address, State: t.State, Status: orDash(t.Status), Turn: "-"}
 	if v, ok := t.Raw["turn"]; ok && string(v) != "null" {

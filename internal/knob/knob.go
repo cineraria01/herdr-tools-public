@@ -345,8 +345,9 @@ func (d Def) Check(v string) error {
 			return nil
 		}
 		for _, n := range strings.Split(v, ",") {
-			if n == "" || n == "-" || strings.Trim(n, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != "" {
-				return fmt.Errorf("%s 값은 「-」 또는 쉼표로 나눈 이름(a-zA-Z0-9_.-)이다: %q", d.Name, v)
+			// 「.」·「..」은 이름이 아니다 — 경로 한 칸으로 쓰는 nas_share(~/.cache/<값>)가 홈·~/.cache 전체가 됐다(ht-audit-fix-1212 P2)
+			if n == "" || n == "-" || n == "." || n == ".." || strings.Trim(n, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != "" {
+				return fmt.Errorf("%s 값은 「-」 또는 쉼표로 나눈 이름(a-zA-Z0-9_.-, 「.」·「..」 빼고)이다: %q", d.Name, v)
 			}
 		}
 		return nil
@@ -490,7 +491,9 @@ func parse(s, path string) (map[string]Entry, error) {
 func format(es map[string]Entry, now time.Time) []byte {
 	var ns []string
 	for n, e := range es {
-		if e.Live(now) {
+		// 기한 지난 줄만 지운다 — 표에 없는 이름·범위 밖 값은 먹지 않되(Live) 남긴다: 옛 판으로 되돌린 도구의 쓰기 한 번이 새 판 손잡이를
+		// 지웠다(ht-audit-fix-1212 S4)
+		if e.Until == 0 || now.Unix() < e.Until {
 			ns = append(ns, n)
 		}
 	}

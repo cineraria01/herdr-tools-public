@@ -329,8 +329,9 @@ func gcLandedMark(lane string) string {
 
 // gcSamePatch: c의 레인 몫(F = merge-base(c, C), F..c — 병합 커밋이 끼면 모름)의 커밋마다 patch-id가 착지 쪽(F..C) 커밋들의 patch-id 집합에
 // 모두 있는가. 커밋마다 견준다 — 착지 커밋 C 위에는 착지 훅의 접기 커밋·같은 묶음의 다른 레인 커밋이 얹혀 「C의 마지막 k커밋」 누적 비교는 실물에서
-// 늘 달랐다(감사 atpfgvk 중간 1). patch-id는 승인 착지·병합기 묶음 승인(gitx.PatchID)과 같은 -U0 --binary 차이의 --stable 값이라 문맥만 바뀐
-// rebase는 같다. c가 C의 조상이면(몫 없음) 참, 빈 커밋은 잃을 것이 없어 셈에서 빠진다. 착지 뒤 더 고친 커밋이 하나라도 있으면 거짓(남김). 모르면 거짓
+// 늘 달랐다(감사 atpfgvk 중간 1). patch-id는 -U0 --binary 차이의 --verbatim 값이라 문맥만 바뀐 rebase는 같고 공백만 다른 변경은 다르다
+// (「들어감」 gin과 같은 공백 규칙 — ht-audit-fix-1212 K5: --stable은 공백을 지워 공백만 고친 커밋의 가지·작업 트리를 지울 수 있었다).
+// c가 C의 조상이면(몫 없음) 참, 빈 커밋은 잃을 것이 없어 셈에서 빠진다. 착지 뒤 더 고친 커밋이 하나라도 있으면 거짓(남김). 모르면 거짓
 func gcSamePatch(c, C string) bool {
 	fork, r := xout("git", "-C", repo, "merge-base", c, C)
 	if r != 0 || !gitx.ObjID(fork) {
@@ -355,7 +356,7 @@ func gcSamePatch(c, C string) bool {
 	return true
 }
 
-// gcPids: 범위 rng의 병합 아닌 커밋마다 patch-id 집합(대상 기계의 `git log -p -U0 --binary` 한 번 → 이 기계 `git patch-id --stable` — 커밋마다의
+// gcPids: 범위 rng의 병합 아닌 커밋마다 patch-id 집합(대상 기계의 `git log -p -U0 --binary` 한 번 → 이 기계 `git patch-id --verbatim` — 커밋마다의
 // `diff -U0 --binary <부모> <커밋>`과 같은 값). 실행에 한 번(같은 갈래점의 레인 가지·주차 가지가 착지 쪽을 다시 읽지 않게). 모르면 (nil, false)
 func gcPids(rng string) (map[string]bool, bool) {
 	if s, ok := gcPidSets[rng]; ok {
@@ -368,7 +369,7 @@ func gcPids(rng string) (map[string]bool, bool) {
 	}
 	set := map[string]bool{}
 	if lp != "" {
-		c := exec.Command("git", "patch-id", "--stable")
+		c := exec.Command("git", "patch-id", "--verbatim") // 공백까지(--stable은 공백을 지워 공백만 고친 커밋을 같다고 본다 — K5)
 		c.Stdin, c.Stderr = strings.NewReader(lp+"\n"), os.Stderr
 		b, err := proc.Output(c)
 		if err != nil {

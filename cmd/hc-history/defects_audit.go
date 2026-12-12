@@ -153,6 +153,16 @@ func listOf(rest string) (title, file string) {
 	return strings.TrimSpace(t), pathOf(t)
 }
 
+// fenceMark: 코드 울타리 줄의 머리(``` 또는 ~~~ 세 글자 이상), 아니면 ""
+func fenceMark(t string) string {
+	for _, c := range []string{"`", "~"} {
+		if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 {
+			return t[:n]
+		}
+	}
+	return ""
+}
+
 // parseAudit: 보고서 글 → 지적. 절 머리(##~#### 꼴)와 「지적」 절(##)의 번호 목록만 믿는다 — 지적은 심각도로 시작하는 머리·목록 줄, 아니면 「##」는 새 절.
 // 지적이 하나도 없는데 판정 줄이 0·0·0이 아니거나 판정 줄도 없으면 못 읽음. 번호 목록을 하나라도 읽었으면 앞 차수 절 밖 지적 수가 판정 줄의
 // 「높음 n · 중간 n · 낮음 n」과 같아야 읽음 — 목록은 절 머리보다 느슨해 일부만 읽힐 수 있다(절 머리 꼴은 묶음 머리 「L-1·L-2·L-3 [낮음]」로
@@ -173,8 +183,19 @@ func parseAudit(text string) ([]finding, bool) {
 		}
 	}
 	fixedIn := func(s string) bool { return isFixed(s) || prev && !strings.Contains(s, "그대로") }
+	fence := "" // 코드 울타리 안 줄(셸 주석 「# …」 등)은 절 머리·지적이 아니다(ht-audit-fix-1212 작업 중 발견)
 	for _, l := range strings.Split(text, "\n") {
 		t := strings.TrimSpace(l)
+		switch {
+		case fence == "" && fenceMark(t) != "": // 여는 울타리
+			fence = fenceMark(t)
+			continue
+		case fence != "" && strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "": // 닫는 울타리 — 같은 글자로 그 길이 이상, 뒤 글 없음
+			fence = ""
+			continue
+		case fence != "":
+			continue
+		}
 		if strings.HasPrefix(t, "#") {
 			lv := len(t) - len(strings.TrimLeft(t, "#"))
 			cur, group = -1, map[string]int{}

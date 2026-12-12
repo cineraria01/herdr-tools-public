@@ -53,16 +53,17 @@ func aPoolRetry(qa, qm string) bool {
 	}
 	dropTerm(qa)
 	profs := agentCandidates(cn, aproj(auAid), true)
-	picked := "-"
-	if len(profs) > 0 {
-		poolHoldExhausted(qm, profs, kind, qa, run, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
-		p, ok := agentPickOn(profs, qm)
-		if !ok {
-			aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 모두 소진(%s) — 지휘 판단 (%s @%s %s)",
-				auLn, auRnd, strings.Join(profs, ","), cn, qm, "~/.local/share/hc-fill/reports/"+cn+".md"))
-			return true
-		}
-		picked = p
+	if len(profs) == 0 { // audit_agent 「-」(기존 launch 틀 하나) — 다시 띄우면 같은 틀이 같은 풀로 떠 바퀴마다 닫기·띄우기만 되풀이한다(ht-audit-fix-1212 F3)
+		aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 소진(launch 틀) — 고를 폴백 프로필 없음(audit_agent -), 지휘 판단 (%s @%s %s)",
+			auLn, auRnd, cn, qm, "~/.local/share/hc-fill/reports/"+cn+".md"))
+		return true
+	}
+	poolHoldExhausted(qm, profs, kind, qa, run, msg, nowUnix()) // 풀 점검이 ok여도 본 429로 그 풀을 건너뛴다 — 아래 고르기와 이 바퀴 뒤 띄우기가 다음 프로필로
+	picked, ok := agentPickOn(profs, qm)
+	if !ok {
+		aEsc(auAid, "pool", fmt.Sprintf("%s 감사 %s번째 감사 에이전트 풀 모두 소진(%s) — 지휘 판단 (%s @%s %s)",
+			auLn, auRnd, strings.Join(profs, ","), cn, qm, "~/.local/share/hc-fill/reports/"+cn+".md"))
+		return true
 	}
 	stuck := "-"
 	if qr := qrow(cn); qr != nil && qr.F(qStuck) != "" {

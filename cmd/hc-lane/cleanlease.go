@@ -26,8 +26,9 @@ func legacyParked(lane, sha string) bool {
 func legacyParkedK(lane, sha string) (parked, known bool) {
 	var ls []string
 	if on != "" {
-		out, r := xoutQ("sh", "-c", evrd, "hc-lane", "0")
-		if r != 0 {
+		// 통째 읽기 — 출력 상한에 잘리면 나눠 읽어 조립하고, 못 하면 모름(evfull.go — 옛 판은 잘림을 모름으로만 끝내 큰 사건 파일의 기계에서 늘 모름)
+		out, err := evRemoteAll(on)
+		if err != nil {
 			return false, false
 		}
 		ls = lines(out)

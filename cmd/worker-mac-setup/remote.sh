@@ -1,5 +1,6 @@
 # worker-mac-setup 원격 자동 단계: 그 기계에서 SSH 문맥으로 bash가 돈다(원격에는 Go가 없다). 셸 판 lib/worker-mac-setup/worker-mac-setup.sh의
-# REMOTE와 같은 내용. 앞에 설정 값(TRUST·SLOTS_FILE)이 붙는다. 인자: DRY SLOTS 날짜. 종료 3 = GUI 로그인 세션 없음
+# REMOTE와 같은 내용. 앞에 설정 값(TRUST·SLOTS_FILE)이 붙는다. 인자: DRY SLOTS 날짜. 종료 3 = GUI 로그인 세션 없음,
+# 5 = 끝까지 했고 Claude 신뢰 넣기만 실패(본체는 뒤 단계를 이어 하고 끝을 1로)
 set -u
 DRY=$1; SLOTS=$2; D=$3
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -23,13 +24,18 @@ else
   [ -f "$cj" ] || do_ "echo '{}' > '$cj'; chmod 600 '$cj'"
   if [ "$DRY" = 1 ]; then echo "  (dry-run) ~/.claude.json: hasCompletedOnboarding=true, 신뢰 $TRUST"
   else
-    cp -p "$cj" "$cj.bak-worker-setup-$D"
+    # 백업은 그날 처음 원본만(같은 날 다시 돌려도 덮지 않는다). jq는 지금 파일을 읽은 사본(rd)에서 짓고, 바꿔 넣기 직전 지금 파일이 그 사본과
+    # 같을 때만 넣는다 — 그사이 그 기계 Claude 세션이 쓴 것을 덮지 않는다. jq 실패·그사이 바뀜은 ✗ 줄과 끝 종료 5(2026-12-12 ht-audit-fix-1212 H3)
+    bk="$cj.bak-worker-setup-$D"; rd="$cj.read.$$"
     # 링크를 푼 실제 경로로 넣는다(없는 폴더는 부모까지 풀고 이름을 붙인다)
     rpath() { (cd -P "$1" 2>/dev/null && pwd -P) || { d=$(cd -P "${1%/*}" 2>/dev/null && pwd -P) && echo "$d/${1##*/}"; } || echo "$1"; }
     tp=(); for p in ${tl[@]+"${tl[@]}"}; do tp+=("$(rpath "$HOME/$p")"); done
-    jq '.hasCompletedOnboarding=true
-      | reduce $ARGS.positional[] as $p (.; .projects[$p].hasTrustDialogAccepted=true)' "$cj.bak-worker-setup-$D" --args ${tp[@]+"${tp[@]}"} > "$cj.tmp" \
-      && mv "$cj.tmp" "$cj" && chmod 600 "$cj" && echo "▸ Claude 첫 실행 안내·신뢰 넣음 (백업 ~/.claude.json.bak-worker-setup-$D)"
+    if { [ -e "$bk" ] || cp -p "$cj" "$bk"; } && cp -p "$cj" "$rd" && jq '.hasCompletedOnboarding=true
+      | reduce $ARGS.positional[] as $p (.; .projects[$p].hasTrustDialogAccepted=true)' "$rd" --args ${tp[@]+"${tp[@]}"} > "$cj.tmp" \
+      && cmp -s "$cj" "$rd" && mv "$cj.tmp" "$cj" && chmod 600 "$cj"; then echo "▸ Claude 첫 실행 안내·신뢰 넣음 (백업 ~/.claude.json.bak-worker-setup-$D)"
+    else echo "✗ Claude 첫 실행 안내·신뢰 넣기 실패(백업·jq 실패이거나 그사이 그 기계 세션이 ~/.claude.json을 고침) — 손대지 않음, 다시 돌린다"; cjbad=1
+    fi
+    rm -f "$rd" "$cj.tmp"
   fi
 fi
 
@@ -110,3 +116,4 @@ else
     [ "$DRY" = 1 ] || { sp=$(core); gui "$sp" && echo "  코어 GUI 문맥 확인" || echo "  ✗ 아직 GUI 문맥 아님(asid ${ca:-?} ≠ ${da:-?})"; }
   fi
 fi
+[ -z "${cjbad-}" ] || exit 5   # Claude 신뢰 넣기만 실패(위 ✗ 줄) — 이 조각의 나머지는 했다. 본체는 뒤 단계를 이어 하고 끝을 실패로 센다

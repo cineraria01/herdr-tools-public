@@ -57,7 +57,8 @@ func s17NoOrigin(k *K) {
 	os.Remove(k.HCLOG + ".exec")
 	k.R = k.D + "/로컬 저장소"
 	k.sh(k.T, `git init -q -b main "$1"`, k.R)
-	k.s17lc(".gitignore", ".omc/")
+	// 준비 훅의 표지(setup-ran)는 무시 — 착지는 무시되지 않은 추적 안 된 새 파일이 있으면 멈춘다(ht-audit-fix-1212 K1, fix1212k_test.go)
+	k.s17lc(".gitignore", ".omc/\nsetup-ran")
 	k.s17lc(".claude/herdr-setup.sh", `echo "$LANE_REPO|$LANE_BASE" > setup-ran`)
 	k.run("--name", "o-a", "--repo", k.R, "--", "true")
 	wt := k.R + ".wt/o-a"

@@ -387,6 +387,9 @@ func landBuiltin() int {
 	if err != nil || tries <= 0 || strings.Trim(os.Getenv("HERDR_LAND_TRIES"), "0123456789") != "" {
 		tries = 5
 	}
+	if mgx != "1" { // 병합기 안 착지는 병합기가 커밋으로 지은 후보 작업 트리라 빠뜨린 add가 없다(그 트리의 산출물로 착지를 막지 않는다)
+		noUntracked("land")
+	}
 	for i := 1; ; i++ {
 		if !tclean("시작 때") {
 			die("land: 커밋 안 된 변경이나 멈춘 rebase가 있다(git status). 커밋하거나 rebase를 마친 뒤 같은 줄을 다시")

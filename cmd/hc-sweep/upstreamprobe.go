@@ -73,6 +73,7 @@ type prober struct {
 	app   bool                   // hc get이 Claude라고 함
 	words map[string]bool        // 본 상태 낱말
 	getEr string                 // hc get 칸 검사에서 처음 본 틀림
+	blk   string                 // 마지막 hc get으로 본 보내지 말 까닭(hcjson.SendBlocked, 못 읽었으면 "")
 	held  func() map[string]bool // 열린 경로(시험이 바꾼다)
 	kill  func(pid int)          // 전경 명령 끄기(시험이 바꾼다)
 	cmdOf func(pid int) string   // 그 pid의 명령 줄
@@ -96,11 +97,13 @@ func (p *prober) until(limit time.Duration, f func() bool) bool {
 
 // get: hc get을 다시 읽어 p.t에. 칸 검사(hcjson.ParseGet — 상태 낱말이 아는 것 가운데 하나·pid·만든 때, status_ms 칸)도 이때
 func (p *prober) get() bool {
+	p.blk = ""
 	res := p.r(30*time.Second, nil, "hc", "get", p.addr, "--json")
 	if res.err != nil || res.rc != 0 {
 		return false
 	}
 	t, found, err := hcjson.ParseGet([]byte(res.out), res.rc, p.addr)
+	p.blk = hcjson.SendBlocked(t, found, err)
 	var m map[string]any
 	switch {
 	case err != nil && p.getEr == "":
@@ -218,8 +221,8 @@ func (p *prober) files() {
 // drive: 장면을 차례로. 어느 단계든 상한을 넘기면 남은 항목은 못 봄
 func (p *prober) drive() {
 	p.get()
-	pid, _ := p.t["pid"].(float64)
 	found := p.until(probeWait, func() bool {
+		pid, _ := p.t["pid"].(float64) // 바퀴마다 — 첫 hc get이 실패하면 0이 고정됐다(M3, 2026-12-12 ht-audit-fix-1212)
 		s, err := rest.SessionOf(int(pid), func() (string, bool) {
 			res := p.r(30*time.Second, nil, "ps", "-A", "-o", "pid=,ppid=")
 			return res.out, res.err == nil && res.rc == 0
@@ -279,8 +282,7 @@ func (p *prober) drive() {
 	for _, f := range p.tasks() {
 		before[f] = true
 	}
-	if res := p.r(30*time.Second, nil, "hc", "send", p.addr, probeFgMsg()); res.err != nil || res.rc != 0 {
-		p.add("③ 도는 전경 명령", pUnk, "hc send 실패")
+	if !p.sendFg() {
 		return
 	}
 	var fg string
@@ -311,6 +313,20 @@ func (p *prober) drive() {
 		form = " · 끝 표시 없이 남음"
 	}
 	p.scene("④ 죽은 전경 명령 뒤", rest.Quiet, form)
+}
+
+// sendFg: 장면 ③의 지시를 보낸다 — 그 전에 hc get을 다시 읽어 받는 쪽에 에이전트가 없으면(hcjson.SendBlocked — 셸만 남음 등) 보내지 않는다
+// (점검용 Claude가 끝나 셸만 남으면 지시문이 셸 입력이 됐다 — M7, 2026-12-12 ht-audit-fix-1212). 못 보냈으면 그 장면은 못 봄으로 적고 거짓
+func (p *prober) sendFg() bool {
+	if p.get(); p.blk != "" {
+		p.add("③ 도는 전경 명령", pUnk, "hc send 안 함 — "+p.blk)
+		return false
+	}
+	if res := p.r(30*time.Second, nil, "hc", "send", p.addr, probeFgMsg()); res.err != nil || res.rc != 0 {
+		p.add("③ 도는 전경 명령", pUnk, "hc send 실패")
+		return false
+	}
+	return true
 }
 
 var pyRe = regexp.MustCompile(`(?i)python`)

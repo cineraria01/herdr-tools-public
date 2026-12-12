@@ -270,6 +270,16 @@ func (e *ev) evreadCtx(n, c int) (ctx, win []string) {
 			}
 			continue
 		}
+		// 출력 상한에 잘렸는지 보고(통째 읽기는 나눠 읽어 조립) 머리를 뗀다 — 못 하면 잘린 앞부분을 사건으로 쓰지 않고 모름(evfull.go)
+		o, err := evWhole(m, evRaw{o, se, rc}, nr == 0, func() evRaw {
+			r, rc, se := rexecE(m, "sh", "-c", evrdFill, "hc-lane", "-", strconv.Itoa(lrWin))
+			return evRaw{r, se, rc}
+		})
+		if err != nil {
+			win = append(win, "모름 "+m)
+			e.rdwhy[m] = err.Error()
+			continue
+		}
 		o = e.fillPart(m, o) // 대기열 기계면 그 레인 기록·대기 수를 떼어 둔다(watchopen.go)
 		add(strings.Split(strings.TrimRight(o, "\n"), "\n"), func(l string) string {
 			x := events.Cols(l)
@@ -281,22 +291,6 @@ func (e *ev) evreadCtx(n, c int) (ctx, win []string) {
 		})
 	}
 	return ctx, win
-}
-
-// inseen: 그 파일들에 같은 사건(nk로 견줌)이 있으면 참
-func inseen(k string, files ...string) bool {
-	for _, p := range files {
-		if p == "" {
-			continue
-		}
-		ls, _ := readLines(p)
-		for _, l := range ls {
-			if nk(l) == k {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (e *ev) appendCur(lines ...string) {

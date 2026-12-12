@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 // unreachRound <알린 기계 → 표식> <이 바퀴 모름>: 바뀐 기계만 알리고(watch — 못 보냈으면 다음 바퀴에 다시) 표식을 남긴 뒤 새 알린 기계.
@@ -26,14 +27,25 @@ func (e *ev) unreachRound(told map[string]string, mu []string) map[string]string
 		mu = hostOnlyDrop(mu, v)
 	}
 	down, up, gone := unreachStep(told, mu, e.rdwhy, e.ems, e.pbad)
-	if e.ec == "watch" && len(down)+len(up) > 0 && unreachQuiet(e.repList(""), e.wto) {
-		for _, m := range down { // 찍지도 표식을 쓰지도 않는다(표식은 대표 watch의 것 — 대표가 새 판으로 넘어가도 그대로)
-			told[m] = unreachKind(m, e.rdwhy)
+	if e.ec == "watch" && len(down)+len(up) > 0 && e.wsf != "" {
+		// 알릴 것이 있으면 먼저 공용 표식으로 맞춘다 — 대표가 못 보낸 동안 차례 다음이 넘겨받아 알리고 적었으면, 회복한 대표가 메모리의 told만
+		// 보고 같은 글을 다시 보내지 않게(감사 1차 L-2). 보낼 것이 없는 바퀴는 보냄 기록을 다시 읽지 않는다
+		told = unreachTold(e.wsf)
+		down, up, gone = unreachStep(told, mu, e.rdwhy, e.ems, e.pbad)
+	}
+	if reps := e.repList(""); e.ec == "watch" && len(down)+len(up) > 0 && unreachQuiet(reps, e.wto) {
+		// 조용한 watch는 찍지도 표식을 쓰지도 않고, 알린 기계는 대표가 실제로 적은 공용 표식을 그대로 따른다(ht-audit-fix-1212 L3 — 옛 판은
+		// 보내지도 않고 기억해, 대표가 못 보낸 채 이 watch가 대표가 되면 다시 안 알렸다). 대표가 alert_escalate_min(기본 30, 0 끔) 넘게 안 적은
+		// 기계는 차례의 다음 한 명이 알린다(판단 필요의 놓침 막기와 같은 규칙)
+		told = unreachTold(e.wsf)
+		down, up, gone = unreachStep(told, mu, e.rdwhy, e.ems, e.pbad)
+		late := e.unreachLate(reps, append(append([]string(nil), down...), up...), told)
+		if len(late) == 0 {
+			return told
 		}
-		for _, m := range append(up, gone...) {
-			delete(told, m)
-		}
-		return told
+		down = slices.DeleteFunc(down, func(m string) bool { return !has(late, m) })
+		up = slices.DeleteFunc(up, func(m string) bool { return !has(late, m) })
+		gone = nil
 	}
 	for _, m := range append(up, gone...) {
 		if has(up, m) && e.ec == "watch" && !e.wsend("hc-lane watch: "+reachWord(told[m], m)) {
@@ -54,6 +66,45 @@ func (e *ev) unreachRound(told map[string]string, mu []string) map[string]string
 	}
 	return told
 }
+
+// unreachLate <전역 대표 차례> <대표가 아직 안 적은 기계(down·up)> <공용 표식>: 이 watch가 차례의 다음(reps[1])이고 대표가 alert_escalate_min
+// 넘게 안 적은 기계 — 이 watch가 넘겨받아 알린다. 다음이 아니면 기다린 시각만 지운다(대표가 바뀌면 처음부터)
+func (e *ev) unreachLate(reps, pend []string, told map[string]string) []string {
+	key := func(m string) string {
+		if has(e.ems, m) && told[m] != "" {
+			return m + tab + reachMark
+		}
+		return m + tab + unreachKind(m, e.rdwhy)
+	}
+	keep := map[string]bool{}
+	var late []string
+	n := time.Now()
+	esc := time.Duration(0)
+	if v, err := e.knob("alert_escalate_min"); err == nil && digits(v) {
+		esc = time.Duration(atoi(v)) * time.Minute
+	}
+	next := len(reps) > 1 && reps[1] == lastSeg(e.wto) && esc > 0
+	for _, m := range pend {
+		k := key(m)
+		keep[k] = true
+		t0, ok := unreachWait[k]
+		if !ok {
+			unreachWait[k], t0 = n, n
+		}
+		if next && n.Sub(t0) >= esc {
+			late = append(late, m)
+		}
+	}
+	for k := range unreachWait {
+		if !keep[k] {
+			delete(unreachWait, k)
+		}
+	}
+	return late
+}
+
+// unreachWait: 조용한 watch가 「대표가 아직 안 적은 기계·표식」을 처음 본 때(놓침 막기 — watch 프로세스 동안)
+var unreachWait = map[string]time.Time{}
 
 // unreachMark: hc machine ls 끊김을 알림 · unreadMark: 연결은 됐는데 사건을 못 읽음을 알림 · reachMark: 다시 닿음(어느 쪽이든)
 const unreachMark, unreadMark, reachMark = "#unreach", "#unread", "#reach"

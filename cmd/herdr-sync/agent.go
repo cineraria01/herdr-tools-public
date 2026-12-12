@@ -541,14 +541,16 @@ func wpack(dir string, list []string, name string) ([]byte, *exec.Cmd) {
 	return append(joinLines(list), ".\n"...), tarCreate(dir, writeLines(name, src))
 }
 
-// wres: 목록 줄마다 (ok, 키, 까닭)
+// wres: 목록 줄마다 (ok|conflict|fail, 키, 까닭) — conflict는 조회 뒤 그 기계에서 바뀌어 쓰지 않은 것(조각의 「C 키」, 목록에 조회 때 서명을 줄 때만)
 func wres(list []string, wout string) [][3]string {
-	ok, why := map[string]bool{}, map[string]string{}
+	ok, cf, why := map[string]bool{}, map[string]bool{}, map[string]string{}
 	for _, l := range splitLines(wout) {
 		a := strings.Split(l, "\t")
 		switch {
 		case a[0] == "W" && len(a) > 1:
 			ok[a[1]] = true
+		case a[0] == "C" && len(a) > 1:
+			cf[a[1]] = true
 		case a[0] == "E" && len(a) > 2:
 			why[a[1]] = a[2]
 		}
@@ -559,6 +561,8 @@ func wres(list []string, wout string) [][3]string {
 		switch {
 		case ok[k]:
 			r = append(r, [3]string{"ok", k, ""})
+		case cf[k]:
+			r = append(r, [3]string{"conflict", k, ""})
 		case why[k] != "":
 			r = append(r, [3]string{"fail", k, why[k]})
 		default:

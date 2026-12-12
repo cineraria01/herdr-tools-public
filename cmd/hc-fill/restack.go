@@ -40,6 +40,10 @@ func stackTick() {
 		}
 		pn := stackQName(m, "refs/merge-parked/", name)
 		if pn == "" {
+			// 다시 띄움 push는 됐는데 줄 바꾸기 전에 멈춘 줄(restackRelaunch) — 절이 있으면 남은 몫을 잇는다
+			if rec.F(skState) == "relaunch" && nonEmpty(bounceFile(name)) && !dry && restackRequeue(name) {
+				say("다시 쌓기 %s: 앞 바퀴에 멈춘 반송 다시 띄움 대기 바꾸기를 이음", name)
+			}
 			continue
 		}
 		if rec.F(skState) != "parked" {
@@ -197,14 +201,13 @@ func restackMove(name, pn, p, onto, stack string, m map[string]string) string {
 	return "ok"
 }
 
-// restackRelaunch: 주차 참조를 refs/hc-restack/<이름>으로 옮기고(다음 바퀴가 다시 보지 않게) 반송 다시 띄움 길로 — 절을 쓰고 줄을 bounced 대기로
+// restackRelaunch: 주차 참조를 refs/hc-restack/<이름>으로 옮기고(다음 바퀴가 다시 보지 않게) 반송 다시 띄움 길로 — 절을 쓰고 줄을 bounced 대기로.
+// 절과 기록 relaunch를 push보다 먼저 둔다: push 뒤 줄 바꾸기가 실패해도 다음 바퀴 stackTick이 restackRequeue로 잇는다(push 전이면 주차 참조가
+// 그대로라 지금처럼 다시 판정 — ht-audit-fix-1212 작업 중 발견: push 뒤 실패면 주차 참조가 없어 그 줄을 다시 보지 않았다)
 func restackRelaunch(name, pn, p, onto, s, ms, why string) string {
 	sq, sm := "refs/merge-parked/"+pn, "refs/merge-parked-meta/"+pn
 	rq := "refs/hc-restack/" + pn
 	a := []string{s + ":" + rq, ":" + sq, ":" + sm, "--force-with-lease=" + sq + ":" + s, "--force-with-lease=" + sm + ":" + ms}
-	if _, rc := (Cmd{Name: "git", Args: append([]string{"-C", FR, "push", "-q", "--atomic", "origin"}, a...), Err: errDrop}).Run(); rc != 0 {
-		return ""
-	}
 	sec := fmt.Sprintf(`## 다시 쌓기 — 선행이 바뀌어 이 레인의 제출을 새 기준 위로 옮겨야 한다 (hc-fill)
 이 레인은 선행 위에 쌓여 감사를 통과해 제출됐는데 선행이 반송·거둠으로 바뀌어 병합기가 주차했다. hc-fill이 자기 커밋을 새 기준 %[2]s 위로 옮기려니 %[3]s — 같은 이름으로 다시 띄웠다.
 1. 이 작업 트리를 주차된 제출로 옮긴다: git fetch origin %[4]s 뒤 git reset --keep FETCH_HEAD
@@ -214,10 +217,22 @@ func restackRelaunch(name, pn, p, onto, s, ms, why string) string {
 	if os.MkdirAll(DATA+"/bounce", 0o755) != nil || writeAtomic(bounceFile(name), sec) != nil {
 		return ""
 	}
-	q := qrow(name)
-	if q == nil || qset(true, q.F(qRID), name, "wait", "-", "-", q.F(qStuck), mBounced.val(), "") != 0 {
+	if rec := stackRec(name); rec != nil {
+		stackPut(name, rec.Set(skState, "relaunch").Set(skAt, utcnow()))
+	}
+	if _, rc := (Cmd{Name: "git", Args: append([]string{"-C", FR, "push", "-q", "--atomic", "origin"}, a...), Err: errDrop}).Run(); rc != 0 {
+		os.Remove(bounceFile(name)) // 아직 주차 그대로 — 다음 바퀴가 다시 판정한다(기록은 stackTick이 parked로 되돌린다)
+		return ""
+	}
+	if !restackRequeue(name) {
 		return ""
 	}
 	say("다시 쌓기 %s: %s — 반송 다시 띄움 대기로(%s)", name, why, rq)
 	return "relaunch"
+}
+
+// restackRequeue: 다시 쌓기의 남은 로컬 몫 — 그 줄을 반송 다시 띄움 대기로. 참 = 바꿈
+func restackRequeue(name string) bool {
+	q := qrow(name)
+	return q != nil && qset(true, q.F(qRID), name, "wait", "-", "-", q.F(qStuck), mBounced.val(), "") == 0
 }

@@ -13,6 +13,7 @@ import (
 	"herdr-tools/internal/holders"
 	"herdr-tools/internal/oplog"
 	"herdr-tools/internal/proc"
+	"herdr-tools/internal/tri"
 )
 
 // holdGate: 지우기 직전 그 폴더를 cwd·열린 파일로 쥔 프로세스가 없음을 확정한다 — 터미널을 닫아도 그 자식(CodeGraph serve --mcp·세션 훅)이 잠깐
@@ -20,6 +21,21 @@ import (
 // 이 기계면 바로(lsof 한 번 — 이 clean과 그 부모(사람 셸)는 뺀다), 다른 기계(--on)면 그 기계의 hc-sweep --holders. 있거나 모르면(lsof 실패·
 // 옛 판 hc-sweep) 지우지 않고 종료 75(stopHeld)
 func holdGate(when string) {
+	why, st, r := holdFind()
+	switch {
+	case st == tri.No:
+		return
+	case st == tri.Yes:
+		stopHeldBy(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, why)
+	case on == "":
+		stopHeld(when+"이 폴더를 쥔 프로세스를 확인하지 못했다: "+wt, why)
+	}
+	stopHeld(fmt.Sprintf("%s이 폴더를 쥔 프로세스를 확인하지 못했다(%s의 hc-sweep --holders 종료 %d): %s", when, on, r, wt), why)
+}
+
+// holdFind: 작업 트리 wt를 쥔 프로세스 — 없음(tri.No)·있음(tri.Yes, why = 누가)·모름(tri.Unknown, why = 까닭·출력, r = --on의 hc-sweep 종료 코드).
+// 판정은 holdGate(clean)와 gc가 함께 쓴다(ht-audit-fix-1212 K2 — gc는 이 확인 없이 worktree remove --force 했다)
+func holdFind() (why string, st tri.State, r int) {
 	if on == "" {
 		limit, _ := holders.Limit(cfg("sweep.lsof_secs", "60")) // hc-sweep과 같은 손잡이(맞지 않는 값이면 60초)
 		list := func() map[string][]string {
@@ -36,20 +52,20 @@ func holdGate(when string) {
 		why, unknown := holders.Check(wt, except, list, 2*time.Second)
 		switch {
 		case why == "":
-			return
+			return "", tri.No, 0
 		case unknown:
-			stopHeld(when+"이 폴더를 쥔 프로세스를 확인하지 못했다: "+wt, why)
+			return why, tri.Unknown, 0
 		}
-		stopHeldBy(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, why)
+		return why, tri.Yes, 0
 	}
 	out, r := xoutQ("hc-sweep", "--holders", wt)
 	switch r {
 	case 0:
-		return
+		return "", tri.No, 0
 	case 1:
-		stopHeldBy(when+"이 폴더를 쥔 프로세스가 있다(터미널을 닫았으면 끝나기를 기다렸다 다시): "+wt, out)
+		return out, tri.Yes, 1
 	}
-	stopHeld(fmt.Sprintf("%s이 폴더를 쥔 프로세스를 확인하지 못했다(%s의 hc-sweep --holders 종료 %d): %s", when, on, r, wt), out)
+	return out, tri.Unknown, r
 }
 
 // heldInfo: 이 held가 운영 기록 info인가(stopHeldBy가 정한다 — stopAs가 본다)

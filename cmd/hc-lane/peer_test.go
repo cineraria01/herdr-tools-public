@@ -271,9 +271,13 @@ func TestPeerBusLifecycle(t *testing.T) {
 	if _, _, rc := peerCall(t, "", "send", "t7", "x"); rc != 1 {
 		t.Errorf("없는 터미널 send rc %d", rc)
 	}
+	// 보낸 뒤 턴이 끝나 turn 4(보낸 직후 turn 3 그대로면 옛 화면이라 주지 않는다 — ht-audit-fix-1212 L7, fix1212n2_peer_test.go)
+	if err := os.WriteFile(filepath.Join(d, "get.t9"), []byte(strings.Replace(readF(t, filepath.Join(d, "get.t9")), `"turn":3`, `"turn":4`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	o, _, rc = peerCall(t, "", "read", "t9", "--lines", "2", "--wait", "1", "--json")
 	var r peerReadRes
-	if rc != 0 || json.Unmarshal([]byte(o), &r) != nil || r.Status != "idle" || r.Turn != "3" || r.Screen != "b\nc" {
+	if rc != 0 || json.Unmarshal([]byte(o), &r) != nil || r.Status != "idle" || r.Turn != "4" || r.Screen != "b\nc" {
 		t.Errorf("read rc %d %q", rc, o)
 	}
 	o, _, _ = peerCall(t, "", "list", "--json")

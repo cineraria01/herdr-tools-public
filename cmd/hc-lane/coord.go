@@ -157,7 +157,6 @@ func coordSet(addr string, launch bool) bool {
 	if atomic.WriteFileMode(f, []byte(addr+tab+pid+tab+flat(name)+tab+ts+"\n"), 0o600) != nil {
 		return false
 	}
-	coordCwdRepo(addr, t)
 	return true
 }
 
@@ -181,27 +180,51 @@ func coordRepoAdd(addr, rid string) {
 	}
 }
 
-// coordCwdRepo: 지휘 터미널이 서 있는 폴더(띄운 폴더 cwd·전경 폴더 foreground.cwd)의 저장소도 그 지휘가 다룬다고 적는다(coord-cwd-repo —
-// 저장소 A 폴더에서 B에만 레인을 넣은 지휘의 기록에 A가 없어 A 받은편지 레인 사건이 모든 지휘에게 갔다). coordSet·coordCheck(watch 바퀴마다
-// wcheck)가 부르니 옛 판이 적은 지휘도 다음 바퀴에 채워진다. 넓히기만: 기록이 없는 지휘(모름 = 모든 저장소)는 그대로, 저장소 아님·원격
-// 없음·읽기 실패는 안 넣음, 다른 기계 터미널(주소에 /)은 그 폴더가 이 기계 것이 아니라 안 봄.
-// ponytail: 첫 레인을 띄운 순간(기록 모름 → 그 저장소)부터 다음 바퀴까지는 작업 폴더 저장소가 빠진다 — 그사이 그 사건은 겹칠 수는 있어도 안 빠진다
-func coordCwdRepo(addr string, t hcjson.Terminal) {
+// coordNowRepo: 지휘 터미널이 지금 서 있는 폴더의 저장소 — 전경 폴더(foreground.cwd — 에이전트·셸이 지금 선 곳), 모르면 띄운 폴더(cwd).
+// 다른 기계 터미널(주소에 /)·저장소 아님·원격 없음·읽기 실패는 "". 옛 판(coord-cwd-repo)은 띄운 폴더·전경 폴더 저장소를 coordrepo.<주소>에
+// 덧붙이기만 해, 폴더를 옮긴 지휘가 옛 프로젝트의 대표로 남았다(ht-audit-fix-1212 B) — 기록하지 않고 바퀴마다 지금 값을 본다
+// (한 문의 한 바퀴 안에서는 폴더마다 git 한 번 — repoMemo)
+// 둘째 값 거짓 = 모름(다른 기계 터미널·폴더 칸 없음·git 판정 실패 — 시간 넘김·폴더 없음·권한 등). 저장소 밖(origin 없음 — git config 종료 1)은
+// ("", 참). 모름을 저장소 밖으로 읽지 않는다(사용자 판단 2026-12-12: 판정 실패는 보호 — 과거 등록 지휘에게도 보내지 않음)
+func coordNowRepo(addr string, t hcjson.Terminal) (string, bool) {
 	if strings.Contains(addr, "/") {
-		return
+		return "", false
 	}
-	if _, known := coordRepos(addr); !known {
-		return
+	d := t.NowCwd
+	if d == "" {
+		d = t.Cwd
 	}
-	for _, d := range []string{t.Cwd, t.NowCwd} {
-		if d == "" {
-			continue
+	if d == "" {
+		return "", false
+	}
+	if r, ok := repoMemo[d]; ok {
+		return r.repo, r.known
+	}
+	r := repoAt{known: true}
+	switch u, rc := capt(10, errDrop, "git", "-C", d, "config", "--get", "remote.origin.url"); rc {
+	case 0:
+		if rid := repoID(u); repoIDok(rid) {
+			r.repo = rid
+		} else {
+			r.known = false // 읽은 주소를 저장소 식별자로 못 바꿈 — 모름
 		}
-		if u, rc := capt(10, errDrop, "git", "-C", d, "config", "--get", "remote.origin.url"); rc == 0 {
-			coordRepoAdd(addr, repoID(u))
-		}
+	case 1: // 그 키 없음: 저장소 밖이거나 origin 없는 저장소
+	default:
+		r.known = false
 	}
+	if repoMemo != nil {
+		repoMemo[d] = r
+	}
+	return r.repo, r.known
 }
+
+// repoAt: 폴더의 저장소 판정(repoMemo) · repoMemo: 한 문이 한 바퀴 판정하는 동안만(getMemo와 함께 켜고 끈다) 폴더 → 판정
+type repoAt struct {
+	repo  string
+	known bool
+}
+
+var repoMemo map[string]repoAt
 
 // coordRepos: 그 지휘가 다루는 저장소(지금 지휘 정보의 pid 줄만). known 거짓 = 모름(정보 없음·옛 판·읽기 실패) — 모든 저장소를 다룬다로 본다
 func coordRepos(addr string) (map[string]bool, bool) {
@@ -244,13 +267,21 @@ func seedSeen(addr string) error {
 
 // coordCheck: 그 지휘의 정보가 있고 지금 hc get pid·이름이 같으면 있음(주소 addr). 없음 다름·없음(까닭 why), 모름
 func coordCheck(addr string) (cad, why string, st tri.State) {
+	cad, why, st, _ = coordWho(addr)
+	return cad, why, st
+}
+
+// coordWho: coordCheck와 같되 넷째 값 — 지휘 정보와 같은 실행(pid·이름)인데 에이전트만 없음(대화형 셸만 남음, 서비스 터미널 아님)이면 참.
+// 그 지휘는 「없음」(보내지 않음)이지만 사라진 것은 아니다: watch는 끝내지 않고 돌아오기를 기다리고(wcheck), 한 문은 그 지휘가 지금 선
+// 프로젝트의 소식을 과거 등록·다른 프로젝트 지휘에게 넘기지 않는다(repListNow — ht-audit-fix-1212 B·C)
+func coordWho(addr string) (cad, why string, st tri.State, shell bool) {
 	f := coordFile(addr)
 	c, cr := coordRead(f)
 	switch cr {
 	case tri.Unknown:
-		return "", fmt.Sprintf("지휘 정보를 읽지 못했다(%s)", f), tri.Unknown
+		return "", fmt.Sprintf("지휘 정보를 읽지 못했다(%s)", f), tri.Unknown, false
 	case tri.No:
-		return "", fmt.Sprintf("지휘 정보 없음(%s — 지휘가 레인을 띄우거나 wait를 걸면 생김)", f), tri.No
+		return "", fmt.Sprintf("지휘 정보 없음(%s — 지휘가 레인을 띄우거나 wait를 걸면 생김)", f), tri.No, false
 	case tri.Yes:
 	}
 	cad = c[0]
@@ -258,24 +289,23 @@ func coordCheck(addr string) (cad, why string, st tri.State) {
 	pid, name, _, r := tinfoOf(t, found, err)
 	switch r {
 	case tri.Unknown:
-		return cad, fmt.Sprintf("hc get %s 로 지휘의 신원(state·pid·이름)을 확인 못 함", cad), tri.Unknown
+		return cad, fmt.Sprintf("hc get %s 로 지휘의 신원(state·pid·이름)을 확인 못 함", cad), tri.Unknown, false
 	case tri.No:
-		return cad, cad + " 터미널이 없거나 끝남", tri.No
+		return cad, cad + " 터미널이 없거나 끝남", tri.No, false
 	case tri.Yes:
 	}
 	if pid != c[1] || flat(name) != c[2] {
-		return cad, fmt.Sprintf("%s 의 pid·이름(%s %s)이 지휘 정보(%s %s)와 다름", cad, pid, name, c[1], c[2]), tri.No
+		return cad, fmt.Sprintf("%s 의 pid·이름(%s %s)이 지휘 정보(%s %s)와 다름", cad, pid, name, c[1], c[2]), tri.No, false
 	}
 	// pid·이름이 같아도 대화형 셸에서 띄운 지휘는 에이전트가 끝나면 셸만 남는다(watch-agent-guard) — 받는 쪽에 에이전트가 있어야 지휘
 	switch a, why := agentState(t); a {
 	case tri.No:
-		return cad, cad + " 의 " + why, tri.No
+		return cad, cad + " 의 " + why, tri.No, hcjson.ServiceTerm(t) == ""
 	case tri.Unknown:
-		return cad, fmt.Sprintf("%s 에이전트 확인 못 함 — %s", cad, why), tri.Unknown
+		return cad, fmt.Sprintf("%s 에이전트 확인 못 함 — %s", cad, why), tri.Unknown, false
 	case tri.Yes:
 	}
-	coordCwdRepo(cad, t)
-	return cad, "", tri.Yes
+	return cad, "", tri.Yes, false
 }
 
 // coordDefault: 살아 있고 맞는 지휘 가운데 가장 최근에 레인을 띄운 곳. 없음, 모름(그보다 최근 지휘를 확인 못 함)

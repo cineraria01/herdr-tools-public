@@ -228,6 +228,53 @@ func tclean(when string) bool {
 	return st == ""
 }
 
+// noUntracked: 착지·제출 시작 때 무시되지 않은 추적 안 된 파일이 없는가(없으면 그냥 돌아옴). 검증은 작업 트리를 보는데 그 파일은 보낼 커밋에
+// 없다 — add를 빠뜨린 새 파일로 검증이 통과하고 그 파일 없는 커밋이 착지했다(ht-audit-fix-1212 K1). 레인 산출물이 아닌 둘은 세지 않는다
+// (감사 1차): 지휘가 실어 보낸 자료 가운데 바뀌지 않은 것(carryUnchanged — clean·gc 거두기와 같은 판정)과 검증 기록 .qa/<날짜>/herdr-verify-*
+// (qadirs와 같은 무늬 — .qa를 무시하지 않는 저장소에서 검증이 한 번 실패하면 같은 줄을 다시 부를 때 막혔다). 파일마다 보게 폴더를 접지 않는다
+// (--untracked-files=all). 경로는 -z(NUL로 가름 — 따옴표로 싸지 않음)로 읽는다: v1 줄 꼴은 빈칸·「"」 든 이름을 C 문자열로 싸서 실은 자료·
+// 검증 기록으로 못 알아봤다(감사 2차 — 맥 스크린샷 「Screen Shot 1.png」 꼴). 검증이 남기는 산출물은 보지 않게 시작 때 한 번만 본다.
+// git status가 실패하면 멈춘다
+func noUntracked(what string) {
+	st, rc := gitOut("status", "--porcelain", "-z", "--untracked-files=all")
+	if rc != 0 {
+		die("%s: 시작 때 git status 실패 — 작업 트리를 모른다, 보내지 않았다. 같은 줄을 다시", what)
+	}
+	same := carryUnchanged(".")
+	var nf []string
+	for _, p := range untrackedZ(st) {
+		if !qaLog(p) && !same(p) {
+			nf = append(nf, p)
+		}
+	}
+	if len(nf) > 0 {
+		die("%s: 추적 안 된 새 파일이 있다(%s) — 검증은 그 파일을 보는데 보낼 커밋에는 없다. 레인이 만든 파일이면 git add 해 커밋하고, "+
+			"지휘가 실어 보낸 자료(.qa)·검증 기록은 커밋하지 말고 되돌리거나 치운(.gitignore·지움) 뒤 같은 줄을 다시",
+			what, strings.Join(nf[:min(5, len(nf))], " "))
+	}
+}
+
+// untrackedZ: `git status --porcelain -z` 출력에서 추적 안 된 경로(「?? 」 칸)들. 이름 바꿈·복사(R·C) 칸은 뒤에 옛 경로 한 칸이 더 붙어 건너뛴다
+func untrackedZ(st string) []string {
+	var o []string
+	fs := strings.Split(st, "\x00")
+	for i := 0; i < len(fs); i++ {
+		f := fs[i]
+		if p, ok := strings.CutPrefix(f, "?? "); ok {
+			o = append(o, p)
+		} else if len(f) > 3 && (f[0] == 'R' || f[0] == 'C' || f[1] == 'R' || f[1] == 'C') {
+			i++
+		}
+	}
+	return o
+}
+
+// qaLog: 검증 기록 .qa/<날짜>/herdr-verify-*(qadirs 무늬) 아래 파일인가
+func qaLog(p string) bool {
+	s := strings.SplitN(p, "/", 4)
+	return len(s) == 4 && s[0] == ".qa" && strings.HasPrefix(s[2], "herdr-verify-")
+}
+
 // committedHook: 실행하는 훅은 그 커밋의 파일이어야 한다(status는 새 파일과 assume-unchanged 파일을 놓친다)
 func committedHook(rev, path string) {
 	want, rc := gitOut("rev-parse", "--verify", rev+":"+path)

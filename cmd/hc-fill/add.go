@@ -169,6 +169,9 @@ func addCmd(args []string) {
 		die("지시문을 복사하지 못했다: %s → %s", brief, bf)
 	}
 	if withQ(func() {
+		if bnd != "" && qHasNameW("bundle-"+bnd) { // 옛 통합 줄이 남은 이름 — bundleTick이 그 줄로 새 번들 기록을 걷는다(ht-audit-fix-1212 작업 중 발견)
+			die("번들 %s 의 통합 레인 bundle-%s 이 대기열에 있다(통합 중이거나 끝남) — 다른 번들 이름을 쓰거나 hc-fill rm bundle-%s 뒤 다시", bnd, bnd, bnd)
+		}
 		// 착지 뒤 명령 줄을 대기열 줄보다 먼저 — 같은 이름이 이미 있으면 qAdd가 거절하니 그 전에 남의 줄을 바꾸지 않게 여기서도 본다
 		if onl != "" && !qHasNameW(name) { // 못 읽으면 남의 착지 뒤 명령을 바꾸기 전에 끝(R-21)
 			onlandPut(name, onl, prj, coord)
@@ -456,7 +459,7 @@ func addCoord(coord string, cx bool) string {
 			fmt.Fprintf(os.Stderr, "hc-fill: 미룸 — %s 를 주인 지휘로 적지 못했고 지휘가 아닌지도 확인하지 못했다(%s). 주인 없이 넣지 않았다 — 다시 add 한다\n", coord, lastLine(ce))
 			exit(75)
 		}
-		say("알림: %s 는 지휘 터미널이 아니라 주인 없이 넣음 — 이 레인 사건은 모든 지휘에게 간다 (%s)", coord, lastLine(ce))
+		say("알림: %s 는 지휘 터미널이 아니라 주인 없이 넣음 — 이 레인 사건은 그 프로젝트 지휘에게(판단 필요는 대표에게 바로 건수, 그 프로젝트 지휘가 없으면 대표에게), 소식은 그 지휘가 없으면 events에 남음 (%s)", coord, lastLine(ce))
 		return ""
 	}
 	return coord

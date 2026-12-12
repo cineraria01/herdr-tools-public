@@ -19,9 +19,10 @@ func reviveAgyFix(t *testing.T, sql string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	oW, oP, oS, oK := wt, revivePhys, reviveSess, reviveKind
-	t.Cleanup(func() { wt, revivePhys, reviveSess, reviveKind = oW, oP, oS, oK })
-	wt, revivePhys, reviveSess = "/w/proj.wt/lane-a", "", ""
+	oW, oP, oS, oK, oBn := wt, revivePhys, reviveSess, reviveKind, reviveBorn
+	t.Cleanup(func() { wt, revivePhys, reviveSess, reviveKind, reviveBorn = oW, oP, oS, oK, oBn })
+	// 작업 트리를 만든 때는 1ms(1970) — 이 시험들의 last_modified_time(1~2000초)은 모두 그 뒤다. 만든 때 거르기는 fix1212k_revive_test.go
+	wt, revivePhys, reviveSess, reviveBorn = "/w/proj.wt/lane-a", "", "", 1
 	if sql == "" {
 		return
 	}
@@ -86,9 +87,9 @@ func TestReviveEnvClaudeUnchanged(t *testing.T) {
 func setupReviveAgyEnv(t *testing.T, home string) string {
 	t.Helper()
 	t.Setenv("HOME", home)
-	oW, oP, oS, oK := wt, revivePhys, reviveSess, reviveKind
-	t.Cleanup(func() { wt, revivePhys, reviveSess, reviveKind = oW, oP, oS, oK })
-	wt, revivePhys, reviveSess, reviveKind = "/w/proj.wt/lane-a", "", "", "agy"
+	oW, oP, oS, oK, oBn := wt, revivePhys, reviveSess, reviveKind, reviveBorn
+	t.Cleanup(func() { wt, revivePhys, reviveSess, reviveKind, reviveBorn = oW, oP, oS, oK, oBn })
+	wt, revivePhys, reviveSess, reviveKind, reviveBorn = "/w/proj.wt/lane-a", "", "", "agy", 1
 	d := filepath.Join(home, rest.AgyRel)
 	if err := os.MkdirAll(d, 0o755); err != nil {
 		t.Fatalf("agy dir 생성 실패: %v", err)
@@ -213,7 +214,7 @@ func TestReviveAgyBranches(t *testing.T) {
 			t.Fatalf("더미 DB 생성 실패: %v", err)
 		}
 		logPath := installFakeSqlite3(t, `
-printf 'c-imm\t["file:///w/proj.wt/lane-a"]\n'
+printf 'c-imm\t["file:///w/proj.wt/lane-a"]\t200\n'
 exit 0`)
 
 		got := reviveAgySession()
@@ -242,7 +243,7 @@ if [ "$n" -eq 1 ]; then
   rm -f "${FAKE_DB_PATH}-wal"
   exit 1
 fi
-printf 'c-imm\t["file:///w/proj.wt/lane-a"]\n'
+printf 'c-imm\t["file:///w/proj.wt/lane-a"]\t200\n'
 exit 0`)
 
 		if got := reviveAgySession(); got != "c-imm" {
@@ -290,10 +291,10 @@ exit 5`)
 		logPath := installFakeSqlite3(t, `
 if [ "$n" -eq 1 ]; then
   : > "${FAKE_DB_PATH}-wal"
-  printf 'c-stale\t["file:///w/proj.wt/lane-a"]\n'
+  printf 'c-stale\t["file:///w/proj.wt/lane-a"]\t200\n'
   exit 0
 fi
-printf 'c-fresh\t["file:///w/proj.wt/lane-a"]\n'
+printf 'c-fresh\t["file:///w/proj.wt/lane-a"]\t300\n'
 exit 0`)
 
 		got := reviveAgySession()

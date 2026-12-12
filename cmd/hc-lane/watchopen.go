@@ -12,11 +12,37 @@ import (
 	"herdr-tools/internal/oplog"
 )
 
-// myLaneLive: 이 지휘의 살아 있는 레인(parent가 --to, 모르면 이 지휘 것으로 침)이 있나
+// myLaneLive: 이 지휘의 살아 있는 레인이 있나 — parent가 --to면 이 지휘 것. parent가 없는 레인(hc-fill이 띄움)은 레인 기록(laneRecs)의
+// 주인으로 가려 다른 지휘가 주인이면 빼고, 주인을 모르면(기록 없음·「-」·「*」) 이 지휘 것으로 친다(ht-audit-fix-1212 L8 — 옛 판은 parent
+// 없는 레인 하나가 모든 지휘의 watch를 한가로 못 끝내게 했다)
 func (e *ev) myLaneLive() bool {
+	var own map[string][]string // 주소 → 레인 기록의 주인들(parent 없는 레인이 처음 나올 때 한 번 읽음)
+	me := lastSeg(e.wto)
 	for _, t := range e.tls.Terminals {
-		if t.State == "live" && (t.Parent == "" || t.Parent == e.wto || strings.HasSuffix(t.Parent, "/"+e.wto)) {
+		if t.State != "live" {
+			continue
+		}
+		if t.Parent == e.wto || strings.HasSuffix(t.Parent, "/"+e.wto) {
 			return true
+		}
+		if t.Parent != "" {
+			continue
+		}
+		if own == nil {
+			own = map[string][]string{}
+			for _, l := range e.laneRecs() {
+				if f := strings.Split(l, tab); len(f) >= 2 {
+					own[f[0]] = append(own[f[0]], at(f, 2))
+				}
+			}
+		}
+		if len(own[t.Address]) == 0 {
+			return true
+		}
+		for _, o := range own[t.Address] {
+			if o == "" || o == "-" || o == "*" || lastSeg(o) == me {
+				return true
+			}
 		}
 	}
 	return false
@@ -45,7 +71,9 @@ const fillMark = "#hc-lane fill-queue"
 // ponytail: 원격 레인 기록은 끝 lrWin줄만 — 그보다 앞에 기록된 레인이 아직 살아 있으면 지휘 기계 watch가 그 멈춤을 못 본다
 const lrWin = 2000
 
-const evrdFill = `d=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane; f=$d/events.tsv; if [ -f "$f" ]; then if [ "$1" = 0 ]; then cat "$f"; else tail -n "$1" "$f"; fi; fi; ` +
+// evrdFill 인자: $1 사건 줄 수(0 통째 — 머리 뒤 그 크기만큼, 「-」 사건 없이 대기열 부분만 — 나눠 읽은 뒤 붙임, evfull.go) $2 레인 기록 줄 수
+const evrdFill = evEndSh + `d=${XDG_STATE_HOME:-$HOME/.local/state}/hc-lane; f=$d/events.tsv; if [ "$1" != - ] && [ -f "$f" ]; then ` + evHeadSh +
+	`if [ "$1" = 0 ]; then head -c "$s" "$f"; else tail -n "$1" "$f"; fi; fi; ` +
 	`q=${HC_FILL_DATA:-$HOME/.local/share/hc-fill}/queue.tsv; [ -f "$q" ] || exit 0; printf '\n%s\n' '` + fillMark + `'; ` +
 	`awk -F '\t' '$6=="wait"{n++} END{print n+0}' "$q"; [ -f "$d/lanes.tsv" ] && tail -n "$2" "$d/lanes.tsv"; exit 0`
 

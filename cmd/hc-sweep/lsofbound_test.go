@@ -68,11 +68,19 @@ func TestOpenPathsLinuxFields(t *testing.T) {
 			if strings.Contains(fields, "n") {
 				out += "n" + p[1] + "\n"
 			}
+			// 실제 리눅스 lsof 4.95 `-b -F cfn` 꼴(2026-12-12 리눅스 워커에서 읽어 봄): 경로 아닌 n 줄(pipe·소켓·[eventpoll])이 섞인다
+			if strings.Contains(fields, "f") && strings.Contains(fields, "n") {
+				out += "f1\nnpipe\nf3\nntype=STREAM\nf4\nnanon_inode:[eventpoll]\n"
+			}
 		}
 		return result{out: out}
 	}
-	if m := opq(linux); m == nil || !m["/held"] {
+	if m := opq(linux); m == nil || !m["/held"] || m["pipe"] || len(m) != 2 {
 		t.Fatalf("리눅스 꼴(요청한 필드만 냄)에서 경로 집합이 없음 %v", m)
+	}
+	// J5(2026-12-12 ht-audit-fix-1212): 이 프로세스 기록에 경로 줄이 없고 pipe·소켓 이름 줄만 있으면 온전하지 않다(모름 — 지우지 않음)
+	if m := opq(fakeRun(0, "p"+me+"\nf1\nnpipe\np1\nfcwd\nn/held\n", "", nil)); m != nil {
+		t.Fatalf("이 프로세스의 경로 줄 없는 출력을 받아들임 %v", m)
 	}
 }
 

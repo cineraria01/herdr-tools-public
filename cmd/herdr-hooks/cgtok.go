@@ -24,15 +24,31 @@ type cgTok struct {
 	opton             bool
 	optcwd            string
 	out               []string
+	ext               map[int]bool // out 가운데 셸 판 awk에 없던 판정(emitX·xon)이 낸 줄의 번호 — 골든 대조가 빼고 본다
+	xon               bool         // 켜진 동안 emit하는 줄도 ext로 적는다(옛 도우미 sedi·nonopt를 새 명령에 다시 쓸 때)
 }
 
 // cgAnalyze: awk에 넘기던 입력(here-string이라 끝에 \n, RS=\001이라 \001은 빠진다)을 갈라 찾은 줄들
 func cgAnalyze(cmd, cwd, home string) []string {
+	out, _ := cgAnalyzeExt(cmd, cwd, home)
+	return out
+}
+
+// cgAnalyzeExt: cgAnalyze와 같고, 셸 판 awk 뒤에 더한 판정이 낸 줄 번호(의도된 차이 — TestGoldenShell이 나머지를 골든과 견준다)
+func cgAnalyzeExt(cmd, cwd, home string) ([]string, map[int]bool) {
 	src := strings.ReplaceAll(cmd, "\x01", "") + "\n"
-	k := &cgTok{cwd: cwd, home: home, n: len(src)}
+	k := &cgTok{cwd: cwd, home: home, n: len(src), ext: map[int]bool{}}
 	k.ch = append([]byte{0}, src...)
 	k.run()
-	return k.out
+	return k.out, k.ext
+}
+
+// emitX: 셸 판 awk에 없던 판정의 줄(ht-audit-fix-1212 H1·H2 — pathspec 마법·쓰기 명령 더 알아보기)
+func (k *cgTok) emitX(kind, d, a string) {
+	p := k.xon
+	k.xon = true
+	k.emit(kind, d, a)
+	k.xon = p
 }
 
 // c: awk ch[i] — 범위 밖은 ""(여기서는 0)
@@ -87,6 +103,9 @@ func (k *cgTok) add(c byte) {
 }
 
 func (k *cgTok) emit(kind, d, a string) {
+	if k.xon {
+		k.ext[len(k.out)] = true
+	}
 	k.out = append(k.out, kind+"\x1f"+d+"\x1f"+strings.ReplaceAll(a, "\n", "\x1e"))
 }
 
@@ -355,6 +374,7 @@ func (k *cgTok) cmd() {
 			k.nonopt(at, true)
 		case name == "mv" || name == "rm" || name == "rmdir" || name == "unlink" || name == "tee":
 			k.nonopt(at, false)
+			k.dynWrite(name)
 		case awkShells.MatchString(name):
 			j := k.optend(at+1, "oO", " --rcfile --init-file ", true)
 			for q := at + 1; q < j; q++ {
@@ -416,6 +436,10 @@ func (k *cgTok) cmd() {
 			if x != "" {
 				k.emit("RSUB", k.cwd, x)
 			}
+		default:
+			k.xon = true
+			k.moreWriters(at, name)
+			k.xon = false
 		}
 	}
 	k.nt, k.viax = 0, false

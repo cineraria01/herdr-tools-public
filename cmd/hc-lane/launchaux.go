@@ -137,7 +137,16 @@ func autoWatch() {
 // watchFor: 그 지휘(지휘 확인·에이전트 확인을 통과한 것만)의 watch가 돌고 있지 않으면 이 기계에 띄운다 — autoWatch와
 // hc-lane coord --watch(hc-fill 바퀴). 0 돈다·띄움, 1 지휘 없음(띄우지 않음), 2 지휘 모름, 3 띄우기 실패.
 // 지휘가 다른 기계(<기계>/<ID>, coordOn)면 그 기계의 coord --watch <ID>로 — 감시·커서는 지휘가 있는 기계에 하나(닿지 않으면 2)
-func watchFor(co string) int {
+func watchFor(co string) int { return watchForP(co, "") }
+
+// watchForP: watchFor와 같되 par가 있으면 띄운 watch 터미널의 parent를 그 터미널로(hc run --parent) — 한 문이 남긴 지휘의 watch를 다른
+// 지휘의 watch가 띄울 때(heldWake) 부른 쪽 watch 터미널이 parent가 되어 함께 끝나지 않게, 그 지휘에 묶는다(지휘 터미널에서 띄운 레인과 같은 꼴).
+// selfPath는 startSetup을 거치지 않은 진입(watch 프로세스의 heldWake)에서도 채운다 — 빈 칸이면 `hc run … "" watch …`가 나갔다
+// (ht-audit-fix-1212 감사 1차 H-1)
+func watchForP(co, par string) int {
+	if selfPath == "" {
+		startSetup()
+	}
 	if rc, ok := coordFwd("--watch", co); ok {
 		return rc
 	}
@@ -160,7 +169,12 @@ func watchFor(co string) int {
 		fmt.Printf("[dry-run] hc run --bg --no-notify --rm --name %s --label hc-lane-watch=1 --cwd %s %s watch --all --to %s\n", wn, q(home), q(selfPath), co)
 		return 0
 	}
-	if proc.Run(exec.Command("hc", "run", "--bg", "--json", "--no-notify", "--rm", "--name", wn, "--label", "hc-lane-watch=1", "--cwd", home, selfPath, "watch", "--all", "--to", co)) == nil {
+	ra := []string{"run", "--bg", "--json", "--no-notify", "--rm", "--name", wn, "--label", "hc-lane-watch=1"}
+	if par != "" {
+		ra = append(ra, "--parent", par)
+	}
+	ra = append(ra, "--cwd", home, selfPath, "watch", "--all", "--to", co)
+	if proc.Run(exec.Command("hc", ra...)) == nil {
 		fmt.Printf("hc-lane: 감시 %s 띄움(지휘 %s 에게 레인 사건을 hc send로 밀어 줌)\n", wn, co)
 		return 0
 	}

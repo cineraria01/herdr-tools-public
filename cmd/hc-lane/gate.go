@@ -179,7 +179,7 @@ var gateTable = []kindRow{
 	}, func(x, y events.Event) bool { return laneMoved(x, y) || keyUp(x, y) }},
 	{"레인 막힘", brNow, func(x events.Event) bool { return x.State == "막힘" }, laneMoved},
 	{"멈춤 blocked·error", brNow, stopIs("blocked ", "error "), sameRunMoved},
-	{"연결 안 됨", brNow, stopIs("연결 안 됨"), nil},
+	{"연결 안 됨", brNow, stopIs("연결 안 됨", "사건 못 읽음"), nil},
 	{"뜻밖의 종료", brNow, stopIs("뜻밖의 종료", "보고 없이 쉬다 닫힘"), laneMoved},
 	{"쉼", brNews, stopIs("done ", "idle "), nil},
 	{"실패가 든 중간", brNow, func(x events.Event) bool { return x.State == "중간" && failWord(x.Msg) }, laneMoved},
@@ -216,6 +216,10 @@ type gverdict struct {
 	owner    string    // 받을 수 있는 주인(받는 쪽이 주인이면 to와 같음), 없으면 ""
 	hadOwner bool      // 주인 후보(--to·11칸·레인 기록)가 하나라도 있었나 — 받을 수 있든 없든
 	all      bool      // 받는 쪽을 확인 못 함 — 판단 필요는 살아 있는 모든 지휘 watch가 보낸다
+	held     bool      // 받는 쪽(to)이 지금 받을 수 없는 그 프로젝트 폴더 지휘 — 그 몫으로 남김(gatewho.go route)
+	note     string    // 내용 없이 수만 알릴 전역 대표(남긴 판단 필요가 noteAt까지 안 감 · 받는 쪽 없는 프로젝트 소식이 묵음 — gateheld.go)
+	noteAt   time.Time // 남긴 판단 필요의 수 알림 때(사건 시각·보류 끝 + alert_escalate_min)
+	repo     string    // 판정에 쓴 저장소(13칸·같은 레인·감사 레인의 원 레인·터미널 폴더 — 모르면 "")
 	next     string    // 놓침 막기: to가 nextAt까지 안 받으면 이 지휘
 	nextAt   time.Time
 	why      string // 까닭 한 구절

@@ -300,8 +300,8 @@ func syncMachines(machines []string, mq *qres) {
 				continue
 			}
 			if u.tree {
-				if s := treeSnap(i, mv); s != "" {
-					wm = append(wm, k+"\t"+sigx(mv)+"\t"+s+"\t"+k)
+				if s := treeSnap(i, mv); s != "" { // 다섯째 칸 = 조회 때 서명: 그사이 그 기계에서 바뀌었으면 조각이 쓰지 않고 C(충돌)
+					wm = append(wm, k+"\t"+sigx(mv)+"\t"+s+"\t"+k+"\t"+c)
 					wi = append(wi, i)
 				} else {
 					warn("%s %s 쓰기 실패 (%s 값을 읽지 못했다)", m, k, LOCAL)
@@ -311,8 +311,15 @@ func syncMachines(machines []string, mq *qres) {
 			}
 			want := macsig(i, mv) // 보내는 스냅샷의 서명(조회 뒤 바뀌었어도 본문과 맞게)
 			in, err := os.Open(macval(i))
-			if want != "" && err == nil && runIn(on(m, true, "w", k, sigx(mv), want, STAMP), in, nil) == 0 {
+			wrc := -1
+			if want != "" && err == nil { // 끝 인자 = 조회 때 서명: 그사이 그 기계에서 바뀌었으면 조각이 쓰지 않고 7(충돌)
+				wrc = runIn(on(m, true, "w", k, sigx(mv), want, STAMP, c), in, nil)
+			}
+			if wrc == 0 {
 				say("%s 씀 %s", m, k)
+			} else if wrc == 7 {
+				say("충돌 %s %s (조회 뒤 그 기계에서 바뀜 — 덮지 않음)", m, k)
+				conf++
 			} else {
 				warn("%s %s 쓰기 실패", m, k)
 				diffs = append(diffs, u.b)
@@ -355,6 +362,9 @@ func syncMachines(machines []string, mq *qres) {
 			for j, r := range wres(wm, wo.String()) {
 				if r[0] == "ok" {
 					say("%s 씀 %s", m, r[1])
+				} else if r[0] == "conflict" {
+					say("충돌 %s %s (조회 뒤 그 기계에서 바뀜 — 덮지 않음)", m, r[1])
+					conf++
 				} else {
 					warn("%s %s 쓰기 실패 (%s)", m, r[1], r[2])
 					diffs = append(diffs, U[wi[j]].b)

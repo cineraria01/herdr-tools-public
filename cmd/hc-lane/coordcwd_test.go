@@ -3,6 +3,7 @@ package main
 // coord-cwd-repo(2026-11-24): 지휘가 다루는 저장소(coordrepo.<주소>)에 지휘 터미널이 서 있는 폴더의 저장소도 넣는다 — 저장소 A 폴더에서
 // B에만 레인을 넣은 지휘의 기록에 A가 없어, 받은편지로 들어온 A 레인(주인 없음) 사건이 「A 지휘 없음」으로 모든 지휘에게 갔다.
 // 넓히기만 한다: 기록이 없는 지휘(모름 = 모든 저장소)는 그대로 두고, 저장소가 아닌 폴더는 넣지 않는다.
+// ht-audit-fix-1212 B: 작업 폴더 저장소는 기록에 쌓지 않고 바퀴마다 지금 폴더로 본다(repListNow — 쌓인 기록 탓에 옮긴 지휘가 옛 프로젝트를 받았다).
 
 import (
 	"os"
@@ -104,18 +105,18 @@ func sends(k *cwdKit, a, r string) bool {
 
 const cwdA, cwdB = "example.com/team/a", "example.com/team/b"
 
-// ① 지휘 X(작업 폴더 = 저장소 A, 넣은 레인은 B뿐)·지휘 Y(B만) → 주인 없는 A 레인 사건은 X만. ④ X가 끝나면 다시 Y도
+// ① 지휘 X(작업 폴더 = 저장소 A, 넣은 레인은 B뿐)·지휘 Y(B만) → 주인 없는 A 레인 사건은 X만(작업 폴더는 기록하지 않고 바퀴마다 지금 폴더로
+// 본다 — ht-audit-fix-1212 B). ④ X가 끝나면 A 소식은 B 지휘 Y에게 새지 않는다(events에 남음), A 판단 필요는 전역 계약대로 Y
 func TestCoordCwdRepoRoutes(t *testing.T) {
 	k := newCwdKit(t)
 	a := k.repo("a", "git@Example.com:Team/A.git")
 	k.coord("tx1", "1111", a, cwdB)
 	k.coord("ty2", "2222", "/", cwdB)
-	// X의 watch 바퀴(wcheck → coordCheck)가 먼저 돈다 — 필터 전에
 	if _, why, rc := coordCheck("tx1"); rc != tri.Yes {
 		t.Fatalf("coordCheck tx1 %v %s", rc, why)
 	}
-	if got := repoList("tx1"); got != cwdA+","+cwdB {
-		t.Errorf("① X 기록 %q, 기대 A·B", got)
+	if got := repoList("tx1"); got != cwdB {
+		t.Errorf("① X 기록은 띄운 레인 저장소 B 그대로(작업 폴더 A를 쌓지 않음): %q", got)
 	}
 	if !sends(k, "tx1", cwdA) || sends(k, "ty2", cwdA) {
 		t.Errorf("① 주인 없는 A 사건: X 보냄 %v·Y 보냄 %v(기대 X만)", sends(k, "tx1", cwdA), sends(k, "ty2", cwdA))
@@ -123,12 +124,17 @@ func TestCoordCwdRepoRoutes(t *testing.T) {
 	if sends(k, "tx1", cwdB) == sends(k, "ty2", cwdB) {
 		t.Error("① B 사건은 X·Y 가운데 한 명(한 문 — B를 다루던 X도 대표 후보)")
 	}
-	// ④ X가 끝남(hc get not_found) → A 사건은 Y가 받는다
+	// ④ X가 끝남(hc get not_found) → A 소식은 Y(B에 레인을 띄운 지휘 — A는 아님)가 안 받고(events에 남음), A 판단 필요는 전역 계약대로 Y
 	if err := os.Remove(k.d + "/get.tx1"); err != nil {
 		t.Fatal(err)
 	}
-	if !sends(k, "ty2", cwdA) {
-		t.Error("④ X가 끝나면 A 사건은 다시 Y도 받아야 한다")
+	if sends(k, "ty2", cwdA) {
+		t.Error("④ X가 끝나도 A 소식은 A를 맡은 적 없는 Y에게 새지 않는다")
+	}
+	l := strings.Join([]string{utcNow(), "m", "t8", "inbox-x", "막힘", "-", "요약", "-", "-", "-", "*", "-", cwdA}, tab)
+	e := &ev{ed: k.d + "/st/hc-lane", wto: "ty2", cur: k.d + "/cur.ty2b", win: []string{l}, lrepo: laneRepos([]string{l})}
+	if len(e.gate([]string{l})) != 1 {
+		t.Error("④ A 판단 필요는 전역 대표 Y가 받는다(긴급 계약)")
 	}
 }
 
@@ -162,8 +168,8 @@ func TestCoordCwdRepoNoRepo(t *testing.T) {
 	}
 }
 
-// ③ 이미 떠 있던 지휘(옛 판이 적은 기록 — 작업 폴더 저장소 없음)도 다음 coord 갱신(coordSet)·다음 바퀴(coordCheck)에 채워진다.
-// 다른 pid(지난 지휘)의 줄은 지금 지휘 것이 아니다. 두 번 돌아도 한 줄
+// ③ 작업 폴더 저장소는 기록에 쌓지 않는다(ht-audit-fix-1212 B — 옛 판은 coordSet·coordCheck마다 덧붙여, 폴더를 옮긴 지휘가 옛 프로젝트 대표로
+// 남았다): 옛 판이 적은 기록(작업 폴더 저장소 없음)인 지휘도 지금 폴더로 그 저장소 사건을 받는다(다음 바퀴를 기다리지 않음)
 func TestCoordCwdRepoBackfill(t *testing.T) {
 	k := newCwdKit(t)
 	a := k.repo("a", "ssh://git@example.com:22/team/a.git")
@@ -171,17 +177,11 @@ func TestCoordCwdRepoBackfill(t *testing.T) {
 	if !coordSet("tx1", false) {
 		t.Fatal("coordSet tx1")
 	}
-	if got := repoList("tx1"); got != cwdA+","+cwdB {
-		t.Errorf("③ coord 갱신 뒤 기록 %q, 기대 A·B", got)
-	}
-	coordSet("tx1", false)
 	coordCheck("tx1")
-	b, _ := os.ReadFile(k.d + "/st/hc-lane/coordrepo.tx1")
-	if strings.Count(string(b), cwdA) != 1 {
-		t.Errorf("③ 같은 저장소는 한 줄: %q", b)
+	if got := repoList("tx1"); got != cwdB {
+		t.Errorf("③ coord 갱신·확인 뒤 기록은 B 그대로: %q", got)
 	}
-	k.coord("tw5", "5555", a, cwdB)
-	if _, _, rc := coordCheck("tw5"); rc != tri.Yes || repoList("tw5") != cwdA+","+cwdB {
-		t.Errorf("③ 다음 watch 바퀴(coordCheck)에도 채워진다: %v %q", rc, repoList("tw5"))
+	if !sends(k, "tx1", cwdA) {
+		t.Error("③ 지금 폴더(A)로 A 사건을 받는다")
 	}
 }

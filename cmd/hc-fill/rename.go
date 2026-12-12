@@ -226,6 +226,24 @@ func mgSet() map[string]bool {
 	return mg
 }
 
+// rnNow <기계>: 하루 안에 바꾼 옛 이름이면 지금 이름(이어 바꾼 것도 따라), 아니면 그대로
+func rnNow(m string) string {
+	rs, now := readRows(rnAliasFile()), nowUnix()
+	for range rs { // 고리가 있어도 줄 수만큼만
+		next := ""
+		for _, r := range rs {
+			if r.F(aaOld) == m && now-int64(num(r.F(aaAt))) < rnAliasKeep {
+				next = r.F(aaNew)
+			}
+		}
+		if next == "" || next == m {
+			break
+		}
+		m = next
+	}
+	return m
+}
+
 // rnStale: 상태 파일에 이미 새 이름이 기계 칸에 든 줄 수(설정에서 지운 기계의 묵은 줄 — 바꾸면 그 줄과 합쳐진다)
 func rnStale(n string) int {
 	k := 0

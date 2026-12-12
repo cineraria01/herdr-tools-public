@@ -11,6 +11,7 @@ package main
 // 커밋 받기의 원격 추적 참조(가지만 받는 명시 refspec, --refmap=), origin의 refs/notes/hc뿐이다. 보는 법은 docs/hc-history/notes.md
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -309,7 +310,11 @@ func reconcileNoted(db, here string, c *noteCount, out io.Writer, dry bool) erro
 		if repo == "" || !gitx.ObjID(full) {
 			continue
 		}
-		if _, rc := gitx.Out(repo, nil, "notes", localOpt, "show", full); rc == 0 {
+		var e bytes.Buffer
+		if _, rc := gitx.Out(repo, &e, "notes", localOpt, "show", full); rc == 0 {
+			continue
+		} else if rc != 1 { // 「노트 없음」은 종료 1뿐 — 그 밖(저장소 없음·잠금·손상, 128)은 못 본 것이라 지우지 않고 다음 부름에 다시(ht-audit-fix-1212 P8)
+			fmt.Fprintf(out, "노트를 못 봄 %s(%s) — 다음 부름에 다시 맞춘다: 종료 %d %s\n", short(full), repo, rc, oneLine(e.String()))
 			continue
 		}
 		if dry {

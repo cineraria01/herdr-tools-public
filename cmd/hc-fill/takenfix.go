@@ -137,6 +137,12 @@ func aFixIdle() {
 	}
 	if !auSend(auPa, msg+". 일부러 기다리는 중이면 hc-lane report 중간 으로 까닭과 언제까지를 적으면 된다") {
 		fmt.Println("다시 깨우기 실패 " + auLn + " " + auPa + " — 다음 간격에")
+		if mins >= int64(ACKMAX) { // 보내기가 이어 실패하면 woke가 안 늘어 위 알림 문이 영영 안 열린다(ht-audit-fix-1212 F4) — 못 깨운 채 ack_max분이면 알린다
+			if aesc(auLn, qown(auLn), fmt.Sprintf("%s fix 판정을 가져간 뒤 멈춤 — %d분째 고침 없음, 다시 깨우기도 보내지 못함 (%s, 판정 %s)", auLn, mins, auPa, auAid), "hf:"+auAid+":fixidle") == 0 {
+				aupd(auAid, cv{atFlags, addFlag(auAfl, "fixidle")})
+				return
+			}
+		}
 		aupd(auAid, cv{atFlags, flagPut(auAfl, "fq", strconv.FormatInt(now, 10)+"/"+cur)}) // 간격을 지킨다(바퀴마다 다시 묻지 않게)
 		return
 	}

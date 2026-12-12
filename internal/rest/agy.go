@@ -233,7 +233,8 @@ SELECT t.id, min(t.depth), max(t.depth), coalesce(s.status, '-'), coalesce(s.not
 FROM tree t LEFT JOIN conversation_summaries s ON s.conversation_id = t.id GROUP BY t.id ORDER BY t.id;`
 }
 
-// AgyTopSQL: 작업 폴더(실제 경로 — 여럿이면 어느 것이든)를 workspace_uris에 담은 최상위(nesting_depth 0) 대화를 새것부터(id·workspace_uris).
+// AgyTopSQL: 작업 폴더(실제 경로 — 여럿이면 어느 것이든)를 workspace_uris에 담은 최상위(nesting_depth 0) 대화를 새것부터(id·workspace_uris·
+// last_modified_time — 셋째 칸은 AgySince가 본다).
 // 경로는 SQL 글(따옴표 겹침)로 넣는다. 앞·뒤 경계(agyBounded와 같은 두 목록)도 SQL 안에서 한 자리씩 함께 거른다 — LIMIT 50이 형제 폴더
 // (/x/a-b·/x/a가 — 결함 3eb94a742cf6)나 남의 상위 폴더 아래 같은 이름(/y/x/a — 감사 atps4rc-nii363) 대화로 차서 정답이 잘리지 않게.
 // 글 처음·끝은 w 앞뒤에 붙인 char(1)로 같은 instr 하나에 든다. 마지막 고르기(AgyPick)는 부르는 쪽이 한다(이 꼴은 hc-lane --revive가 대상 기계에서 돌린다)
@@ -245,7 +246,7 @@ func AgyTopSQL(paths ...string) string {
 	return `WITH pth(t) AS (VALUES ` + strings.Join(ps, ",") + `),
 pre(t) AS (VALUES ('` + agyURIHead + `'),` + agySQLChars(agyPathStart) + `),
 post(t) AS (VALUES ` + agySQLChars(agyPathEnd) + `)
-SELECT conversation_id, replace(replace(w, char(9), ' '), char(10), ' ') FROM
+SELECT conversation_id, replace(replace(w, char(9), ' '), char(10), ' '), coalesce(last_modified_time, '') FROM
 (SELECT conversation_id, last_modified_time, coalesce(workspace_uris, '') AS w FROM conversation_summaries WHERE coalesce(nesting_depth, 0) = 0)
 WHERE EXISTS (SELECT 1 FROM pth WHERE instr(w, pth.t) > 0 AND EXISTS (SELECT 1 FROM pre, post
   WHERE instr(char(1) || w || char(1), pre.t || pth.t || post.t) > 0))
@@ -283,7 +284,7 @@ func agyBounded(s string, i, n int) bool {
 // AgyPick: AgyTopSQL의 줄 가운데 workspace_uris에 그 경로가 온전히(agyBounded) 든 첫(가장 새) 대화 id. 없으면 빈 값
 func AgyPick(rows [][]string, paths ...string) string {
 	for _, r := range rows {
-		if len(r) != 2 || !sidRe.MatchString(r[0]) {
+		if len(r) < 2 || !sidRe.MatchString(r[0]) {
 			continue
 		}
 		for _, p := range paths {
@@ -299,6 +300,20 @@ func AgyPick(rows [][]string, paths ...string) string {
 		}
 	}
 	return ""
+}
+
+// AgySince: AgyTopSQL 줄 가운데 셋째 칸 last_modified_time(agyMs — 쉼 판정과 같은 읽기)이 since(ms) 이후인 것만. 시각을 못 읽는 줄은 뺀다 —
+// hc-lane --revive가 지금 작업 트리를 만들기 전 대화(같은 이름 앞 실행)를 잇지 않게(ht-audit-fix-1212 K4 보완, 못 고르면 새 대화)
+func AgySince(rows [][]string, since float64) [][]string {
+	var o [][]string
+	for _, r := range rows {
+		if len(r) >= 3 {
+			if ms := agyMs(r[2]); ms > 0 && ms >= since {
+				o = append(o, r)
+			}
+		}
+	}
+	return o
 }
 
 // AgyFlags: sqlite3 읽기 전용 인자(DB 경로·SQL 앞) — 다른 기계에서 셸로 같은 읽기를 하는 쪽(hc-lane --revive)도 이것을 쓴다

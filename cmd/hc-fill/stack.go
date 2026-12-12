@@ -264,6 +264,11 @@ func stackChain(m map[string]string, name, kind, f string, done bool) (stackLink
 					say("쌓아 띄움 안 함 %s: %s %s 가 병합 줄에 없다(아직 제출 전·반송·지휘가 거둠)", name, kind, f)
 					return c, kind + " " + f + " 감사 전(병합 줄에 없음)"
 				}
+				// 반송·거둠으로 대기열에 대기로 돌아왔거나, 그 반송이 열린 채 다시 띄워진(up) 조상은 들지 않았다(ht-audit-fix-1212 I3·감사 atpxhk7)
+				if q != nil && (q.F(qState) == "wait" || q.F(qState) == "up" && stackBounceOpen(q)) {
+					say("쌓아 띄움 안 함 %s: %s %s 의 조상 %s 가 병합 줄에 없고 반송·거둠 뒤다(대기 또는 반송 고치는 중 — 착지 아님)", name, kind, f, at)
+					return c, kind + " " + f + " 조상 " + at + " 대기(반송·거둠)"
+				}
 				return c, "" // 그 위 조상은 줄에 없다(들었다) — 사슬 끝
 			}
 			if len(c.lanes) >= stackDepth() {
@@ -300,6 +305,13 @@ func stackChain(m map[string]string, name, kind, f string, done bool) (stackLink
 		}
 		at = up
 	}
+}
+
+// stackBounceOpen <줄>: 그 줄 접수 뒤 마지막 반송(다시 맞춤 장부)이 아직 열려 있다 — 다시 띄워져 고치는 중(stands.go aOldRun과 같은 읽기)
+func stackBounceOpen(q Row) bool {
+	s, ok := sinceOf(q)
+	b, ok2 := bnLast(bnLedger(readRows(DATA+"/reland.tsv")), q.F(qName), int64(num(s)))
+	return ok && ok2 && b.open()
 }
 
 // stackJudge <대기 줄> <선행|앞 레인> <막는 앞 레인들>: 「이 줄을 쌓아 띄울 수 있나」의 한 판정 — 선행 길(stackPick)·겹침 길(stackOverlap)이

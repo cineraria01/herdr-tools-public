@@ -78,6 +78,9 @@ const nasTerm = "hc-sweep-nas" // A·C를 도는 따로 된 실행의 터미널 
 func nasSweep(dry bool, r runner, vals map[string]string, force bool) {
 	c := newNasCtx(dry, r, vals)
 	c.force = force
+	if c.shareBad() { // 한 칸 이름이 아닌 nas_share — B도 A·C도 안 함(P2, 2026-12-12 ht-audit-fix-1212)
+		return
+	}
 	if c.share != "" {
 		c.expireCopies()
 	}
@@ -153,6 +156,9 @@ func nasMain(r runner) int {
 	if c.remote == "" || c.share == "" {
 		fmt.Println("NAS 단계: 꺼짐(손잡이 nas_remote·nas_share 없음)")
 		return 0
+	}
+	if c.shareBad() {
+		return 1
 	}
 	t0 := time.Now()
 	c.run()
@@ -389,6 +395,7 @@ func (c *nasCtx) archiveQA() (failed bool) {
 	n, sent := 0, int64(0)
 	for _, q := range todo {
 		size, err := c.archiveOne(q, filepath.Join(tmp, q.repo+"-"+q.date))
+		removeTree(filepath.Join(tmp, q.repo+"-"+q.date)) // 후보마다 비운다 — 실패한 tar가 바퀴 끝까지 디스크를 쥐지 않게(P4)
 		var le *localErr
 		var me *mismatchErr
 		switch {
@@ -439,6 +446,10 @@ func (c *nasCtx) archiveOne(q qaCand, dir string) (int64, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, &localErr{err}
 	}
+	before, err := qaRoom(q.dir, dir, diskTh(c.vals)) // 남은 공간 확인(P4)·묶기 전 모습(P3) — nastar.go
+	if err != nil {
+		return 0, err
+	}
 	sum, err := writeQATar(q.dir, q.date, dir)
 	if err != nil {
 		return 0, &localErr{fmt.Errorf("묶기 실패 %s: %w", q.dir, err)}
@@ -469,7 +480,7 @@ func (c *nasCtx) archiveOne(q qaCand, dir string) (int64, error) {
 			return 0, err
 		}
 		if got != sum {
-			return 0, &mismatchErr{fmt.Errorf("NAS에 같은 이름 %s/%s가 있는데 체크섬이 다름", rel, tarName), false}
+			return 0, &mismatchErr{c.sameNameErr(q, rel, tarName), false}
 		}
 	}
 	if res := c.rc(6*time.Hour, "copy", "--ignore-existing", dir, c.at(rel)); !rcOK(res) {
@@ -488,6 +499,9 @@ func (c *nasCtx) archiveOne(q qaCand, dir string) (int64, error) {
 	}
 	if err := c.noteArchive(q, rel, st.Size()); err != nil {
 		return 0, &localErr{fmt.Errorf("NAS-ARCHIVE.tsv 못 씀 — 로컬 안 지움 %s: %w", q.dir, err)}
+	}
+	if err := qaSame(q.dir, before); err != nil {
+		return 0, err
 	}
 	if err := removeTree(q.dir); err != nil {
 		return 0, &localErr{fmt.Errorf("올리고 대조했으나 로컬 지우기 실패 %s: %w", q.dir, err)}

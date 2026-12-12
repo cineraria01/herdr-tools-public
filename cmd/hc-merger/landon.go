@@ -77,26 +77,6 @@ func (m *M) landMode() (string, map[string]bool) {
 	return "list", in
 }
 
-// landDead: 이 맨 앞 제출의 착지 실행이 죽은 기계들(<일지 폴더>/landdead — 「<맨 앞 SHA> <기계>…」, 다른 제출이면 빈 값)
-func (m *M) landDead() []string {
-	b, err := os.ReadFile(m.mj + "/landdead")
-	if err != nil {
-		return nil
-	}
-	f := strings.Fields(string(b))
-	if len(f) < 2 || f[0] != m.b[0].s {
-		return nil
-	}
-	return f[1:]
-}
-
-func (m *M) landDeadAdd(mach string) {
-	d := append(m.landDead(), mach)
-	if err := writeVia(m.mj+"/landdead", m.b[0].s+" "+strings.Join(d, " ")+"\n"); err != nil {
-		fmt.Fprintf(os.Stderr, "hc-lane merger: 죽은 착지 기계를 적지 못했다(다음 바퀴에 그 기계를 다시 고를 수 있다): %v\n", err)
-	}
-}
-
 // landChoice: 착지 실행 기계를 고른 결과 — 빈 Machine이면 병합기 기계(까닭은 localTag로 시작, 고를 것이 없으면 빈 까닭 — 지금 그대로·
 // 일지 줄 없음). ev면 운영 사건 한 번. set = 이 바퀴에 이미 골랐다(landFirst)
 type landChoice struct {
@@ -262,7 +242,10 @@ func (m *M) claimHeld(sha string) (string, bool) {
 		return "차례를 못 받음", true
 	}
 	mach, at := c.mach, c.at
-	if !c.ok {
+	if !c.ok { // 띄운 시각을 못 읽음 — 차례 커밋 시각부터 같은 상한(2026-12-12 ht-audit-fix-1212 P7, 옛 판은 상한 없이 기다렸다)
+		if c.ct > 0 && time.Now().Unix()-c.ct > landWait() {
+			return "차례 꼴 모름 — 착지 상한을 넘김", false
+		}
 		return "차례 꼴 모름", true
 	}
 	if time.Now().Unix()-at > landWait() {

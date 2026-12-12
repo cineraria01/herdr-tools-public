@@ -69,6 +69,7 @@ func resolveFx0(t *testing.T, resolve, audit string) (*rfx, string) {
 	// 가짜 hc(풀이 터미널 감시 resolvewatch.go가 부른다 — 진짜 hc에 닿지 않게): get·read는 $HCFAKE/get·screen, 없으면 실패. 부른 인자는 hc.log
 	os.MkdirAll(f.dir+"/hcfake/bin", 0o777)
 	os.WriteFile(f.dir+"/hcfake/bin/hc", []byte(fakeHcWatch), 0o777)
+	os.WriteFile(f.dir+"/hcfake/bin/hc-sweep", []byte(fix1212mFakeRest), 0o777) // 쉼 판정(rest.Ask)도 진짜 hc-sweep에 닿지 않게
 	t.Setenv("PATH", f.dir+"/hcfake/bin:"+os.Getenv("PATH"))
 	t.Setenv("HCFAKE", f.dir+"/hcfake")
 	for k, v := range map[string]string{"HERDR_TOOLS_CONFIG": conf, "LAUNCHLOG": r.launchlog, "FAKE_RESOLVE": resolve, "FAKE_AUDIT": audit,

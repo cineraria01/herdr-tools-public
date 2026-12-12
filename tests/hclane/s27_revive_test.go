@@ -86,7 +86,8 @@ func s27Revive(k *K) {
 		k.rc == 0 && !strings.Contains(read(k.HCLOG), "HC_LANE_CONTINUE"))
 	write(k.t, pd+"lane-1.jsonl", `{"type":"summary"}`+"\n"+user(k.T+"/rv-run.md 지시문을 읽고 진행하라. 너는 worker다."))
 	write(k.t, pd+"lane-0.jsonl", user(k.T+"/rv-run.md 지시문을 읽고 진행하라."))
-	old := time.Now().Add(-time.Hour)
+	// 이 작업 트리를 만든 뒤의 대화(그보다 앞선 대화는 같은 이름 앞 실행의 것 — 잇지 않는다, fix1212k_test.go)
+	old := time.Now()
 	for i, f := range []string{"lane-0", "lane-1", "aud-1", "aud-2"} { // 감사 대화가 가장 새것
 		tm := old.Add(time.Duration(i) * time.Minute)
 		if err := os.Chtimes(pd+f+".jsonl", tm, tm); err != nil {

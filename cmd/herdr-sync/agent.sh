@@ -35,6 +35,13 @@ sig() {
   x=-; case $1 in *'#'*) ;; *) [ -x "$f" ] && x=x ;; esac
   echo "$(sum "$T/v").$x"
 }
+# held <키> <조회 때 서명>: 그 자리의 지금 값이 조회 때와 같은가 — 0 같음(서명을 안 받았으면 보지 않는다), 1 다름, 2 못 읽음.
+# 내용(crc.크기)만 본다(실행 권한만 바뀐 것은 3-way처럼 따로 고침이 아니다). 조회~쓰기 사이 그 기계에서 고친 파일을 덮지 않게(S1)
+held() {
+  [ -n "$2" ] || return 0
+  hn=$(sig "$1") || return 2
+  [ "${hn%.*}" = "${2%.*}" ] || return 1
+}
 # bhas: base 파일 — 0 있음(일반 파일), 1 없음 확정, 2 모름(그 자리에 다른 것·끊긴 링크, 위 폴더를 못 뒤짐). 모름을 빈 이력으로 읽으면
 # 따로 고친 기계를 「같음」으로 덮는다(ops/R-206)
 bhas() {
@@ -101,7 +108,8 @@ q() {
   fi
   printf 'H\t%s\nO\t%s\n' "$HOME" "$(uname -s)"
 }
-W() {   # 받은 원본을 같은 파일 시스템의 임시 폴더에 풀고, cksum이 맞는 것만 백업한 뒤 바꿔 넣는다. 키마다 「W 키」 또는 「E 키 까닭」
+W() {   # 받은 원본을 같은 파일 시스템의 임시 폴더에 풀고, cksum이 맞는 것만 백업한 뒤 바꿔 넣는다. 키마다 「W 키」·「E 키 까닭」·
+  # 「C 키」(목록 다섯째 칸 = 조회 때 서명이 있고 지금 값이 그와 다르다 — 쓰지 않음, held)
   for o in "$S"/w.*; do   # hc --timeout이 KILL로 끝낸 지난 W가 남긴 임시 폴더 (그 pid가 이제 없으면)
     [ -d "$o" ] && ! kill -0 "${o##*.}" 2> /dev/null && rm -rf "$o"
   done
@@ -116,9 +124,10 @@ W() {   # 받은 원본을 같은 파일 시스템의 임시 폴더에 풀고, c
   awk -F'\t' -v s="$T/s" 'BEGIN { while ((getline l < s) > 0) { n = split(l, a, "\t"); h[a[1]] = a[n] } }
     { w = $3; sub(/\.[^.]*$/, "", w); print ((($4 in h) && h[$4] == w) ? "ok" : "bad") "\t" $0 }' "$T/m" > "$T/v2"
   : > "$T/p"
-  while IFS=$tab read -r ok k x want src; do
+  while IFS=$tab read -r ok k x want src cur; do
     f=$HOME/$k
     if [ "$ok" != ok ]; then printf 'E\t%s\t받은 내용이 깨졌다\n' "$k"; continue; fi
+    held "$k" "$cur"; case $? in 0) ;; 1) printf 'C\t%s\n' "$k"; continue ;; *) printf 'E\t%s\t지금 값을 읽지 못했다\n' "$k"; continue ;; esac
     if [ -d "$f" ] && [ ! -L "$f" ]; then printf 'E\t%s\t그 자리에 폴더가 있다\n' "$k"; continue; fi
     g=$G/$src
     if [ "$x" = x ]; then [ -x "$g" ] || chmod +x "$g"; elif [ -x "$g" ]; then chmod a-x "$g"; fi
@@ -139,7 +148,8 @@ T() {   # 있는 일반 파일만. bsdtar는 확장 속성을 빼고, 이름을 
   tar --version 2> /dev/null | grep -q bsdtar && set -- --no-xattrs --no-acls --no-mac-metadata --format=pax --options=hdrcharset=BINARY
   cd "$HOME" && COPYFILE_DISABLE=1 tar "$@" -cf - -T "$T/l"
 }
-w() {
+w() {   # w <키> <x> <서명> <시각> [조회 때 서명]: 조회 때 서명을 받았고 지금 값이 다르면 쓰지 않고 종료 7(held)
+  held "$1" "$5"; case $? in 0) ;; 1) cat > /dev/null; return 7 ;; *) cat > /dev/null; return 6 ;; esac
   k=$1 x=$2 want=$3
   cat > "$T/c"
   [ "$(sum "$T/c")" = "${want%.*}" ] || { echo "받은 내용이 깨졌다: $k" >&2; return 1; }

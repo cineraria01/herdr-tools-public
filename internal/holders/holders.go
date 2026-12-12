@@ -52,7 +52,7 @@ func Args() []string {
 
 // Parse: lsof(Args) 출력에서 경로마다 그 경로를 연 프로세스들(「<pid>」, 명령 이름 c 줄이 있으면 「<pid> <이름>」). 출력이 온전한지 본다(E13·R-25):
 // 요청한 -F cfn 꼴의 레코드만 — 「p<숫자>」로 시작하고 그 뒤 c·f·n 줄만, 레코드마다 f·n이 하나 이상. 그 밖의 줄(경고·진단·요청 안 한 필드), p 앞 줄,
-// 빈·숫자 아닌 pid, 잘린 레코드가 있거나 lsof를 부른 이 프로세스(적어도 cwd)가 없으면 잘렸거나 다른 출력이라 nil(모름)
+// 빈·숫자 아닌 pid, 잘린 레코드가 있거나 lsof를 부른 이 프로세스의 경로 줄(n/…, 적어도 cwd)이 없으면 잘렸거나 다른 출력이라 nil(모름)
 func Parse(out string) map[string][]string {
 	if out == "" {
 		return nil
@@ -79,10 +79,8 @@ func Parse(out string) map[string][]string {
 			nf++
 		case l[0] == 'n':
 			nn++
-			if pid == me {
-				self = true
-			}
 			if strings.HasPrefix(l, "n/") {
+				self = self || pid == me // 이 프로세스의 경로 줄(cwd 등) — pipe·소켓 이름 줄만으로는 온전하다 보지 않는다(J5, 2026-12-12 ht-audit-fix-1212)
 				m[l[1:]] = append(m[l[1:]], who)
 			}
 		default:

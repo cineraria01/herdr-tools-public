@@ -38,6 +38,22 @@ func evKey(x events.Event) string {
 	return "멈춤" + tab + x.Term + tab + x.Lane + tab + w
 }
 
+// epSep: 앞 판(77bcb562, ht-audit-fix-1212 L2 — 감사 1차에서 기각으로 되돌림)이 blocked 열쇠 끝에 붙인 진입 시각의 앞 구분
+const epSep = " @"
+
+// epBase: 앞 판이 커서·sent에 적은 「멈춤 t… 레인 blocked turn N @<status_ms>」 열쇠면 시각을 뗀 옛 꼴 열쇠와 참 — 읽는 쪽(stopped seenLoad·
+// newEvents)이 그 turn의 blocked를 이미 알린 것으로 본다(되돌린 뒤에도 다시 안 알리게)
+func epBase(k string) (string, bool) {
+	if !strings.HasPrefix(k, "멈춤"+tab) {
+		return "", false
+	}
+	i := strings.LastIndex(k, epSep)
+	if i < 0 || !digits(k[i+len(epSep):]) {
+		return "", false
+	}
+	return k[:i], true
+}
+
 func lineKey(l string) string { return nk(evKey(events.Cols(l))) }
 
 func num(x string) bool { return digits(x) }
@@ -174,6 +190,9 @@ func (e *ev) newEvents(ctx, cand []string, born string) []string {
 	}
 	mark := func(l string) {
 		seen[nk(l)] = true
+		if b, ok := epBase(nk(l)); ok { // 앞 판의 시각 붙은 blocked 열쇠도 그 turn은 알린 것(evKey epBase)
+			seen[b] = true
+		}
 		if !strings.HasPrefix(l, "멈춤"+tab) && cl[laneField(l)] { // 멈춤 열쇠는 뜻 열쇠가 곧 줄 열쇠
 			ssem[semKey(events.Cols(l))] = true
 		}

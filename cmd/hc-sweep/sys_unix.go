@@ -53,6 +53,22 @@ func tighter(f1, u1, f2, u2 float64) bool {
 	return f1+u1 > 0 && (f2+u2 <= 0 || f1/(f1+u1) < f2/(f2+u2))
 }
 
+// diskRooms: path에 쓰면 줄어드는 디스크마다 (남은 바이트, 전체 바이트) — 그 파일 시스템, WSL 안(/mnt/ 밖)이면 바탕 C:도(가상 디스크 파일이
+// C:에서 자란다). diskUsage는 비율이 빠듯한 쪽 하나만 주어 바이트가 더 적은 쪽을 놓칠 수 있다(감사 1차 낮음). C:를 못 재면 그 파일 시스템만
+func diskRooms(path string) ([][2]float64, error) {
+	free, used, err := statfsUsage(path)
+	if err != nil {
+		return nil, err
+	}
+	rooms := [][2]float64{{free, free + used}}
+	if wslHost() && !strings.HasPrefix(path, "/mnt/") {
+		if f2, u2, e2 := statfsUsage(wslC); e2 == nil {
+			rooms = append(rooms, [2]float64{f2, f2 + u2})
+		}
+	}
+	return rooms, nil
+}
+
 func statfsUsage(path string) (free, used float64, err error) {
 	var s syscall.Statfs_t
 	if err := syscall.Statfs(path, &s); err != nil {

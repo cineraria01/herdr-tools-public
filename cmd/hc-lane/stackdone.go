@@ -40,11 +40,15 @@ func donePost(lane, sha string) {
 }
 
 // stackSrc <선행> <P>: 띄울 바탕을 받을 원격 참조 — 선행 제출 가지 lane/<선행>이 P가 아니고 선행의 완료 커밋 표식이 있으면 그 표식(P가
-// 아니면 받은 뒤 거절 11 — 다음 바퀴에), 아니면(조회 실패 포함) lane/<선행>(지금 길 — 받은 뒤 P가 아니면 거절)
+// 아니면 받은 뒤 거절 11 — 다음 바퀴에), 아니면 lane/<선행>(지금 길 — 받은 뒤 P가 아니면 거절). 조회 실패는 일시 실패(종료 1)로 멈춘다 —
+// lane/<선행>으로 읽으면 완료 표식 위에 쌓을 레인이 「다시 해도 같음」(11)으로 거절돼 대기열이 그 줄을 멈췄다(ht-audit-fix-1212 K7)
 func stackSrc(pred, p string) string {
 	lane, done := "refs/heads/lane/"+pred, stackDoneRefs+pred
 	o, r := xout("git", "-C", repo, "ls-remote", "origin", lane, done)
-	if r != 0 || strings.Contains(o, p+"\t"+lane) || !strings.Contains(o, "\t"+done) {
+	if r != 0 {
+		die("쌓아 띄움: 선행 %s 의 제출·완료 표식을 읽지 못했다(git ls-remote 종료 %d) — 아무것도 만들지 않았다, 다음 바퀴에: %s", pred, r, repo)
+	}
+	if strings.Contains(o, p+"\t"+lane) || !strings.Contains(o, "\t"+done) {
 		return lane
 	}
 	return done

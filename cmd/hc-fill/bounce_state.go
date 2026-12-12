@@ -218,10 +218,10 @@ func bnFold(b *bnRec, r Row) {
 		b.Cmd = r.F(rlOwner)
 	}
 	closeAs := func(kind, why string) { b.St, b.Close, b.Why = bsClosed, kind, why }
-	b.What, b.Arg, b.LastAt = w, a, r.F(rlAt)
 	if b.St == bsClosed && !inlist(w, "끝,이미 main,그만둠,넘김,상한,없음,줄 없음,줄 바뀜,지움,넘어섬,착지 중") {
-		return
+		return // 무시하는 줄은 What·Arg·LastAt도 덮지 않는다 — 닫힌 반송을 「고치는 중」으로 읽혔다(ht-audit-fix-1212 I2)
 	}
+	b.What, b.Arg, b.LastAt = w, a, r.F(rlAt)
 	switch w {
 	case "옴": // 받아 적음 — 첫 줄일 때만(그 뒤의 옴은 같은 반송을 두 번 받은 것, 뜻 없음)
 		if b.St == bsNone {

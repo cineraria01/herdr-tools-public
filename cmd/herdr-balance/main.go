@@ -16,8 +16,8 @@
 // worker를 terminal.park로 화면에서만 뗐다가(프로세스 유지) 반씩 나누는 순서로 terminal.keep 해서, 높이가 최대 2배 차이 안으로
 // 고르게 된다(2^k개면 똑같음). ponytail: Herdr에 분할 비율 API가 없어 이분 분할로 근사, 비율 API가 생기면 그걸로.
 // 위→아래 순서는 지금 순서를 지키고 --add는 맨 아래에 붙는다. 끝나면 맞추기 전에 보던 터미널로 포커스를 되돌린다.
-// --watch: 2초마다 화면을 보고, 이 기계 탭과 설정 balance.remote(빈칸으로 나눈 원격 탭 이름 앞부분, 예 `w1/ w2/`, 없으면 원격 탭은
-// 맞추지 않음 — herdr-tools-config) 탭 가운데 첫 터미널이 에이전트(지휘)이고 이름 붙은 worker 목록이 바뀌어 4초 동안 그대로면
+// --watch: 2초마다 화면을 보고, 이 기계 탭과 설정 balance.remote(빈칸으로 나눈 원격 탭 이름 앞부분, 예 `w1/ w2/` — 「/」 없는 기계 이름
+// `w1`은 `w1/`로 본다, 없으면 원격 탭은 맞추지 않음, 도우미를 못 부르면 1분 뒤 다시 — herdr-tools-config) 탭 가운데 첫 터미널이 에이전트(지휘)이고 이름 붙은 worker 목록이 바뀌어 4초 동안 그대로면
 // 그 탭을 맞춘다. 마지막으로 맞춘 목록은 ~/.local/state/herdr-balance/<탭>.json에 남겨 같은 목록이면 다시 하지 않는다.
 // gofix2: worker를 떼기 전에 목표를 <탭>.pending.json(pid·시작 시각)에 적고 저장 뒤 지운다 — 남아 있고 그 실행이 끝났으면 다음 맞춤이
 // 떼인 채 남은 worker를 되붙인다(R-26, 셸 판에는 없음). 원래 탭이 빠진 목록(원격 공간 끊김)으로는 「worker 없음」을 확정하지 않는다(R-07).
@@ -64,7 +64,8 @@ func main() {
 	}
 	a, _ := parser.Parse(os.Args[1:])
 	if a.Has["print-remote"] {
-		fmt.Println(strings.Join(remotePrefixes(context.Background()), "|"))
+		l, _ := remotePrefixes(context.Background()) // 못 읽음은 경고 줄로 이미 알렸다
+		fmt.Println(strings.Join(l, "|"))
 		return
 	}
 	if a.Has["watch"] {
@@ -136,25 +137,27 @@ func home() string {
 func stateDir() string { return filepath.Join(home(), ".local/state/herdr-balance") }
 
 // remotePrefixes: balance.remote — 이 창에서 맞춰 줄 다른 기계 탭 이름 앞부분. 나머지 원격 탭은 건드리지 않는다.
-// launchd PATH에는 ~/.local/bin이 없을 수 있어 거기도 본다. 못 읽거나 설정 파일이 없으면 빈 목록 + 경고 한 줄(키만 없으면 조용히)
-func remotePrefixes(ctx context.Context) []string {
+// launchd PATH에는 ~/.local/bin이 없을 수 있어 거기도 본다. 못 읽거나 설정 파일이 없으면 빈 목록 + 경고 한 줄(키만 없으면 조용히).
+// ok는 도우미가 답했다(값·키 없음·설정 없음·못 읽는 설정 — 다시 읽어도 같으니 경고는 한 번) — 거짓은 도우미를 못 부름·시간 넘김뿐이고
+// 그때만 --watch가 뜸을 두고 다시 읽는다(remoteSrc)
+func remotePrefixes(ctx context.Context) (remote []string, ok bool) {
 	cmd := toolPath("herdr-tools-config")
 	out, errs, rc, err := runLim(ctx, 10*time.Second, cmd, "get", "balance.remote", "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "herdr-balance: herdr-tools-config 못 부름(%v) — 원격 탭은 맞추지 않음\n", err)
-		return nil
+		return nil, false
 	}
 	if rc != 0 {
 		fmt.Fprintf(os.Stderr, "herdr-balance: balance.remote 못 읽음(%s) — 원격 탭은 맞추지 않음\n", strings.TrimSpace(errs))
-		return nil
+		return nil, true
 	}
-	remote := strings.Fields(out)
+	remote = strings.Fields(out)
 	if len(remote) == 0 {
 		if _, _, rc, err := runLim(ctx, 10*time.Second, cmd, "file", "config"); err != nil || rc != 0 {
 			fmt.Fprintln(os.Stderr, "herdr-balance: 설정 파일 없음(herdr-tools-config file config) — 원격 탭은 맞추지 않음")
 		}
 	}
-	return remote
+	return remote, true
 }
 
 // runLim: name을 새 무리로 띄워 d 안에 기다린다. d를 넘거나 ctx가 끝나면(신호) 무리째 거둔다(TERM → 2초 → KILL) — 그때는 err(결과 모름).

@@ -76,8 +76,9 @@ func landRerere(k *K) {
 	// go-followups(land-metrics 높음): 추적 안 된 검증 스크립트로는 검증·착지하지 않는다 — 후보 커밋의 그 파일과 다르면 멈춤(까닭 한 줄)
 	write(k.t, wt+"/.claude/herdr-verify.sh", "echo untracked-verify-ran; exit 0\n")
 	k.lnd(wt)
+	// 추적 안 된 새 파일이라 시작 때 멈춘다(ht-audit-fix-1212 K1 — 그 앞 판은 committedHook의 「일치하지 않아」에서 멈췄다)
 	k.check("land: 추적 안 된 herdr-verify.sh면 돌리지 않고 멈춤, push 안 함", k.rc == 1 && k.otop() == "c" &&
-		!strings.Contains(k.out, "untracked-verify-ran") && strings.Contains(k.errf(), "일치하지 않아 실행하지 않았다"))
+		!strings.Contains(k.out, "untracked-verify-ran") && strings.Contains(k.errf(), "추적 안 된 새 파일") && strings.Contains(k.errf(), ".claude/"))
 	os.Remove(wt + "/.claude/herdr-verify.sh")
 	k.seed(".claude/wt-verify.sh", "exit 0")
 	k.lnd(wt)

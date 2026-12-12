@@ -49,6 +49,13 @@ func (e *ev) emit(lines []string) int {
 		}
 		e.dg.sent(dig)
 	}
+	// wait는 출력 먼저(ht-audit-fix-1212 L4: 커서·공용 보냄 기록을 먼저 쓰면 출력 중 죽을 때 — 읽는 쪽이 닫혀 SIGPIPE — 사건이 wait·watch
+	// 모두에서 사라졌다. 먼저 찍고 죽으면 커서에 안 적혀 다음 wait가 다시 받는다). watch는 지휘에게 이미 보냈으니 커서가 먼저(두 번 보내지 않게)
+	if e.ec == "wait" {
+		for _, l := range lines {
+			fmt.Println(l)
+		}
+	}
 	var ks []string
 	for _, l := range lines {
 		ks = append(ks, lineKey(l))
@@ -69,8 +76,10 @@ func (e *ev) emit(lines []string) int {
 			fmt.Fprintf(os.Stderr, "hc-lane %s: 보냄 표시를 쓰지 못했다: %s\n", e.ec, e.wsf)
 		}
 	}
-	for _, l := range lines {
-		fmt.Println(l)
+	if e.ec != "wait" {
+		for _, l := range lines {
+			fmt.Println(l)
+		}
 	}
 	return 0
 }
@@ -165,11 +174,36 @@ func (e *ev) wsend(m string) bool {
 	if !e.wcheck() || e.wheld() {
 		return false
 	}
-	if _, rc := hcRun(60, errDrop, "send", e.wto, m); rc != 0 {
-		fmt.Fprintf(os.Stderr, "hc-lane watch: hc send %s 실패 — 다음 바퀴에 다시\n", e.wto)
+	var eb strings.Builder
+	if _, rc := captErr(60, &eb, "hc", "send", e.wto, m); rc != 0 {
+		why := strings.TrimSpace(eb.String())
+		if i := strings.IndexByte(why, '\n'); i >= 0 {
+			why = why[:i]
+		}
+		if why == "" {
+			why = "종료 " + strconv.Itoa(rc)
+		}
+		why = digestCut(why, 200)
+		fmt.Fprintf(os.Stderr, "%s hc-lane watch: hc send %s 실패(%s) — 다음 바퀴에 다시\n", utcNow(), e.wto, why)
+		// 까닭은 watch.log에도(ht-audit-fix-1212 E — 실패가 화면 이력에만 남아 --rm 터미널과 함께 사라졌다). 이어지는 같은 까닭은 한 번
+		if wsendFail.n == 0 || wsendFail.why != why {
+			e.wlog(fmt.Sprintf("hc send %s 실패 — %s(다음 바퀴에 다시, 같은 까닭이 이어지면 더 적지 않음)", e.wto, why))
+			wsendFail.why = why
+		}
+		wsendFail.n++
 		return false
 	}
+	if wsendFail.n > 0 {
+		e.wlog(fmt.Sprintf("hc send %s 다시 됨 — %d번 실패 뒤", e.wto, wsendFail.n))
+		wsendFail.n, wsendFail.why = 0, ""
+	}
 	return true
+}
+
+// wsendFail: 이 watch의 hc send 실패가 이어진 수·마지막 까닭(watch는 프로세스마다 하나 — 새 판 exec 뒤 처음부터)
+var wsendFail struct {
+	n   int
+	why string
 }
 
 var (
@@ -250,11 +284,32 @@ func (e *ev) wdialog(scr string) bool {
 
 // wcheck: 이 watch의 지휘 정보가 맞나. 다르거나 없으면 「지휘 없음」을 남기고 끝낸다(종료 0), 모르면 거짓, 맞으면 참
 func (e *ev) wcheck() bool {
-	_, why, c := coordCheck(e.wto)
+	_, why, c, shell := coordWho(e.wto)
 	if c == tri.No && e.wpar {
 		if _, err := os.Stat(coordFile(e.wto)); os.IsNotExist(err) {
 			coordSet(e.wto, false)
-			_, why, c = coordCheck(e.wto)
+			_, why, c, shell = coordWho(e.wto)
+		}
+	}
+	// 에이전트만 없음(같은 실행에 대화형 셸만 남음): 보내지 않고 끝내지도 않는다 — 에이전트가 돌아오면 그대로 이어 보낸다(ht-audit-fix-1212 C:
+	// 끝내 버려 셸 전환 뒤 돌아온 지휘에게 watch가 영영 없었다. 직접 hc-lane send의 「보류」와 같은 판정 — D). 그사이 다른 지휘 watch는 이
+	// 지휘를 받을 수 없음으로 친다(recvOK). 그 상태가 lane.watch_idle 넘게 이어지면 끝낸다(한가와 같은 상한)
+	if c == tri.No && shell {
+		n := time.Now().Unix()
+		if wAbs0 == 0 {
+			wAbs0 = n
+			e.wlog(fmt.Sprintf("지휘 %s 에이전트 없음(%s) — 보내지 않고 에이전트가 돌아오기를 기다린다(사건은 events에 남음)", e.wto, why))
+		}
+		if lim := watchIdleSec(); n-wAbs0 >= lim {
+			e.wend("에이전트 없음", fmt.Sprintf("지휘 없음 %s — %s, %d분 넘게. 보내지 않고 끝낸다(사건은 events에 남음, 지휘가 wait/watch를 걸면 받음)", e.wto, why, lim/60))
+			exit(0)
+		}
+		return false
+	}
+	if wAbs0 != 0 && c != tri.Unknown {
+		wAbs0 = 0
+		if c == tri.Yes {
+			e.wlog(fmt.Sprintf("지휘 %s 에이전트 돌아옴 — 다시 보낸다", e.wto))
 		}
 	}
 	if c == tri.Unknown {
@@ -284,6 +339,17 @@ func (e *ev) wcheck() bool {
 	return true
 }
 
+// wAbs0: 지휘 에이전트 없음(셸만 남음)이 이어진 첫 시각(wcheck — watch는 프로세스마다 하나)
+var wAbs0 int64
+
+// watchIdleSec: watch 한가 상한(초) — lane.watch_idle분(기본 60), 시험은 HC_LANE_WATCH_IDLE초(watch.go loop와 같은 값)
+func watchIdleSec() int64 {
+	if s := os.Getenv("HC_LANE_WATCH_IDLE"); digits(s) {
+		return atoi(s)
+	}
+	return cfgInt("lane.watch_idle", "60", "분") * 60
+}
+
 // watchLock: 같은 지휘 주소로 watch는 하나만(뒤 것은 종료 75). 잠금 폴더 <evdir>/watch.<주소>/pid. 남은 잠금은 넘겨받는다.
 // 끝날 때(지휘 사라짐·TERM·INT·HUP) 자기 잠금만 지운다
 func (e *ev) watchLock() {
@@ -291,6 +357,16 @@ func (e *ev) watchLock() {
 	// 커널 잠금이 먼저: 쥔 watch가 살아 있는 동안 다른 watch는 잠금 폴더를 건드리지 못한다(죽으면 커널이 푼다). 남은 폴더 넘겨받기도
 	// 이 잠금 안에서만 하니 두 watch가 서로의 잠금을 지우지 않는다(재감사 R-20). 쥔 파일은 프로세스가 끝날 때까지 연다
 	lf, busy, err := lockx.TryLock(e.lk + ".lock")
+	// 새 판 exec 뒤(잠금 폴더 pid = 나): Go가 연 잠금 fd는 exec에서 닫혀(O_CLOEXEC) 그 틈에 막 뜬 같은 --to watch가 커널 잠금을 쥘 수 있다.
+	// 그 watch는 폴더의 살아 있는 pid(나)를 보고 곧 75로 물러나니, 잠깐 기다려 다시 잡는다(ht-audit-fix-1212 L5 — 둘 다 75로 끝날 수 있었다)
+	if err == nil && busy {
+		if b, rerr := os.ReadFile(e.lk + "/pid"); rerr == nil && strings.TrimSpace(string(b)) == strconv.Itoa(os.Getpid()) {
+			for end := time.Now().Add(10 * time.Second); busy && err == nil && time.Now().Before(end); {
+				time.Sleep(100 * time.Millisecond)
+				lf, busy, err = lockx.TryLock(e.lk + ".lock")
+			}
+		}
+	}
 	if err != nil || busy {
 		fmt.Fprintf(os.Stderr, "hc-lane watch: %s 감시가 이미 돈다(잠금 %s.lock)\n", e.wto, e.lk)
 		exit(75)

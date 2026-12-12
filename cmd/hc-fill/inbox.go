@@ -176,6 +176,7 @@ func inbOne(im, idir, n string) {
 				rid = crid
 			} else {
 				say("받은편지 %s %s: 접수 중인 요청(%s)과 내용이 다르다 — 그 접수가 끝난 뒤 다음 바퀴에", im, n, crid)
+				inbStaleClaim(im, idir, n, crid)
 				return
 			}
 		}
@@ -318,6 +319,14 @@ func inbOne(im, idir, n string) {
 	inbPass(out)
 	if trc != 0 {
 		say("받은편지 %s %s: taken/으로 옮기지 못했다, 다음 바퀴에 다시", im, n)
+	}
+}
+
+// inbStaleClaim: 내용이 바뀐 옛 접수를 끝낼 주체는 run.lock을 쥔 이 바퀴뿐이다 — 표시만 지운다(그 ID 그대로일 때). 대기열에 못 든 옛 접수면
+// 지시문 사본도 지워 다음 바퀴가 새 요청으로 받고, 든 접수면 같은 이름 규칙(거절)으로 끝난다(ht-audit-fix-1212 I1: 매 바퀴 미뤄 영구 정지)
+func inbStaleClaim(im, idir, n, crid string) {
+	if _, rc := onm(nil, im, `c=$d/.hc-fill/claim/$1; [ -f "$c" ] || exit 0; read -r r _ <"$c" || exit 1; [ "$r" != "$2" ] || rm -f "$c"`, idir, n, crid); rc == 0 && lget(crid) == nil {
+		os.Remove(DATA + "/briefs/" + im + "/" + n + "." + crid + ".md")
 	}
 }
 

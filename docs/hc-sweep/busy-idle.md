@@ -38,6 +38,7 @@
     - ③ Claude를 `CLAUDE_CODE_TMPDIR`로 다른 뿌리에 띄웠는데 hc-sweep에는 그 값이 없으면 그 세션 폴더를 못 찾아 신호 없음(지금 규칙)이다.
   - (옛 한계 「하위 에이전트가 자기 배경 작업을 기다리며 턴을 끝낸 동안」은 배경 작업 신호로 덮였다 — 사고의 꼴이 바로 이것이었다.)
   - 마지막 활동: 주 기록 `<세션 id>.jsonl`·하위 기록·배경 작업 출력 파일의 가장 늦은 수정 시각. 그것이 상태가 바뀐 때보다 1분 넘게 뒤면 쉰 시간을 그때부터 다시 센다(제출 뒤 0분 빠른 닫기도 그때는 R2 문턱부터).
+    주 기록만은 수정 시각 대신 마지막 활동 줄의 시각이다(2026-12-12 ht-audit-fix-1212 — 쉰 세션에도 Claude Code가 timestamp 없는 메타 줄을 덧붙여 수정 시각만 새로워져, 판정 보고 뒤 done 11시간인 읽기 감사 터미널이 「대화 기록이 n분 전에 바뀜」으로 R2·R3가 바퀴마다 미뤄졌다): 끝 64KB에서 끝부터 아는 메타 줄(timestamp 없는 `last-prompt`·`ai-title`·`mode`·`permission-mode`·`atis-latch`·`api-request-route`·`cost-state`·`session-owner`·`derived-from` — 마지막 둘은 지휘 맥 기록 실측)과 턴이 끝나고 약 3분 뒤 붙는 요약 `system`·`away_summary`를 건너뛰고 처음 닿은 timestamp 줄의 시각(`internal/rest/lastactive.go`). 모르는 꼴·해석 못 하는 줄·줄바꿈 없는 끝·창 앞 잘린 줄에 닿으면 지금처럼 수정 시각(활동 쪽). 하위 기록·배경 작업 파일은 수정 시각 그대로.
   - 주 기록에는 턴이 끝난 뒤에도 줄이 붙는다(Stop 훅 결과 등) — 훅이 1분 넘게 돌면 닫힘이 그만큼 늦어진다(닫지 않는 쪽).
   - 화면 무늬(`busyRe`·`screenTail`)는 그대로 둔다 — 에이전트 목록이 길면 화면 무늬가 못 본다, 그래서 파일로 본다.
   - 신호 없음(지금 규칙 그대로): 세션 파일이 없고 Claude가 아닌 터미널 — `hc get`의 `status.app`이 Claude·agy가 아닌 CLI(Codex·Grok·Cursor 등)이거나 상태가 없는 셸(hc keep이 남긴 셸 포함). 세션 폴더가 없는 기계는 ps도 안 부른다. agy는 아래 「agy」 절의 판정을 탄다.

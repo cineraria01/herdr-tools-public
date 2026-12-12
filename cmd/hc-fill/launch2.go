@@ -137,12 +137,12 @@ func launch(lane, brief, m, repo, dest, owner string) int {
 	if own == "-" {
 		own = ""
 	}
-	// 주인 지휘가 지금 살아 있나: 그 사이 지휘가 끝났으면(없음이 확인됨 — ownerCheck) 주인 없이(-, 사건은 모든 지휘에게) 띄우고 watch는
+	// 주인 지휘가 지금 살아 있나: 그 사이 지휘가 끝났으면(없음이 확인됨 — ownerCheck) 주인 없이(-, 사건은 그 프로젝트 지휘에게 — watch 「한 문」) 띄우고 watch는
 	// 살아 있는 지휘에게. 그 밖(시간 넘김·연결 실패·살아 있으나 pid 없음)은 모름 — 주인을 풀지 않고 이번 바퀴는 미룬다(gofix-fill F06·L8, 재감사 R-09)
 	if own != "" {
 		switch st, why := ownerCheck(own); st {
 		case tri.No:
-			say("알림: %s 의 주인 지휘 %s 가 지금 없다 — 주인 없이 띄움(사건은 모든 지휘에게) (%s)", lane, own, why)
+			say("알림: %s 의 주인 지휘 %s 가 지금 없다 — 주인 없이 띄움(사건은 그 프로젝트 지휘에게 — 판단 필요는 대표에게 바로 건수, 그 지휘가 없으면 판단 필요는 대표에게·소식은 events에 남음) (%s)", lane, own, why)
 			own = ""
 		case tri.Unknown:
 			say("미룸 %s: 주인 지휘 %s 확인을 못 함 — 다음 바퀴에 (%s)", lane, own, why)
@@ -292,9 +292,13 @@ func ownerCheck(own string) (tri.State, string) {
 		return tri.Yes, ""
 	case rc != 1:
 		return tri.Unknown, fmt.Sprintf("종료 %d %s", rc, why)
-	case strings.Contains(why, "지휘 정보(") && strings.Contains(why, "와 다름"),
-		strings.Contains(why, "에이전트가 끝나 셸만 남음"): // 대화형 셸만 남은 지휘(hc-lane coordCheck — watch-agent-guard)
+	case strings.Contains(why, "지휘 정보(") && strings.Contains(why, "와 다름"):
 		return tri.No, why
+	case strings.Contains(why, "에이전트가 끝나 셸만 남음"):
+		// 대화형 셸만 남은 지휘(hc-lane coordCheck — watch-agent-guard)는 같은 실행(pid·이름 그대로)이라 주인 그대로 — 없음으로 치면 그 바퀴에
+		// 띄운 레인이 주인 없음(*)으로 굳어 끝까지 대표·다른 지휘에게 갔다(ht-audit-fix-1212 F2). 받는 쪽은 한 문이 정한다(셸만 남은 동안은
+		// 그 지휘 watch가 보내지 않고 기다리고, 다른 지휘가 받을 수 없음으로 친다). 미루지도 않는다(watch-agent-guard의 매 바퀴 미룸 그대로 막음)
+		return tri.Yes, why
 	}
 	pr, pn := PRUN, PNAME // pget이 채우는 실행 키는 부른 쪽 것 그대로
 	gone := pget(own) == pDone

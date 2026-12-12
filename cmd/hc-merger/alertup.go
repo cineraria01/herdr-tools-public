@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,24 +16,49 @@ import (
 // stopFile: 병합기 멈춤 막힘의 열쇠를 다시 돈 상주가 읽을 표식(상태 폴더, 클론마다)
 func stopFile(top string) string { return gEvdir + "/merger-stop." + ckey(top) }
 
-// stopNote: 병합기 멈춤 막힘(열쇠 hc-merger-stop:<초>)을 적고 표식에 그 열쇠를 남긴다 — 클론을 모르면(?) 표식 없이 사건만
+// stopNote: 병합기 멈춤 막힘(열쇠 hc-merger-stop:<초>)을 적고 표식에 그 열쇠를 한 줄 덧붙인다 — 풀림을 내기 전에 또 멈춰도 앞 멈춤의
+// 열쇠를 덮지 않는다(2026-12-12 ht-audit-fix-1212 M6). 클론을 모르면(?) 표식 없이 사건만
 func stopNote(top, msg string) {
 	key := fmt.Sprintf("hc-merger-stop:%d", time.Now().Unix())
 	if reportBlockedKey(msg, key) && top != "?" {
-		if err := os.WriteFile(stopFile(top), []byte(key+"\n"), 0o666); err != nil {
+		f, err := os.OpenFile(stopFile(top), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
+		if err == nil {
+			_, err = f.WriteString(key + "\n")
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "hc-lane merger: 멈춤 표식을 쓰지 못했다(다시 돌 때 풀림을 못 냄): %v\n", err)
 		}
 	}
 }
 
-// stopUp: 앞서 멈춤을 알린 클론의 병합기가 다시 돎 — 같은 열쇠 + :up 한 번, 적으면 표식을 지운다(못 적으면 다음 바퀴에)
+// stopUp: 앞서 멈춤을 알린 클론의 병합기가 다시 돎 — 표식의 열쇠마다 같은 열쇠 + :up 한 번. 모두 적으면 표식을 지우고, 못 적은 열쇠만
+// 남겨 다음 바퀴에(같은 열쇠는 report가 한 번만 적는다)
 func stopUp(top string) {
-	key := strings.TrimSpace(readS(stopFile(top)))
-	if !strings.HasPrefix(key, "hc-merger-stop:") {
+	var keys, left []string
+	for _, k := range strings.Fields(readS(stopFile(top))) {
+		if strings.HasPrefix(k, "hc-merger-stop:") && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
 		return
 	}
-	if reportKey("중간", "병합기 다시 돎 — 앞서 알린 멈춤이 풀림 (클론 "+top+")", key+":up") {
+	for _, k := range keys {
+		if !reportKey("중간", "병합기 다시 돎 — 앞서 알린 멈춤이 풀림 (클론 "+top+")", k+":up") {
+			left = append(left, k)
+		}
+	}
+	if len(left) == 0 {
 		removeQuiet(stopFile(top))
+		return
+	}
+	if len(left) < len(keys) {
+		if err := writeVia(stopFile(top), strings.Join(left, "\n")+"\n"); err != nil {
+			fmt.Fprintf(os.Stderr, "hc-lane merger: 멈춤 표식을 줄이지 못했다(다음 바퀴에 풀림을 또 적는다 — 열쇠가 겹침을 막는다): %v\n", err)
+		}
 	}
 }
 
